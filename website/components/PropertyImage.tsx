@@ -33,7 +33,7 @@ export default function PropertyImage(props: PropertyImageProps) {
   let protectedUri = false;
   try {
     const url = new URL(uri || "");
-    const base = api.defaults.baseURL || (typeof window !== "undefined" ? window.location.origin : "https://malikseserver.devoxa.in");
+    const base = api.defaults.baseURL || (typeof window !== "undefined" ? window.location.origin : "https://server.malikse.com");
     protectedUri = url.origin === new URL(base, typeof window !== "undefined" ? window.location.origin : undefined).origin && url.pathname.startsWith("/property-photos/");
   } catch { /* Bundled images and external images need no authentication. */ }
 

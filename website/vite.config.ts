@@ -4,7 +4,7 @@ import { defineConfig, loadEnv } from "vite";
 
 export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, process.cwd(), ["VITE_", "EXPO_PUBLIC_"]);
-  const productionApi = "https://malikseserver.devoxa.in";
+  const productionApi = "https://server.malikse.com";
   let rawConfigured = (
     env.VITE_API_BASE_URL ||
     env.VITE_API_URL ||
@@ -20,9 +20,9 @@ export default defineConfig(({ mode, command }) => {
     .replace(/^["']|["']$/g, "")
     .replace(/\/+$/, "");
 
-  // Automatically upgrade insecure http:// to https:// for malikseserver.devoxa.in
-  // to avoid browser Mixed Content blocking on https://malikse.devoxa.in
-  if (/^http:\/\/malikseserver\.devoxa\.in$/i.test(rawConfigured)) {
+  // Automatically upgrade insecure http:// to https:// for server.malikse.com
+  // to avoid browser Mixed Content blocking on https://malikse.com
+  if (/^http:\/\/(server\.malikse\.com|malikseserver\.devoxa\.in)$/i.test(rawConfigured)) {
     rawConfigured = productionApi;
   }
 

@@ -109,9 +109,10 @@ function Button({
     </Pressable>
   );
 }
-function Tag({ children, green = false }: any) {
+function Tag({ children, green = false, accessibilityLabel, style }: any) {
   return (
     <View
+      accessibilityLabel={accessibilityLabel}
       style={[
         s.tag,
         green && {
@@ -119,6 +120,7 @@ function Tag({ children, green = false }: any) {
           borderColor: "rgba(7, 108, 49, 0.28)",
           borderWidth: 1,
         },
+        style,
       ]}
     >
       <Text style={[s.tagText, green && { color: "#076c31" }]}>{children}</Text>
@@ -632,7 +634,7 @@ function PropertyCard({
           resizeMode="cover"
         />
         <View style={s.imageTags}>
-          <Tag green>✓ Verified Owner</Tag>
+          <Tag green accessibilityLabel="Verified Owner" style={s.verifiedTickBadge}>✓</Tag>
         </View>
       </Pressable>
       <View style={[s.cardBody, compact && { flex: 1 }]}>
@@ -2938,6 +2940,15 @@ const s = StyleSheet.create({
     backgroundColor: "#EEE8D9",
   },
   imageTags: { position: "absolute", top: 10, left: 10 },
+  verifiedTickBadge: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   cardBody: { padding: 14, gap: 6 },
   price: { fontFamily: font, fontSize: 19, lineHeight: 23, fontWeight: "800", color: C.ink, letterSpacing: -0.4 },
   cardTitle: {
