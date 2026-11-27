@@ -9,13 +9,13 @@ const configuredApiUrl =
   import.meta.env.EXPO_PUBLIC_API_BASE_URL ||
   import.meta.env.EXPO_PUBLIC_API_URL;
 
-const PRODUCTION_API = "https://malikseserver.devoxa.in";
+const PRODUCTION_API = "https://server.malikse.com";
 
 function resolveApiUrl(): string {
   let cleanUrl = (configuredApiUrl || "").trim().replace(/^["']|["']$/g, "").replace(/\/+$/, "");
 
   // Upgrade http:// to https:// for production API to prevent browser mixed-content errors
-  if (/^http:\/\/malikseserver\.devoxa\.in$/i.test(cleanUrl)) {
+  if (/^http:\/\/(server\.malikse\.com|malikseserver\.devoxa\.in)$/i.test(cleanUrl)) {
     cleanUrl = PRODUCTION_API;
   }
 

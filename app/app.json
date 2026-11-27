@@ -2,8 +2,8 @@
   "expo": {
     "name": "Malikse",
     "slug": "malikse-app",
-    "owner": "nikhilkr0035",
-    "version": "3.1.2",
+    "owner": "ankush8852",
+    "version": "3.1.3",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "malikse",
@@ -41,7 +41,15 @@
       "expo-secure-store",
       "expo-web-browser",
       "expo-font",
-      ["expo-notifications", { "icon": "./assets/images/notification-icon.png", "largeIcon": "./assets/images/notification-badge.png", "color": "#FCC61C", "defaultChannel": "updates" }],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/notification-icon.png",
+          "largeIcon": "./assets/images/notification-badge.png",
+          "color": "#FCC61C",
+          "defaultChannel": "updates"
+        }
+      ],
       "./plugins/withSmallAndroidBuild"
     ],
     "experiments": {
@@ -55,7 +63,7 @@
         }
       },
       "eas": {
-        "projectId": "c144cce3-b103-4049-9e6c-db24224e1302"
+        "projectId": "734b8761-bc51-4f10-8d77-9f3e3aa3c540"
       }
     }
   }

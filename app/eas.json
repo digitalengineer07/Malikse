@@ -17,13 +17,14 @@
       },
       "env": {
         "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "1098456944107-0uthc86tghi4o2c80o9c6ejuiv1chpd2.apps.googleusercontent.com",
-        "EXPO_PUBLIC_API_BASE_URL": "https://malikseserver.devoxa.in"
+        "EXPO_PUBLIC_API_BASE_URL": "https://server.malikse.com"
       }
     },
     "production": {
       "environment": "production",
+      "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_API_BASE_URL": "https://malikseserver.devoxa.in"
+        "EXPO_PUBLIC_API_BASE_URL": "https://server.malikse.com"
       },
       "android": {
         "buildType": "app-bundle"
