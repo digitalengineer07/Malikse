@@ -7,10 +7,12 @@ import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import api from "../../src/services/authService";
 import AccountArtworkFooter from "../../components/AccountArtworkFooter";
+import { useL } from "../../src/i18n/localize";
 
 type Challenge = { challengeId: string; destination?: string; expiresInSeconds: number; resendAfterSeconds: number };
 
 export default function ForgotPassword() {
+  const { tx } = useL();
   const router = useRouter();
   const focused = useIsFocused();
   const insets = useSafeAreaInsets();
@@ -36,7 +38,7 @@ export default function ForgotPassword() {
     if (submitting.current) return;
     if (challenge && !resend && !resetToken && !/^\d{6}$/.test(enteredCode)) return;
     if (!resend && resetToken && (password.length < 6 || password !== confirm)) {
-      setMessage("Enter matching passwords of at least 6 characters."); return;
+      setMessage(tx("Enter matching passwords of at least 6 characters.", "कम से कम 6 अक्षरों का एक जैसा पासवर्ड दोनों जगह लिखें।")); return;
     }
     submitting.current = true; setBusy(true); setMessage(""); setIncorrectCode(false);
     try {
@@ -66,7 +68,7 @@ export default function ForgotPassword() {
       )) {
         setIncorrectCode(true);
       } else {
-        setMessage(response?.message || "Unable to reset password. Please try again.");
+        setMessage(response?.message || tx("Unable to reset password. Please try again.", "पासवर्ड बदला नहीं जा सका। फिर कोशिश करें।"));
       }
       if (error.response?.status === 429) setResendAt(Date.now() + (error.response.data.retryAfterSeconds || 60) * 1000);
     } finally { submitting.current = false; setBusy(false); }
@@ -88,7 +90,7 @@ export default function ForgotPassword() {
           <View pointerEvents="none" style={styles.ray} />
           <View style={styles.heroInner}>
             <View style={styles.brandRow}>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back to sign in" disabled={busy}
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={tx("Back to sign in", "साइन इन पर वापस जाएं")} disabled={busy}
                 onPress={backToSignIn} style={styles.back}>
                 <MaterialIcons name="arrow-back" size={22} color="#fff" />
               </TouchableOpacity>
@@ -96,11 +98,11 @@ export default function ForgotPassword() {
                 <BrandLockup />
               </View>
             </View>
-            <Text accessibilityRole="header" style={styles.title}>{done ? "Password updated" : "Reset password"}</Text>
+            <Text accessibilityRole="header" style={styles.title}>{done ? tx("Password updated", "पासवर्ड बदल गया") : tx("Reset password", "पासवर्ड बदलें")}</Text>
             {!done && (
               <View style={styles.recoveryProgress}>
                 <Text style={styles.progressLabel}>
-                  {challenge ? "Step 2 of 2 · Verify and reset your password" : "Step 1 of 2 · Request a verification code"}
+                  {challenge ? tx("Step 2 of 2 · Verify and reset your password", "चरण 2 / 2 · कोड जांचें और नया पासवर्ड बनाएं") : tx("Step 1 of 2 · Request a verification code", "चरण 1 / 2 · सत्यापन कोड मंगाएं")}
                 </Text>
                 <View style={styles.progressTrack} accessible={false} importantForAccessibility="no">
                   <View style={[styles.progressSegment, styles.progressActive]} />
@@ -119,10 +121,10 @@ export default function ForgotPassword() {
                   <MaterialIcons name="verified-user" size={40} color="#087647" accessible={false} />
                 </View>
               </View>
-              <Text accessibilityRole="header" style={styles.successHeading}>You’re ready to sign in</Text>
-              <Text style={[styles.body, styles.successBody]}>Your new password is ready to use. Sign in to return to your MalikSe account.</Text>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Sign in" style={[styles.button, styles.successButton]} onPress={backToSignIn}>
-                <Text style={styles.buttonText}>Sign in</Text>
+              <Text accessibilityRole="header" style={styles.successHeading}>{tx("You’re ready to sign in", "अब आप साइन इन कर सकते हैं")}</Text>
+              <Text style={[styles.body, styles.successBody]}>{tx("Your new password is ready to use. Sign in to return to your MalikSe account.", "आपका नया पासवर्ड तैयार है। अपने MalikSe खाते में जाने के लिए साइन इन करें।")}</Text>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={tx("Sign in", "साइन इन करें")} style={[styles.button, styles.successButton]} onPress={backToSignIn}>
+                <Text style={styles.buttonText}>{tx("Sign in", "साइन इन करें")}</Text>
                 <MaterialIcons name="arrow-forward" size={20} color={navy} accessible={false} />
               </TouchableOpacity>
             </View>
@@ -131,16 +133,16 @@ export default function ForgotPassword() {
         <View style={[styles.card, codeForm && styles.codeCard]}>
           <View style={styles.cardHeader}>
             <View style={styles.icon}><MaterialIcons name="lock-outline" size={23} color={navy} /></View>
-            <Text accessibilityRole="header" style={styles.heading}>{challenge ? "Verify your identity" : "Get a verification code"}</Text>
+            <Text accessibilityRole="header" style={styles.heading}>{challenge ? tx("Verify your identity", "अपनी पहचान सत्यापित करें") : tx("Get a verification code", "सत्यापन कोड प्राप्त करें")}</Text>
           </View>
           <Text style={styles.body}>{challenge
-            ? `Enter the code sent to ${challenge.destination || "your verified contact"} and choose a new password.`
-            : "Enter the mobile number or email registered with your MalikSe account."}</Text>
+            ? tx(`Enter the code sent to ${challenge.destination || "your verified contact"} and choose a new password.`, `${challenge.destination || "आपके संपर्क"} पर भेजा गया कोड दर्ज करें और नया पासवर्ड चुनें।`)
+            : tx("Enter the mobile number or email registered with your MalikSe account.", "अपने MalikSe खाते से जुड़ा मोबाइल नंबर या ईमेल लिखें।")}</Text>
 
           {!challenge ? (
             <View style={styles.field}>
-              <Text style={styles.label}>Mobile number or email</Text>
-              <TextInput style={styles.input} accessibilityLabel="Registered mobile or email" placeholder="Mobile number or email"
+              <Text style={styles.label}>{tx("Mobile number or email", "मोबाइल नंबर या ईमेल")}</Text>
+              <TextInput style={styles.input} accessibilityLabel={tx("Registered mobile or email", "पंजीकृत मोबाइल या ईमेल")} placeholder={tx("Mobile number or email", "मोबाइल नंबर या ईमेल")}
                 placeholderTextColor={muted} value={identifier} onChangeText={value => { setIdentifier(value); setMessage(""); }} autoComplete="username"
                 autoCapitalize="none" autoCorrect={false} editable={!busy} returnKeyType="go"
                 onSubmitEditing={() => { if (!disabled) void submit(); }} />
@@ -148,9 +150,9 @@ export default function ForgotPassword() {
           ) : (
             <>
               <View style={styles.field}>
-                <Text style={styles.label}>Verification code</Text>
+                <Text style={styles.label}>{tx("Verification code", "सत्यापन कोड")}</Text>
                 <View style={[styles.input, styles.codeField, styles.otpRow, verified && styles.otpVerified, incorrectCode && styles.otpIncorrect]}>
-                <TextInput style={styles.otpInput} accessibilityLabel="Verification OTP" placeholder="6-digit OTP"
+                <TextInput style={styles.otpInput} accessibilityLabel={tx("Verification OTP", "सत्यापन OTP")} placeholder={tx("6-digit OTP", "6 अंकों का OTP")}
                   placeholderTextColor={muted} value={code} onChangeText={value => {
                     const digits = value.replace(/\D/g, "").slice(0, 6);
                     setIncorrectCode(false);
@@ -163,12 +165,18 @@ export default function ForgotPassword() {
                 </View>
                 <Text accessibilityRole={incorrectCode ? "alert" : undefined} accessibilityLiveRegion="polite"
                   style={[styles.codeStatus, verified && styles.verifiedText, (incorrectCode || !remaining) && styles.error]}>
-                  {incorrectCode ? "Incorrect code. Please try again." : verified ? "Code verified" : remaining ? `Code expires in ${remaining}s` : "Code expired. Request a new one."}
+                  {incorrectCode
+                    ? tx("Incorrect code. Please try again.", "गलत कोड। फिर कोशिश करें।")
+                    : verified
+                      ? tx("Code verified", "कोड सही है")
+                      : remaining
+                        ? tx(`Code expires in ${remaining}s`, `कोड ${remaining} सेकंड तक मान्य है`)
+                        : tx("Code expired. Request a new one.", "कोड समाप्त हो गया। नया कोड मंगाएं।")}
                 </Text>
               </View>
               <View style={styles.field}>
-                <Text style={styles.label}>New password</Text>
-                <TextInput style={[styles.input, styles.codeField, !verified && styles.lockedInput]} accessibilityLabel="New password" placeholder="At least 6 characters"
+                <Text style={styles.label}>{tx("New password", "नया पासवर्ड")}</Text>
+                <TextInput style={[styles.input, styles.codeField, !verified && styles.lockedInput]} accessibilityLabel={tx("New password", "नया पासवर्ड")} placeholder={tx("At least 6 characters", "कम से कम 6 अक्षर")}
                   placeholderTextColor={muted} value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none"
                   autoComplete="new-password" editable={!busy && verified} />
                 {verified && !!password && (
@@ -177,19 +185,19 @@ export default function ForgotPassword() {
                       {[1, 2, 3].map(level => <View key={level} style={[styles.strengthSegment, level <= strength && { backgroundColor: strengthColor }]} />)}
                     </View>
                     <Text accessibilityLiveRegion="polite" style={[styles.body, { color: strengthColor }]}>
-                      Password strength: {strength === 3 ? "Strong" : strength === 2 ? "Fair" : "Weak"}
+                      {tx("Password strength:", "पासवर्ड की मज़बूती:")} {strength === 3 ? tx("Strong", "मज़बूत") : strength === 2 ? tx("Fair", "ठीक") : tx("Weak", "कमज़ोर")}
                     </Text>
                   </View>
                 )}
               </View>
               <View style={styles.field}>
-                <Text style={styles.label}>Confirm new password</Text>
-                <TextInput style={[styles.input, styles.codeField, !verified && styles.lockedInput]} accessibilityLabel="Confirm new password" placeholder="Re-enter your password"
+                <Text style={styles.label}>{tx("Confirm new password", "नया पासवर्ड दोहराएं")}</Text>
+                <TextInput style={[styles.input, styles.codeField, !verified && styles.lockedInput]} accessibilityLabel={tx("Confirm new password", "नया पासवर्ड दोहराएं")} placeholder={tx("Re-enter your password", "अपना पासवर्ड दोबारा लिखें")}
                   placeholderTextColor={muted} value={confirm} onChangeText={setConfirm} secureTextEntry autoCapitalize="none"
                   autoComplete="new-password" editable={!busy && verified} />
               </View>
               {(!resetToken || remaining === 0) && <TouchableOpacity accessibilityRole="button" disabled={busy || resendWait > 0} onPress={() => void submit(true)} style={styles.linkButton}>
-                <Text style={[styles.link, (busy || resendWait > 0) && styles.mutedLink]}>{resendWait ? `Resend code in ${resendWait}s` : "Resend code"}</Text>
+                <Text style={[styles.link, (busy || resendWait > 0) && styles.mutedLink]}>{resendWait ? tx(`Resend code in ${resendWait}s`, `${resendWait} सेकंड बाद फिर भेजें`) : tx("Resend code", "कोड फिर भेजें")}</Text>
               </TouchableOpacity>}
             </>
           )}
@@ -204,11 +212,11 @@ export default function ForgotPassword() {
               <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled, busy }} disabled={disabled}
                 style={[styles.button, disabled && styles.disabled]} onPress={() => void submit()}>
                 {busy && <ActivityIndicator color={navy} />}
-                <Text style={styles.buttonText}>{challenge ? "Reset password" : busy ? "Please wait…" : "Send verification code"}</Text>
+                <Text style={styles.buttonText}>{challenge ? tx("Reset password", "पासवर्ड बदलें") : busy ? tx("Please wait…", "प्रतीक्षा करें…") : tx("Send verification code", "सत्यापन कोड भेजें")}</Text>
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" disabled={busy} style={styles.linkButton}
                 onPress={challenge ? () => { setChallenge(null); setResetToken(""); setCode(""); setPassword(""); setConfirm(""); setMessage(""); } : backToSignIn}>
-                <Text style={styles.link}>{challenge ? "Use another mobile number or email" : "Back to sign in"}</Text>
+                <Text style={styles.link}>{challenge ? tx("Use another mobile number or email", "दूसरा मोबाइल नंबर या ईमेल इस्तेमाल करें") : tx("Back to sign in", "साइन इन पर लौटें")}</Text>
               </TouchableOpacity>
         </View>
         )}

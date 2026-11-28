@@ -23,6 +23,8 @@ import { chatApi, transcriptRetryAt } from "./chatApi";
 import { outboxFor } from "./chatDelivery";
 import { ChatBubble } from "./ChatBubble";
 import type { ChatConversation, ChatMessage, MessagePageResponse } from "./chatTypes";
+import { tx as localizeTx, useL } from "../../i18n/localize";
+import { useLanguageStore } from "../../store/languageStore";
 
 interface ChatConversationScreenProps {
   inquiryId: string;
@@ -66,6 +68,7 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
   inquiryId,
   onBack,
 }) => {
+  const { tx } = useL();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const user = useAuthStore((s) => s.user);
@@ -186,10 +189,10 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
         setConversation(null);
         setMessages([]);
         setNextBefore(null);
-        setTranscriptError("This conversation is unavailable. Return to Chats and open it again.");
+        setTranscriptError(localizeTx(useLanguageStore.getState().language, "This conversation is unavailable. Return to Chats and open it again.", "यह बातचीत अभी उपलब्ध नहीं है। चैट सूची पर लौटकर फिर से खोलें।"));
         return;
       }
-      setTranscriptError("Could not refresh messages. Retrying automatically.");
+      setTranscriptError(localizeTx(useLanguageStore.getState().language, "Could not refresh messages. Retrying automatically.", "संदेश अपडेट नहीं हो सके। अपने आप फिर कोशिश हो रही है।"));
     } finally {
       if (!signal.aborted) setLoading(false);
     }
@@ -234,7 +237,7 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
       setTimeout(() => {
         if (!active()) return;
         setLoading(false);
-        setTranscriptError("Waiting to reconnect. Messages will refresh automatically.");
+        setTranscriptError(localizeTx(useLanguageStore.getState().language, "Waiting to reconnect. Messages will refresh automatically.", "फिर से जुड़ने का इंतज़ार है। संदेश अपने आप ताज़ा होंगे।"));
       }, 0);
     }
     schedule(0);
@@ -278,7 +281,7 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
   const handleLoadEarlier = async () => {
     if (nextBefore == null || paging.current || !inquiryId) return;
     if (Date.now() < transcriptRetryAt(inquiryId)) {
-      setHistoryError("Chat updates are temporarily limited. Try again shortly.");
+      setHistoryError(tx("Chat updates are temporarily limited. Try again shortly.", "चैट अपडेट अभी सीमित हैं। थोड़ी देर में फिर कोशिश करें।"));
       return;
     }
     paging.current = true;
@@ -307,7 +310,7 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
         setNextBefore(null);
       }
     } catch {
-      setHistoryError("Could not load older messages. Try again.");
+      setHistoryError(tx("Could not load older messages. Try again.", "पुराने संदेश लोड नहीं हो सके। फिर कोशिश करें।"));
     } finally {
       paging.current = false;
       setLoadingEarlier(false);
@@ -327,7 +330,7 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
       await box.enqueue({ id, key, thread: inquiryId, text: draft, createdAt: new Date().toISOString(), attempts: 0, retryAt: 0 });
       setText(current => current.trim() === draft ? "" : current);
     } catch {
-      setComposerError("Could not save the message on this device. Your draft is still here.");
+      setComposerError(tx("Could not save the message on this device. Your draft is still here.", "संदेश फ़ोन पर सेव नहीं हो सका। आपका लिखा हुआ संदेश यहीं सुरक्षित है।"));
     } finally {
       sendLock.current = false;
       setSending(false);
@@ -339,7 +342,7 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
   const otherParty = isBuyer ? conversation?.staffId : conversation?.buyerId;
   const participantName =
     (typeof otherParty === "object" && otherParty?.name?.trim()) ||
-    (isBuyer ? "Property Advisor" : "Buyer");
+    (isBuyer ? tx("Property Advisor", "प्रॉपर्टी एडवाइज़र") : tx("Buyer", "खरीदार"));
   const participantInitials = participantName
     .split(/\s+/)
     .slice(0, 2)
@@ -362,7 +365,7 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
         <View style={styles.conversationHeaderRow}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Back to messages"
+            accessibilityLabel={tx("Back to messages", "संदेशों पर लौटें")}
             style={styles.conversationBack}
             onPress={onBack}
           >
@@ -381,12 +384,12 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
             <View style={styles.chatIdentityDetails}>
               <View style={styles.chatIdentityNameRow}>
                 <Text accessibilityRole="header" style={styles.chatIdentityName} numberOfLines={1} ellipsizeMode="tail">
-                  {participantName || "Property conversation"}
+                  {participantName || tx("Property conversation", "प्रॉपर्टी बातचीत")}
                 </Text>
                 {conversation && (
                   <View style={[styles.chatCategory, isOffer && styles.chatOffer]}>
                     <Text style={[styles.chatCategoryText, isOffer && styles.chatOfferText]}>
-                      {isOffer ? "Offer" : "Enquiry"}
+                      {isOffer ? tx("Offer", "ऑफ़र") : tx("Enquiry", "पूछताछ")}
                     </Text>
                   </View>
                 )}
@@ -404,7 +407,7 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
           </View>
 
           {conversation && user?.role !== "admin" && (
-            <Pressable accessibilityRole="button" accessibilityLabel="Report conversation" style={styles.conversationBack}
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("Report conversation", "बातचीत की रिपोर्ट करें")} style={styles.conversationBack}
               onPress={() => router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: inquiryId } })}>
               <MaterialIcons name="flag" size={19} color="#fff" />
             </Pressable>
@@ -429,12 +432,12 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
           <View style={styles.dealBannerRow}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="View offer & deal"
+              accessibilityLabel={tx("View offer & deal", "ऑफ़र और डील देखें")}
               style={({ pressed }) => [styles.dealButton, pressed && { opacity: 0.85 }]}
               onPress={() => router.push(`/deal/${dealId}` as any)}
             >
               <MaterialIcons name="handshake" size={16} color={C.ink} />
-              <Text style={styles.dealButtonText}>View offer & deal</Text>
+              <Text style={styles.dealButtonText}>{tx("View offer & deal", "ऑफ़र और डील देखें")}</Text>
             </Pressable>
           </View>
         )}
@@ -465,9 +468,9 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
               );
               if (!item.sendError) return bubble;
               return (
-                <Pressable accessibilityRole="button" onPress={() => void box.retry(item._id).catch(() => setComposerError("Could not queue the retry. Try again."))}>
+                <Pressable accessibilityRole="button" onPress={() => void box.retry(item._id).catch(() => setComposerError(tx("Could not queue the retry. Try again.", "फिर से भेजने की कोशिश असफल रही।")))}>
                   {bubble}
-                  <Text style={styles.chatSendError}>{item.failureReason ?? "Send unconfirmed"}. Tap to retry.</Text>
+                  <Text style={styles.chatSendError}>{item.failureReason ?? tx("Send unconfirmed", "भेजा नहीं जा सका")}. {tx("Tap to retry.", "दोबारा भेजने के लिए टैप करें।")}</Text>
                 </Pressable>
               );
             }}
@@ -481,7 +484,7 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
                 <View style={styles.footerLoader}>
                   {historyError ? <Text accessibilityRole="alert" style={styles.chatSendError}>{historyError}</Text> : null}
                   <Pressable accessibilityRole="button" onPress={handleLoadEarlier}>
-                    <Text style={{ color: C.blue, padding: 12 }}>Load older messages</Text>
+                    <Text style={{ color: C.blue, padding: 12 }}>{tx("Load older messages", "पुराने संदेश लोड करें")}</Text>
                   </Pressable>
                 </View>
               ) : undefined
@@ -496,7 +499,7 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
       {/* Sold Property Lock Banner */}
       {isSold && (
         <View style={styles.soldBanner}>
-          <Text style={styles.soldBannerText}>This property is sold. Conversation is read-only.</Text>
+          <Text style={styles.soldBannerText}>{tx("This property is sold. Conversation is read-only.", "यह प्रॉपर्टी बिक चुकी है। अब आप केवल पुराने संदेश पढ़ सकते हैं।")}</Text>
         </View>
       )}
 
@@ -510,17 +513,17 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
             <View style={styles.chatComposerArea}>
               <View style={styles.chatComposerRow}>
                 <TextInput
-                  accessibilityLabel="Message"
+                  accessibilityLabel={tx("Message", "संदेश")}
                   value={text}
                   onChangeText={setText}
                   style={styles.chatInput}
-                  placeholder="Write a message…"
+                  placeholder={tx("Write a message…", "संदेश लिखें…")}
                   placeholderTextColor={C.muted}
                   multiline
                 />
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel="Send message"
+                  accessibilityLabel={tx("Send message", "संदेश भेजें")}
                   disabled={!text.trim() || sending}
                   style={({ pressed }) => [
                     styles.chatSend,
