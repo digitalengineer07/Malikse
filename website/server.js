@@ -5,13 +5,42 @@ const { execSync } = require("child_process");
 
 const app = express();
 app.disable("x-powered-by");
-app.use((_req, res, next) => {
+
+function resolveApiConnectOrigins() {
+  const candidates = [
+    process.env.VITE_API_BASE_URL,
+    process.env.VITE_API_URL,
+    process.env.EXPO_PUBLIC_API_BASE_URL,
+    process.env.EXPO_PUBLIC_API_URL,
+  ];
+  const resolved = new Set(["https://server.malikse.com", "https://malikseserver.devoxa.in"]);
+  for (const raw of candidates) {
+    if (!raw) continue;
+    try {
+      const url = new URL(raw.trim().replace(/^["']|["']$/g, ""));
+      if (url.protocol === "http:" || url.protocol === "https:") {
+        resolved.add(url.origin);
+      }
+    } catch {
+      // Ignore invalid optional env origin values.
+    }
+  }
+  return Array.from(resolved).join(" ");
+}
+
+const connectSrc = `'self' ${resolveApiConnectOrigins()} https://maps.googleapis.com https://maps.gstatic.com https://indianopenmaps.com https://nominatim.openstreetmap.org`;
+
+app.use((req, res, next) => {
+  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim().toLowerCase();
+  if ((host === "www.malikse.com" || host.startsWith("www.malikse.com:")) && (req.method === "GET" || req.method === "HEAD")) {
+    return res.redirect(301, `https://malikse.com${req.originalUrl || "/"}`);
+  }
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(self)");
   res.setHeader("Strict-Transport-Security", "max-age=31536000");
-  res.setHeader("Content-Security-Policy", "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://maps.googleapis.com https://maps.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://server.malikse.com https://maps.googleapis.com https://maps.gstatic.com https://indianopenmaps.com https://nominatim.openstreetmap.org; worker-src 'self' blob:; frame-src https://www.google.com");
+  res.setHeader("Content-Security-Policy", `default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://maps.googleapis.com https://maps.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src ${connectSrc}; worker-src 'self' blob:; frame-src https://www.google.com`);
   next();
 });
 const PORT = process.env.PORT || 8082;
