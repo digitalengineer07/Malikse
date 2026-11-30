@@ -252,7 +252,7 @@ export async function sendPasswordChangeConfirmationEmail(
               <div style="background-color: #FFF1F2; border-left: 4px solid #E11D48; border-radius: 6px; padding: 14px 16px; margin-bottom: 24px;">
                 <p style="margin: 0; font-size: 13px; line-height: 20px; color: #9F1239;">
                   <strong>Did not make this change?</strong><br>
-                  If you did not change your password, please take immediate action. Your account may have been accessed without permission. Reset your password immediately via the Forgot Password screen or contact our dedicated support team at <a href="mailto:support@malikse.in" style="color: #E11D48; font-weight: 700; text-decoration: underline;">support@malikse.in</a>.
+                  If you did not change your password, please take immediate action. Your account may have been accessed without permission. Reset your password immediately via the Forgot Password screen or contact our dedicated support team at <a href="mailto:support@malikse.com" style="color: #E11D48; font-weight: 700; text-decoration: underline;">support@malikse.com</a>.
                 </p>
               </div>
 
@@ -287,7 +287,7 @@ export async function sendPasswordChangeConfirmationEmail(
 </html>
   `.trim();
 
-  const text = `Security Alert: Your MalikSe password was successfully changed\n\nHello ${displayName},\n\nThis email confirms that your MalikSe account password (${cleanEmail}) was successfully updated on ${formattedTime} IST.\n\nIf you made this change, no further action is required.\n\nIF YOU DID NOT MAKE THIS CHANGE:\nPlease immediately reset your password or contact our security team at support@malikse.in.\n\n— The MalikSe Security Team`;
+  const text = `Security Alert: Your MalikSe password was successfully changed\n\nHello ${displayName},\n\nThis email confirms that your MalikSe account password (${cleanEmail}) was successfully updated on ${formattedTime} IST.\n\nIf you made this change, no further action is required.\n\nIF YOU DID NOT MAKE THIS CHANGE:\nPlease immediately reset your password or contact our security team at support@malikse.com.\n\n— The MalikSe Security Team`;
 
   const transporter = getMailTransporter();
 
