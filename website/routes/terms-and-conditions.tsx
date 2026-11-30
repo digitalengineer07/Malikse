@@ -17,6 +17,7 @@ const TOC_ITEMS = [
 
 export default function TermsAndConditions() {
   const [activeId, setActiveId] = useState<string>("acceptance");
+  const [tocOpen, setTocOpen] = useState(false);
 
   useEffect(() => {
     const elements = TOC_ITEMS.map((t) => document.getElementById(t.id)).filter(Boolean) as HTMLElement[];
@@ -79,24 +80,24 @@ export default function TermsAndConditions() {
             </thead>
             <tbody>
               <tr>
-                <td><strong>Buyers &amp; Visitors</strong></td>
-                <td>Provide accurate inquiries &amp; offers; inspect title papers before executing sale deeds</td>
-                <td>Staff-screened listings, parcel maps, and direct advisor support</td>
+                <td data-label="Participant / Area"><strong>Buyers &amp; Visitors</strong></td>
+                <td data-label="Key Responsibility">Provide accurate inquiries &amp; offers; inspect title papers before executing sale deeds</td>
+                <td data-label="Platform Safeguard">Staff-screened listings, parcel maps, and direct advisor support</td>
               </tr>
               <tr>
-                <td><strong>Property Owners</strong></td>
-                <td>Submit genuine ownership/KYC records, accurate pricing, and loan/dispute disclosures</td>
-                <td>4-stage KYC, title check, site visit &amp; reviewer feedback before publication</td>
+                <td data-label="Participant / Area"><strong>Property Owners</strong></td>
+                <td data-label="Key Responsibility">Submit genuine ownership/KYC records, accurate pricing, and loan/dispute disclosures</td>
+                <td data-label="Platform Safeguard">4-stage KYC, title check, site visit &amp; reviewer feedback before publication</td>
               </tr>
               <tr>
-                <td><strong>Assigned Staff</strong></td>
-                <td>Coordinate verification, property tours, and buyer-owner communication fairly</td>
-                <td>Role-based access control and auditable ticket/inquiry logs</td>
+                <td data-label="Participant / Area"><strong>Assigned Staff</strong></td>
+                <td data-label="Key Responsibility">Coordinate verification, property tours, and buyer-owner communication fairly</td>
+                <td data-label="Platform Safeguard">Role-based access control and auditable ticket/inquiry logs</td>
               </tr>
               <tr>
-                <td><strong>Market Insights</strong></td>
-                <td>Informational corridor estimates and MVR reference benchmarks only</td>
-                <td>Not financial, tax, investment, or legal counsel</td>
+                <td data-label="Participant / Area"><strong>Market Insights</strong></td>
+                <td data-label="Key Responsibility">Informational corridor estimates and MVR reference benchmarks only</td>
+                <td data-label="Platform Safeguard">Not financial, tax, investment, or legal counsel</td>
               </tr>
             </tbody>
           </table>
@@ -105,26 +106,41 @@ export default function TermsAndConditions() {
 
       <div className="privacy-grid">
         <aside className="privacy-toc" aria-label="On this page">
-          <strong>On this page</strong>
-          {TOC_ITEMS.map((item) => (
-            <a
-              key={item.id}
-              href={`#${item.id}`}
-              className={`toc-link ${activeId === item.id ? "is-active" : ""}`}
-              onClick={() => setActiveId(item.id)}
-            >
-              <span className="toc-num">{item.num}</span>
-              <span>{item.label}</span>
-            </a>
-          ))}
+          <strong className="privacy-toc-desktop-title">On this page</strong>
+          <button
+            type="button"
+            className="privacy-toc-toggle"
+            aria-expanded={tocOpen}
+            onClick={() => setTocOpen((prev) => !prev)}
+          >
+            <span>Jump to section · 01–10</span>
+            <span className="privacy-toc-toggle-arrow" aria-hidden="true">{tocOpen ? "▲" : "▼"}</span>
+          </button>
 
-          <div className="policy-toc-actions">
-            <Link to="/privacy-policy" className="policy-toc-btn">
-              Read Privacy Policy →
-            </Link>
-            <Link to="/support" className="policy-toc-mail">
-              Visit Help &amp; Support
-            </Link>
+          <div className={`privacy-toc-links ${tocOpen ? "is-open" : ""}`}>
+            {TOC_ITEMS.map((item) => (
+              <a
+                key={item.id}
+                href={`#${item.id}`}
+                className={`toc-link ${activeId === item.id ? "is-active" : ""}`}
+                onClick={() => {
+                  setActiveId(item.id);
+                  setTocOpen(false);
+                }}
+              >
+                <span className="toc-num">{item.num}</span>
+                <span>{item.label}</span>
+              </a>
+            ))}
+
+            <div className="policy-toc-actions">
+              <Link to="/privacy-policy" className="policy-toc-btn">
+                Read Privacy Policy →
+              </Link>
+              <Link to="/support" className="policy-toc-mail">
+                Visit Help &amp; Support
+              </Link>
+            </div>
           </div>
         </aside>
 

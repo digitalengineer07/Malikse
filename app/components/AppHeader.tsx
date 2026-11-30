@@ -36,7 +36,7 @@ export default function AppHeader(props: AppHeaderProps) {
           {showBack && (
             <TouchableOpacity
               accessibilityRole="button"
-              accessibilityLabel="Go back"
+              accessibilityLabel={language === "hi" ? "पीछे जाएं" : "Go back"}
               style={styles.backBtn}
               onPress={() => {
                 if (props.onBackPress) props.onBackPress();

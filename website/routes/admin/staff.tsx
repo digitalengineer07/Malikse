@@ -1,14 +1,18 @@
 import { AppTheme } from "../../constants/theme";
 import TextInput from "../../components/FormInput";
 import React, { useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from "react-native";
 import { useRouter, useFocusEffect } from "@/web/navigation";
 import { MaterialIcons } from "@/web/icons";
+import AppHeader from "../../components/AppHeader";
+import WebFooter from "../../components/WebFooter";
 import { adminService, type StaffAccount, type StaffRole } from "../../src/services/adminService";
 import { useAuthStore } from "../../src/store/authStore";
 
 export default function ManageStaffScreen() {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+  const isDesktop = width >= 768;
   const { user, authState } = useAuthStore();
   const [staff, setStaff] = useState<StaffAccount[]>([]);
   const [role, setRole] = useState<StaffRole>("advisor");
@@ -101,10 +105,28 @@ export default function ManageStaffScreen() {
   };
 
   if (authState !== "AUTHENTICATED" || user?.role !== "admin") {
-    return <View style={styles.screen}><Text style={styles.title}>Admin sign in required</Text><TouchableOpacity onPress={() => router.replace("/login")}><Text style={styles.link}>Go to sign in</Text></TouchableOpacity></View>;
+    return (
+      <View style={styles.screen}>
+        <AppHeader showBack={true} fallbackRoute="/admin/dashboard" />
+        <View style={[styles.content, !isDesktop && { padding: 16 }]}>
+          <Text style={styles.title}>Admin sign in required</Text>
+          <TouchableOpacity onPress={() => router.replace("/login")}><Text style={styles.link}>Go to sign in</Text></TouchableOpacity>
+        </View>
+        <WebFooter />
+      </View>
+    );
   }
 
-  return <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}><ScrollView keyboardShouldPersistTaps="handled" style={styles.screen} contentContainerStyle={styles.content}>
+  return (
+    <View style={styles.screen}>
+      <AppHeader showBack={true} fallbackRoute="/admin/dashboard" />
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          style={{ flex: 1 }}
+          contentContainerStyle={{ flexGrow: 1, justifyContent: "space-between" }}
+        >
+          <View style={[styles.content, !isDesktop && { padding: 16 }]}>
     <TouchableOpacity onPress={() => router.canGoBack() ? router.back() : router.replace("/admin/dashboard")}><Text style={styles.link}>← Admin dashboard</Text></TouchableOpacity>
     {nextCursor && <TouchableOpacity disabled={moreBusy} onPress={loadMore}><Text style={styles.link}>{moreBusy ? "Loading…" : "Load more accounts"}</Text></TouchableOpacity>}
     <Text style={styles.title}>Manage Advisors and Verifiers</Text>
@@ -169,7 +191,12 @@ export default function ManageStaffScreen() {
         )}
       </View>
     )}
-  </ScrollView></KeyboardAvoidingView>;
+          </View>
+          <WebFooter />
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({

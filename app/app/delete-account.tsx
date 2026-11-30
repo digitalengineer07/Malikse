@@ -11,11 +11,13 @@ import api from "../src/services/authService";
 import { useAuthStore } from "../src/store/authStore";
 import { useResumeStore } from "../src/store/resumeStore";
 import AccountArtworkFooter from "../components/AccountArtworkFooter";
+import { websiteUrl } from "../src/utils/websiteUrl";
+import { useL } from "../src/i18n/localize";
 
 type Receipt = { reference: string; receipt: string; status: string };
 const receiptKey = "malikse_deletion_receipt";
-const website = (process.env.EXPO_PUBLIC_WEBSITE_URL || "https://malikse.com").replace(/\/+$/, "");
 export default function DeleteAccount() {
+  const { tx } = useL();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
@@ -53,7 +55,7 @@ export default function DeleteAccount() {
   async function submit() {
     const session = useAuthStore.getState();
     if (!user || session.user?.id !== user.id || !session.accessToken) {
-      setError("Sign in to the account you want to delete.");
+      setError(tx("Sign in to the account you want to delete.", "जिस खाते को हटाना है, पहले उसमें साइन इन करें।"));
       return;
     }
     if (submitting.current) return; submitting.current = true; setBusy(true); setError("");
@@ -71,13 +73,16 @@ export default function DeleteAccount() {
       useResumeStore.setState({ tab: "/home", search: { query: "" } });
       await clearUserAffinity();
     } catch (e) {
-      if (receiptContext.current === context) setError(isAxiosError(e) ? e.response?.data?.message || "Could not confirm the request. Retry with the same details." : "Could not request deletion.");
+      if (receiptContext.current === context) setError(isAxiosError(e) ? e.response?.data?.message || tx("Could not confirm the request. Retry with the same details.", "अनुरोध की पुष्टि नहीं हो सकी। इन्हीं विवरणों के साथ फिर कोशिश करें।") : tx("Could not request deletion.", "खाता हटाने का अनुरोध नहीं हो सका।"));
     }
     finally { submitting.current = false; setBusy(false); }
   }
   const canSubmit = !busy && confirmation === "DELETE" && Boolean(password && identifier.trim());
-  const heading = receipt?.status === "completed" ? "Cleanup complete" :
-    receipt?.status === "awaiting_deals" ? "Awaiting deal resolution" : "Deletion in progress";
+  const heading = receipt?.status === "completed"
+    ? tx("Cleanup complete", "खाता हटाने की प्रक्रिया पूरी हुई")
+    : receipt?.status === "awaiting_deals"
+      ? tx("Awaiting deal resolution", "डील पूरी होने का इंतज़ार")
+      : tx("Deletion in progress", "खाता हटाने की प्रक्रिया जारी");
   const keepAccount = () => router.canGoBack() ? router.back() : router.replace(user ? "/profile" : "/home");
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
@@ -87,11 +92,11 @@ export default function DeleteAccount() {
           <View pointerEvents="none" style={[styles.sun, { top: insets.top + 2 }]} />
           <View pointerEvents="none" style={styles.ray} />
           <View style={styles.heroInner}>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back to MalikSe" disabled={busy}
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={tx("Back to MalikSe", "MalikSe होम पर वापस")} disabled={busy}
               style={[styles.back, busy && styles.disabled]} onPress={() => router.replace("/home")}>
               <MaterialIcons name="arrow-back" size={22} color="#fff" />
             </TouchableOpacity>
-            <Text accessibilityRole="header" style={styles.title}>Delete your account</Text>
+            <Text accessibilityRole="header" style={styles.title}>{tx("Delete your account", "अपना खाता हटाएं")}</Text>
           </View>
         </View>
 
@@ -104,23 +109,23 @@ export default function DeleteAccount() {
               </View>
               <Text style={styles.body}>
                 {receipt.status === "awaiting_deals"
-                  ? "Your account is disabled. Assigned staff must complete or cancel your accepted or paid deals before cleanup."
-                  : "Cleanup retries automatically after interruptions."}
+                  ? tx("Your account is disabled. Assigned staff must complete or cancel your accepted or paid deals before cleanup.", "आपका खाता बंद कर दिया गया है। पूरा डेटा हटने से पहले स्टाफ आपकी चल रही या भुगतान वाली डील को पूरा या रद्द करेगा।")
+                  : tx("Cleanup retries automatically after interruptions.", "रुकावट आने पर डेटा हटाने की प्रक्रिया अपने आप फिर चलेगी।")}
               </Text>
-              <Text style={styles.body}>Save both codes before leaving this screen. You’ll need them to track your request on the MalikSe website.</Text>
+              <Text style={styles.body}>{tx("Save both codes before leaving this screen. You’ll need them to track your request on the MalikSe website.", "इस स्क्रीन से जाने से पहले दोनों कोड सेव कर लें। MalikSe वेबसाइट पर अपना अनुरोध देखने के लिए इनकी ज़रूरत होगी।")}</Text>
               <View style={styles.receiptDetails}>
-                <Text style={styles.label}>Reference number</Text>
+                <Text style={styles.label}>{tx("Reference number", "संदर्भ संख्या")}</Text>
                 <Text selectable style={styles.receipt}>{receipt.reference}</Text>
-                <Text style={styles.label}>Private receipt</Text>
+                <Text style={styles.label}>{tx("Private receipt", "निजी रसीद कोड")}</Text>
                 <Text selectable style={styles.receipt}>{receipt.receipt}</Text>
               </View>
             </View>
           ) : !user ? (
             <View style={styles.card}>
-              <Text accessibilityRole="header" style={styles.heading}>Sign in to delete your account</Text>
+              <Text accessibilityRole="header" style={styles.heading}>{tx("Sign in to delete your account", "खाता हटाने के लिए साइन इन करें")}</Text>
               <TouchableOpacity accessibilityRole="button" style={styles.button}
                 onPress={() => router.push({ pathname: "/(auth)/login", params: { returnTo: "/delete-account" } })}>
-                <Text style={styles.buttonText}>Sign in</Text>
+                <Text style={styles.buttonText}>{tx("Sign in", "साइन इन करें")}</Text>
               </TouchableOpacity>
             </View>
           ) : (
@@ -128,53 +133,53 @@ export default function DeleteAccount() {
               <View style={[styles.card, styles.warningCard]}>
                 <View style={styles.sectionHeading}>
                   <View style={styles.warningIcon}><MaterialIcons name="warning-amber" size={22} color={red} /></View>
-                  <Text accessibilityRole="header" style={styles.heading}>This action is permanent</Text>
+                  <Text accessibilityRole="header" style={styles.heading}>{tx("This action is permanent", "यह कदम हमेशा के लिए है")}</Text>
                 </View>
-                <Text style={styles.body}>Your account will be disabled and your listings hidden. Cleanup removes your profile, identity files, listings, preferences and associated conversations.</Text>
-                <Text style={styles.body}>Accepted or paid deals must be closed by assigned staff before cleanup. Other participants can keep limited deal records with your account link and free-text history removed. Staff accounts require administrator-managed removal.</Text>
+                <Text style={styles.body}>{tx("Your account will be disabled and your listings hidden. Cleanup removes your profile, identity files, listings, preferences and associated conversations.", "आपका खाता बंद हो जाएगा और आपकी लिस्टिंग छिप जाएंगी। इसके बाद आपकी प्रोफ़ाइल, पहचान के कागज़, लिस्टिंग, पसंद और बातचीत हटा दी जाएंगी।")}</Text>
+                <Text style={styles.body}>{tx("Accepted or paid deals must be closed by assigned staff before cleanup. Other participants can keep limited deal records with your account link and free-text history removed. Staff accounts require administrator-managed removal.", "स्वीकृत या भुगतान हो चुकी डील को पूरा हटाने से पहले स्टाफ द्वारा बंद करना ज़रूरी है। स्टाफ खातों को केवल एडमिन द्वारा हटाया जा सकता है।")}</Text>
                 <TouchableOpacity accessibilityRole="link" style={styles.policy} onPress={() => {
-                  void Linking.openURL(`${website}/privacy-policy`).catch(() => setError("Could not open the privacy policy."));
+                  void Linking.openURL(websiteUrl("/privacy-policy")).catch(() => setError(tx("Could not open the privacy policy.", "प्राइवेसी पॉलिसी खुल नहीं सकी।")));
                 }}>
-                  <Text style={[styles.link, { flex: 1 }]}>Read the privacy and retention policy</Text>
+                  <Text style={[styles.link, { flex: 1 }]}>{tx("Read the privacy and retention policy", "प्राइवेसी और डेटा नीति पढ़ें")}</Text>
                   <MaterialIcons name="open-in-new" size={17} color={navy} />
                 </TouchableOpacity>
               </View>
 
               <View style={styles.card}>
-                <Text accessibilityRole="header" style={styles.heading}>Confirm account deletion</Text>
+                <Text accessibilityRole="header" style={styles.heading}>{tx("Confirm account deletion", "खाता हटाने की पुष्टि करें")}</Text>
                 <View style={styles.field}>
-                  <Text style={styles.label}>Signed-in account</Text>
+                  <Text style={styles.label}>{tx("Signed-in account", "लॉग इन किया हुआ खाता")}</Text>
                   <Text selectable style={styles.body}>{identifier}</Text>
                 </View>
                 <View style={styles.field}>
-                  <Text style={styles.label}>Password</Text>
+                  <Text style={styles.label}>{tx("Password", "पासवर्ड")}</Text>
                   <View style={styles.passwordRow}>
-                    <TextInput accessibilityLabel="Password" autoComplete="current-password" secureTextEntry={!showPassword}
+                    <TextInput accessibilityLabel={tx("Password", "पासवर्ड")} autoComplete="current-password" secureTextEntry={!showPassword}
                       autoCapitalize="none" autoCorrect={false} editable={!busy}
                       style={styles.passwordInput} value={password} onChangeText={setPassword} />
-                    <TouchableOpacity accessibilityRole="button" accessibilityLabel={showPassword ? "Hide password" : "Show password"}
+                    <TouchableOpacity accessibilityRole="button" accessibilityLabel={showPassword ? tx("Hide password", "पासवर्ड छिपाएं") : tx("Show password", "पासवर्ड दिखाएं")}
                       disabled={busy} onPress={() => setShowPassword(visible => !visible)} style={styles.passwordToggle}>
                       <MaterialIcons name={showPassword ? "visibility-off" : "visibility"} size={22} color={navy} />
                     </TouchableOpacity>
                   </View>
                   <TouchableOpacity accessibilityRole="button" disabled={busy} style={styles.recovery}
                     onPress={() => router.push("/(auth)/forgot-password" as never)}>
-                    <Text style={styles.link}>Forgot password?</Text>
+                    <Text style={styles.link}>{tx("Forgot password?", "पासवर्ड भूल गए?")}</Text>
                   </TouchableOpacity>
                 </View>
                 <View style={styles.field}>
-                  <Text style={styles.label}>Type <Text style={styles.confirmationText}>DELETE</Text> to confirm</Text>
-                  <TextInput accessibilityLabel="Type DELETE to confirm" autoCapitalize="characters" autoCorrect={false}
+                  <Text style={styles.label}>{tx("Type ", "पुष्टि करने के लिए ")}<Text style={styles.confirmationText}>DELETE</Text>{tx(" to confirm", " लिखें")}</Text>
+                  <TextInput accessibilityLabel={tx("Type DELETE to confirm", "पुष्टि के लिए DELETE लिखें")} autoCapitalize="characters" autoCorrect={false}
                     editable={!busy} style={styles.input} value={confirmation} onChangeText={setConfirmation} />
                 </View>
                 {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
                 <TouchableOpacity accessibilityRole="button" accessibilityState={{ disabled: !canSubmit, busy }} disabled={!canSubmit}
                   style={[styles.button, styles.dangerButton, !canSubmit && styles.disabled]} onPress={submit}>
                   {busy && <ActivityIndicator color="#fff" />}
-                  <Text style={[styles.buttonText, styles.dangerText]}>{busy ? "Submitting…" : "Request account deletion"}</Text>
+                  <Text style={[styles.buttonText, styles.dangerText]}>{busy ? tx("Submitting…", "भेज रहे हैं…") : tx("Request account deletion", "खाता हटाने का अनुरोध भेजें")}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity accessibilityRole="button" disabled={busy} style={styles.keep} onPress={keepAccount}>
-                  <Text style={styles.buttonText}>Keep my account</Text>
+                  <Text style={styles.buttonText}>{tx("Keep my account", "मेरा खाता बनाए रखें")}</Text>
                 </TouchableOpacity>
               </View>
             </>

@@ -15,20 +15,95 @@ export default function WebFooter() {
   const { width } = useWindowDimensions();
   const isDesktop = width >= 900;
   const isTablet = width >= 600 && width < 900;
+  const isMobile = width < 600;
   const authState = useAuthStore((s) => s.authState);
 
   const openEmailSupport = () => {
     Linking.openURL("mailto:support@malikse.com");
   };
 
-  return (
-    <View style={styles.footerOuter}>
-      {/* Signature Bottom-Right Sun Orb Decoration */}
-      <View style={styles.sunOrb} pointerEvents="none" />
+  const renderExploreCol = (colStyle: any) => (
+    <View style={[styles.linkCol, colStyle]}>
+      <Text style={styles.colHeader}>EXPLORE</Text>
+      <TouchableOpacity onPress={() => router.push({ pathname: "/search", params: { type: "flat" } } as any)}>
+        <Text style={styles.linkText}>Flats & Apartments</Text>
+      </TouchableOpacity>
+      <TouchableOpacity onPress={() => router.push({ pathname: "/search", params: { type: "house" } } as any)}>
+        <Text style={styles.linkText}>Houses & Villas</Text>
+      </TouchableOpacity>
+      <TouchableOpacity onPress={() => router.push({ pathname: "/search", params: { type: "land" } } as any)}>
+        <Text style={styles.linkText}>Plots & Land</Text>
+      </TouchableOpacity>
+      <TouchableOpacity onPress={() => router.push({ pathname: "/search", params: { type: "shop" } } as any)}>
+        <Text style={styles.linkText}>Commercial & Offices</Text>
+      </TouchableOpacity>
+    </View>
+  );
 
-      <View style={styles.footerInner}>
-        {/* Main 4-Column Footer Grid */}
-        <View style={[styles.columnsGrid, { flexDirection: isDesktop ? "row" : "column" }]}>
+  const renderOwnersCol = (colStyle: any) => (
+    <View style={[styles.linkCol, colStyle]}>
+      <Text style={styles.colHeader}>OWNERS</Text>
+      <TouchableOpacity
+        onPress={() =>
+          router.push(
+            authState === "AUTHENTICATED"
+              ? "/post"
+              : ({ pathname: "/login", params: { returnTo: "/post" } } as any)
+          )
+        }
+      >
+        <Text style={styles.linkText}>Post a property</Text>
+      </TouchableOpacity>
+      <TouchableOpacity onPress={() => router.push("/kyc")}>
+        <Text style={styles.linkText}>Verify with KYC</Text>
+      </TouchableOpacity>
+      <TouchableOpacity onPress={() => router.push("/saved")}>
+        <Text style={styles.linkText}>Saved properties</Text>
+      </TouchableOpacity>
+      <TouchableOpacity onPress={() => router.push("/messages")}>
+        <Text style={styles.linkText}>Property inquiries</Text>
+      </TouchableOpacity>
+    </View>
+  );
+
+  const renderCompanyCol = (colStyle: any) => (
+    <View style={[styles.linkCol, colStyle, !isDesktop && styles.mobileCompanyCol]}>
+      <Text style={styles.colHeader}>COMPANY</Text>
+      <Text style={styles.addressBold}>4th Floor, Om Ganga Complex</Text>
+      <Text style={styles.linkTextMuted}>Saguna Danapur Station Road, Patna 801503</Text>
+
+      <TouchableOpacity activeOpacity={0.75} style={styles.contactItem} onPress={openEmailSupport}>
+        <MaterialIcons name="email" size={14} color="#FCC61C" style={{ marginTop: 2 }} />
+        <Text style={styles.linkText}>support@malikse.com</Text>
+      </TouchableOpacity>
+
+      <View style={styles.contactItem}>
+        <MaterialIcons name="schedule" size={14} color="rgba(255,255,255,0.55)" style={{ marginTop: 2 }} />
+        <Text style={styles.linkTextMuted}>Mon – Sat, 9:00 AM – 7:00 PM IST</Text>
+      </View>
+
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel="Open Help and Support page"
+        activeOpacity={0.85}
+        style={[styles.supportButton, isMobile && styles.supportButtonMobile]}
+        onPress={() => router.push("/support")}
+      >
+        <MaterialIcons name="support-agent" size={16} color="#14263E" />
+        <Text style={styles.supportButtonText}>Help &amp; Support Center</Text>
+        <MaterialIcons name="arrow-forward" size={14} color="#14263E" />
+      </TouchableOpacity>
+    </View>
+  );
+
+  return (
+    <View style={[styles.footerOuter, isMobile && { marginTop: 28 }]}>
+      {/* Signature Sun Orb Decoration (top-right subtle ambient glow on mobile so CTA & bottom bar stay clean) */}
+      <View style={[styles.sunOrb, isDesktop ? styles.sunOrbDesktop : styles.sunOrbMobile]} pointerEvents="none" />
+
+      <View style={[styles.footerInner, isMobile && { paddingHorizontal: 16, paddingTop: 28, paddingBottom: 22 }]}>
+        {/* Main Footer Grid: 4-col on Desktop, Brand + 2-col Links + Company on Mobile/Tablet */}
+        <View style={[styles.columnsGrid, { flexDirection: isDesktop ? "row" : "column", gap: isDesktop ? 28 : 22 }]}>
           {/* Col 1: Brand Info */}
           <View style={[styles.brandCol, { width: isDesktop ? "32%" : "100%" }]}>
             <TouchableOpacity
@@ -49,7 +124,7 @@ export default function WebFooter() {
               </Text>
             </TouchableOpacity>
 
-            <Text style={styles.brandDesc}>
+            <Text style={[styles.brandDesc, !isDesktop && { maxWidth: "100%" }]}>
               India's verified owner-to-buyer property marketplace. Zero brokerage, legally checked listings, and an advisor on every deal across all 38 districts of Bihar.
             </Text>
 
@@ -69,110 +144,95 @@ export default function WebFooter() {
             </View>
           </View>
 
-          {/* Col 2: Explore */}
-          <View style={[styles.linkCol, { width: isDesktop ? "18%" : isTablet ? "48%" : "100%" }]}>
-            <Text style={styles.colHeader}>EXPLORE</Text>
-            <TouchableOpacity onPress={() => router.push({ pathname: "/search", params: { type: "flat" } } as any)}>
-              <Text style={styles.linkText}>Flats & Apartments</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.push({ pathname: "/search", params: { type: "house" } } as any)}>
-              <Text style={styles.linkText}>Houses & Villas</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.push({ pathname: "/search", params: { type: "land" } } as any)}>
-              <Text style={styles.linkText}>Plots & Land</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.push({ pathname: "/search", params: { type: "shop" } } as any)}>
-              <Text style={styles.linkText}>Commercial & Offices</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Col 3: Owners */}
-          <View style={[styles.linkCol, { width: isDesktop ? "18%" : isTablet ? "48%" : "100%" }]}>
-            <Text style={styles.colHeader}>OWNERS</Text>
-            <TouchableOpacity
-              onPress={() =>
-                router.push(
-                  authState === "AUTHENTICATED"
-                    ? "/post"
-                    : ({ pathname: "/login", params: { returnTo: "/post" } } as any)
-                )
-              }
-            >
-              <Text style={styles.linkText}>Post a property</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.push("/kyc")}>
-              <Text style={styles.linkText}>Verify with KYC</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.push("/saved")}>
-              <Text style={styles.linkText}>Saved properties</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.push("/messages")}>
-              <Text style={styles.linkText}>Property inquiries</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Col 4: Corporate Office & Legal */}
-          <View style={[styles.linkCol, { width: isDesktop ? "24%" : "100%" }]}>
-            <Text style={styles.colHeader}>COMPANY</Text>
-            <Text style={styles.addressBold}>4th Floor, Om Ganga Complex</Text>
-            <Text style={styles.linkTextMuted}>Saguna Danapur Station Road, Patna 801503</Text>
-
-            <TouchableOpacity activeOpacity={0.75} style={styles.contactItem} onPress={openEmailSupport}>
-              <MaterialIcons name="email" size={14} color="#FCC61C" style={{ marginTop: 2 }} />
-              <Text style={styles.linkText}>support@malikse.com</Text>
-            </TouchableOpacity>
-
-            <View style={styles.contactItem}>
-              <MaterialIcons name="schedule" size={14} color="rgba(255,255,255,0.55)" style={{ marginTop: 2 }} />
-              <Text style={styles.linkTextMuted}>Mon – Sat, 9:00 AM – 7:00 PM IST</Text>
+          {isDesktop ? (
+            <>
+              {renderExploreCol({ width: "18%" })}
+              {renderOwnersCol({ width: "18%" })}
+              {renderCompanyCol({ width: "24%" })}
+            </>
+          ) : isTablet ? (
+            <View style={styles.mobileTwoColLinks}>
+              {renderExploreCol({ flex: 1, minWidth: 150 })}
+              {renderOwnersCol({ flex: 1, minWidth: 150 })}
+              {renderCompanyCol({ flex: 1.35, minWidth: 210, paddingTop: 0, borderTopWidth: 0 })}
             </View>
-
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel="Open Help and Support page"
-              activeOpacity={0.85}
-              style={styles.supportButton}
-              onPress={() => router.push("/support")}
-            >
-              <MaterialIcons name="support-agent" size={16} color="#14263E" />
-              <Text style={styles.supportButtonText}>Help &amp; Support Center</Text>
-              <MaterialIcons name="arrow-forward" size={14} color="#14263E" />
-            </TouchableOpacity>
-          </View>
+          ) : (
+            <>
+              <View style={styles.mobileTwoColLinks}>
+                {renderExploreCol({ flex: 1, minWidth: 135 })}
+                {renderOwnersCol({ flex: 1, minWidth: 135 })}
+              </View>
+              {renderCompanyCol({ width: "100%" })}
+            </>
+          )}
         </View>
       </View>
 
       {/* Bottom Legal & Legal Assurance Ribbon */}
-      <View style={styles.bottomBorder}>
-        <View style={styles.bottomInner}>
-          <View style={styles.legalRow}>
-            <Text style={styles.copyrightText}>
-              © {new Date().getFullYear()} MalikSe powered by AgHomesIndia. All rights reserved.
-            </Text>
-            <View style={styles.legalLinks}>
-              <TouchableOpacity accessibilityRole="link" onPress={() => router.push("/support")}>
+      <View style={[styles.bottomBorder, !isDesktop && styles.bottomBorderMobile]}>
+        {isMobile ? (
+          <View style={[styles.bottomInner, styles.bottomInnerMobile]}>
+            <View style={[styles.legalAssurance, styles.legalAssuranceMobile]}>
+              <MaterialIcons name="verified-user" size={15} color="#FCC61C" />
+              <Text style={[styles.legalAssuranceText, { flexShrink: 1, fontSize: 12 }]}>
+                Every listing checked by the MalikSe legal team
+              </Text>
+            </View>
+
+            <View style={styles.legalLinksMobile}>
+              <TouchableOpacity accessibilityRole="link" style={styles.legalChipMobile} onPress={() => router.push("/support")}>
                 <Text style={styles.legalLink}>Support</Text>
               </TouchableOpacity>
-              <Text style={styles.legalDot}>•</Text>
-              <TouchableOpacity accessibilityRole="link" onPress={() => router.push("/privacy-policy")}>
+              <TouchableOpacity accessibilityRole="link" style={styles.legalChipMobile} onPress={() => router.push("/privacy-policy")}>
                 <Text style={styles.legalLink}>Privacy Policy</Text>
               </TouchableOpacity>
-              <Text style={styles.legalDot}>•</Text>
-              <TouchableOpacity accessibilityRole="link" onPress={() => router.push("/terms-and-conditions")}>
+              <TouchableOpacity accessibilityRole="link" style={styles.legalChipMobile} onPress={() => router.push("/terms-and-conditions")}>
                 <Text style={styles.legalLink}>Terms &amp; Conditions</Text>
               </TouchableOpacity>
-              <Text style={styles.legalDot}>•</Text>
-              <TouchableOpacity accessibilityRole="link" onPress={() => router.push("/delete-account")}>
+              <TouchableOpacity accessibilityRole="link" style={styles.legalChipMobile} onPress={() => router.push("/delete-account")}>
                 <Text style={styles.legalLink}>Delete account</Text>
               </TouchableOpacity>
             </View>
-          </View>
 
-          <View style={styles.legalAssurance}>
-            <MaterialIcons name="verified-user" size={16} color="#FCC61C" />
-            <Text style={styles.legalAssuranceText}>Every listing checked by the MalikSe legal team</Text>
+            <View style={styles.copyrightWrapMobile}>
+              <Text style={[styles.copyrightText, { textAlign: "center", fontSize: 11.5, lineHeight: 17 }]}>
+                © {new Date().getFullYear()} MalikSe powered by AgHomesIndia.{"\n"}All rights reserved.
+              </Text>
+            </View>
           </View>
-        </View>
+        ) : (
+          <View style={styles.bottomInner}>
+            <View style={styles.legalRow}>
+              <Text style={styles.copyrightText}>
+                © {new Date().getFullYear()} MalikSe powered by AgHomesIndia. All rights reserved.
+              </Text>
+              <View style={[styles.legalLinks, !isDesktop && { width: "100%" }]}>
+                <TouchableOpacity accessibilityRole="link" onPress={() => router.push("/support")}>
+                  <Text style={styles.legalLink}>Support</Text>
+                </TouchableOpacity>
+                <Text style={styles.legalDot}>•</Text>
+                <TouchableOpacity accessibilityRole="link" onPress={() => router.push("/privacy-policy")}>
+                  <Text style={styles.legalLink}>Privacy Policy</Text>
+                </TouchableOpacity>
+                <Text style={styles.legalDot}>•</Text>
+                <TouchableOpacity accessibilityRole="link" onPress={() => router.push("/terms-and-conditions")}>
+                  <Text style={styles.legalLink}>Terms &amp; Conditions</Text>
+                </TouchableOpacity>
+                <Text style={styles.legalDot}>•</Text>
+                <TouchableOpacity accessibilityRole="link" onPress={() => router.push("/delete-account")}>
+                  <Text style={styles.legalLink}>Delete account</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <View style={styles.legalAssurance}>
+              <MaterialIcons name="verified-user" size={16} color="#FCC61C" />
+              <Text style={[styles.legalAssuranceText, { flexShrink: 1 }]}>
+                Every listing checked by the MalikSe legal team
+              </Text>
+            </View>
+          </View>
+        )}
       </View>
     </View>
   );
@@ -188,12 +248,36 @@ const styles = StyleSheet.create({
   },
   sunOrb: {
     position: "absolute",
+  },
+  sunOrbDesktop: {
     right: -110,
     bottom: -150,
     width: 320,
     height: 320,
     borderRadius: 160,
     backgroundColor: "rgba(252, 198, 28, 0.92)",
+  },
+  sunOrbMobile: {
+    right: -70,
+    top: -70,
+    width: 170,
+    height: 170,
+    borderRadius: 85,
+    backgroundColor: "rgba(252, 198, 28, 0.09)",
+  },
+  mobileTwoColLinks: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 18,
+    width: "100%",
+    paddingTop: 18,
+    borderTopWidth: 1,
+    borderTopColor: "rgba(255, 255, 255, 0.1)",
+  },
+  mobileCompanyCol: {
+    paddingTop: 18,
+    borderTopWidth: 1,
+    borderTopColor: "rgba(255, 255, 255, 0.1)",
   },
   footerInner: {
     width: "100%",
@@ -317,6 +401,12 @@ const styles = StyleSheet.create({
       },
     }),
   },
+  supportButtonMobile: {
+    width: "100%",
+    alignSelf: "stretch",
+    justifyContent: "center",
+    paddingVertical: 11,
+  },
   supportButtonText: {
     fontFamily: font,
     fontSize: 13,
@@ -330,6 +420,9 @@ const styles = StyleSheet.create({
     position: "relative",
     zIndex: 2,
   },
+  bottomBorderMobile: {
+    backgroundColor: "#0E1D31",
+  },
   bottomInner: {
     width: "100%",
     maxWidth: 1180,
@@ -341,6 +434,47 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
+  },
+  bottomInnerMobile: {
+    paddingHorizontal: 16,
+    paddingTop: 18,
+    paddingBottom: 16,
+    flexDirection: "column",
+    alignItems: "center",
+    gap: 14,
+  },
+  legalAssuranceMobile: {
+    width: "100%",
+    justifyContent: "center",
+    backgroundColor: "rgba(255, 255, 255, 0.06)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.11)",
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  legalLinksMobile: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    width: "100%",
+  },
+  legalChipMobile: {
+    backgroundColor: "rgba(255, 255, 255, 0.05)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.1)",
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  copyrightWrapMobile: {
+    width: "100%",
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: "rgba(255, 255, 255, 0.08)",
+    alignItems: "center",
   },
   legalRow: {
     flexDirection: "row",
@@ -356,8 +490,11 @@ const styles = StyleSheet.create({
   },
   legalLinks: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
-    gap: 9,
+    rowGap: 6,
+    columnGap: 9,
+    maxWidth: "100%",
   },
   legalLink: {
     fontFamily: font,

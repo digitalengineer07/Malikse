@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuthStore } from "../src/store/authStore";
-import { useLanguageStore } from "../src/store/languageStore";
+import { useL } from "../src/i18n/localize";
 import { dashboardRoutes } from "../src/utils/accountRoutes";
 import BiharHeritageWatermark from "./BiharHeritageWatermark";
 
@@ -19,7 +19,7 @@ export default function BottomNav({ themedStaff = false }: { themedStaff?: boole
     : Math.max(insets.bottom, Platform.OS === "android" ? 16 : 20);
 
   const { authState, user } = useAuthStore();
-  const { language } = useLanguageStore();
+  const { tx } = useL();
 
   const isHomeActive = pathname === "/home" || pathname === "/";
   const isSearchActive = pathname === "/search";
@@ -33,12 +33,12 @@ export default function BottomNav({ themedStaff = false }: { themedStaff?: boole
         <View style={styles.themedStaffDock}>
           <TouchableOpacity accessibilityRole="button" style={styles.themedStaffItem} onPress={() => router.replace("/home")}>
             <MaterialIcons name="home" size={21} color="#FCC61C" />
-            <Text style={styles.themedStaffLabel}>Marketplace</Text>
+            <Text style={styles.themedStaffLabel}>{tx("Marketplace", "प्रॉपर्टी बाज़ार")}</Text>
           </TouchableOpacity>
           <TouchableOpacity accessibilityRole="button" accessibilityState={{ selected: pathname === dashboard }}
             style={[styles.themedStaffItem, styles.themedStaffActive]} onPress={() => { if (pathname !== dashboard) router.push(dashboard); }}>
             <MaterialIcons name="space-dashboard" size={20} color="#14263E" />
-            <Text style={[styles.themedStaffLabel, styles.themedStaffActiveLabel]}>Profile / Dashboard</Text>
+            <Text style={[styles.themedStaffLabel, styles.themedStaffActiveLabel]}>{tx("Profile / Dashboard", "प्रोफ़ाइल / डैशबोर्ड")}</Text>
           </TouchableOpacity>
         </View>
       </View>;
@@ -46,10 +46,10 @@ export default function BottomNav({ themedStaff = false }: { themedStaff?: boole
     return (
       <View style={[styles.staffBar, { paddingBottom: bottomInset }]}>
         <TouchableOpacity accessibilityRole="button" onPress={() => router.replace("/home")}>
-          <Text style={styles.staffLink}>Marketplace</Text>
+          <Text style={styles.staffLink}>{tx("Marketplace", "प्रॉपर्टी बाज़ार")}</Text>
         </TouchableOpacity>
         <TouchableOpacity accessibilityRole="button" onPress={() => router.push(dashboardRoutes[user.role] as any)}>
-          <Text style={styles.staffLink}>Profile / Dashboard</Text>
+          <Text style={styles.staffLink}>{tx("Profile / Dashboard", "प्रोफ़ाइल / डैशबोर्ड")}</Text>
         </TouchableOpacity>
       </View>
     );
@@ -64,8 +64,8 @@ export default function BottomNav({ themedStaff = false }: { themedStaff?: boole
             <BiharHeritageWatermark width={150} height={42} opacity={0.7} />
             <View style={styles.dividerBar} />
             <View>
-              <Text style={styles.watermarkTextBold}>Building Trust in</Text>
-              <Text style={styles.watermarkTextBold}>Every Square Foot</Text>
+              <Text style={styles.watermarkTextBold}>{tx("Building Trust in", "हर वर्गफ़ीट में")}</Text>
+              <Text style={styles.watermarkTextBold}>{tx("Every Square Foot", "पूरा भरोसा")}</Text>
             </View>
           </View>
 
@@ -83,7 +83,7 @@ export default function BottomNav({ themedStaff = false }: { themedStaff?: boole
                 color={isHomeActive ? "#0A192F" : "#475569"}
               />
               <Text style={[styles.dockLabel, isHomeActive && styles.dockLabelActive]}>
-                {language === "hi" ? "होम" : "Home"}
+                {tx("Home", "होम")}
               </Text>
               {isHomeActive && <View style={styles.dockActiveBar} />}
             </TouchableOpacity>
@@ -100,7 +100,7 @@ export default function BottomNav({ themedStaff = false }: { themedStaff?: boole
                 color={isSearchActive ? "#0A192F" : "#475569"}
               />
               <Text style={[styles.dockLabel, isSearchActive && styles.dockLabelActive]}>
-                {language === "hi" ? "खोज" : "Search"}
+                {tx("Search", "खोजें")}
               </Text>
               {isSearchActive && <View style={styles.dockActiveBar} />}
             </TouchableOpacity>
@@ -121,7 +121,7 @@ export default function BottomNav({ themedStaff = false }: { themedStaff?: boole
                 <MaterialIcons name="add" size={20} color="#FFFFFF" />
               </View>
               <Text style={styles.dockLabel}>
-                {language === "hi" ? "जोड़ें" : "Post"}
+                {tx("Post", "जोड़ें")}
               </Text>
             </TouchableOpacity>
 
@@ -137,7 +137,7 @@ export default function BottomNav({ themedStaff = false }: { themedStaff?: boole
                 color={isMessagesActive ? "#0A192F" : "#475569"}
               />
               <Text style={[styles.dockLabel, isMessagesActive && styles.dockLabelActive]}>
-                {language === "hi" ? "संदेश" : "Messages"}
+                {tx("Messages", "संदेश")}
               </Text>
               {isMessagesActive && <View style={styles.dockActiveBar} />}
             </TouchableOpacity>
@@ -160,7 +160,7 @@ export default function BottomNav({ themedStaff = false }: { themedStaff?: boole
                 color={isProfileActive ? "#0A192F" : "#475569"}
               />
               <Text style={[styles.dockLabel, isProfileActive && styles.dockLabelActive]}>
-                {language === "hi" ? "प्रोफ़ाइल" : "Profile"}
+                {tx("Profile", "प्रोफ़ाइल")}
               </Text>
               {isProfileActive && <View style={styles.dockActiveBar} />}
             </TouchableOpacity>
@@ -168,8 +168,8 @@ export default function BottomNav({ themedStaff = false }: { themedStaff?: boole
 
           {/* Right Watermark: Calligraphic Script Signature */}
           <View style={styles.rightWatermark}>
-            <Text style={styles.cursiveTagline}>Verified Land,</Text>
-            <Text style={styles.cursiveTagline}>Brighter Tomorrows</Text>
+            <Text style={styles.cursiveTagline}>{tx("Verified Land,", "जांची गई ज़मीन,")}</Text>
+            <Text style={styles.cursiveTagline}>{tx("Brighter Tomorrows", "सुरक्षित कल")}</Text>
             {Platform.OS === "web" && (
               <svg width="150" height="8" viewBox="0 0 150 8" style={{ marginTop: 2, display: "block" }}>
                 <path d="M4,5 Q50,1 95,4 Q130,6 148,2" fill="none" stroke="#2563EB" strokeWidth="2.5" strokeLinecap="round" opacity="0.8" />
@@ -187,12 +187,12 @@ export default function BottomNav({ themedStaff = false }: { themedStaff?: boole
       <View style={styles.mobileDock}>
         <TouchableOpacity style={styles.mobileTab} onPress={() => router.replace("/home")} activeOpacity={0.7}>
           <MaterialIcons name="home" size={24} color={isHomeActive ? "#0A192F" : "#64748B"} />
-          <Text style={[styles.mobileLabel, isHomeActive && styles.mobileLabelActive]}>Home</Text>
+          <Text style={[styles.mobileLabel, isHomeActive && styles.mobileLabelActive]}>{tx("Home", "होम")}</Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.mobileTab} onPress={() => router.replace("/search")} activeOpacity={0.7}>
           <MaterialIcons name="search" size={24} color={isSearchActive ? "#0A192F" : "#64748B"} />
-          <Text style={[styles.mobileLabel, isSearchActive && styles.mobileLabelActive]}>Search</Text>
+          <Text style={[styles.mobileLabel, isSearchActive && styles.mobileLabelActive]}>{tx("Search", "खोजें")}</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -203,12 +203,12 @@ export default function BottomNav({ themedStaff = false }: { themedStaff?: boole
           <View style={styles.dockPostBtn}>
             <MaterialIcons name="add" size={22} color="#FFFFFF" />
           </View>
-          <Text style={styles.mobileLabel}>Post</Text>
+          <Text style={styles.mobileLabel}>{tx("Post", "जोड़ें")}</Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.mobileTab} onPress={() => router.push("/messages")} activeOpacity={0.7}>
           <MaterialIcons name="chat-bubble-outline" size={23} color={isMessagesActive ? "#0A192F" : "#64748B"} />
-          <Text style={[styles.mobileLabel, isMessagesActive && styles.mobileLabelActive]}>Messages</Text>
+          <Text style={[styles.mobileLabel, isMessagesActive && styles.mobileLabelActive]}>{tx("Messages", "संदेश")}</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -217,7 +217,7 @@ export default function BottomNav({ themedStaff = false }: { themedStaff?: boole
           activeOpacity={0.7}
         >
           <MaterialIcons name="person-outline" size={24} color={isProfileActive ? "#0A192F" : "#64748B"} />
-          <Text style={[styles.mobileLabel, isProfileActive && styles.mobileLabelActive]}>Profile</Text>
+          <Text style={[styles.mobileLabel, isProfileActive && styles.mobileLabelActive]}>{tx("Profile", "प्रोफ़ाइल")}</Text>
         </TouchableOpacity>
       </View>
     </View>

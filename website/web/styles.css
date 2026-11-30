@@ -6,9 +6,9 @@
 @font-face{font-family:PoppinsBold;src:url('../assets/fonts/Poppins-Bold.ttf') format('truetype');font-display:swap}
 
 html,body,#root{height:100%;margin:0}
-html{background:#F7F4EC;scroll-behavior:smooth}
-body{font-family:'Manrope',ui-sans-serif,system-ui,-apple-system,sans-serif;background:#F7F4EC;color:#14263E;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;-webkit-tap-highlight-color:transparent}
-#root{display:flex;flex-direction:column;isolation:isolate;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);box-sizing:border-box}
+html{background:#F7F4EC;scroll-behavior:smooth;overflow-x:clip}
+body{font-family:'Manrope',ui-sans-serif,system-ui,-apple-system,sans-serif;background:#F7F4EC;color:#14263E;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;-webkit-tap-highlight-color:transparent;overflow-x:clip;max-width:100%}
+#root{display:flex;flex-direction:column;isolation:isolate;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);box-sizing:border-box;width:100%;max-width:100%}
 *{box-sizing:border-box}
 input,textarea,button{font:inherit}
 a{color:inherit}

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import WebFooter from "./WebFooter";
 import malikseLogo from "../assets/images/malikse-logo.png";
@@ -28,8 +28,10 @@ export default function PrivacyLayout({
 }) {
   const shell = useRef<HTMLDivElement>(null);
   const { pathname, hash } = useLocation();
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   useEffect(() => {
+    setMobileNavOpen(false);
     const pageTitle =
       pathname === "/privacy-policy"
         ? "Privacy Policy"
@@ -48,51 +50,86 @@ export default function PrivacyLayout({
     <div className="privacy-shell" ref={shell}>
       <header className="privacy-header-wrap">
         <div className="privacy-header">
-          <Link to="/home" className="privacy-brand">
-            <span className="privacy-brand-mark" aria-hidden="true">
-              <img
-                src={malikseLogo}
-                alt="MalikSe logo"
-                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-              />
-            </span>
-            <span className="privacy-brand-text">
-              <strong>
-                Malik<span>Se</span>
-              </strong>
-              <small>VERIFIED DIRECT MARKETPLACE · AGHOMESINDIA</small>
-            </span>
-          </Link>
+          <div className="privacy-header-bar">
+            <Link to="/home" className="privacy-brand" onClick={() => setMobileNavOpen(false)}>
+              <span className="privacy-brand-mark" aria-hidden="true">
+                <img
+                  src={malikseLogo}
+                  alt="MalikSe logo"
+                  style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                />
+              </span>
+              <span className="privacy-brand-text">
+                <strong>
+                  Malik<span>Se</span>
+                </strong>
+                <small>VERIFIED DIRECT MARKETPLACE · AGHOMESINDIA</small>
+              </span>
+            </Link>
 
-          <nav aria-label="Privacy navigation" className="privacy-nav">
-            <Link to="/home" className="privacy-nav-link">
+            <button
+              type="button"
+              className={`privacy-menu-toggle ${mobileNavOpen ? "is-open" : ""}`}
+              aria-label={mobileNavOpen ? "Close navigation menu" : "Open navigation menu"}
+              aria-expanded={mobileNavOpen}
+              onClick={() => setMobileNavOpen((prev) => !prev)}
+            >
+              {mobileNavOpen ? (
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              ) : (
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <line x1="3" y1="6" x2="21" y2="6" />
+                  <line x1="3" y1="12" x2="21" y2="12" />
+                  <line x1="3" y1="18" x2="21" y2="18" />
+                </svg>
+              )}
+            </button>
+          </div>
+
+          {mobileNavOpen && (
+            <div
+              className="privacy-nav-backdrop"
+              aria-hidden="true"
+              onClick={() => setMobileNavOpen(false)}
+            />
+          )}
+
+          <nav aria-label="Privacy navigation" className={`privacy-nav ${mobileNavOpen ? "is-open" : ""}`}>
+            <Link to="/home" className="privacy-nav-link" onClick={() => setMobileNavOpen(false)}>
               Home
             </Link>
             <Link
               to="/support"
               className={`privacy-nav-link ${pathname === "/support" ? "is-active" : ""}`}
+              onClick={() => setMobileNavOpen(false)}
             >
               Support
             </Link>
             <Link
               to="/privacy-policy"
               className={`privacy-nav-link ${pathname === "/privacy-policy" ? "is-active" : ""}`}
+              onClick={() => setMobileNavOpen(false)}
             >
               Privacy Policy
             </Link>
             <Link
               to="/terms-and-conditions"
               className={`privacy-nav-link ${pathname === "/terms-and-conditions" || pathname === "/terms" ? "is-active" : ""}`}
+              onClick={() => setMobileNavOpen(false)}
             >
               Terms
             </Link>
             <Link
               to="/delete-account"
               className={`privacy-nav-link ${pathname === "/delete-account" ? "is-active" : ""}`}
+              onClick={() => setMobileNavOpen(false)}
             >
               Delete Account
             </Link>
-            <Link to="/search" className="privacy-nav-cta">
+            <Link to="/search" className="privacy-nav-cta" onClick={() => setMobileNavOpen(false)}>
               Explore Properties
             </Link>
           </nav>

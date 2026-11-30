@@ -17,7 +17,6 @@ import { useAuthStore } from "../../src/store/authStore";
 import { MaterialIcons } from "@/web/icons";
 import AppHeader from "../../components/AppHeader";
 import WebFooter from "../../components/WebFooter";
-import BottomNav from "../../components/BottomNav";
 
 const avatarColorPalettes = [
   { bg: "#EEF2FF", text: "#3730A3", border: "#C7D2FE" }, // Indigo
@@ -348,7 +347,6 @@ export default function ManageUsersScreen() {
           </View>
           <WebFooter />
         </ScrollView>
-        <BottomNav />
       </View>
     );
   }
@@ -1069,9 +1067,6 @@ export default function ManageUsersScreen() {
         {/* Global Web Footer */}
         <WebFooter />
       </ScrollView>
-
-      {/* Bottom Nav on Mobile / Staff Link */}
-      <BottomNav />
     </View>
   );
 }

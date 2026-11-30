@@ -69,7 +69,7 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
       setNotice(label("Trial test SMS requested. The sample code is for delivery testing only; no account was created.", "ट्रायल टेस्ट SMS का अनुरोध भेजा गया। यह केवल डिलीवरी टेस्ट है; खाता नहीं बनाया गया।"));
       return;
     }
-    if (!result.challengeId) throw new Error(result.message || "Verification could not be started. Please try again.");
+    if (!result.challengeId) throw new Error(result.message || label("Verification could not be started. Please try again.", "सत्यापन शुरू नहीं हो सका। फिर से कोशिश करें।"));
     const channel = result.channel || registerMethod;
     setNotice(result.resumed ? label("Use the code we already sent.", "पहले भेजे गए कोड का उपयोग करें।") : "");
     setRetryAt(0);
@@ -84,7 +84,7 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
     try { await sendCode(); }
     catch (cause: any) {
       if (cause?.response?.data?.retryAfterSeconds) setRetryAt(Date.now() + cause.response.data.retryAfterSeconds * 1000);
-      setError(cause?.response?.data?.message || "Unable to send OTP. Please try again.");
+      setError(cause?.response?.data?.message || label("Unable to send OTP. Please try again.", "OTP भेजा नहीं जा सका। फिर कोशिश करें।"));
     } finally { submitting.current = false; setLoading(false); }
   };
 

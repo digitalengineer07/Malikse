@@ -12,6 +12,7 @@ import NativeLeafletMap from "./NativeLeafletMap";
 import { currentMapLocation } from "../src/services/currentMapLocation";
 import { fetchLocationSuggestions, type LocationSuggestion } from "../src/services/regionService";
 import { validMapPoint, type MapFocus, type MapPoint } from "../src/utils/nativeMapHtml";
+import { useL } from "../src/i18n/localize";
 export type LatLngPoint = MapPoint;
 
 type GoogleAddress = { placeId: string; label: string };
@@ -27,6 +28,7 @@ export default function MapParcelPicker({ initialPoints, onParcelChange, locatio
   selectedLocation?: MapPoint;
   initialSearch?: string;
 }) {
+  const { tx } = useL();
   // Keep drawing options stable; focus changes move the map without resetting corners.
   const [options] = useState(() => ({ points: initialPoints ?? [], editable: true, satellite: true }));
   const [localFocus, setLocalFocus] = useState<{ point: MapFocus; anchor?: MapFocus }>();
@@ -66,7 +68,7 @@ export default function MapParcelPicker({ initialPoints, onParcelChange, locatio
     const term = value.trim();
     const signal = beginLookup();
     if (term.length < 2) {
-      setError("Enter an address, district or pincode to search.");
+      setError(tx("Enter an address, district or pincode to search.", "खोजने के लिए पता, ज़िला या पिनकोड लिखें।"));
       setBusy(false);
       return;
     }
@@ -93,16 +95,16 @@ export default function MapParcelPicker({ initialPoints, onParcelChange, locatio
       if (signal.aborted) return;
       setResults(areas.map(area => ({ source: "local", area })));
       if (googleError === "access") {
-        setError(areas.length ? "Street address search requires a buyer/seller account. Showing MalikSe areas."
-          : "Street address search requires a buyer/seller account. Try a district, pincode, or GPS.");
+        setError(areas.length ? tx("Street address search requires a buyer/seller account. Showing MalikSe areas.", "सड़क का पूरा पता खोजने के लिए खरीदार/विक्रेता खाता चाहिए। पास के MalikSe क्षेत्र दिखाए जा रहे हैं।")
+          : tx("Street address search requires a buyer/seller account. Try a district, pincode, or GPS.", "सड़क का पता खोजने के लिए खरीदार/विक्रेता खाता चाहिए। ज़िला, पिनकोड या GPS आज़माएं।"));
       } else if (googleError === "unavailable") {
-        setError(areas.length ? "Google address search is unavailable. Showing nearby MalikSe areas."
-          : "Google address search is unavailable. Try a district, pincode, or GPS.");
+        setError(areas.length ? tx("Google address search is unavailable. Showing nearby MalikSe areas.", "Google पता खोज अभी उपलब्ध नहीं है। पास के MalikSe क्षेत्र दिखाए जा रहे हैं।")
+          : tx("Google address search is unavailable. Try a district, pincode, or GPS.", "Google पता खोज अभी उपलब्ध नहीं है। ज़िला, पिनकोड या GPS आज़माएं।"));
       } else if (!areas.length) {
-        setError("No matching addresses. Try a landmark, district, or pincode.");
+        setError(tx("No matching addresses. Try a landmark, district, or pincode.", "कोई मिलता-जुलता पता नहीं मिला। पास की पहचान, ज़िला या पिनकोड लिखें।"));
       }
     } catch {
-      if (!signal.aborted) setError("Could not search addresses. Please try again.");
+      if (!signal.aborted) setError(tx("Could not search addresses. Please try again.", "पता खोजा नहीं जा सका। फिर कोशिश करें।"));
     } finally {
       if (!signal.aborted) setBusy(false);
     }
@@ -126,13 +128,13 @@ export default function MapParcelPicker({ initialPoints, onParcelChange, locatio
     try {
       if (result.source === "google") {
         const sessionToken = session.current;
-        if (!sessionToken) throw new Error("Search again to select this address.");
+        if (!sessionToken) throw new Error(tx("Search again to select this address.", "यह पता चुनने के लिए फिर से खोजें।"));
         session.current = undefined;
         const { data: point } = await api.post<MapPoint>("/parcel-places/resolve", {
           placeId: result.address.placeId, sessionToken,
         }, { signal, timeout: 7000 });
         if (signal.aborted) return;
-        if (!validMapPoint(point)) throw new Error("This address has no coordinates.");
+        if (!validMapPoint(point)) throw new Error(tx("This address has no coordinates.", "इस पते की लोकेशन नहीं मिल सकी।"));
         setFocus({ ...point, zoom: 18 });
         setPin(point);
         setQuery(result.address.label);
@@ -146,7 +148,7 @@ export default function MapParcelPicker({ initialPoints, onParcelChange, locatio
     } catch {
       if (!signal.aborted) {
         setResults([]);
-        setError("Could not open that address. Search again to retry.");
+        setError(tx("Could not open that address. Search again to retry.", "यह पता खुल नहीं सका। फिर से खोजें।"));
       }
     } finally {
       if (!signal.aborted) setBusy(false);
@@ -158,24 +160,24 @@ export default function MapParcelPicker({ initialPoints, onParcelChange, locatio
     try {
       const point = await currentMapLocation();
       if (!signal.aborted) setFocus({ ...point, zoom: 17 });
-    } catch (cause) { if (!signal.aborted) setError(cause instanceof Error ? cause.message : "Could not obtain location."); }
+    } catch (cause) { if (!signal.aborted) setError(cause instanceof Error ? cause.message : tx("Could not obtain location.", "लोकेशन नहीं मिल सकी।")); }
     finally { if (!signal.aborted) setBusy(false); }
   };
   return <View style={styles.container}>
     <View style={styles.searchBar}>
-      <TextInput accessibilityLabel="Search property address" placeholder="Address, landmark or pincode"
+      <TextInput accessibilityLabel={tx("Search property address", "प्रॉपर्टी का पता खोजें")} placeholder={tx("Address, landmark or pincode", "पता, नजदीकी जगह या पिनकोड")}
         placeholderTextColor="#536174" value={query} maxLength={200} onChangeText={changeQuery}
         onSubmitEditing={() => void search(query)} returnKeyType="search" style={styles.input} />
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel="Search address" disabled={busy}
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={tx("Search address", "पता खोजें")} disabled={busy}
         onPress={() => void search(query)} style={[styles.searchButton, busy && styles.disabled]}>
         {busy ? <ActivityIndicator color="#FCC61C" /> : <MaterialIcons name="search" color="#FCC61C" size={21} />}
       </TouchableOpacity>
     </View>
-    {showLocate && <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={locate} style={styles.locationButton}><Text style={styles.resultText}>Use my location</Text></TouchableOpacity>}
+    {showLocate && <TouchableOpacity accessibilityRole="button" disabled={busy} onPress={locate} style={styles.locationButton}><Text style={styles.resultText}>{tx("Use my location", "मेरी लोकेशन इस्तेमाल करें")}</Text></TouchableOpacity>}
     {!!error && <Text accessibilityRole="alert" style={{ color: "#B91C1C" }}>{error}</Text>}
     {!!results.length && (
       <View style={styles.results}>
-        <Text style={styles.resultsHeading}>{results[0].source === "google" ? "Google Maps addresses" : "MalikSe areas"}</Text>
+        <Text style={styles.resultsHeading}>{results[0].source === "google" ? tx("Google Maps addresses", "Google Maps के पते") : tx("MalikSe areas", "MalikSe क्षेत्र")}</Text>
         <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="always" style={styles.resultsScroll}>
           {results.map(result => {
             const label = result.source === "google" ? result.address.label : result.area.label;
@@ -200,7 +202,7 @@ export default function MapParcelPicker({ initialPoints, onParcelChange, locatio
         )}
       </View>
       <View style={styles.zoomControls}>
-        {[{ delta: 1, icon: "add", label: "Zoom in" }, { delta: -1, icon: "remove", label: "Zoom out" }].map(control => (
+        {[{ delta: 1, icon: "add", label: tx("Zoom in", "ज़ूम इन") }, { delta: -1, icon: "remove", label: tx("Zoom out", "ज़ूम आउट") }].map(control => (
           <TouchableOpacity key={control.delta} accessibilityRole="button" accessibilityLabel={control.label}
             onPress={() => setZoomRequest({ delta: control.delta })} style={styles.mapButton}>
             <MaterialIcons name={control.icon as "add" | "remove"} color="#14263E" size={23} />
@@ -211,24 +213,24 @@ export default function MapParcelPicker({ initialPoints, onParcelChange, locatio
         <View pointerEvents="box-none" style={[styles.mapActions, !google && mode === "boundary" && styles.fallbackMapActions]}>
           {mode === "boundary" && google && points.length > 0 && (
             <>
-              <TouchableOpacity accessibilityRole="button" style={styles.action} onPress={() => onParcelChange(points.slice(0, -1))}><Text style={styles.resultText}>Undo</Text></TouchableOpacity>
-              <TouchableOpacity accessibilityRole="button" style={styles.action} onPress={() => onParcelChange([])}><Text style={styles.resultText}>Clear</Text></TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" style={styles.action} onPress={() => onParcelChange(points.slice(0, -1))}><Text style={styles.resultText}>{tx("Undo", "वापस लें")}</Text></TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" style={styles.action} onPress={() => onParcelChange([])}><Text style={styles.resultText}>{tx("Clear", "साफ़ करें")}</Text></TouchableOpacity>
             </>
           )}
           <TouchableOpacity accessibilityRole="button" style={[styles.action, styles.primary, mode === "boundary" && points.length > 0 && points.length < 3 && styles.disabled]}
             disabled={mode === "boundary" && points.length > 0 && points.length < 3} onPress={() => setMode(null)}>
-            <Text style={styles.resultText}>{mode === "pin" ? "Cancel" : "Done"}</Text>
+            <Text style={styles.resultText}>{mode === "pin" ? tx("Cancel", "रद्द करें") : tx("Done", "हो गया")}</Text>
           </TouchableOpacity>
         </View>
       )}
     </View>
     {!mode && <View style={styles.actions}>
-          {onLocationSet && <TouchableOpacity accessibilityRole="button" style={[styles.action, styles.primary]} onPress={() => setMode("pin")}><Text style={styles.resultText}>Set property pin</Text></TouchableOpacity>}
-          <TouchableOpacity accessibilityRole="button" style={styles.action} onPress={() => setMode("boundary")}><Text style={styles.resultText}>{points.length ? "Edit boundary" : "Draw boundary"}</Text></TouchableOpacity>
+          {onLocationSet && <TouchableOpacity accessibilityRole="button" style={[styles.action, styles.primary]} onPress={() => setMode("pin")}><Text style={styles.resultText}>{tx("Set property pin", "प्रॉपर्टी पिन लगाएं")}</Text></TouchableOpacity>}
+          <TouchableOpacity accessibilityRole="button" style={styles.action} onPress={() => setMode("boundary")}><Text style={styles.resultText}>{points.length ? tx("Edit boundary", "सीमा बदलें") : tx("Draw boundary", "सीमा बनाएं")}</Text></TouchableOpacity>
     </View>}
-    <Text style={styles.hint}>{mode === "pin" ? "Tap your property on the map to set its location." : mode === "boundary"
-      ? "Tap at least three corners. Drag a corner to adjust it."
-      : "Set a pin to mark the location. Draw a boundary if you want to outline the plot."}</Text>
+    <Text style={styles.hint}>{mode === "pin" ? tx("Tap your property on the map to set its location.", "लोकेशन सेट करने के लिए नक्शे पर अपनी प्रॉपर्टी पर टैप करें।") : mode === "boundary"
+      ? tx("Tap at least three corners. Drag a corner to adjust it.", "कम से कम तीन कोनों पर टैप करें। कोने खींचकर सही करें।")
+      : tx("Set a pin to mark the location. Draw a boundary if you want to outline the plot.", "लोकेशन मार्क करने के लिए पिन लगाएं। चाहें तो प्लॉट की सीमा भी बनाएं।")}</Text>
   </View>;
 }
 

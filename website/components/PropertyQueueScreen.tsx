@@ -20,7 +20,7 @@ import type { UserRole } from "../src/types/auth.types";
 import { actorId, Listing, statusLabels, workflowService } from "../src/services/workflowService";
 import { dashboardRoutes } from "../src/utils/accountRoutes";
 import AppHeader from "./AppHeader";
-import BottomNav from "./BottomNav";
+import WebFooter from "./WebFooter";
 
 const leftWatermarkAsset = { uri: new URL("../assets/malikse-left-bottom-watermark.png", import.meta.url).href };
 const rightWatermarkAsset = { uri: new URL("../assets/malikse-right-bottom-watermark.png", import.meta.url).href };
@@ -225,8 +225,10 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
       >
         <ScrollView
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[styles.content, isMobile && styles.contentMobile]}
+          style={{ flex: 1 }}
+          contentContainerStyle={{ flexGrow: 1, justifyContent: "space-between" }}
         >
+          <View style={[styles.content, isMobile && styles.contentMobile]}>
           {/* Topline Breadcrumb & Role Badge */}
           <View style={styles.topline}>
             <View style={styles.breadcrumbRow}>
@@ -721,6 +723,8 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
               <MaterialIcons name="expand-more" size={18} color="#0873B9" />
             </TouchableOpacity>
           )}
+          </View>
+          <WebFooter />
         </ScrollView>
       </KeyboardAvoidingView>
 
@@ -808,8 +812,6 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
           </div>
         </>
       ) : null}
-
-      <BottomNav />
     </View>
   );
 }
@@ -830,13 +832,13 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     paddingHorizontal: 32,
     paddingTop: 20,
-    paddingBottom: 110,
+    paddingBottom: 36,
     gap: 16,
   },
   contentMobile: {
     paddingHorizontal: 16,
     paddingTop: 14,
-    paddingBottom: 90,
+    paddingBottom: 24,
   },
   topline: {
     flexDirection: "row",

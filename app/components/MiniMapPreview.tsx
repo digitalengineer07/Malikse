@@ -3,11 +3,13 @@ import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, StyleSheet, Text, View } from "react-native";
 import type { Property } from "../src/types/property.types";
 import { addParcelBaseLayer, hasParcelBoundary, parcelStyle } from "../src/utils/parcelMap";
+import { useL } from "../src/i18n/localize";
 
 export default function MiniMapPreview({ property, fixedPreview = false }: { property: Property; fixedPreview?: boolean }) {
   return <MiniMapContent key={JSON.stringify(property.parcelPoints)} property={property} fixedPreview={fixedPreview} />;
 }
 function MiniMapContent({ property, fixedPreview = false }: { property: Property; fixedPreview?: boolean }) {
+  const { tx } = useL();
   const container = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -30,11 +32,11 @@ function MiniMapContent({ property, fixedPreview = false }: { property: Property
     return () => { active = false; removeLeafletMap(map); };
   }, [fixedPreview, points]);
   if (Platform.OS !== "web") return null;
-  if (!hasParcelBoundary(points)) return <Text>No parcel boundary recorded for this property.</Text>;
+  if (!hasParcelBoundary(points)) return <Text>{tx("No parcel boundary recorded for this property.", "इस प्रॉपर्टी की सीमा नक्शे पर दर्ज नहीं है।")}</Text>;
   return <View style={styles.container}>
     <div ref={container} style={{ width: "100%", height: "100%" }} />
     {loading && <View style={styles.overlay}><ActivityIndicator color="#047857" /></View>}
-    {failed && <View style={styles.overlay}><Text>Map unavailable. Use “Open location in maps” below.</Text></View>}
+    {failed && <View style={styles.overlay}><Text>{tx("Map unavailable. Use “Open location in maps” below.", "नक्शा लोड नहीं हो सका। नीचे “मैप्स में लोकेशन खोलें” बटन दबाएं।")}</Text></View>}
   </View>;
 }
 const styles = StyleSheet.create({

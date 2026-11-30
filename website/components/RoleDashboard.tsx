@@ -15,9 +15,9 @@ import api, { authService } from "../src/services/authService";
 import { useAuthStore } from "../src/store/authStore";
 import type { UserRole } from "../src/types/auth.types";
 import AppHeader from "./AppHeader";
-import BottomNav from "./BottomNav";
 import NotificationFailures from "./NotificationFailures";
 import Image from "./PropertyImage";
+import WebFooter from "./WebFooter";
 
 export type DashboardSection = {
   title: string;
@@ -187,7 +187,11 @@ export default function RoleDashboard({
     <View style={styles.screen}>
       <AppHeader showBack={false} showNavLinks={true} showPostPropertyBtn={true} />
 
-      <ScrollView contentContainerStyle={[styles.content, compact && styles.contentCompact]}>
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ flexGrow: 1, justifyContent: "space-between" }}
+      >
+        <View style={[styles.content, compact && styles.contentCompact]}>
         {/* Workspace Topline Breadcrumb & Status */}
         <View style={styles.topline}>
           <View style={styles.breadcrumbGroup}>
@@ -720,8 +724,9 @@ export default function RoleDashboard({
             </TouchableOpacity>
           </View>
         </View>
+        </View>
+        <WebFooter />
       </ScrollView>
-      <BottomNav />
     </View>
   );
 }
@@ -734,9 +739,9 @@ const styles = premiumStyles({
     alignSelf: "center",
     paddingHorizontal: 32,
     paddingTop: 24,
-    paddingBottom: 96,
+    paddingBottom: 32,
   },
-  contentCompact: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 80 },
+  contentCompact: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 24 },
 
   // Topline Breadcrumb & Status
   topline: {

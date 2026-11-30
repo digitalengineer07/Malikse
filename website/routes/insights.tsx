@@ -12,7 +12,7 @@ import {
 import { useRouter } from "@/web/navigation";
 import { MaterialIcons } from "@/web/icons";
 import AppHeader from "../components/AppHeader";
-import BottomNav from "../components/BottomNav";
+import WebFooter from "../components/WebFooter";
 import { useLanguageStore } from "../src/store/languageStore";
 import { t } from "../src/i18n/translations";
 
@@ -172,7 +172,7 @@ export default function InsightsScreen() {
           {/* ================= PAGE HEADER SECTION ================= */}
           <View style={styles.pageHeader}>
             <View style={styles.pageHeaderRow}>
-              <View style={{ flex: 1, minWidth: 260 }}>
+              <View style={{ flex: 1, minWidth: isDesktop ? 260 : 0, width: isDesktop ? undefined : "100%" }}>
                 <View style={styles.titleWithBadge}>
                   <Text style={styles.pageTitle}>
                     {t(language, "insights_page_title") || "Land Market Insights"}
@@ -715,7 +715,7 @@ export default function InsightsScreen() {
               <View style={styles.bannerIconWrap}>
                 <MaterialIcons name="map" size={28} color="#059669" />
               </View>
-              <View style={{ flex: 1, minWidth: 280 }}>
+              <View style={{ flex: 1, minWidth: isDesktop ? 280 : 0, width: isDesktop ? undefined : "100%" }}>
                 <Text style={styles.bannerTitle}>
                   {t(language, "insights_banner_title") || "Looking for Genuine Plots with Verified Boundaries?"}
                 </Text>
@@ -751,10 +751,8 @@ export default function InsightsScreen() {
             </View>
           </View>
         </View>
+        <WebFooter />
       </ScrollView>
-
-      {/* Floating Dock Navigation on Web / Bottom Bar on Mobile */}
-      <BottomNav />
     </View>
   );
 }
@@ -765,7 +763,8 @@ const styles = StyleSheet.create({
     backgroundColor: "transparent",
   },
   scrollContainer: {
-    paddingBottom: 68,
+    flexGrow: 1,
+    justifyContent: "space-between",
   },
   /* Generous, well-proportioned container for desktop & tablet (maxWidth: 1080px, width: "94%") */
   container: {
