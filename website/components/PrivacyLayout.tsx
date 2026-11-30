@@ -4,7 +4,13 @@ import WebFooter from "./WebFooter";
 import malikseLogo from "../assets/images/malikse-logo.png";
 import "../web/privacy.css";
 
-export const privacyContact = import.meta.env.VITE_PRIVACY_CONTACT_EMAIL || "support@malikse.com";
+const configuredPrivacyContact = (import.meta.env.VITE_PRIVACY_CONTACT_EMAIL || "").trim();
+export const privacyContact =
+  !configuredPrivacyContact ||
+  /\.example$/i.test(configuredPrivacyContact) ||
+  /^support@malikse\.in$/i.test(configuredPrivacyContact)
+    ? "support@malikse.com"
+    : configuredPrivacyContact;
 export const placeholderContact = privacyContact.endsWith(".example");
 
 export default function PrivacyLayout({
