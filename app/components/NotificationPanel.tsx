@@ -9,6 +9,7 @@ import { AppTheme, marketplaceBackground } from "../constants/theme";
 import api from "../src/services/authService";
 import { useAuthStore } from "../src/store/authStore";
 import { refreshNotificationCount, useNotificationStore } from "../src/store/notificationStore";
+import { useL } from "../src/i18n/localize";
 
 type NotificationItem = {
   id: string;
@@ -26,9 +27,19 @@ const paleYellow = "#FFF1C0";
 const { cardSolid, textSecondary, divider, white } = AppTheme.colors;
 // Some Android Hermes runtimes expose Intl without RelativeTimeFormat.
 const RelativeTimeFormat = globalThis.Intl?.RelativeTimeFormat;
-const relativeTime = typeof RelativeTimeFormat === "function"
-  ? new RelativeTimeFormat(undefined, { numeric: "auto" })
-  : undefined;
+function createRelativeFormatter(locale: string) {
+  try {
+    return typeof RelativeTimeFormat === "function"
+      ? new RelativeTimeFormat(locale, { numeric: "auto" })
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+const relativeTimeByLang = {
+  en: createRelativeFormatter("en-IN"),
+  hi: createRelativeFormatter("hi-IN"),
+} as const;
 
 const rowIcons = {
   inquiry: "chat-bubble-outline",
@@ -41,18 +52,25 @@ function initials(name?: string) {
   return name?.trim().split(/\s+/).slice(0, 2).map(word => Array.from(word)[0]).join("").toLocaleUpperCase();
 }
 
-function formatTimestamp(value: string) {
+function formatTimestamp(value: string, language: "en" | "hi") {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   const elapsedMinutes = Math.floor((Date.now() - date.getTime()) / 60_000);
+  const relativeTime = relativeTimeByLang[language];
   if (relativeTime && elapsedMinutes >= 0 && elapsedMinutes < 60) return relativeTime.format(-elapsedMinutes, "minute");
   if (relativeTime && elapsedMinutes >= 60 && elapsedMinutes < 1440) return relativeTime.format(-Math.floor(elapsedMinutes / 60), "hour");
-  return date.toLocaleString(undefined, { month: "short", day: "numeric",
+  if (elapsedMinutes >= 0 && elapsedMinutes < 60) {
+    return language === "hi"
+      ? elapsedMinutes <= 1 ? "अभी" : `${elapsedMinutes} मिनट पहले`
+      : elapsedMinutes <= 1 ? "Just now" : `${elapsedMinutes}m ago`;
+  }
+  return date.toLocaleString(language === "hi" ? "hi-IN" : undefined, { month: "short", day: "numeric",
     ...(date.getFullYear() !== new Date().getFullYear() && { year: "numeric" }),
     hour: "numeric", minute: "2-digit" });
 }
 
 export default function NotificationPanel() {
+  const { language, tx } = useL();
   const router = useRouter();
   const focused = useIsFocused();
   const user = useAuthStore(state => state.user);
@@ -76,11 +94,11 @@ export default function NotificationPanel() {
         }]}>
           <View style={styles.headerContent}>
             <View style={styles.toolbar}>
-              <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={goBack} style={styles.back}>
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("Go back", "पीछे जाएं")} onPress={goBack} style={styles.back}>
                 <MaterialIcons name="arrow-back" size={22} color={white} />
               </Pressable>
               {user && <View style={styles.toolbarActions}>
-                <Pressable accessibilityRole="button" accessibilityLabel="Refresh notifications" onPress={refresh} style={styles.back}>
+                <Pressable accessibilityRole="button" accessibilityLabel={tx("Refresh notifications", "सूचनाएं रीफ्रेश करें")} onPress={refresh} style={styles.back}>
                   <MaterialIcons name="refresh" size={21} color={yellow} />
                 </Pressable>
                 <View accessible={false} style={styles.account}>
@@ -91,13 +109,13 @@ export default function NotificationPanel() {
             </View>
             <View style={styles.headingRow}>
               <View style={styles.headingGroup}>
-                <Text accessibilityRole="header" style={styles.heading}>Notifications</Text>
-                {unread > 0 && <View style={styles.count} accessibilityLabel={`${unread} unread`}>
+                <Text accessibilityRole="header" style={styles.heading}>{tx("Notifications", "सूचनाएं")}</Text>
+                {unread > 0 && <View style={styles.count} accessibilityLabel={tx(`${unread} unread`, `${unread} अनपढ़ी`)}>
                   <Text style={styles.countText}>{unread > 99 ? "99+" : unread}</Text>
                 </View>}
               </View>
               {user && <Pressable accessibilityRole="button" onPress={() => setShowAll(current => !current)} style={styles.filter}>
-                <Text style={styles.filterText}>{showAll ? "Unread" : "View all"}</Text>
+                <Text style={styles.filterText}>{showAll ? tx("Unread", "अनपढ़ी") : tx("View all", "सभी देखें")}</Text>
               </Pressable>}
             </View>
           </View>
@@ -107,16 +125,17 @@ export default function NotificationPanel() {
           marginRight: insets.right,
         }]}>
           {user ? <Inbox key={`${user.id}-${showAll}`} userId={user.id} unreadOnly={!showAll} revision={revision}
-            refresh={refresh} bottomInset={insets.bottom} /> :
-            <Text style={[styles.body, styles.action]}>Sign in to view notifications.</Text>}
+            refresh={refresh} bottomInset={insets.bottom} language={language} /> :
+            <Text style={[styles.body, styles.action]}>{tx("Sign in to view notifications.", "सूचनाएं देखने के लिए साइन इन करें।")}</Text>}
         </View>
     </View>
   );
 }
 
-function Inbox({ userId, unreadOnly, revision, refresh, bottomInset }: {
-  userId: string; unreadOnly: boolean; revision: number; refresh: () => void; bottomInset: number;
+function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language }: {
+  userId: string; unreadOnly: boolean; revision: number; refresh: () => void; bottomInset: number; language: "en" | "hi";
 }) {
+  const { tx } = useL();
   const router = useRouter();
   const unread = useNotificationStore(state => state.userId === userId ? state.unread : 0);
   const [page, setPage] = useState<NotificationPage>();
@@ -138,9 +157,9 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset }: {
         setPage(data);
         setError("");
       })
-      .catch(() => { if (!controller.signal.aborted) setError("Couldn’t load notifications."); });
+      .catch(() => { if (!controller.signal.aborted) setError(language === "hi" ? "सूचनाएं लोड नहीं हो सकीं।" : "Couldn’t load notifications."); });
     return () => controller.abort();
-  }, [unread, unreadOnly, revision]);
+  }, [language, unread, unreadOnly, revision]);
 
   async function loadOlder(before: string) {
     setLoading(true);
@@ -153,7 +172,7 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset }: {
         ? { items: [...current.items, ...data.items], nextCursor: data.nextCursor }
         : current);
     } catch {
-      setError("Couldn’t load older notifications.");
+      setError(tx("Couldn’t load older notifications.", "पुरानी सूचनाएं लोड नहीं हो सकीं।"));
     } finally {
       setLoading(false);
     }
@@ -179,7 +198,7 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset }: {
         router.push("/my-properties" as Href);
       }
     } catch {
-      setError("Couldn’t open this notification. Tap it to try again.");
+      setError(tx("Couldn’t open this notification. Tap it to try again.", "यह सूचना खुल नहीं सकी। फिर से टैप करें।"));
     } finally {
       setOpening(false);
     }
@@ -190,21 +209,21 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset }: {
   return <ScrollView style={{ backgroundColor: lastItem?.readAt ? cardSolid : marketplaceBackground }}
     contentContainerStyle={[styles.scroll, { paddingBottom: bottomInset + 12 }]}>
     {error ? <Pressable accessibilityRole="button" onPress={refresh} style={styles.action}>
-      <Text style={styles.body}>{error} Refresh</Text>
-    </Pressable> : !page ? <ActivityIndicator style={styles.action} color={navy} accessibilityLabel="Loading notifications" /> : null}
+      <Text style={styles.body}>{error} {tx("Refresh", "रीफ्रेश")}</Text>
+    </Pressable> : !page ? <ActivityIndicator style={styles.action} color={navy} accessibilityLabel={tx("Loading notifications", "सूचनाएं लोड हो रही हैं")} /> : null}
     {page && !page.nextCursor && visibleItems.length === 0 &&
       <View style={styles.empty}>
         <View style={[styles.itemIcon, styles.unreadIcon]}>
           <MaterialIcons name="notifications-none" size={22} color={navy} accessible={false} />
         </View>
-        <Text style={styles.title}>{unreadOnly ? "You’re all caught up." : "No notifications yet."}</Text>
+        <Text style={styles.title}>{unreadOnly ? tx("You’re all caught up.", "सभी सूचनाएं पढ़ ली गई हैं।") : tx("No notifications yet.", "अभी कोई सूचना नहीं है।")}</Text>
       </View>}
     {visibleItems.map(item => {
       const unread = !item.readAt;
       const senderInitials = initials(item.senderName);
-      const timestamp = formatTimestamp(item.createdAt);
+      const timestamp = formatTimestamp(item.createdAt, language);
       return <Pressable key={item.id} accessibilityRole="button"
-        accessibilityLabel={[item.title, item.body, timestamp, unread ? "Unread" : ""].filter(Boolean).join(", ")}
+        accessibilityLabel={[item.title, item.body, timestamp, unread ? tx("Unread", "अनपढ़ी") : ""].filter(Boolean).join(", ")}
         disabled={opening || (!unread && !item.target)}
         onPress={() => void open(item)} style={({ pressed }) => [
           styles.row, unread && styles.unread, item === lastItem && styles.lastRow, pressed && styles.pressed,
@@ -223,7 +242,7 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset }: {
     })}
     {page?.nextCursor && <Pressable accessibilityRole="button" disabled={loading} style={styles.action}
       onPress={() => void loadOlder(page.nextCursor!)}>
-      {loading ? <ActivityIndicator color={navy} /> : <Text style={styles.title}>Load older notifications</Text>}
+      {loading ? <ActivityIndicator color={navy} /> : <Text style={styles.title}>{tx("Load older notifications", "पुरानी सूचनाएं देखें")}</Text>}
     </Pressable>}
   </ScrollView>;
 }

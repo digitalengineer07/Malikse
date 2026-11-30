@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { useRouter, type Href } from "expo-router";
 import RoleDashboard from "../../components/RoleDashboard";
+import { useL } from "../../src/i18n/localize";
 
 const navy = "#14263E";
 const gold = "#FCC61C";
@@ -35,34 +36,35 @@ function Destination({ title, text, icon, route, tile = false }: {
 
 function AdminWorkspace() {
   const router = useRouter();
+  const { tx } = useL();
   return (
     <>
       <Pressable accessibilityRole="button" onPress={() => router.navigate("/admin/properties")}
         style={({ pressed }) => [styles.review, pressed && styles.pressed]}>
         <View style={styles.reviewIcon}><MaterialIcons name="fact-check" size={25} color={navy} /></View>
         <View style={styles.copy}>
-          <Text accessibilityRole="header" style={styles.reviewTitle}>Property verification</Text>
-          <Text style={styles.reviewDescription}>Assign reviewers, track corrections, and check publication history.</Text>
+          <Text accessibilityRole="header" style={styles.reviewTitle}>{tx("Property verification", "प्रॉपर्टी सत्यापन")}</Text>
+          <Text style={styles.reviewDescription}>{tx("Assign reviewers, track corrections, and check publication history.", "समीक्षक नियुक्त करें, सुधार देखें और प्रकाशन इतिहास जांचें।")}</Text>
         </View>
         <MaterialIcons name="arrow-forward" size={21} color={gold} />
       </Pressable>
 
       <View style={styles.group}>
-        <Text accessibilityRole="header" style={styles.groupTitle}>Messages and support</Text>
+        <Text accessibilityRole="header" style={styles.groupTitle}>{tx("Messages and support", "संदेश और सहायता")}</Text>
         <View style={styles.tiles}>
-          <Destination tile title="Verifier chats" text="Read and reply to verifier messages." icon="forum" route="/(tabs)/messages" />
-          <Destination tile title="Support inbox" text="Respond to user and staff requests." icon="support-agent" route="/support" />
+          <Destination tile title={tx("Verifier chats", "वेरिफायर चैट")} text={tx("Read and reply to verifier messages.", "वेरिफायर के संदेश पढ़ें और जवाब दें।")} icon="forum" route="/(tabs)/messages" />
+          <Destination tile title={tx("Support inbox", "सहायता इनबॉक्स")} text={tx("Respond to user and staff requests.", "यूज़र और स्टाफ के अनुरोधों का जवाब दें।")} icon="support-agent" route="/support" />
         </View>
       </View>
 
       <View style={styles.group}>
-        <Text accessibilityRole="header" style={styles.groupTitle}>Manage MalikSe</Text>
+        <Text accessibilityRole="header" style={styles.groupTitle}>{tx("Manage MalikSe", "MalikSe प्रबंधन")}</Text>
         <View style={styles.panel}>
-          <Destination title="Staff accounts" text="Register and manage advisors and verifiers." icon="badge" route="/admin/staff" />
+          <Destination title={tx("Staff accounts", "स्टाफ खाते")} text={tx("Register and manage advisors and verifiers.", "एडवाइज़र और वेरिफायर जोड़ें और संभालें।")} icon="badge" route="/admin/staff" />
           <View style={styles.divider} />
-          <Destination title="User accounts" text="Find users and view their listings." icon="people-outline" route="/admin/users" />
+          <Destination title={tx("User accounts", "यूज़र खाते")} text={tx("Find users and view their listings.", "यूज़र खोजें और उनकी लिस्टिंग व KYC देखें।")} icon="people-outline" route="/admin/users" />
           <View style={styles.divider} />
-          <Destination title="Marketplace" text="Browse verified properties." icon="home-work" route="/(tabs)/search" />
+          <Destination title={tx("Marketplace", "प्रॉपर्टी बाज़ार")} text={tx("Browse verified properties.", "सत्यापित प्रॉपर्टी देखें।")} icon="home-work" route="/(tabs)/search" />
         </View>
       </View>
     </>
@@ -70,8 +72,9 @@ function AdminWorkspace() {
 }
 
 export default function AdminDashboard() {
-  return <RoleDashboard role="admin" title="Admin dashboard"
-    subtitle="Oversee property reviews, manage accounts, and respond to messages."
+  const { tx } = useL();
+  return <RoleDashboard role="admin" title={tx("Admin dashboard", "एडमिन डैशबोर्ड")}
+    subtitle={tx("Oversee property reviews, manage accounts, and respond to messages.", "प्रॉपर्टी जांच देखें, खाते संभालें और संदेशों का जवाब दें।")}
     workspace={<AdminWorkspace />} />;
 }
 

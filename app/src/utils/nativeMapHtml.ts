@@ -5,7 +5,7 @@ import { googlePlacesScript } from "./googlePlacesScript";
 export type MapPoint = { lat: number; lng: number };
 export type NativeMapAssets = { leafletJs: string; leafletCss: string; vectorGridJs: string };
 export type MapPin = MapPoint & { id: string; label: string; title: string; photo?: string; area?: string; location?: string };
-export type MapFocus = MapPoint & { zoom: number };
+export type MapFocus = MapPoint & { zoom: number; label?: string };
 export const propertyZoomStyles = `
 .property-zoom-map .leaflet-control-zoom {
   display: flex; flex-direction: column; gap: 5px;
@@ -35,21 +35,56 @@ export function nativeMapHtml(options: NativeMapOptions, assets?: NativeMapAsset
   const leaflet = assets ? inlineScript(assets.leafletJs) : '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" onerror="send(\'error\')"></script>';
   const vectorGrid = !options.regions ? "" : assets ? inlineScript(assets.vectorGridJs) : '<script src="https://unpkg.com/leaflet.vectorgrid@1.3.0/dist/Leaflet.VectorGrid.bundled.min.js" onerror="send(\'boundaryError\')"></script>';
   return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">${css}<style>
-html,body,#map{height:100%;width:100%;margin:0}body{background:#F7F4EC;font-family:Arial,sans-serif}.price{display:inline-block;background:#14263E;color:#FCC61C;padding:8px 12px;border:2px solid white;border-radius:22px;font-size:13px;font-weight:bold;white-space:nowrap;box-shadow:0 2px 5px #0003}.price.selected{background:#FCC61C;color:#14263E;border-color:#14263E}.vertex{background:#fff;border:3px solid #059669;border-radius:50%;box-sizing:border-box}.tools{position:absolute;bottom:25px;left:10px;right:10px;z-index:1000;display:flex;gap:8px;justify-content:center}.tools button{min-height:44px;padding:8px 16px;background:white;border:1px solid #cbd5e1;border-radius:12px;color:#19334a;font-weight:bold}.tools button:disabled{opacity:.5}.leaflet-control-attribution{font-size:9px}
+html,body,#map{height:100%;width:100%;margin:0}body{background:#F7F4EC;font-family:Arial,sans-serif}.leaflet-zoom-animated,.leaflet-tile{will-change:transform}.price{display:inline-block;background:#14263E;color:#FCC61C;padding:8px 12px;border:2px solid white;border-radius:22px;font-size:13px;font-weight:bold;white-space:nowrap;box-shadow:0 2px 4px #0003}.price.selected{background:#FCC61C;color:#14263E;border-color:#14263E}.search-pin{display:flex;flex-direction:column;align-items:center;width:168px;pointer-events:none}.search-pin-label{background:#DC2626;color:#fff;padding:4px 9px;border-radius:14px;border:2px solid #fff;font-size:11px;font-weight:bold;white-space:nowrap;max-width:162px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 3px 8px #0004}.search-pin-dot{width:14px;height:14px;margin-top:3px;border-radius:7px;background:#DC2626;border:3px solid #fff;box-shadow:0 2px 6px #0005}.vertex{background:#fff;border:3px solid #059669;border-radius:50%;box-sizing:border-box}.tools{position:absolute;bottom:25px;left:10px;right:10px;z-index:1000;display:flex;gap:8px;justify-content:center}.tools button{min-height:44px;padding:8px 16px;background:white;border:1px solid #cbd5e1;border-radius:12px;color:#19334a;font-weight:bold}.tools button:disabled{opacity:.5}.leaflet-control-attribution{font-size:9px}
 ${options.zoomControls ? propertyZoomStyles : ""}
 </style></head><body><div id="map" class="${options.zoomControls ? "property-zoom-map" : ""}" aria-label="Property map"></div><script>
 function send(type,payload){window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({type,payload}));}
 </script>${leaflet}${vectorGrid}<script>
 try {
 const data=${data};
-if(data.twoFingerPan)document.getElementById('map').style.touchAction='pan-y';
-const map=L.map('map',{scrollWheelZoom:false,zoomControl:!!data.zoomControls,...(data.editable?{touchZoom:false,doubleClickZoom:false,boxZoom:false}:{}),...(data.twoFingerPan?{dragging:false,touchZoom:true,doubleClickZoom:false,boxZoom:false}:{}),...(data.fixedPreview?{dragging:false,touchZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,zoomControl:false}:{}),...(data.marketplace?{minZoom:3.8,maxZoom:18,maxBounds:[[4,64],[39,101]]}:{})}).setView([25.6,85.1],7);
-window.focusMap=(lat,lng,zoom)=>map.setView([lat,lng],zoom);
+const mapEl=document.getElementById('map');
+if(data.twoFingerPan)mapEl.style.touchAction='pan-y pinch-zoom';
+const map=L.map('map',{preferCanvas:true,zoomSnap:0,zoomDelta:0.5,bounceAtZoomLimits:false,fadeAnimation:false,inertia:true,inertiaDeceleration:3000,scrollWheelZoom:false,zoomControl:!!data.zoomControls,...(data.editable?{touchZoom:false,doubleClickZoom:false,boxZoom:false}:{}),...(data.twoFingerPan?{dragging:false,touchZoom:true,doubleClickZoom:false,boxZoom:false}:{}),...(data.fixedPreview?{dragging:false,touchZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,zoomControl:false}:{}),...(data.marketplace?{minZoom:3.8,maxZoom:18,maxBounds:[[4,64],[39,101]]}:{})}).setView([25.6,85.1],7);
+if(data.twoFingerPan){
+ let twoActive=false;
+ mapEl.addEventListener('touchstart',e=>{
+  if(e.touches.length>=2){
+   mapEl.style.touchAction='none';
+   if(!twoActive){twoActive=true;send('gesture',true);}
+   if(map._animatingZoom){map._animatingZoom=false;map._onZoomTransitionEnd && map._onZoomTransitionEnd();}
+  }
+ },{passive:true,capture:true});
+ const endGesture=e=>{
+  if(e.touches.length<2 && twoActive){
+   twoActive=false;
+   mapEl.style.touchAction='pan-y pinch-zoom';
+   send('gesture',false);
+  }
+ };
+ mapEl.addEventListener('touchend',endGesture,{passive:true,capture:true});
+ mapEl.addEventListener('touchcancel',endGesture,{passive:true,capture:true});
+}
+const focusLayer=L.layerGroup().addTo(map);
+function renderFocusPin(lat,lng,label){
+ focusLayer.clearLayers();
+ if(!label||!Number.isFinite(lat)||!Number.isFinite(lng))return;
+ L.circle([lat,lng],{radius:900,color:'#DC2626',weight:1.2,opacity:0.25,fillColor:'#FCC61C',fillOpacity:0.1}).addTo(focusLayer);
+ const wrap=document.createElement('div');wrap.className='search-pin';
+ const badge=document.createElement('span');badge.className='search-pin-label';badge.textContent=label;
+ const dot=document.createElement('span');dot.className='search-pin-dot';
+ wrap.appendChild(badge);wrap.appendChild(dot);
+ L.marker([lat,lng],{zIndexOffset:900,icon:L.divIcon({html:wrap,className:'',iconSize:[168,46],iconAnchor:[84,46]})}).addTo(focusLayer);
+}
+window.clearFocusPin=()=>focusLayer.clearLayers();
+window.focusMap=(lat,lng,zoom,label)=>{
+ renderFocusPin(lat,lng,label);
+ map.flyTo([lat,lng],zoom,{animate:true,duration:0.55});
+};
 window.zoomParcelMap=(delta)=>map.setZoom(map.getZoom()+delta);
 let tiles;
 function setLayer(satellite){
  if(tiles)map.removeLayer(tiles);
- tiles=L.tileLayer(satellite ? (data.marketplace ? 'https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}' : ${JSON.stringify(parcelTileUrl)}) : 'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',{subdomains:'0123',maxZoom:19,attribution:'Map data &copy; <a href="https://maps.google.com">Google</a>'}).addTo(map);
+ tiles=L.tileLayer(satellite ? (data.marketplace ? 'https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}' : ${JSON.stringify(parcelTileUrl)}) : 'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',{subdomains:'0123',maxZoom:19,updateWhenIdle:true,updateWhenZooming:false,keepBuffer:4,attribution:'Map data &copy; <a href="https://maps.google.com">Google</a>'}).addTo(map);
 }
 setLayer(!!data.satellite);
 let loaded=false;
@@ -102,6 +137,7 @@ function fitPropertyBounds(){
  const padding=Math.min(50,Math.floor(Math.min(size.x,size.y)/5));
  map.fitBounds(bounds,{padding:[padding,padding],maxZoom:18,animate:false});
 }
+window.fitPropertyBounds=fitPropertyBounds;
 window.updatePropertyData=(pins,parcels,fit)=>{
  updateProperties(pins,parcels);
  if(fit)requestAnimationFrame(fitPropertyBounds);
@@ -131,7 +167,10 @@ const layerButton=control('Satellite',()=>{satellite=!satellite;setLayer(satelli
 document.body.appendChild(controls);
 ` : ""}
 points.forEach(p=>bounds.push([p.lat,p.lng]));
-if(data.focus && Number.isFinite(data.focus.lat) && Number.isFinite(data.focus.lng) && Math.abs(data.focus.lat)<=90 && Math.abs(data.focus.lng)<=180 && Number.isFinite(data.focus.zoom))map.setView([data.focus.lat,data.focus.lng],Math.max(1,Math.min(19,data.focus.zoom)));
+if(data.focus && Number.isFinite(data.focus.lat) && Number.isFinite(data.focus.lng) && Math.abs(data.focus.lat)<=90 && Math.abs(data.focus.lng)<=180 && Number.isFinite(data.focus.zoom)){
+ renderFocusPin(data.focus.lat,data.focus.lng,data.focus.label);
+ map.setView([data.focus.lat,data.focus.lng],Math.max(1,Math.min(19,data.focus.zoom)));
+}
 else if(bounds.length)map.fitBounds(bounds,data.fixedPreview ? {padding:[38,38],maxZoom:points.length>=3?17:14,animate:false} : {padding:[50,50],maxZoom:points.length || data.parcels?.length ?18:14});
 if(data.editable){
  const tools=document.createElement('div');tools.className='tools';
@@ -162,7 +201,7 @@ if(data.editable){
 draw();
 // The controls are usable before slow tile servers deliver their first image.
 send('ready');
-window.addEventListener('resize',()=>{if(data.twoFingerPan)fitPropertyBounds();else map.invalidateSize();});
+window.addEventListener('resize',()=>{map.invalidateSize({pan:false});});
 } catch(error){send('error');}
 </script></body></html>`;
 }
