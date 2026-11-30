@@ -1,13 +1,33 @@
 import { markRegionCountsDirty } from "./regionCountStore";
 import { Notification } from "../models/Notification.model";
 import { invalidatePublicResponses } from "./publicCacheGeneration";
-import mongoose from "mongoose";
+import mongoose, { type ClientSession, type Types } from "mongoose";
 import { Deal } from "../models/Deal.model";
 import { Property } from "../models/Property.model";
 import { User } from "../models/User.model";
 import { Inquiry } from "../models/Inquiry.model";
 import { assignedStaff, offerProperty, OfferError } from "./marketplace";
 import { identityApproved } from "./security";
+import { wakeChat } from "./chatActivity";
+
+async function assertDealAccountsReady(
+  buyerId: Types.ObjectId | string,
+  ownerId: Types.ObjectId | string,
+  session: ClientSession,
+) {
+  for (const id of [buyerId, ownerId]) {
+    const account = await User.updateOne(
+      { _id: id, isActive: { $ne: false }, isSuspended: { $ne: true }, deletionRequestedAt: { $exists: false } },
+      { $inc: { __v: 1 } },
+      { session },
+    );
+    if (!account.matchedCount) throw new OfferError(409, "An account is unavailable or being deleted");
+  }
+  const buyer = await User.findById(buyerId).session(session);
+  if (!buyer || !identityApproved(buyer) || buyer.isSuspended || !buyer.isActive) {
+    throw new OfferError(403, "Buyer must have approved KYC and an active account");
+  }
+}
 
 export async function createOffer(
   buyerId: string,
@@ -128,6 +148,7 @@ export async function changeDeal(
 ) {
   const session = await mongoose.startSession();
   let result: any;
+  let chatsToWake: Array<{ id: string; buyerId: string; staffId: string }> = [];
   try {
     await session.withTransaction(async () => {
       const deal = await Deal.findById(id).session(session);
@@ -194,21 +215,7 @@ export async function changeDeal(
           "Payment confirmation requires the existing Admin process",
         );
       if (status === "accepted") {
-        for (const id of [deal.buyerId, property.ownerId]) {
-          const account = await User.updateOne({ _id: id, isActive: { $ne: false }, isSuspended: { $ne: true }, deletionRequestedAt: { $exists: false } }, { $inc: { __v: 1 } }, { session });
-          if (!account.matchedCount) throw new OfferError(409, "An account is unavailable or being deleted");
-        }
-        const buyer = await User.findById(deal.buyerId).session(session);
-        if (
-          !buyer ||
-          !identityApproved(buyer) ||
-          buyer.isSuspended ||
-          !buyer.isActive
-        )
-          throw new OfferError(
-            403,
-            "Buyer must have approved KYC and an active account",
-          );
+        await assertDealAccountsReady(deal.buyerId, property.ownerId, session);
       }
       const changes: any = { status, staffId: staff._id };
       if (status === "countered") {
@@ -305,6 +312,7 @@ export async function changeDeal(
         { session, ordered: true },
       );
       if (status === "completed") {
+        const closedAt = new Date();
         const others = await Deal.find({
           propertyId: property._id,
           _id: { $ne: deal._id },
@@ -312,16 +320,35 @@ export async function changeDeal(
         })
           .session(session)
           .select("buyerId");
-        if (others.length)
-          await Notification.create(
-            others.map((other) => ({
-              recipient: other.buyerId,
-              title: "Property unavailable",
-              body: "The property has been sold and your offer is closed.",
-              data: { kind: "deal", id: String(other._id) },
-            })),
-            { session, ordered: true },
-          );
+        const propertyInquiries = await Inquiry.find({ propertyId: property._id })
+          .session(session)
+          .select("_id buyerId staffId dealId")
+          .lean();
+        const competingBuyerIds = new Set(others.map((other) => String(other.buyerId)));
+        const enquiryNotifications = propertyInquiries
+          .filter(
+            (inq) =>
+              String(inq.dealId || "") !== String(deal._id) &&
+              !competingBuyerIds.has(String(inq.buyerId)),
+          )
+          .map((inq) => ({
+            recipient: inq.buyerId,
+            title: "Property sold",
+            body: "This property has been sold and this conversation is now closed.",
+            data: { kind: "inquiry", id: String(inq._id) },
+          }));
+        const allNotifications = [
+          ...others.map((other) => ({
+            recipient: other.buyerId,
+            title: "Property unavailable",
+            body: "The property has been sold and your offer is closed.",
+            data: { kind: "deal", id: String(other._id) },
+          })),
+          ...enquiryNotifications,
+        ];
+        if (allNotifications.length) {
+          await Notification.create(allNotifications, { session, ordered: true });
+        }
         await Deal.updateMany(
           {
             propertyId: property._id,
@@ -335,18 +362,233 @@ export async function changeDeal(
                 actorId: actor.id,
                 status: "cancelled",
                 reason: "Property sold",
-                at: new Date(),
+                at: closedAt,
               },
             },
           },
           { session },
         );
-        await Inquiry.updateMany(
-          { propertyId: property._id, dealId: { $ne: deal._id } },
-          { $set: { status: "rejected" } },
+        if (propertyInquiries.length) {
+          await Inquiry.bulkWrite(
+            propertyInquiries.map((inq) => {
+              const isWinning = String(inq.dealId || "") === String(deal._id);
+              return {
+                updateOne: {
+                  filter: { _id: inq._id },
+                  update: {
+                    $set: {
+                      ...(isWinning ? {} : { status: "rejected" }),
+                      updatedAt: closedAt,
+                    },
+                    $push: {
+                      messages: {
+                        _id: new mongoose.Types.ObjectId(),
+                        senderId: actor.id,
+                        text: isWinning
+                          ? "Deal closed — this property has been marked sold and this conversation is now closed."
+                          : "This property has been sold and this conversation is now closed.",
+                        createdAt: closedAt,
+                      },
+                    },
+                  },
+                },
+              };
+            }),
+            { session },
+          );
+          chatsToWake = propertyInquiries.map((inq) => ({
+            id: String(inq._id),
+            buyerId: String(inq.buyerId),
+            staffId: String(inq.staffId),
+          }));
+        }
+      }
+    });
+    for (const chat of chatsToWake) {
+      wakeChat(chat.id, chat.buyerId);
+      wakeChat(chat.id, chat.staffId);
+    }
+  } finally {
+    await session.endSession();
+    invalidatePublicResponses();
+    await markRegionCountsDirty();
+  }
+  return result;
+}
+
+/**
+ * Accepts an existing inquiry deal or creates and accepts a deal for an enquiry-only chat
+ * so assigned staff can confirm closing the deal before marking the property sold.
+ */
+export async function closeInquiryDeal(
+  inquiryId: string,
+  actor: { id: string; role: string },
+  amount?: unknown,
+) {
+  if (amount !== undefined && (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0)) {
+    throw new OfferError(400, "Enter a positive deal amount");
+  }
+  const session = await mongoose.startSession();
+  let result: any;
+  let chatsToWake: Array<{ id: string; buyerId: string; staffId: string }> = [];
+  try {
+    await session.withTransaction(async () => {
+      const inquiry = await Inquiry.findById(inquiryId).session(session);
+      if (!inquiry) throw new OfferError(404, "Conversation not found");
+      const property = await Property.findById(inquiry.propertyId).session(session);
+      if (!property) throw new OfferError(404, "Property not found");
+      const staff = await assignedStaff(property, session);
+      const isStaff = actor.id === String(staff._id);
+      const isAdmin = actor.role === "admin";
+      if (!isStaff && !isAdmin) {
+        throw new OfferError(403, "Only assigned staff can close this deal");
+      }
+      if (property.status === "sold") {
+        throw new OfferError(409, "This property has already been sold");
+      }
+      if (property.status !== "verified") {
+        throw new OfferError(409, "Deals can only be closed for verified published properties");
+      }
+
+      let deal = inquiry.dealId ? await Deal.findById(inquiry.dealId).session(session) : null;
+      if (!deal && !inquiry.dealId) {
+        deal = await Deal.findOne({
+          propertyId: property._id,
+          buyerId: inquiry.buyerId,
+          status: { $nin: ["rejected", "cancelled"] },
+        })
+          .sort({ createdAt: -1 })
+          .session(session);
+      }
+
+      if (deal) {
+        if (["accepted", "token_paid"].includes(deal.status)) {
+          if (!inquiry.dealId || String(inquiry.dealId) !== String(deal._id)) {
+            await Inquiry.updateOne(
+              { _id: inquiry._id },
+              { $set: { dealId: deal._id, status: "accepted", staffId: staff._id } },
+              { session },
+            );
+          }
+          result = deal;
+          return;
+        }
+        if (deal.status === "completed") {
+          throw new OfferError(409, "This deal is already completed");
+        }
+        if (["rejected", "cancelled"].includes(deal.status)) {
+          throw new OfferError(409, "This offer was rejected or cancelled");
+        }
+        const proposal = [...deal.history]
+          .reverse()
+          .find((h) => ["offered", "countered"].includes(h.status));
+        if (!isAdmin && String(proposal?.actorId) === actor.id) {
+          throw new OfferError(403, "Wait for the other party to accept your proposal");
+        }
+        await assertDealAccountsReady(deal.buyerId, property.ownerId, session);
+        const reserved = await Property.updateOne(
+          { _id: property._id, status: "verified", reservedDealId: null, __v: property.__v },
+          { $set: { reservedDealId: deal._id }, $inc: { __v: 1 } },
           { session },
         );
+        if (!reserved.modifiedCount) {
+          throw new OfferError(409, "Property is no longer available or changed. Refresh and retry");
+        }
+        const updatedDeal = await Deal.findOneAndUpdate(
+          { _id: deal._id, status: deal.status, __v: deal.__v },
+          {
+            $set: {
+              status: "accepted",
+              staffId: staff._id,
+              commissionAmount: (deal.counterAmount || deal.offerAmount) * 0.0118,
+            },
+            $inc: { __v: 1 },
+            $push: { history: { actorId: actor.id, status: "accepted", at: new Date() } },
+          },
+          { new: true, session },
+        );
+        if (!updatedDeal) throw new OfferError(409, "Deal changed; refresh and retry");
+        await Inquiry.updateMany(
+          { $or: [{ dealId: deal._id }, { _id: inquiry._id }] },
+          { $set: { dealId: deal._id, status: "accepted", staffId: staff._id } },
+          { session },
+        );
+        await Notification.create(
+          [
+            {
+              recipient: deal.buyerId,
+              title: "Deal update",
+              body: "Your deal is now accepted.",
+              data: { kind: "deal", id: String(deal._id) },
+            },
+            {
+              recipient: staff._id,
+              title: "Deal update",
+              body: "The deal is now accepted.",
+              data: { kind: "deal", id: String(deal._id) },
+            },
+          ],
+          { session, ordered: true },
+        );
+        result = updatedDeal;
+        return;
       }
+
+      await assertDealAccountsReady(inquiry.buyerId, property.ownerId, session);
+      const dealAmount =
+        typeof amount === "number"
+          ? amount
+          : typeof inquiry.offerAmount === "number" && inquiry.offerAmount > 0
+            ? inquiry.offerAmount
+            : property.price;
+      const newDealId = new mongoose.Types.ObjectId();
+      const reserved = await Property.updateOne(
+        { _id: property._id, status: "verified", reservedDealId: null, __v: property.__v },
+        { $set: { reservedDealId: newDealId }, $inc: { __v: 1 } },
+        { session },
+      );
+      if (!reserved.modifiedCount) {
+        throw new OfferError(409, "Property is no longer available or already reserved. Refresh and retry");
+      }
+      const [created] = await Deal.create(
+        [
+          {
+            _id: newDealId,
+            propertyId: property._id,
+            buyerId: inquiry.buyerId,
+            ownerId: property.ownerId,
+            staffId: staff._id,
+            offerAmount: dealAmount,
+            commissionAmount: dealAmount * 0.0118,
+            status: "accepted",
+            history: [{ actorId: actor.id, status: "accepted", amount: dealAmount, at: new Date() }],
+          },
+        ],
+        { session },
+      );
+      await Inquiry.updateOne(
+        { _id: inquiry._id },
+        { $set: { dealId: newDealId, status: "accepted", staffId: staff._id } },
+        { session },
+      );
+      await Notification.create(
+        [
+          {
+            recipient: inquiry.buyerId,
+            title: "Deal update",
+            body: "Your deal is now accepted.",
+            data: { kind: "deal", id: String(newDealId) },
+          },
+          {
+            recipient: staff._id,
+            title: "Deal update",
+            body: "The deal is now accepted.",
+            data: { kind: "deal", id: String(newDealId) },
+          },
+        ],
+        { session, ordered: true },
+      );
+      result = created;
     });
   } finally {
     await session.endSession();

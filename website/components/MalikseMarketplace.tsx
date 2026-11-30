@@ -27,13 +27,17 @@ import {
   useWindowDimensions,
 } from "react-native";
 import api, { authService } from "../src/services/authService";
+import { dealService } from "../src/services/dealService";
+import { inquiryService } from "../src/services/inquiryService";
 import { prepareUpload } from "../src/services/prepareUpload";
 import { userService } from "../src/services/userService";
 import { useAuthStore } from "../src/store/authStore";
+import type { Deal } from "../src/types/deal.types";
 import { dashboardRoutes } from "../src/utils/accountRoutes";
 import AppHeader from "./AppHeader";
 import MapParcelPicker, { LatLngPoint } from "./MapParcelPicker";
 import PropertyImage from "./PropertyImage";
+import { UserProfileModal } from "./UserProfileModal";
 import VerifiedPropertyMap from "./VerifiedPropertyMap";
 import WebFooter from "./WebFooter";
 import { FONT_BODY, FONT_DISPLAY, FONT_MONO, FONT_NUMERIC } from "../constants/typography";
@@ -8108,6 +8112,14 @@ export function ChatsScreen() {
     params = useLocalSearchParams(),
     [selected, setSelected] = useState(String(params.inquiryId || "")),
     [text, setText] = useState(""),
+    [tabChoice, setTabChoice] = useState<"open" | "all" | "unread" | "closed" | null>(null),
+    [searchQuery, setSearchQuery] = useState(""),
+    [profileModalOpen, setProfileModalOpen] = useState(false),
+    [dealState, setDealState] = useState<Deal | null>(null),
+    [resolvedDeal, setResolvedDeal] = useState<{ scope: string; id: string } | null>(null),
+    [confirmDealId, setConfirmDealId] = useState<string | null>(null),
+    [dealBusy, setDealBusy] = useState(false),
+    [dealError, setDealError] = useState(""),
     feed = useData(user ? "/inquiries" : null, [user?.id]),
     chat = useData(user && selected ? `/inquiries/${selected}` : null, [
       user?.id,
@@ -8117,9 +8129,18 @@ export function ChatsScreen() {
       [user?.id],
     ),
     action = useAction();
+
   useEffect(() => {
     if (params.inquiryId) setSelected(String(params.inquiryId));
   }, [params.inquiryId]);
+
+  useEffect(() => {
+    setDealState(null);
+    setConfirmDealId(null);
+    setDealError("");
+    setProfileModalOpen(false);
+  }, [selected]);
+
   useEffect(() => {
     if (!selected || !user) return;
     const timer = setInterval(() => {
@@ -8128,6 +8149,7 @@ export function ChatsScreen() {
     }, 7000);
     return () => clearInterval(timer);
   }, [selected, user?.id, messages.refresh, chat.refresh]);
+
   useEffect(() => {
     if (chat.data && messages.data) {
       const latest =
@@ -8138,8 +8160,188 @@ export function ChatsScreen() {
           .catch(() => { });
     }
   }, [messages.data, chat.data?.createdAt]);
-  const c = chat.data,
-    other = c && (identity(c.buyerId) === user?.id ? c.staffId : c.buyerId);
+
+  const c = chat.data;
+  const isBuyer = c ? identity(c.buyerId) === user?.id : false;
+  const isStaffViewer = ["advisor", "verifier", "admin"].includes(user?.role || "");
+  const isAssignedStaff = Boolean(
+    c && !isBuyer && (identity(c.staffId) === user?.id || user?.role === "admin")
+  );
+  const other = c && (isBuyer ? c.staffId : c.buyerId);
+  const otherId = identity(other) || "";
+  const otherObj = typeof other === "object" ? other : null;
+
+  const directDealId = identity(c?.dealId) || "";
+  const resolvedDealId = resolvedDeal?.scope === selected ? resolvedDeal.id : "";
+  const dealId = directDealId || resolvedDealId;
+  const deal = dealState && (dealState._id || dealState.id) === dealId ? dealState : null;
+
+  useEffect(() => {
+    if (!selected || !c || !user) return;
+    let active = true;
+    if (dealId) {
+      void dealService
+        .getDeal(dealId)
+        .then((data) => {
+          if (active) setDealState(data);
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
+    }
+    const propertyId = identity(c.propertyId);
+    const buyerId = identity(c.buyerId);
+    if (!isAssignedStaff || !propertyId || !buyerId || resolvedDealId) return;
+    void dealService
+      .findDealForInquiry(propertyId, buyerId)
+      .then((found) => {
+        if (!active || !found) return;
+        const foundId = found._id || found.id;
+        if (foundId) {
+          setResolvedDeal({ scope: selected, id: foundId });
+          setDealState(found);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [selected, c?._id, dealId, isAssignedStaff, resolvedDealId, user?.id]);
+
+  const dealPropertyStatus = typeof deal?.propertyId === "object" ? deal.propertyId?.status : undefined;
+  const isSold = Boolean(
+    c?.propertyId?.status === "sold" ||
+    messages.data?.propertyStatus === "sold" ||
+    dealPropertyStatus === "sold" ||
+    deal?.status === "completed"
+  );
+  const isClosedConversation = Boolean(
+    isSold ||
+    c?.status === "rejected" ||
+    messages.data?.inquiryStatus === "rejected" ||
+    (deal && ["cancelled", "rejected"].includes(deal.status))
+  );
+  const lastProposal = deal?.history
+    ?.filter((entry) => ["offered", "countered"].includes(entry.status))
+    .at(-1);
+  const ownProposal = Boolean(lastProposal?.actorId && String(lastProposal.actorId) === user?.id);
+  const confirmMarkSold = Boolean(dealId && confirmDealId === dealId);
+
+  const handleCloseDeal = async () => {
+    if (dealBusy || !selected) return;
+    setDealBusy(true);
+    setDealError("");
+    try {
+      if (!dealId) {
+        const result = await inquiryService.closeDeal(selected);
+        const nextDeal = result.deal;
+        const updatedInquiry = result.inquiry;
+        const nextId =
+          nextDeal._id ||
+          nextDeal.id ||
+          identity(updatedInquiry?.dealId) ||
+          "";
+        if (nextId) {
+          setResolvedDeal({ scope: selected, id: nextId });
+          setConfirmDealId(nextId);
+        }
+        setDealState(nextDeal);
+        if (updatedInquiry) chat.setData(updatedInquiry);
+        void feed.refresh();
+      } else {
+        const updated = await dealService.updateDealStatus(dealId, "accepted");
+        setDealState(updated);
+        setConfirmDealId(dealId);
+        void chat.refresh();
+        void feed.refresh();
+      }
+    } catch (err: any) {
+      setDealError(errorText(err));
+      if (dealId) {
+        void dealService.getDeal(dealId).then((fresh) => setDealState(fresh)).catch(() => {});
+      }
+    } finally {
+      setDealBusy(false);
+    }
+  };
+
+  const handleMarkPropertySold = async () => {
+    if (!dealId || !deal || dealBusy) return;
+    setDealBusy(true);
+    setDealError("");
+    try {
+      const updated = await dealService.updateDealStatus(dealId, "completed");
+      setDealState(updated);
+      setConfirmDealId(null);
+      if (c) {
+        chat.setData({
+          ...c,
+          propertyId: c.propertyId ? { ...c.propertyId, status: "sold" } : c.propertyId,
+        });
+      }
+      await Promise.allSettled([chat.refresh(), messages.refresh(), feed.refresh()]);
+    } catch (err: any) {
+      setDealError(errorText(err));
+    } finally {
+      setDealBusy(false);
+    }
+  };
+
+  const isAdvisorInbox = user?.role === "advisor" || user?.role === "verifier";
+  const activeTab: "open" | "all" | "unread" | "closed" =
+    tabChoice ?? (isAdvisorInbox ? "open" : "all");
+  const dealStatusOf = (row: any) =>
+    typeof row?.dealId === "object" ? row.dealId?.status : undefined;
+  const isClosedThread = (row: any) => {
+    const ds = dealStatusOf(row);
+    return Boolean(
+      row?.propertyId?.status === "sold" ||
+      row?.status === "rejected" ||
+      (ds !== undefined && ["completed", "cancelled", "rejected"].includes(ds))
+    );
+  };
+  const isSoldToBuyer = (row: any) =>
+    Boolean(
+      dealStatusOf(row) === "completed" ||
+      (row?.propertyId?.status === "sold" && row?.status === "accepted")
+    );
+
+  const tabs: { id: "open" | "all" | "unread" | "closed"; label: string }[] = isAdvisorInbox
+    ? [
+        { id: "open", label: "Open chat" },
+        { id: "all", label: "All" },
+        { id: "closed", label: "Deal closed" },
+      ]
+    : [
+        { id: "all", label: "All" },
+        { id: "unread", label: "Unread" },
+        { id: "closed", label: "Closed" },
+      ];
+
+  const filteredConversations = Array.isArray(feed.data)
+    ? feed.data.filter((row: any) => {
+        if (activeTab === "open" && isClosedThread(row)) return false;
+        if (activeTab === "unread" && !row.unread && (!row.unreadCount || row.unreadCount <= 0)) {
+          return false;
+        }
+        if (activeTab === "closed" && !isClosedThread(row)) return false;
+
+        const q = searchQuery.trim().toLowerCase();
+        if (!q) return true;
+        const buyerFlag = identity(row.buyerId) === user?.id;
+        const participant = buyerFlag ? row.staffId : row.buyerId;
+        const participantName = (typeof participant === "object" && participant?.name) || "";
+        const propTitle = row.propertyId?.title || "";
+        const lastMsg = row.messages?.at(-1)?.text || row.message || "";
+        return (
+          participantName.toLowerCase().includes(q) ||
+          propTitle.toLowerCase().includes(q) ||
+          lastMsg.toLowerCase().includes(q)
+        );
+      })
+    : [];
+
   return (
     <MarketplaceShell
       title={selected ? "Property conversation" : "Conversations"}
@@ -8147,40 +8349,147 @@ export function ChatsScreen() {
     >
       <Protected>
         <ErrorBox
-          text={feed.error || chat.error || messages.error || action.error}
+          text={feed.error || chat.error || messages.error || action.error || dealError}
         />
         {selected ? (
           <>
             <Button
               title="All conversations"
               secondary
-              onPress={() => setSelected("")}
+              onPress={() => {
+                setSelected("");
+                void feed.refresh();
+              }}
             />
-            {c && (
+            {Boolean(c) && (
               <>
-                <View style={[s.panel, s.row]}>
-                  <View style={s.avatar}>
-                    <Text style={s.avatarText}>{other?.name?.[0] || "A"}</Text>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={s.h2}>{other?.name || "Assigned staff"}</Text>
-                    <Text style={s.small}>
-                      {c.propertyId?.title || "Property conversation"}
-                    </Text>
-                  </View>
-                  <Tag green>
-                    {c.propertyId?.status === "sold" ? "Sold" : c.status}
-                  </Tag>
-                </View>
-                {!!c.dealId && (
-                  <Button
-                    title="View offer & deal"
-                    secondary
-                    onPress={() =>
-                      router.push(`/deal/${identity(c.dealId)}` as any)
+                <View style={[s.panel, s.row, { flexWrap: "wrap" }]}>
+                  <Pressable
+                    accessibilityRole={isStaffViewer && otherId ? "button" : undefined}
+                    accessibilityLabel={
+                      isStaffViewer && otherId ? "View user profile and contact details" : undefined
                     }
-                  />
+                    disabled={!isStaffViewer || !otherId}
+                    onPress={() => {
+                      if (isStaffViewer && otherId) setProfileModalOpen(true);
+                    }}
+                    style={[s.row, { flex: 1, minWidth: 200 }]}
+                  >
+                    <View style={s.avatar}>
+                      <Text style={s.avatarText}>{otherObj?.name?.[0] || "A"}</Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.h2}>{otherObj?.name || (isBuyer ? "Assigned staff" : "Buyer")}</Text>
+                      <Text style={s.small}>
+                        {c.propertyId?.title || "Property conversation"}
+                      </Text>
+                    </View>
+                  </Pressable>
+                  <View style={[s.row, { flexWrap: "wrap" }]}>
+                    {Boolean(isStaffViewer && otherId) && (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => setProfileModalOpen(true)}
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 5,
+                          paddingHorizontal: 12,
+                          paddingVertical: 6,
+                          borderRadius: 999,
+                          backgroundColor: "#FFF1C0",
+                          borderWidth: 1,
+                          borderColor: "rgba(232, 174, 0, 0.4)",
+                        }}
+                      >
+                        <Icon name="person-outline" size={16} color={C.ink} />
+                        <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "800", color: C.ink }}>
+                          Profile
+                        </Text>
+                      </Pressable>
+                    )}
+                    <Tag green={!isClosedConversation || isSoldToBuyer(c)}>
+                      {isSold
+                        ? c.status === "accepted" || deal?.status === "completed"
+                          ? "Sold"
+                          : "Chat closed"
+                        : isClosedConversation
+                          ? "Chat closed"
+                          : c.status}
+                    </Tag>
+                  </View>
+                </View>
+
+                {Boolean(dealId || (isAssignedStaff && !isClosedConversation)) && (
+                  <View style={s.wrap}>
+                    {Boolean(dealId) && (
+                      <Button
+                        title="View offer & deal"
+                        secondary
+                        onPress={() =>
+                          router.push(`/deal/${dealId}` as any)
+                        }
+                      />
+                    )}
+                    {isAssignedStaff &&
+                      !isClosedConversation &&
+                      (!dealId ||
+                        (deal !== null &&
+                          ["offered", "countered", "accepted", "token_paid"].includes(deal.status) &&
+                          !(deal.status === "countered" && ownProposal))) && (
+                        !confirmMarkSold || !deal || !["accepted", "token_paid"].includes(deal.status) ? (
+                          <Button
+                            title={dealBusy ? "Closing deal…" : "Close deal"}
+                            icon="task-alt"
+                            disabled={dealBusy}
+                            onPress={() => void handleCloseDeal()}
+                          />
+                        ) : (
+                          <>
+                            <Pressable
+                              accessibilityRole="button"
+                              disabled={dealBusy}
+                              onPress={() => void handleMarkPropertySold()}
+                              style={[
+                                s.button,
+                                { backgroundColor: "#146C43" },
+                                dealBusy && { opacity: 0.6 },
+                              ]}
+                            >
+                              <Icon name="sell" size={18} color="#FFFFFF" />
+                              <Text style={[s.buttonText, { color: "#FFFFFF" }]}>
+                                {dealBusy ? "Marking sold…" : "Mark property sold"}
+                              </Text>
+                            </Pressable>
+                            <Button
+                              title="Cancel"
+                              secondary
+                              disabled={dealBusy}
+                              onPress={() => {
+                                setConfirmDealId(null);
+                                setDealError("");
+                              }}
+                            />
+                          </>
+                        )
+                      )}
+                  </View>
                 )}
+
+                {isAssignedStaff && deal !== null && (
+                  <Text style={s.small}>
+                    {isSold
+                      ? deal.status === "completed"
+                        ? "Deal closed · Property marked sold"
+                        : "Property sold · Conversation closed"
+                      : deal.status === "countered" && ownProposal
+                        ? "Counteroffer sent · Waiting for buyer to accept"
+                        : ["accepted", "token_paid"].includes(deal.status) && confirmMarkSold
+                          ? "Confirm to mark this property sold, close other offers, and lock chat."
+                          : `Deal status: ${deal.status.replaceAll("_", " ")}`}
+                  </Text>
+                )}
+
                 <View style={s.chatArea}>
                   <View
                     style={[
@@ -8189,7 +8498,7 @@ export function ChatsScreen() {
                     ]}
                   >
                     <Text style={s.body}>{c.message}</Text>
-                    {!!c.offerAmount && (
+                    {Boolean(c.offerAmount) && (
                       <Text style={s.cardTitle}>
                         Offer: {money(c.offerAmount)}
                       </Text>
@@ -8207,6 +8516,7 @@ export function ChatsScreen() {
                             })
                           ).data;
                           messages.setData({
+                            ...messages.data,
                             messages: [
                               ...older.messages,
                               ...messages.data.messages,
@@ -8235,8 +8545,14 @@ export function ChatsScreen() {
                     </View>
                   ))}
                 </View>
-                {c.propertyId?.status === "sold" ? (
-                  <Tag>This property is sold. Conversation is read-only.</Tag>
+                {isClosedConversation ? (
+                  <Tag>
+                    {isSold && (c.status === "rejected" || messages.data?.inquiryStatus === "rejected")
+                      ? "This property has been sold. This conversation is now closed."
+                      : isSold
+                        ? "This property is sold. Conversation is read-only."
+                        : "This conversation is closed and read-only."}
+                  </Tag>
                 ) : (
                   <View style={s.row}>
                     <TextInput
@@ -8268,52 +8584,130 @@ export function ChatsScreen() {
           </>
         ) : (
           <>
+            <View style={s.categoryPillsRow}>
+              {tabs.map((tab) => {
+                const active = activeTab === tab.id;
+                return (
+                  <Pressable
+                    key={tab.id}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    onPress={() => setTabChoice(tab.id)}
+                    style={[s.categoryPill, active && s.categoryPillActive]}
+                  >
+                    <Text style={[s.categoryPillText, active && s.categoryPillTextActive]}>
+                      {tab.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+              <TextInput
+                accessibilityLabel="Search conversations"
+                placeholder="Search buyer, property, or message…"
+                placeholderTextColor="#8291ac"
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                style={[s.input, { minHeight: 38, paddingVertical: 6, minWidth: 220, flex: 1 }]}
+              />
+            </View>
+
             {feed.loading && <ActivityIndicator />}
-            {feed.data?.map((c: any) => {
-              const staff = identity(c.buyerId) === user?.id,
-                other = staff ? c.staffId : c.buyerId;
+            {filteredConversations.map((row: any) => {
+              const staff = identity(row.buyerId) === user?.id;
+              const participant = staff ? row.staffId : row.buyerId;
+              const closed = isClosedThread(row);
+              const soldToBuyer = isSoldToBuyer(row);
               return (
                 <Pressable
-                  key={c._id}
-                  onPress={() => setSelected(c._id)}
+                  key={row._id}
+                  onPress={() => setSelected(row._id)}
                   style={[s.panel, s.row]}
                 >
                   <View style={s.avatar}>
-                    <Text style={s.avatarText}>{other?.name?.[0] || "A"}</Text>
+                    <Text style={s.avatarText}>{participant?.name?.[0] || "A"}</Text>
                   </View>
                   <View style={{ flex: 1, gap: 5 }}>
-                    <View style={s.between}>
+                    <View style={[s.between, { flexWrap: "wrap" }]}>
                       <Text style={s.cardTitle}>
-                        {other?.name || "Property team"}
+                        {participant?.name || (staff ? "Property team" : "Buyer")}
                       </Text>
-                      <Tag green>{staff ? "Assigned staff" : "Buyer"}</Tag>
+                      <View style={[s.row, { gap: 6 }]}>
+                        {closed && (
+                          <View
+                            style={[
+                              s.tag,
+                              soldToBuyer
+                                ? { backgroundColor: "#DCFCE7" }
+                                : { backgroundColor: "#E2E8F0" },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                s.tagText,
+                                { color: soldToBuyer ? "#166534" : "#475569" },
+                              ]}
+                            >
+                              {soldToBuyer ? "Sold" : "Chat closed"}
+                            </Text>
+                          </View>
+                        )}
+                        <Tag green>{staff ? "Assigned staff" : "Buyer"}</Tag>
+                      </View>
                     </View>
                     <Text style={s.muted} numberOfLines={2}>
-                      {c.messages?.at(-1)?.text || c.message}
+                      {row.messages?.at(-1)?.text || row.message}
                     </Text>
-                    <Text style={s.small}>{c.propertyId?.title}</Text>
+                    <Text style={s.small}>{row.propertyId?.title}</Text>
                   </View>
-                  {c.unread && <View style={s.dot} />}
+                  {Boolean(row.unread) && <View style={s.dot} />}
                 </Pressable>
               );
             })}
-            {!!feed.nextCursor && (
+            {Boolean(feed.nextCursor) && (
               <Button
-                title="Load more properties"
+                title="Load more conversations"
                 secondary
                 disabled={feed.loading}
                 onPress={feed.loadMore}
               />
             )}
-            {feed.data?.length === 0 && (
+            {!feed.loading && filteredConversations.length === 0 && (
               <Empty
-                title="Start a conversation"
-                text="Open a verified property and contact its assigned team."
+                title={
+                  searchQuery.trim()
+                    ? "No matching conversations"
+                    : activeTab === "open"
+                      ? "No open chats"
+                      : activeTab === "closed"
+                        ? "No closed deals yet"
+                        : activeTab === "unread"
+                          ? "No unread conversations"
+                          : "Start a conversation"
+                }
+                text={
+                  activeTab === "open"
+                    ? "Ongoing deals and buyer enquiries appear here."
+                    : activeTab === "closed"
+                      ? "Completed sales and closed property chats appear here."
+                      : "Open a verified property and contact its assigned team."
+                }
               />
             )}
           </>
         )}
       </Protected>
+      {isStaffViewer && (
+        <UserProfileModal
+          visible={profileModalOpen}
+          userId={otherId || null}
+          initialUser={otherObj}
+          onClose={() => setProfileModalOpen(false)}
+          onBrowseAll={() => {
+            setProfileModalOpen(false);
+            router.push("/staff-users" as any);
+          }}
+        />
+      )}
     </MarketplaceShell>
   );
 }

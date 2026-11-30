@@ -53,8 +53,13 @@ messaging.get("/:id/messages", async (req: AuthRequest, res) => {
     const payload = { messages: page.messages, nextBefore: page.offset > 0 ? page.offset : null };
     if (cursor !== undefined) return res.json(payload);
     const buyer = account.equals(page.buyerId);
-    const result = { ...payload, ownReadAt: (buyer ? page.buyerReadAt : page.staffReadAt) ?? null,
-      recipientReadAt: (buyer ? page.staffReadAt : page.buyerReadAt) ?? null };
+    const result = {
+      ...payload,
+      ownReadAt: (buyer ? page.buyerReadAt : page.staffReadAt) ?? null,
+      recipientReadAt: (buyer ? page.staffReadAt : page.buyerReadAt) ?? null,
+      propertyStatus: res.locals.propertyStatus,
+      inquiryStatus: res.locals.inquiryStatus,
+    };
     if (live) {
       const messageCount = since === null ? page.count : Math.min(page.count, since + page.messages.length);
       return res.json({ ...result, messageCount, liveCursor: revision,

@@ -23,8 +23,11 @@ import { chatApi, transcriptRetryAt } from "./chatApi";
 import { outboxFor } from "./chatDelivery";
 import { ChatBubble } from "./ChatBubble";
 import type { ChatConversation, ChatMessage, MessagePageResponse } from "./chatTypes";
-import { tx as localizeTx, useL } from "../../i18n/localize";
+import { localizeDealStatus, tx as localizeTx, useL } from "../../i18n/localize";
 import { useLanguageStore } from "../../store/languageStore";
+import { dealService } from "../../services/dealService";
+import type { Deal } from "../../types/deal.types";
+import { UserProfileModal } from "../../../components/UserProfileModal";
 
 interface ChatConversationScreenProps {
   inquiryId: string;
@@ -58,6 +61,36 @@ function getParticipantId(party: any): string {
   return typeof party === "object" ? String(party._id || "") : String(party);
 }
 
+function mergeTranscriptMessages(
+  priorMessages: ChatMessage[],
+  incomingMessages: ChatMessage[],
+  convData: ChatConversation | null,
+  includeInitial: boolean,
+): ChatMessage[] {
+  const serverList = [...incomingMessages];
+  if (includeInitial && convData && convData.message) {
+    const hasInitialInList = serverList.some(
+      (m) => m.text === convData.message && m.createdAt === convData.createdAt
+    );
+    if (!hasInitialInList) {
+      serverList.unshift({
+        _id: `initial_${convData._id}`,
+        senderId: getParticipantId(convData.buyerId),
+        text: convData.message,
+        createdAt: convData.createdAt,
+      });
+    }
+  }
+  const combined = [...serverList];
+  for (const opt of priorMessages) {
+    if (!combined.some((m) => m._id === opt._id)) {
+      combined.push(opt);
+    }
+  }
+  combined.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  return combined.reverse();
+}
+
 function formatLocationPart(value: unknown): string {
   return typeof value === "string" && value.trim()
     ? value.trim().toLocaleLowerCase().replace(/(^|[\s-])\p{L}/gu, (start) => start.toLocaleUpperCase())
@@ -68,7 +101,7 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
   inquiryId,
   onBack,
 }) => {
-  const { tx } = useL();
+  const { language, tx } = useL();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const user = useAuthStore((s) => s.user);
@@ -93,6 +126,13 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
   const [transcriptError, setTranscriptError] = useState("");
   const [text, setText] = useState<string>("");
   const [sending, setSending] = useState<boolean>(false);
+  const [resolvedDeal, setResolvedDeal] = useState<{ scope: string; id: string } | null>(null);
+  const [dealState, setDealState] = useState<Deal | null>(null);
+  const [dealLoadedId, setDealLoadedId] = useState<string | null>(null);
+  const [dealBusy, setDealBusy] = useState(false);
+  const [confirmDealId, setConfirmDealId] = useState<string | null>(null);
+  const [dealErrorState, setDealErrorState] = useState<{ scope: string; message: string } | null>(null);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
   const historyLoaded = useRef(Boolean(cached));
   const paging = useRef(false);
   useEffect(() => {
@@ -150,35 +190,25 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
         if (!historyLoaded.current && (!previous || !msgData.live)) setNextBefore(msgData.nextBefore);
         void box.reconcile(inquiryId, msgData.messages).catch(() => {});
 
-        setMessages((prev) => {
-          const priorMessages = prev;
-          const serverList = [...msgData.messages];
+        if (msgData.propertyStatus === "sold" || msgData.inquiryStatus === "rejected") {
+          setConversation((prev) => {
+            if (!prev) return prev;
+            const nextStatus = msgData.inquiryStatus === "rejected" ? "rejected" : prev.status;
+            const nextPropStatus = msgData.propertyStatus || prev.propertyId?.status;
+            if (prev.status === nextStatus && prev.propertyId?.status === nextPropStatus) return prev;
+            const next = {
+              ...prev,
+              status: nextStatus as ChatConversation["status"],
+              propertyId: prev.propertyId ? { ...prev.propertyId, status: nextPropStatus } : prev.propertyId,
+            };
+            summaryRef.current = next;
+            return next;
+          });
+        }
 
-          // If nextBefore is null, include initial inquiry message
-          if (msgData.nextBefore == null && convData && convData.message) {
-            const hasInitialInList = serverList.some(
-              (m) => m.text === convData.message && m.createdAt === convData.createdAt
-            );
-            if (!hasInitialInList) {
-              serverList.unshift({
-                _id: `initial_${convData._id}`,
-                senderId: getParticipantId(convData.buyerId),
-                text: convData.message,
-                createdAt: convData.createdAt,
-              });
-            }
-          }
-
-          const combined = [...serverList];
-          for (const opt of priorMessages) {
-            if (!combined.some((m) => m._id === opt._id)) {
-              combined.push(opt);
-            }
-          }
-
-          combined.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
-          return combined.reverse();
-        });
+        setMessages((prev) =>
+          mergeTranscriptMessages(prev, msgData.messages, convData, msgData.nextBefore == null)
+        );
       }
       return msgData.live;
     } catch (err: any) {
@@ -339,7 +369,15 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
 
   // Header Details
   const isBuyer = getParticipantId(conversation?.buyerId) === currentUserId;
+  const isStaffViewer = ["advisor", "verifier", "admin"].includes(user?.role || "");
+  const isAssignedStaff = Boolean(
+    conversation &&
+      !isBuyer &&
+      (getParticipantId(conversation.staffId) === currentUserId || user?.role === "admin")
+  );
   const otherParty = isBuyer ? conversation?.staffId : conversation?.buyerId;
+  const otherPartyId = getParticipantId(otherParty);
+  const otherPartyObj = typeof otherParty === "object" ? otherParty : null;
   const participantName =
     (typeof otherParty === "object" && otherParty?.name?.trim()) ||
     (isBuyer ? tx("Property Advisor", "प्रॉपर्टी एडवाइज़र") : tx("Buyer", "खरीदार"));
@@ -349,14 +387,188 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
     .map((part: string) => Array.from(part)[0])
     .join("")
     .toLocaleUpperCase();
-  const isOffer = Boolean(conversation?.dealId) || typeof conversation?.offerAmount === "number";
   const propertyTitle = formatLocationPart(conversation?.propertyId?.title);
-  const dealId = conversation?.dealId
+  const directDealId = conversation?.dealId
     ? typeof conversation.dealId === "object"
       ? conversation.dealId._id
       : conversation.dealId
     : null;
-  const isSold = conversation?.propertyId?.status === "sold";
+  const resolvedDealId = resolvedDeal?.scope === cacheKey ? resolvedDeal.id : null;
+  const dealId = directDealId || resolvedDealId;
+  const deal = dealState && (dealState._id || dealState.id) === dealId ? dealState : null;
+  const confirmMarkSold = Boolean(dealId && confirmDealId === dealId);
+  const dealLoading = Boolean(dealId && isAssignedStaff && !deal && dealLoadedId !== dealId);
+  const dealError = dealErrorState?.scope === cacheKey ? dealErrorState.message : "";
+  const setDealError = (message: string) =>
+    setDealErrorState(message ? { scope: cacheKey, message } : null);
+  const isOffer = Boolean(dealId || conversation?.dealId) || typeof conversation?.offerAmount === "number";
+  const dealPropertyStatus = typeof deal?.propertyId === "object" ? deal.propertyId?.status : undefined;
+  const isSold =
+    conversation?.propertyId?.status === "sold" ||
+    dealPropertyStatus === "sold" ||
+    deal?.status === "completed";
+  const lastProposal = deal?.history
+    ?.filter((entry) => ["offered", "countered"].includes(entry.status))
+    .at(-1);
+  const ownProposal = Boolean(lastProposal?.actorId && String(lastProposal.actorId) === currentUserId);
+  const conversationPropertyId = conversation?.propertyId?._id || "";
+  const conversationBuyerId = getParticipantId(conversation?.buyerId);
+
+  useEffect(() => {
+    if (!focused || accessLost || !isAssignedStaff || directDealId || !conversationPropertyId || !conversationBuyerId) {
+      return;
+    }
+    let cancelled = false;
+    dealService
+      .findDealForInquiry(conversationPropertyId, conversationBuyerId)
+      .then((found) => {
+        if (cancelled || !found) return;
+        const id = found._id || found.id || null;
+        if (id) setResolvedDeal({ scope: cacheKey, id });
+        setDealState(found);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [focused, accessLost, isAssignedStaff, directDealId, conversationPropertyId, conversationBuyerId, cacheKey]);
+
+  useEffect(() => {
+    if (!dealId || !focused || accessLost) return;
+    let cancelled = false;
+    dealService
+      .getDeal(dealId)
+      .then((fresh) => {
+        if (cancelled) return;
+        setDealState(fresh);
+        setDealLoadedId(dealId);
+        if (!["accepted", "token_paid"].includes(fresh.status)) {
+          setConfirmDealId((curr) => (curr === dealId ? null : curr));
+        }
+        const freshPropStatus = typeof fresh.propertyId === "object" ? fresh.propertyId?.status : undefined;
+        if (fresh.status === "completed" || freshPropStatus === "sold") {
+          setConversation((prev) => {
+            if (!prev?.propertyId || prev.propertyId.status === "sold") return prev;
+            const next = { ...prev, propertyId: { ...prev.propertyId, status: "sold" } };
+            summaryRef.current = next;
+            return next;
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setDealLoadedId(dealId);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dealId, focused, accessLost]);
+
+  const mergeDealUpdate = (updated: Deal) => {
+    setDealState((prev) => ({
+      ...(prev || {}),
+      ...updated,
+      propertyId: prev?.propertyId ?? updated.propertyId,
+      buyerId: prev?.buyerId ?? updated.buyerId,
+      staffId: prev?.staffId ?? updated.staffId,
+    }));
+  };
+
+  const handleCloseDeal = async () => {
+    if (dealBusy || !isAssignedStaff || isSold) return;
+    setDealError("");
+    if (dealId && deal && ["accepted", "token_paid"].includes(deal.status)) {
+      setConfirmDealId(dealId);
+      return;
+    }
+    if (dealId && deal && deal.status !== "offered" && !(deal.status === "countered" && !ownProposal)) return;
+    setDealBusy(true);
+    try {
+      if (!dealId) {
+        const { deal: nextDeal, inquiry: updatedInquiry } = await chatApi.closeDeal(inquiryId);
+        const nextId =
+          nextDeal._id ||
+          nextDeal.id ||
+          (typeof updatedInquiry?.dealId === "object" ? updatedInquiry.dealId._id : updatedInquiry?.dealId) ||
+          null;
+        if (nextId) {
+          setResolvedDeal({ scope: cacheKey, id: nextId });
+          setDealLoadedId(nextId);
+          setConfirmDealId(nextId);
+        }
+        setDealState(nextDeal);
+        if (updatedInquiry) {
+          summaryRef.current = updatedInquiry;
+          setConversation(updatedInquiry);
+        }
+      } else {
+        const updated = await dealService.updateDealStatus(dealId, "accepted");
+        mergeDealUpdate(updated);
+        setConfirmDealId(dealId);
+        void chatApi.getConversation(inquiryId).then((summary) => {
+          summaryRef.current = summary;
+          setConversation(summary);
+        }).catch(() => {});
+      }
+    } catch (err: any) {
+      if (err?.response?.status === 404 && !dealId) {
+        setDealError(
+          tx(
+            "Backend update required to close an enquiry without an offer. Restart/deploy the server or ask the buyer to send an offer.",
+            "बिना ऑफ़र वाली पूछताछ बंद करने के लिए बैकएंड सर्वर अपडेट/रीस्टार्ट करें या खरीदार से ऑफ़र भेजने को कहें।"
+          )
+        );
+      } else {
+        setDealError(
+          err?.response?.data?.message ||
+            err?.response?.data?.error ||
+            tx("Could not close the deal. Please try again.", "डील बंद नहीं हो सकी। कृपया फिर कोशिश करें।")
+        );
+      }
+      if (dealId) {
+        void dealService.getDeal(dealId).then((fresh) => setDealState(fresh)).catch(() => {});
+      }
+    } finally {
+      setDealBusy(false);
+    }
+  };
+
+  const handleMarkPropertySold = async () => {
+    if (!dealId || !deal || dealBusy) return;
+    setDealBusy(true);
+    setDealError("");
+    try {
+      const updated = await dealService.updateDealStatus(dealId, "completed");
+      mergeDealUpdate(updated);
+      setConfirmDealId(null);
+      setConversation((prev) => {
+        if (!prev) return prev;
+        const next = {
+          ...prev,
+          propertyId: prev.propertyId ? { ...prev.propertyId, status: "sold" } : prev.propertyId,
+        };
+        summaryRef.current = next;
+        return next;
+      });
+      void chatApi.getConversation(inquiryId).then((summary) => {
+        summaryRef.current = summary;
+        setConversation(summary);
+      }).catch(() => {});
+      void chatApi.getMessages(inquiryId).then((page) => {
+        if (page.live) liveState.current = page.live;
+        setMessages((prev) =>
+          mergeTranscriptMessages(prev, page.messages, summaryRef.current, page.nextBefore == null)
+        );
+      }).catch(() => {});
+    } catch (err: any) {
+      setDealError(
+        err?.response?.data?.message ||
+          err?.response?.data?.error ||
+          tx("Could not mark property sold. Please try again.", "प्रॉपर्टी को बिका हुआ चिह्नित नहीं किया जा सका। कृपया फिर कोशिश करें।")
+      );
+    } finally {
+      setDealBusy(false);
+    }
+  };
 
   return (
     <View style={styles.screen}>
@@ -372,7 +584,22 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
             <MaterialIcons name="arrow-back" size={20} color="#FFFFFF" />
           </Pressable>
 
-          <View style={styles.chatIdentityCard}>
+          <Pressable
+            accessibilityRole={isStaffViewer && otherPartyId ? "button" : undefined}
+            accessibilityLabel={
+              isStaffViewer && otherPartyId
+                ? tx("View user profile and contact details", "यूज़र प्रोफ़ाइल और संपर्क विवरण देखें")
+                : undefined
+            }
+            disabled={!isStaffViewer || !otherPartyId}
+            onPress={() => {
+              if (isStaffViewer && otherPartyId) setProfileModalOpen(true);
+            }}
+            style={({ pressed }) => [
+              styles.chatIdentityCard,
+              Boolean(isStaffViewer && otherPartyId) && pressed && { opacity: 0.85 },
+            ]}
+          >
             <View style={styles.chatIdentityIcon} accessible={false}>
               {participantInitials ? (
                 <Text style={styles.chatIdentityInitials}>{participantInitials}</Text>
@@ -386,7 +613,7 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
                 <Text accessibilityRole="header" style={styles.chatIdentityName} numberOfLines={1} ellipsizeMode="tail">
                   {participantName || tx("Property conversation", "प्रॉपर्टी बातचीत")}
                 </Text>
-                {conversation && (
+                {Boolean(conversation) && (
                   <View style={[styles.chatCategory, isOffer && styles.chatOffer]}>
                     <Text style={[styles.chatCategoryText, isOffer && styles.chatOfferText]}>
                       {isOffer ? tx("Offer", "ऑफ़र") : tx("Enquiry", "पूछताछ")}
@@ -404,9 +631,16 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
                 </View>
               ) : null}
             </View>
-          </View>
 
-          {conversation && user?.role !== "admin" && (
+            {Boolean(isStaffViewer && otherPartyId) && (
+              <View style={styles.chatProfileChip}>
+                <MaterialIcons name="person-outline" size={14} color={C.sun} />
+                <Text style={styles.chatProfileChipText}>{tx("Profile", "प्रोफ़ाइल")}</Text>
+              </View>
+            )}
+          </Pressable>
+
+          {Boolean(conversation && user?.role !== "admin") && (
             <Pressable accessibilityRole="button" accessibilityLabel={tx("Report conversation", "बातचीत की रिपोर्ट करें")} style={styles.conversationBack}
               onPress={() => router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: inquiryId } })}>
               <MaterialIcons name="flag" size={19} color="#fff" />
@@ -427,18 +661,100 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
           />
         </View>
 
-        {/* View Offer & Deal Action Button if Offer is Present */}
-        {dealId && (
+        {/* Offer & Deal Action Buttons */}
+        {Boolean(dealId || (isAssignedStaff && !isSold)) && (
           <View style={styles.dealBannerRow}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={tx("View offer & deal", "ऑफ़र और डील देखें")}
-              style={({ pressed }) => [styles.dealButton, pressed && { opacity: 0.85 }]}
-              onPress={() => router.push(`/deal/${dealId}` as any)}
-            >
-              <MaterialIcons name="handshake" size={16} color={C.ink} />
-              <Text style={styles.dealButtonText}>{tx("View offer & deal", "ऑफ़र और डील देखें")}</Text>
-            </Pressable>
+            <View style={styles.dealActionGroup}>
+              {Boolean(dealId) && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={tx("View offer & deal", "ऑफ़र और डील देखें")}
+                  style={({ pressed }) => [styles.dealButton, pressed && { opacity: 0.85 }]}
+                  onPress={() => router.push(`/deal/${dealId}` as any)}
+                >
+                  <MaterialIcons name="handshake" size={16} color={C.ink} />
+                  <Text style={styles.dealButtonText}>{tx("View offer & deal", "ऑफ़र और डील देखें")}</Text>
+                </Pressable>
+              )}
+
+              {isAssignedStaff &&
+                !isSold &&
+                (!dealId ||
+                  (deal &&
+                    ["offered", "countered", "accepted", "token_paid"].includes(deal.status) &&
+                    !(deal.status === "countered" && ownProposal))) && (
+                  !confirmMarkSold || !deal || !["accepted", "token_paid"].includes(deal.status) ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={tx("Close deal", "डील बंद करें")}
+                      disabled={dealBusy || Boolean(dealId && dealLoading && !deal)}
+                      style={({ pressed }) => [styles.closeDealButton, (dealBusy || pressed) && { opacity: 0.8 }]}
+                      onPress={() => void handleCloseDeal()}
+                    >
+                      {dealBusy ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <MaterialIcons name="task-alt" size={16} color="#FFFFFF" />
+                      )}
+                      <Text style={styles.closeDealButtonText}>{tx("Close deal", "डील बंद करें")}</Text>
+                    </Pressable>
+                  ) : (
+                    <>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={tx("Mark property sold", "प्रॉपर्टी बिका हुआ चिह्नित करें")}
+                        disabled={dealBusy}
+                        style={({ pressed }) => [styles.markSoldButton, (dealBusy || pressed) && { opacity: 0.8 }]}
+                        onPress={() => void handleMarkPropertySold()}
+                      >
+                        {dealBusy ? (
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                          <MaterialIcons name="sell" size={16} color="#FFFFFF" />
+                        )}
+                        <Text style={styles.closeDealButtonText}>{tx("Mark property sold", "प्रॉपर्टी बिका हुआ चिह्नित करें")}</Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={tx("Cancel", "रद्द करें")}
+                        disabled={dealBusy}
+                        style={({ pressed }) => [styles.dealCancelButton, pressed && { opacity: 0.8 }]}
+                        onPress={() => {
+                          setConfirmDealId(null);
+                          setDealError("");
+                        }}
+                      >
+                        <Text style={styles.dealButtonText}>{tx("Cancel", "रद्द करें")}</Text>
+                      </Pressable>
+                    </>
+                  )
+                )}
+            </View>
+
+            {isAssignedStaff && deal !== null && (
+              <Text style={styles.dealStatusCaption}>
+                {isSold
+                  ? deal.status === "completed"
+                    ? tx("Deal closed · Property marked sold", "डील बंद · प्रॉपर्टी बिका हुआ चिह्नित")
+                    : tx("Property sold · Conversation closed", "प्रॉपर्टी बिक चुकी · बातचीत बंद")
+                  : deal.status === "countered" && ownProposal
+                    ? tx("Counteroffer sent · Waiting for buyer to accept", "नया प्रस्ताव भेजा गया · खरीदार की मंज़ूरी बाकी है")
+                    : ["accepted", "token_paid"].includes(deal.status) && confirmMarkSold
+                      ? tx(
+                          "Confirm to mark this property sold, close other offers, and lock chat.",
+                          "प्रॉपर्टी बिका हुआ चिह्नित करने, बाकी ऑफ़र बंद करने और चैट लॉक करने की पुष्टि करें।"
+                        )
+                      : `${tx("Deal status:", "डील स्थिति:")} ${localizeDealStatus(deal.status, language)}`}
+              </Text>
+            )}
+
+            {isAssignedStaff && dealLoading && !deal && (
+              <ActivityIndicator size="small" color={C.ink} />
+            )}
+
+            {!!dealError && (
+              <Text accessibilityRole="alert" style={styles.dealErrorText}>{dealError}</Text>
+            )}
           </View>
         )}
 
@@ -542,6 +858,19 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
           </View>
         </KeyboardAvoidingView>
       )}
+
+      {isStaffViewer && (
+        <UserProfileModal
+          visible={profileModalOpen}
+          userId={otherPartyId || null}
+          initialUser={otherPartyObj}
+          onClose={() => setProfileModalOpen(false)}
+          onBrowseAll={() => {
+            setProfileModalOpen(false);
+            router.push("/staff-users" as any);
+          }}
+        />
+      )}
     </View>
   );
 };
@@ -632,6 +961,22 @@ const styles = StyleSheet.create({
   chatOfferText: {
     color: C.sunSoft,
   },
+  chatProfileChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 10,
+    backgroundColor: "#26446B",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "#FCC61C66",
+  },
+  chatProfileChipText: {
+    fontFamily: "ManropeBold",
+    fontSize: 11,
+    color: C.sunSoft,
+  },
   chatIdentityName: {
     flex: 1,
     minWidth: 0,
@@ -676,7 +1021,15 @@ const styles = StyleSheet.create({
   dealBannerRow: {
     paddingHorizontal: 16,
     paddingTop: 10,
+    gap: 6,
     alignItems: "center",
+  },
+  dealActionGroup: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 8,
   },
   dealButton: {
     flexDirection: "row",
@@ -685,7 +1038,7 @@ const styles = StyleSheet.create({
     backgroundColor: C.sunSoft,
     borderColor: C.sun,
     borderWidth: 1,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 20,
     shadowColor: C.ink,
@@ -694,11 +1047,67 @@ const styles = StyleSheet.create({
     shadowRadius: 2,
     elevation: 2,
   },
+  closeDealButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: C.ink,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    shadowColor: C.ink,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.14,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  markSoldButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#0B8A3E",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    shadowColor: C.ink,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.14,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  dealCancelButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    borderColor: C.line,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 20,
+  },
+  closeDealButtonText: {
+    fontFamily: "ManropeBold",
+    fontSize: 13,
+    color: "#FFFFFF",
+    fontWeight: "700",
+  },
   dealButtonText: {
     fontFamily: "ManropeBold",
     fontSize: 13,
     color: C.ink,
     fontWeight: "700",
+  },
+  dealStatusCaption: {
+    fontFamily: "Manrope_400Regular",
+    fontSize: 12,
+    color: C.muted,
+    textAlign: "center",
+  },
+  dealErrorText: {
+    fontFamily: "ManropeBold",
+    fontSize: 12,
+    color: "#9A2D20",
+    textAlign: "center",
   },
   centerContainer: {
     flex: 1,

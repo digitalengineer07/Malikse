@@ -17,7 +17,7 @@ import { replicaReadPreference } from "../services/readReplica";
 import { createNotification } from "../services/notificationMessage";
 
 import { Property } from "../models/Property.model";
-import { createOffer, changeDeal } from "../services/dealWorkflow";
+import { createOffer, changeDeal, closeInquiryDeal } from "../services/dealWorkflow";
 const router = express.Router();
 router.use(authGuard);
 const chatReadLimit = rateLimit({
@@ -55,7 +55,7 @@ router.use("/:id", async (req: any, res, next) => {
     const inquiry = await Inquiry.findOne({
       _id: req.params.id,
       staffId: { $exists: true },
-    }).select("buyerId staffId propertyId").lean();
+    }).select("buyerId staffId propertyId status").lean();
     if (!inquiry)
       return res.status(404).json({ error: "Conversation not found" });
     const property = await Property.findById(inquiry.propertyId)
@@ -81,6 +81,8 @@ router.use("/:id", async (req: any, res, next) => {
       );
     res.locals.inquiryBuyer = String(inquiry.buyerId) === req.user.id;
     res.locals.chatPeer = String(res.locals.inquiryBuyer ? staff._id : inquiry.buyerId);
+    res.locals.propertyStatus = property.status;
+    res.locals.inquiryStatus = inquiry.status;
     next();
   } catch (e: any) {
     res
@@ -261,6 +263,10 @@ for (const [route, party, other] of [
         rows.length > limit ? cursorFor(rows[limit - 1], sortField) : "",
       );
       const items = rows.slice(0, limit);
+      const isStaffCaller = ["advisor", "verifier", "admin"].includes(req.user!.role);
+      const buyerFields = isStaffCaller
+        ? "name mobile email isVerifiedIdentity kycStatus createdAt"
+        : "name";
       const populate = (
         subset: any[],
         readPreference: "primary" | "secondary",
@@ -271,8 +277,9 @@ for (const [route, party, other] of [
             select: "title price status location",
             options: { readPreference },
           },
-          { path: "buyerId", select: "name", options: { readPreference } },
+          { path: "buyerId", select: buyerFields, options: { readPreference } },
           { path: "staffId", select: "name role", options: { readPreference } },
+          { path: "dealId", select: "status offerAmount counterAmount", options: { readPreference } },
         ]);
       await populate(
         items.slice(0, Math.min(primaryRows.length, limit)),
@@ -289,6 +296,10 @@ for (const [route, party, other] of [
 router.get("/:id", async (req: AuthRequest, res) => {
   try {
     console.log(`[SERVER INQUIRY] GET /inquiries/${req.params.id} | User: ${req.user!.id}`);
+    const isStaffCaller = ["advisor", "verifier", "admin"].includes(req.user!.role);
+    const buyerFields = isStaffCaller
+      ? "name mobile email isVerifiedIdentity kycStatus createdAt"
+      : "name";
     const inquiry = await Inquiry.findOne({
       _id: req.params.id,
       $or: [{ buyerId: req.user!.id }, { staffId: req.user!.id }],
@@ -296,8 +307,9 @@ router.get("/:id", async (req: AuthRequest, res) => {
       .select({ messages: { $slice: -1 } })
       .populate([
         { path: "propertyId", select: "title price status location" },
-        { path: "buyerId", select: "name" },
+        { path: "buyerId", select: buyerFields },
         { path: "staffId", select: "name" },
+        { path: "dealId", select: "status offerAmount counterAmount" },
       ])
       .lean();
     if (!inquiry) return res.status(404).json({ error: "Inquiry not found" });
@@ -357,6 +369,31 @@ router.put("/:id/status", async (req: AuthRequest, res) => {
       .json({
         error: err instanceof OfferError ? err.message : "Server error",
       });
+  }
+});
+
+router.post("/:id/close-deal", async (req: AuthRequest, res) => {
+  try {
+    const deal = await closeInquiryDeal(req.params.id, req.user!, req.body?.amount);
+    const isStaffCaller = ["advisor", "verifier", "admin"].includes(req.user!.role);
+    const buyerFields = isStaffCaller
+      ? "name mobile email isVerifiedIdentity kycStatus createdAt"
+      : "name";
+    const inquiry = await Inquiry.findById(req.params.id)
+      .select({ messages: { $slice: -1 } })
+      .populate([
+        { path: "propertyId", select: "title price status location" },
+        { path: "buyerId", select: buyerFields },
+        { path: "staffId", select: "name" },
+        { path: "dealId", select: "status offerAmount counterAmount" },
+      ])
+      .lean();
+    const dto: any = deal.toObject();
+    if (req.user!.role !== "admin") delete dto.ownerId;
+    res.json({ deal: dto, inquiry });
+  } catch (err) {
+    const message = err instanceof OfferError ? err.message : "Could not close the deal. Please retry";
+    res.status(err instanceof OfferError ? err.status : 500).json({ message, error: message });
   }
 });
 

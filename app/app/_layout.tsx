@@ -160,6 +160,7 @@ export default function RootLayout() {
         <Stack.Screen name="advisor" options={{ headerShown: false }} />
         <Stack.Screen name="verifier" options={{ headerShown: false }} />
         <Stack.Screen name="admin" options={{ headerShown: false }} />
+        <Stack.Screen name="staff-users" options={{ headerShown: false }} />
         <Stack.Screen name="notifications" options={{ presentation: "card" }} />
         <Stack.Screen name="about" options={{ headerShown: false }} />
         <Stack.Screen name="modal" options={{ presentation: "modal" }} />
