@@ -300,13 +300,13 @@ export async function changeDeal(
             recipient: deal.buyerId,
             title: "Deal update",
             body: `Your deal is now ${status}.`,
-            data: { kind: "deal", id },
+            data: { kind: "deal", id, eventType: status === "completed" ? "deal.closed" : "deal.updated" },
           },
           {
             recipient: staff._id,
             title: "Deal update",
             body: `The deal is now ${status}.`,
-            data: { kind: "deal", id },
+            data: { kind: "deal", id, eventType: status === "completed" ? "deal.closed" : "deal.updated" },
           },
         ],
         { session, ordered: true },
@@ -335,14 +335,18 @@ export async function changeDeal(
             recipient: inq.buyerId,
             title: "Property sold",
             body: "This property has been sold and this conversation is now closed.",
-            data: { kind: "inquiry", id: String(inq._id) },
+            data: { kind: "inquiry", id: String(inq._id), eventType: "property.sold" },
           }));
         const allNotifications = [
+          ...(![String(deal.buyerId), String(staff._id)].includes(String(property.ownerId)) ? [{
+            recipient: property.ownerId, title: "Property sold", body: "Your property has been sold.",
+            data: { kind: "property", id: String(property._id), eventType: "property.sold" },
+          }] : []),
           ...others.map((other) => ({
             recipient: other.buyerId,
             title: "Property unavailable",
             body: "The property has been sold and your offer is closed.",
-            data: { kind: "deal", id: String(other._id) },
+            data: { kind: "deal", id: String(other._id), eventType: "property.sold" },
           })),
           ...enquiryNotifications,
         ];

@@ -15,6 +15,7 @@ import mongoose, { isValidObjectId, Types, PipelineStage } from "mongoose";
 import { pageInput, cursorFor } from "../services/pagination";
 import { replicaReadPreference } from "../services/readReplica";
 import { createNotification } from "../services/notificationMessage";
+import { Notification } from "../models/Notification.model";
 
 import { Property } from "../models/Property.model";
 import { createOffer, changeDeal, closeInquiryDeal } from "../services/dealWorkflow";
@@ -123,33 +124,21 @@ router.post("/", async (req: AuthRequest, res) => {
           .json({ error: "This request key belongs to a standalone offer" });
       return res.status(201).json(inquiry);
     }
-    const inquiry = await Inquiry.create({
-      propertyId,
-      buyerId: req.user?.id,
-      staffId: staff._id,
-      message: message.trim(),
-      offerAmount,
-      buyerReadAt: new Date(),
+    const inquiry = await mongoose.connection.transaction(async session => {
+      const current = await Property.findById(property._id).session(session);
+      if (!current || current.status !== "verified" || String((await assignedStaff(current, session))._id) !== String(staff._id))
+        throw new OfferError(409, "Property changed; refresh and retry");
+      const [created] = await Inquiry.create([{
+        propertyId, buyerId: req.user!.id, staffId: staff._id,
+        message: message.trim(), buyerReadAt: new Date(),
+      }], { session });
+      await Notification.create([{
+        recipient: staff._id, messageCreatedAt: created.createdAt, title: "New property inquiry", body: "Someone sent an inquiry about your property.",
+        data: { kind: "inquiry", id: String(created._id), actorId: req.user!.id, eventType: "chat.inquiry.created" },
+      }], { session });
+      return created;
     });
-
-    const current = await Property.findById(property._id);
-    if (
-      !current ||
-      current.status !== "verified" ||
-      String((await assignedStaff(current))._id) !== String(staff._id)
-    ) {
-      await Inquiry.deleteOne({ _id: inquiry._id });
-      return res
-        .status(409)
-        .json({ error: "Property changed; refresh and retry" });
-    }
     res.status(201).json(inquiry);
-    createNotification(
-      String(staff._id),
-      "New property inquiry",
-      "Someone sent an inquiry about your property.",
-      { kind: "inquiry", id: inquiry._id.toString() },
-    );
   } catch (err) {
     res
       .status(err instanceof OfferError ? err.status : 500)

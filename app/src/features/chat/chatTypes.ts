@@ -54,7 +54,6 @@ export interface ChatConversation {
 export interface MessagePageResponse {
   messages: ChatMessage[];
   nextBefore: number | null;
-  recipientReadAt?: string | null;
   ownReadAt?: string | null;
   propertyStatus?: string;
   inquiryStatus?: string;

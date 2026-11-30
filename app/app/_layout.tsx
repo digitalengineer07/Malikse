@@ -1,3 +1,4 @@
+import { onLiveEvent, startLiveSession } from "../src/services/realtime";
 import { renderAppScreen } from "../components/AppScreen";
 import React, { useState, useEffect } from "react";
 import { useFonts } from "expo-font";
@@ -84,13 +85,11 @@ export default function RootLayout() {
     if (!hydrated) return;
     void refreshNotificationCount();
     if (!userId || !authenticated) return;
-    const subscription = AppState.addEventListener("change", state => {
-      if (state === "active") void refreshNotificationCount();
+    const stopEvents = onLiveEvent(event => {
+      if (event.type === "sync" || event.type === "notification" || event.type === "inbox.changed") scheduleNotificationCount();
     });
-    const timer = setInterval(() => {
-      if (AppState.currentState === "active") void refreshNotificationCount();
-    }, 30000);
-    return () => { subscription.remove(); clearInterval(timer); };
+    const stopSession = startLiveSession(userId);
+    return () => { stopEvents(); stopSession(); };
   }, [hydrated, userId, authenticated]);
 
   useEffect(() => {

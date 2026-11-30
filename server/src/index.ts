@@ -7,7 +7,8 @@ import { startAccountDeletionWorker } from "./services/accountDeletion";
 import { processFileCleanup } from "./services/fileCleanup";
 import { freePort } from "./services/freePort";
 import { mongoPoolOptions } from "./services/mongoPool";
-import { deliverNotifications } from "./services/notificationQueue";
+import { startRealtimeSocket } from "./services/realtimeSocket";
+import { closeLiveRedis } from "./services/realtime";
 import { checkDeviceAlertReceipts } from "./services/deviceAlerts";
 import { monitorPool } from "./services/performanceMetrics";
 import { closeRedis } from "./services/redis";
@@ -92,7 +93,8 @@ startListening(PORT).then(() => {
     return async () => { clearInterval(timer); await pending; };
   };
   const stopFileCleanup = startTask(processFileCleanup, 30000);
-  const stopNotifications = startTask(deliverNotifications, 10000);
+  const stopNotifications = process.env.REALTIME_ENABLED === "true"
+    ? await startRealtimeSocket(app.server) : async () => {};
   const stopAlertReceipts = process.env.DEVICE_ALERTS_ENABLED === "true"
     ? startTask(checkDeviceAlertReceipts, 60000) : async () => {};
   console.log("[MalikSe] API ready");
@@ -105,7 +107,9 @@ startListening(PORT).then(() => {
 
     const deadline = setTimeout(() => { (server as any).closeAllConnections?.(); process.exit(1); }, 15_000);
     deadline.unref();
-    await Promise.all([app.close(), stopWorker(), stopDeletionWorker(), stopNotifications(), stopAlertReceipts(), stopFileCleanup()]);
+    await stopNotifications();
+    closeLiveRedis();
+    await Promise.all([app.close(), stopWorker(), stopDeletionWorker(), stopAlertReceipts(), stopFileCleanup()]);
     await regionStartup;
     await stopRegionCounts();
     await mongoose.disconnect();

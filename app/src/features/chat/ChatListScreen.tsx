@@ -1,3 +1,4 @@
+import { onLiveEvent } from "../../services/realtime";
 import React, { useEffect, useState, useSyncExternalStore } from "react";
 import {
   ActivityIndicator,
@@ -94,24 +95,35 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({ onSelectConversa
   useEffect(() => {
     if (!focused || !currentUserId) return;
     let alive = true;
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let eligibleAt = 0;
+    let running = false;
+    let dirty = false;
     const active = () => alive && (AppState.currentState == null || AppState.currentState === "active");
     const schedule = (delay: number) => {
-      clearTimeout(timer);
-      if (active()) timer = setTimeout(refresh, Math.max(delay, eligibleAt - Date.now()));
+      dirty = true;
+      if (!timer && !running && active()) timer = setTimeout(refresh, Math.max(delay, eligibleAt - Date.now()));
     };
     async function refresh() {
+      timer = undefined;
       if (!active()) return;
-      await feed.refresh();
-      const state = feed.snapshot();
-      const delay = state.failures ? chatRetryDelay(state.failures - 1, state.status, state.retryAfter) : 30000 + Math.random() * 4000;
-      eligibleAt = state.failures ? Date.now() + delay : 0;
-      schedule(delay);
+      running = true; dirty = false;
+      try { await feed.refresh(); }
+      finally {
+        running = false;
+        const state = feed.snapshot();
+        const delay = state.failures ? chatRetryDelay(state.failures - 1, state.status, state.retryAfter) : 500;
+        eligibleAt = state.failures ? Date.now() + delay : 0;
+        if (state.failures || dirty) schedule(delay);
+      }
     }
+    const stop = onLiveEvent(() => schedule(500));
     schedule(0);
-    const app = AppState.addEventListener("change", () => schedule(0));
-    return () => { alive = false; clearTimeout(timer); app.remove(); };
+    const app = AppState.addEventListener("change", state => {
+      if (state === "active") schedule(0);
+      else { clearTimeout(timer); timer = undefined; }
+    });
+    return () => { alive = false; stop(); clearTimeout(timer); app.remove(); };
   }, [currentUserId, feed, focused]);
 
   const handleRefresh = () => {

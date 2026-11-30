@@ -1,6 +1,7 @@
 import { Router, Response } from "express";
 import { createHash } from "node:crypto";
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
+import { publishLive } from "../services/realtime";
 import { AuthRequest } from "../middleware/auth.middleware";
 import { Inquiry } from "../models/Inquiry.model";
 import { Property } from "../models/Property.model";
@@ -8,7 +9,7 @@ import { Notification } from "../models/Notification.model";
 import { assignedStaff, OfferError } from "../services/marketplace";
 import { identityApproved } from "../services/security";
 import { chatNotificationTitle } from "../services/notificationMessage";
-import { canWaitForChat, chatCursor, wakeChat } from "../services/chatActivity";
+import { canWaitForChat, chatCursor } from "../services/chatActivity";
 
 const historySize = 50;
 const previewSize = 6;
@@ -56,7 +57,6 @@ messaging.get("/:id/messages", async (req: AuthRequest, res) => {
     const result = {
       ...payload,
       ownReadAt: (buyer ? page.buyerReadAt : page.staffReadAt) ?? null,
-      recipientReadAt: (buyer ? page.staffReadAt : page.buyerReadAt) ?? null,
       propertyStatus: res.locals.propertyStatus,
       inquiryStatus: res.locals.inquiryStatus,
     };
@@ -96,7 +96,7 @@ function parseItems(body: {text?: unknown; clientMessageId?: unknown; batch?: un
   });
 }
 
-async function appendMessages(req: AuthRequest, items: SendItem[]) {
+async function appendMessages(req: AuthRequest, items: SendItem[], session: mongoose.ClientSession) {
   const actor = req.user!.id;
   const inquiryId = new Types.ObjectId(req.params.id);
   const senderId = new Types.ObjectId(actor);
@@ -113,11 +113,11 @@ async function appendMessages(req: AuthRequest, items: SendItem[]) {
       { $match: { _id: inquiryId, staffId: { $exists: true } } },
       { $project: { buyerId: 1, staffId: 1, propertyId: 1, count: { $size: { $ifNull: ["$messages", []] } },
         messages: { $filter: { input: { $ifNull: ["$messages", []] }, as: "m", cond: { $in: ["$$m._id", ids] } } } } },
-    ]).read("primary");
+    ]).session(session).read("primary");
     if (!thread) throw new OfferError(404, "Conversation not found");
-    const listing = await Property.findById(thread.propertyId).select("status assignedAdvisorId assignedVerifierId").lean();
+    const listing = await Property.findById(thread.propertyId).select("status assignedAdvisorId assignedVerifierId").session(session).lean();
     if (listing?.status !== "verified") throw new OfferError(409, "Property unavailable. Conversation is read-only");
-    const staff = await assignedStaff(listing);
+    const staff = await assignedStaff(listing, session);
     const buyer = thread.buyerId.equals(senderId);
     if (!buyer && String(staff._id) !== actor) throw new OfferError(403, "Not assigned to this property");
     if (buyer && (!req.account || !identityApproved(req.account))) throw new OfferError(403, "Approved KYC is required to send messages");
@@ -135,14 +135,14 @@ async function appendMessages(req: AuthRequest, items: SendItem[]) {
         [`messages.${1000 - missing.length}`]: { $exists: false } },
         { $push: { messages: { $each: missing } }, $set: { staffId: staff._id },
           ...(String(thread.staffId) === String(staff._id) ? {} : { $unset: { staffReadAt: 1 } }) },
-        { runValidators: true });
+        { runValidators: true, session });
       if (!updated.matchedCount) continue;
       const recipient = buyer ? staff._id : thread.buyerId;
-      wakeChat(String(inquiryId), String(recipient));
-      void Notification.insertMany(missing.map(message => ({
+      await Notification.insertMany(missing.map(message => ({
         recipient, title: chatNotificationTitle(req.account?.name), body: "You have a new property message.",
-        messageId: message._id, data: { kind: "inquiry", id: String(inquiryId) },
-      }))).catch(error => console.warn("[messaging] Notification queue error:", error?.name));
+        messageId: message._id, messageCreatedAt: message.createdAt,
+        data: { kind: "inquiry", id: String(inquiryId), actorId: actor, eventType: "chat.message.created" },
+      })), { session, ordered: true });
     }
     return { _id: inquiryId, messages: pending.map(message => stored.get(String(message._id)) ?? message), maxBatch: 8 };
   }
@@ -151,7 +151,9 @@ async function appendMessages(req: AuthRequest, items: SendItem[]) {
 
 messaging.post("/:id/message", async (req: AuthRequest, res) => {
   try {
-    return res.json(await appendMessages(req, parseItems(req.body ?? {})));
+    const items = parseItems(req.body ?? {});
+    const result = await mongoose.connection.transaction(session => appendMessages(req, items, session));
+    return res.json(result);
   } catch (error) { return respondError(error, res); }
 });
 
@@ -163,15 +165,20 @@ messaging.post("/:id/read", async (req: AuthRequest, res) => {
       throw new OfferError(400, "Invalid read timestamp");
     const buyer = res.locals.inquiryBuyer;
     const field = buyer ? "buyerReadAt" : "staffReadAt";
-    const updated = await Inquiry.updateOne({ _id: req.params.id, [buyer ? "buyerId" : "staffId"]: req.user!.id,
-      $or: [{ [field]: null }, { [field]: { $lt: through } }] },
-      { $max: { [field]: through } }, { timestamps: false });
-    if (updated.modifiedCount) wakeChat(req.params.id.toLowerCase(), res.locals.chatPeer);
-    // Also mark notifications read for this inquiry so badge counts update instantly
-    void Notification.updateMany(
-      { recipient: req.user!.id, "data.kind": "inquiry", "data.id": req.params.id, readAt: null },
-      { $set: { readAt: through } }
-    ).catch(() => {});
+    await mongoose.connection.transaction(async session => {
+      await Inquiry.updateOne({ _id: req.params.id, [buyer ? "buyerId" : "staffId"]: req.user!.id,
+        $or: [{ [field]: null }, { [field]: { $lt: through } }] },
+        { $max: { [field]: through } }, { timestamps: false, session });
+      // Read state is private to this user; never publish peer read receipts.
+      // Also mark notifications read for this inquiry so badge counts update instantly
+      await Notification.updateMany(
+        { recipient: req.user!.id, "data.kind": "inquiry", "data.id": req.params.id, readAt: null,
+          "data.eventType": { $nin: ["property.sold", "deal.closed"] },
+          $or: [{ messageCreatedAt: { $lte: through } }, { messageCreatedAt: null, createdAt: { $lte: through } }] },
+        { $set: { readAt: through } }, { session }
+      );
+    });
+    await publishLive({ type: "inbox.changed", userId: req.user!.id }).catch(() => {});
     return res.json({ success: true });
   } catch (error) { return respondError(error, res); }
 });

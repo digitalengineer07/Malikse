@@ -1,3 +1,4 @@
+import { sendFirebasePush } from "./firebasePush";
 import { isObjectIdOrHexString } from "mongoose";
 import { Notification } from "../models/Notification.model";
 import { PushDevice } from "../models/PushDevice.model";
@@ -29,12 +30,15 @@ export async function deliverDeviceAlert(job: InstanceType<typeof Notification>)
     deletionRequestedAt: { $exists: false } }).select("sessionVersion").lean();
   if (!user) return;
 
-  const devices = await PushDevice.find({
+  const allDevices = await PushDevice.find({
     userId: job.recipient, sessionVersion: user.sessionVersion ?? 0,
     token: { $nin: [...job.acceptedTokens, ...job.permanentTokens] },
   }).sort({ updatedAt: -1 }).limit(100).lean();
-  if (!devices.length) return;
+  if (!allDevices.length) return;
   const ttl = Math.max(0, lifetime - Math.floor((Date.now() - job.createdAt.getTime()) / 1000));
+  await sendFirebasePush(job, allDevices.filter(device => device.provider === "fcm"), ttl);
+  const devices = allDevices.filter(device => device.provider !== "fcm");
+  if (!devices.length) return;
   const { data } = await expoRequest("send", devices.map(device => ({
     to: device.token,
     title: target.kind === "inquiry" ? "New property conversation update" : "MalikSe property update",

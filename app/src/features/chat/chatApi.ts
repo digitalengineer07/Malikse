@@ -74,23 +74,22 @@ export const chatApi = {
 
   /**
    * Fetch messages for a conversation.
-   * If before is omitted, returns latest 6 messages + read timestamps + nextBefore cursor.
+   * If before is omitted, returns latest 6 messages + private unread watermark + nextBefore cursor.
    */
-  async getMessages(inquiryId: string, before?: number, sync?: { since?: number; watch?: string; signal: AbortSignal }): Promise<MessagePageResponse> {
+  async getMessages(inquiryId: string, before?: number, sync?: { since?: number; signal: AbortSignal }): Promise<MessagePageResponse> {
     if (Date.now() < transcriptRetryAt(inquiryId)) throw new Error("Transcript refresh deferred");
     const actor = useAuthStore.getState().user?.id;
     try {
       const res = await api.get(`/inquiries/${inquiryId}/messages`, {
-        params: before !== undefined ? { before } : sync ? { live: 1, since: sync.since, watch: sync.watch } : undefined,
+        params: before !== undefined ? { before } : sync ? { live: 1, since: sync.since } : undefined,
         signal: sync?.signal,
-        timeout: sync?.watch ? 30000 : 10000,
+        timeout: 10000,
       });
       if (!Array.isArray(res.data?.messages)) throw new InvalidChatResponse("Invalid transcript response");
       if (actor === useAuthStore.getState().user?.id && Date.now() >= transcriptRetryAt(inquiryId)) cooldown.delete(inquiryId);
       return {
         messages: res.data.messages,
         nextBefore: typeof res.data?.nextBefore === "number" ? res.data.nextBefore : null,
-        recipientReadAt: res.data?.recipientReadAt ?? null,
         ownReadAt: res.data?.ownReadAt ?? null,
         propertyStatus: typeof res.data?.propertyStatus === "string" ? res.data.propertyStatus : undefined,
         inquiryStatus: typeof res.data?.inquiryStatus === "string" ? res.data.inquiryStatus : undefined,
@@ -131,7 +130,7 @@ export const chatApi = {
     try {
       await api.post(`/inquiries/${inquiryId}/read`, { through: throughIsoString }, { timeout: 8000 });
     } catch (err: any) {
-      // Let the conversation retry an unacknowledged receipt.
+      // Let the conversation retry an unacknowledged unread update.
       console.warn(`[chatApi] markRead(${inquiryId}) non-fatal error:`, err?.message);
       throw err;
     }

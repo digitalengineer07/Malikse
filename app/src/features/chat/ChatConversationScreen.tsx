@@ -1,3 +1,4 @@
+import { onLiveEvent } from "../../services/realtime";
 import { CryptoDigestAlgorithm, digestStringAsync, randomUUID } from "expo-crypto";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
@@ -48,7 +49,6 @@ type ConversationSnapshot = {
   conversation: ChatConversation | null;
   messages: ChatMessage[];
   nextBefore: number | null;
-  recipientReadAt: string | null;
   live: NonNullable<MessagePageResponse["live"]>;
 };
 const recentConversations = new Map<string, ConversationSnapshot>();
@@ -117,7 +117,6 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
   const summaryRef = useRef(conversation);
   const [messages, setMessages] = useState<ChatMessage[]>(cached?.messages ?? []);
   const [nextBefore, setNextBefore] = useState<number | null>(cached?.nextBefore ?? null);
-  const [recipientReadAt, setRecipientReadAt] = useState<string | null>(cached?.recipientReadAt ?? null);
   const [loading, setLoading] = useState(!cached);
   const [accessLost, setAccessLost] = useState(false);
   const liveState = useRef<MessagePageResponse["live"]>(cached?.live);
@@ -139,9 +138,9 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
     const live = liveState.current;
     if (accessLost || !messages.length || !live || useAuthStore.getState().user?.id !== currentUserId) return;
     recentConversations.delete(cacheKey);
-    recentConversations.set(cacheKey, { conversation, messages, nextBefore, recipientReadAt, live });
+    recentConversations.set(cacheKey, { conversation, messages, nextBefore, live });
     if (recentConversations.size > 4) recentConversations.delete(recentConversations.keys().next().value!);
-  }, [accessLost, cacheKey, conversation, currentUserId, messages, nextBefore, recipientReadAt]);
+  }, [accessLost, cacheKey, conversation, currentUserId, messages, nextBefore]);
   const visibleMessages = useMemo(() => {
     if (accessLost) return [];
     const confirmed = new Set(messages.map(message => message._id));
@@ -157,28 +156,24 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
 
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
   const sendLock = useRef<boolean>(false);
-  const summaryPending = useRef(false);
   const summaryFresh = useRef(false);
   const [composerError, setComposerError] = useState("");
-  const readReceiptSent = useRef<string>("");
+  const unreadClearedThrough = useRef<string>("");
   const ownReadThrough = useRef(0);
 
   // 1. Initial Load & Refresh
-  const loadMessages = useCallback(async (signal: AbortSignal, wait: boolean) => {
+  const loadMessages = useCallback(async (signal: AbortSignal) => {
     const previous = liveState.current;
-    if (!summaryFresh.current && !summaryPending.current) {
-      summaryPending.current = true;
-      void chatApi.getConversation(inquiryId).then(summary => {
+    try {
+      if (!summaryFresh.current) {
+        const summary = await chatApi.getConversation(inquiryId);
         if (signal.aborted) return;
         summaryFresh.current = true;
         summaryRef.current = summary;
         setConversation(summary);
-        setMessages(current => current.length ? current : (summary.messages ?? []).slice().reverse());
-      }).catch(() => {}).finally(() => { summaryPending.current = false; });
-    }
-    try {
+      }
       const msgData = await chatApi.getMessages(inquiryId, undefined, { since: previous?.count,
-        watch: wait && previous?.canWait && !previous.more ? previous.cursor : undefined, signal });
+        signal });
       if (signal.aborted) return;
       setTranscriptError("");
       liveState.current = msgData.live;
@@ -186,7 +181,6 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
 
       if (msgData) {
         if (msgData.ownReadAt) ownReadThrough.current = Math.max(ownReadThrough.current, Date.parse(msgData.ownReadAt));
-        setRecipientReadAt(msgData.recipientReadAt ?? null);
         if (!historyLoaded.current && (!previous || !msgData.live)) setNextBefore(msgData.nextBefore);
         void box.reconcile(inquiryId, msgData.messages).catch(() => {});
 
@@ -223,64 +217,58 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
         return;
       }
       setTranscriptError(localizeTx(useLanguageStore.getState().language, "Could not refresh messages. Retrying automatically.", "संदेश अपडेट नहीं हो सके। अपने आप फिर कोशिश हो रही है।"));
+      throw err;
     } finally {
       if (!signal.aborted) setLoading(false);
     }
   }, [inquiryId, box, cacheKey]);
 
-  // 2. Periodic Polling & Push Trigger
+  // Synchronize on events, resume, and failures; never poll a healthy idle chat.
   useEffect(() => {
     if (!inquiryId || !currentUserId || !focused || accessLost) return;
     let mounted = true;
     let running = false;
     let dirty = false;
-    let canWait = false;
+    let retryAt = 0;
+    let failures = 0;
     let controller: AbortController | undefined;
-    let lastStart = 0;
-    let timer: ReturnType<typeof setTimeout>;
-    let scheduledAt = Infinity;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const active = () => mounted && (AppState.currentState == null || AppState.currentState === "active");
-    const schedule = (delay: number) => {
-      if (!active()) { clearTimeout(timer); scheduledAt = Infinity; return; }
-      const now = Date.now();
-      const at = Math.max(now + delay, transcriptRetryAt(inquiryId), lastStart + (canWait ? 750 : 2500));
-      if (scheduledAt <= at) return;
-      clearTimeout(timer);
-      scheduledAt = at;
-      timer = setTimeout(refresh, Math.min(2147483647, at - now));
+    const schedule = () => {
+      dirty = true;
+      if (running || timer || !active()) return;
+      timer = setTimeout(refresh, Math.max(250, retryAt - Date.now(), transcriptRetryAt(inquiryId) - Date.now()));
     };
     async function refresh() {
-      scheduledAt = Infinity;
+      timer = undefined;
       if (!active() || running) return;
-      if (Date.now() < transcriptRetryAt(inquiryId)) { schedule(0); return; }
-      running = true;
-      dirty = false;
-      lastStart = Date.now();
+      running = true; dirty = false;
       controller = new AbortController();
-      try { const live = await loadMessages(controller.signal, canWait); canWait = Boolean(live?.canWait || live?.more); }
-      finally {
-        running = false;
-        schedule(canWait || dirty ? 50 : 15000 + Math.random() * 4000);
+      try {
+        const live = await loadMessages(controller.signal);
+        failures = 0; retryAt = 0;
+        if (live?.more || transcriptRetryAt(inquiryId) > Date.now()) dirty = true;
+      } catch {
+        retryAt = Date.now() + Math.min(60000, 2000 * 2 ** Math.min(failures++, 5));
+        dirty = true;
+      } finally { running = false; if (dirty) schedule(); }
+    }
+    const stop = onLiveEvent(event => {
+      if (event.type === "sync" || event.target?.kind === "deal" || event.target?.kind === "property"
+        || event.target?.id === inquiryId) {
+        summaryFresh.current = false;
+        schedule();
       }
-    }
-    if (Date.now() < transcriptRetryAt(inquiryId)) {
-      setTimeout(() => {
-        if (!active()) return;
-        setLoading(false);
-        setTranscriptError(localizeTx(useLanguageStore.getState().language, "Waiting to reconnect. Messages will refresh automatically.", "फिर से जुड़ने का इंतज़ार है। संदेश अपने आप ताज़ा होंगे।"));
-      }, 0);
-    }
-    schedule(0);
-    const app = AppState.addEventListener("change", state => {
-      canWait = false;
-      if (state !== "active") controller?.abort();
-      else dirty = true;
-      schedule(0);
     });
-    return () => { mounted = false; controller?.abort(); clearTimeout(timer); app.remove(); };
+    const app = AppState.addEventListener("change", state => {
+      if (state !== "active") { controller?.abort(); clearTimeout(timer); timer = undefined; }
+      else { summaryFresh.current = false; schedule(); }
+    });
+    schedule();
+    return () => { mounted = false; stop(); controller?.abort(); clearTimeout(timer); app.remove(); };
   }, [inquiryId, currentUserId, loadMessages, focused, accessLost]);
 
-  // 3. Mark Read Receipts
+  // 3. Clear this user's unread state (no peer receipts).
   useEffect(() => {
     if (!focused || !messages.length || !conversation || !currentUserId) return;
 
@@ -290,17 +278,17 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
     });
 
     if (latestIncoming && Date.parse(latestIncoming.createdAt) > ownReadThrough.current) {
-      const receiptKey = `${inquiryId}_${latestIncoming.createdAt}`;
-      if (readReceiptSent.current !== receiptKey) {
+      const readKey = `${inquiryId}_${latestIncoming.createdAt}`;
+      if (unreadClearedThrough.current !== readKey) {
         const timer = setTimeout(() => {
           if (AppState.currentState !== "active") return;
-          readReceiptSent.current = receiptKey;
+          unreadClearedThrough.current = readKey;
           chatApi.markRead(inquiryId, latestIncoming.createdAt)
             .then(() => {
               ownReadThrough.current = Math.max(ownReadThrough.current, Date.parse(latestIncoming.createdAt));
               scheduleNotificationCount();
             })
-            .catch(() => { if (readReceiptSent.current === receiptKey) readReceiptSent.current = ""; });
+            .catch(() => { if (unreadClearedThrough.current === readKey) unreadClearedThrough.current = ""; });
         }, 1500);
         return () => clearTimeout(timer);
       }
@@ -779,7 +767,6 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
                   offer={isInitialMessage ? conversation?.offerAmount : undefined}
                   sending={item.sending}
                   sendError={item.sendError}
-                  recipientReadAt={recipientReadAt}
                 />
               );
               if (!item.sendError) return bubble;
