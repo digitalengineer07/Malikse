@@ -20,6 +20,7 @@ import type { Listing } from "../src/services/workflowService";
 import AppHeader from "./AppHeader";
 import PropertyImage from "./PropertyImage";
 import VerifiedPropertyMap from "./VerifiedPropertyMap";
+import WebFooter from "./WebFooter";
 
 interface PublicPropertyDetailsProps {
   property: Listing;
@@ -103,7 +104,7 @@ export default function PublicPropertyDetails({
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: isDesktop ? 60 : 100 },
+          { flexGrow: 1, justifyContent: "space-between", paddingBottom: 0 },
         ]}
       >
         <View style={styles.mainContainer}>
@@ -692,47 +693,61 @@ export default function PublicPropertyDetails({
               </View>
             )}
           </View>
+
+          {/* Inline Responsive CTA Card on Mobile Web (replaces mobile-app fixed bottom dock) */}
+          {!isDesktop && canOffer && (
+            <View style={[styles.stickyCard, { marginTop: 18 }]}>
+              <View style={styles.sidebarPriceSection}>
+                <Text style={styles.sidebarPriceLabel}>Asking Price</Text>
+                <Text style={styles.sidebarPriceValue}>
+                  ₹{p.price.toLocaleString("en-IN")}
+                </Text>
+                <View style={styles.sidebarPriceMetaRow}>
+                  {ratePerSqFt && (
+                    <View style={styles.sidebarRateBadge}>
+                      <Text style={styles.sidebarRateText}>
+                        ₹{ratePerSqFt.toLocaleString("en-IN")} / sq.ft
+                      </Text>
+                    </View>
+                  )}
+                  <Text style={styles.sidebarPriceTerms}>
+                    {p.negotiable ? "• Flexible Pricing" : "• Direct Fixed Price"}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Make an offer on this property"
+                  onPress={onOffer}
+                  style={[styles.primaryCtaBtn, { flex: 1, minWidth: 160 }]}
+                  activeOpacity={0.88}
+                >
+                  <MaterialIcons name="chat-bubble-outline" size={18} color="#FFFFFF" />
+                  <Text style={styles.primaryCtaText}>Make an Offer</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Get directions in Google Maps"
+                  onPress={() =>
+                    openLink(
+                      `https://www.google.com/maps/search/?api=1&query=${p.location.lat},${p.location.lng}`
+                    )
+                  }
+                  style={[styles.secondaryCtaBtn, { flex: 1, minWidth: 140 }]}
+                  activeOpacity={0.85}
+                >
+                  <MaterialIcons name="directions" size={18} color="#03456C" />
+                  <Text style={styles.secondaryCtaText}>Directions</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
         </View>
+        <WebFooter />
       </ScrollView>
-
-      {/* Mobile Floating Bottom Bar */}
-      {!isDesktop && canOffer && (
-        <View style={[styles.mobileBottomBar, { paddingBottom: Math.max(insets.bottom, 14) }]}>
-          <View style={styles.mobileBottomBarLeft}>
-            <Text style={styles.mobilePriceText}>
-              ₹{p.price.toLocaleString("en-IN")}
-            </Text>
-            {ratePerSqFt && (
-              <Text style={styles.mobileRateText}>
-                ₹{ratePerSqFt.toLocaleString("en-IN")}/sq.ft
-              </Text>
-            )}
-          </View>
-
-          <View style={styles.mobileBottomBarRight}>
-            <TouchableOpacity
-              onPress={() =>
-                openLink(
-                  `https://www.google.com/maps/search/?api=1&query=${p.location.lat},${p.location.lng}`
-                )
-              }
-              style={styles.mobileDirectionsBtn}
-              accessibilityLabel="Get directions"
-            >
-              <MaterialIcons name="directions" size={19} color="#03456C" />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={onOffer}
-              style={styles.mobileOfferBtn}
-              accessibilityLabel="Make an offer"
-            >
-              <MaterialIcons name="chat-bubble-outline" size={16} color="#FFFFFF" />
-              <Text style={styles.mobileOfferText}>Make Offer</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
 
       {/* Fullscreen Map Modal */}
       <Modal

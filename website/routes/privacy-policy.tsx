@@ -17,6 +17,7 @@ const TOC_ITEMS = [
 
 export default function PrivacyPolicy() {
   const [activeId, setActiveId] = useState<string>("overview");
+  const [tocOpen, setTocOpen] = useState(false);
 
   useEffect(() => {
     const elements = TOC_ITEMS.map((t) => document.getElementById(t.id)).filter(Boolean) as HTMLElement[];
@@ -86,34 +87,34 @@ export default function PrivacyPolicy() {
             </thead>
             <tbody>
               <tr>
-                <td><strong>Contact &amp; Account Info</strong></td>
-                <td>Name, mobile number, email address, encrypted password hash, role</td>
-                <td>Account registration, OTP verification, login &amp; advisor/client assignment</td>
-                <td>No</td>
+                <td data-label="Data Category"><strong>Contact &amp; Account Info</strong></td>
+                <td data-label="Examples Collected">Name, mobile number, email address, encrypted password hash, role</td>
+                <td data-label="Core App Purpose">Account registration, OTP verification, login &amp; advisor/client assignment</td>
+                <td data-label="Sold or Used for Ads?">No</td>
               </tr>
               <tr>
-                <td><strong>Voluntary KYC &amp; Ownership Docs</strong></td>
-                <td>Government ID / selfie (when submitted for KYC), Jamabandi / deed files</td>
-                <td>Mandatory identity &amp; title verification to prevent real-estate fraud</td>
-                <td>No</td>
+                <td data-label="Data Category"><strong>Voluntary KYC &amp; Ownership Docs</strong></td>
+                <td data-label="Examples Collected">Government ID / selfie (when submitted for KYC), Jamabandi / deed files</td>
+                <td data-label="Core App Purpose">Mandatory identity &amp; title verification to prevent real-estate fraud</td>
+                <td data-label="Sold or Used for Ads?">No</td>
               </tr>
               <tr>
-                <td><strong>Location &amp; Property Coordinates</strong></td>
-                <td>Approximate/precise device location (optional), map parcel coordinates</td>
-                <td>Centering property map search &amp; pinning verified listing boundaries</td>
-                <td>No</td>
+                <td data-label="Data Category"><strong>Location &amp; Property Coordinates</strong></td>
+                <td data-label="Examples Collected">Approximate/precise device location (optional), map parcel coordinates</td>
+                <td data-label="Core App Purpose">Centering property map search &amp; pinning verified listing boundaries</td>
+                <td data-label="Sold or Used for Ads?">No</td>
               </tr>
               <tr>
-                <td><strong>User-Generated Content</strong></td>
-                <td>Property listings, photos, offer prices, advisor/buyer messages</td>
-                <td>Publishing verified listings, negotiation &amp; transaction tracking</td>
-                <td>No</td>
+                <td data-label="Data Category"><strong>User-Generated Content</strong></td>
+                <td data-label="Examples Collected">Property listings, photos, offer prices, advisor/buyer messages</td>
+                <td data-label="Core App Purpose">Publishing verified listings, negotiation &amp; transaction tracking</td>
+                <td data-label="Sold or Used for Ads?">No</td>
               </tr>
               <tr>
-                <td><strong>Diagnostics &amp; App Activity</strong></td>
-                <td>Search filters, saved properties, push token, basic request logs</td>
-                <td>Wishlist sync, delivery of enquiry alerts, security &amp; crash diagnostics</td>
-                <td>No</td>
+                <td data-label="Data Category"><strong>Diagnostics &amp; App Activity</strong></td>
+                <td data-label="Examples Collected">Search filters, saved properties, push token, basic request logs</td>
+                <td data-label="Core App Purpose">Wishlist sync, delivery of enquiry alerts, security &amp; crash diagnostics</td>
+                <td data-label="Sold or Used for Ads?">No</td>
               </tr>
             </tbody>
           </table>
@@ -122,26 +123,41 @@ export default function PrivacyPolicy() {
 
       <div className="privacy-grid">
         <aside className="privacy-toc" aria-label="On this page">
-          <strong>On this page</strong>
-          {TOC_ITEMS.map((item) => (
-            <a
-              key={item.id}
-              href={`#${item.id}`}
-              className={`toc-link ${activeId === item.id ? "is-active" : ""}`}
-              onClick={() => setActiveId(item.id)}
-            >
-              <span className="toc-num">{item.num}</span>
-              <span>{item.label}</span>
-            </a>
-          ))}
+          <strong className="privacy-toc-desktop-title">On this page</strong>
+          <button
+            type="button"
+            className="privacy-toc-toggle"
+            aria-expanded={tocOpen}
+            onClick={() => setTocOpen((prev) => !prev)}
+          >
+            <span>Jump to section · 01–10</span>
+            <span className="privacy-toc-toggle-arrow" aria-hidden="true">{tocOpen ? "▲" : "▼"}</span>
+          </button>
 
-          <div className="policy-toc-actions">
-            <Link to="/delete-account" className="policy-toc-btn">
-              Delete Account &amp; Data →
-            </Link>
-            <a href={`mailto:${privacyContact}`} className="policy-toc-mail">
-              Email {privacyContact}
-            </a>
+          <div className={`privacy-toc-links ${tocOpen ? "is-open" : ""}`}>
+            {TOC_ITEMS.map((item) => (
+              <a
+                key={item.id}
+                href={`#${item.id}`}
+                className={`toc-link ${activeId === item.id ? "is-active" : ""}`}
+                onClick={() => {
+                  setActiveId(item.id);
+                  setTocOpen(false);
+                }}
+              >
+                <span className="toc-num">{item.num}</span>
+                <span>{item.label}</span>
+              </a>
+            ))}
+
+            <div className="policy-toc-actions">
+              <Link to="/delete-account" className="policy-toc-btn">
+                Delete Account &amp; Data →
+              </Link>
+              <a href={`mailto:${privacyContact}`} className="policy-toc-mail">
+                Email {privacyContact}
+              </a>
+            </div>
           </div>
         </aside>
 

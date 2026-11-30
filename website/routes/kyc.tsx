@@ -10,7 +10,6 @@ import {
   View,
 } from "react-native";
 import AppHeader from "../components/AppHeader";
-import BottomNav from "../components/BottomNav";
 import WebFooter from "../components/WebFooter";
 import { MaterialIcons } from "@/web/icons";
 import { useRouter, useLocalSearchParams } from "@/web/navigation";
@@ -769,8 +768,6 @@ export default function KycScreen() {
         {/* Real Institutional Web Footer */}
         <WebFooter />
       </ScrollView>
-
-      <BottomNav />
     </View>
   );
 }

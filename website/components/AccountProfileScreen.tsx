@@ -16,6 +16,7 @@ import { Redirect, useRouter } from "@/web/navigation";
 import { MaterialIcons } from "@/web/icons";
 import AppHeader from "./AppHeader";
 import TextInput from "./FormInput";
+import WebFooter from "./WebFooter";
 import { useAuthStore } from "../src/store/authStore";
 import { useLanguageStore } from "../src/store/languageStore";
 import { authService } from "../src/services/authService";
@@ -244,9 +245,10 @@ export default function AccountProfileScreen() {
       >
         <ScrollView
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.content}
+          contentContainerStyle={{ flexGrow: 1, justifyContent: "space-between" }}
           showsVerticalScrollIndicator={false}
         >
+          <View style={[styles.content, isMobile && { paddingHorizontal: 14, paddingTop: 14 }]}>
           {/* Header Row: Back Button, Title & Logout Button */}
           <View style={styles.titleRow}>
             <View style={styles.titleLeftGroup}>
@@ -509,10 +511,12 @@ export default function AccountProfileScreen() {
               style={styles.dashboardBtnArrow}
             />
           </TouchableOpacity>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 24, paddingVertical: 20 }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 24, paddingVertical: 12 }}>
             <TouchableOpacity accessibilityRole="link" onPress={() => router.push("/privacy-policy")}><Text style={{ color: "#075f83" }}>Privacy policy</Text></TouchableOpacity>
             {user.role === "user" && <TouchableOpacity accessibilityRole="button" onPress={() => router.push("/delete-account")}><Text style={{ color: "#a52d3b" }}>Delete account</Text></TouchableOpacity>}
           </View>
+          </View>
+          <WebFooter />
         </ScrollView>
       </KeyboardAvoidingView>
 
@@ -630,7 +634,7 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     paddingHorizontal: 20,
     paddingTop: 16,
-    paddingBottom: 88,
+    paddingBottom: 24,
     gap: 20,
   },
   titleRow: {

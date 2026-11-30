@@ -716,9 +716,14 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
           </View>
 
           {/* Main Website Container floating over Navy Hero Band */}
-          <View style={[styles.content, isDesktop ? styles.contentDesktopOverlap : styles.contentMobileOverlap]}>
+          <View
+            style={[
+              styles.content,
+              isDesktop ? styles.contentDesktopOverlap : [styles.contentMobileOverlap, styles.contentMobile],
+            ]}
+          >
             {/* Main Dual-Pane Auth Card */}
-            <View style={styles.authCardWrapper}>
+            <View style={[styles.authCardWrapper, !isDesktop && { marginBottom: 14 }]}>
               <View style={[styles.authCard, { flexDirection: isDesktop ? "row" : "column" }]}>
                 {/* Left Showcase & Trust Pane (Desktop Only) */}
                 {isDesktop && (
@@ -1093,7 +1098,12 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                 )}
 
                 {/* Right Form Pane */}
-                <View style={[styles.rightPane, { width: isDesktop ? "54%" : "100%" }]}>
+                <View
+                  style={[
+                    styles.rightPane,
+                    isDesktop ? { width: "54%" } : { width: "100%", paddingHorizontal: 18, paddingVertical: 22 },
+                  ]}
+                >
                   {/* Segmented Tab Pill Selector OR Forgot Password Header */}
                   {isForgot ? (
                     <View style={styles.forgotHeaderRow}>
@@ -1939,9 +1949,9 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                   </View>
 
                   {/* Security Footnote */}
-                  <View style={styles.securityFootnote}>
+                  <View style={[styles.securityFootnote, !isDesktop && styles.securityFootnoteMobile]}>
                     <MaterialIcons name="verified-user" size={15} color="#0B8A3E" />
-                    <Text style={styles.securityText}>
+                    <Text style={[styles.securityText, !isDesktop && { flexShrink: 1, fontSize: 11.5 }]}>
                       {label(
                         "Staff-reviewed listings · 100% Direct Owner Transparency",
                         "टीम द्वारा सत्यापित संपत्तियां · 100% प्रत्यक्ष मालिक पारदर्शिता"
@@ -1952,9 +1962,9 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
               </View>
             </View>
 
-            {/* Under-Card Trust Assurance Bar (Home Floating Stats Ribbon Pattern) */}
-            <View style={styles.authTrustBar}>
-              <View style={styles.authTrustItem}>
+            {/* Under-Card Trust Assurance Cards (3-Col Ribbon on Desktop, 3 Elevated Cards on Mobile) */}
+            <View style={[styles.authTrustBar, isDesktop ? styles.authTrustBarDesktop : styles.authTrustBarMobile]}>
+              <View style={[styles.authTrustItem, isDesktop ? styles.authTrustItemDesktop : styles.authTrustItemMobile]}>
                 <View style={styles.authTrustIconWrap}>
                   <MaterialIcons name="gavel" size={19} color="#14263E" />
                 </View>
@@ -1970,9 +1980,9 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
               {isDesktop && <View style={styles.authTrustDivider} />}
 
-              <View style={styles.authTrustItem}>
-                <View style={styles.authTrustIconWrap}>
-                  <MaterialIcons name="gps-fixed" size={19} color="#14263E" />
+              <View style={[styles.authTrustItem, isDesktop ? styles.authTrustItemDesktop : styles.authTrustItemMobile]}>
+                <View style={[styles.authTrustIconWrap, !isDesktop && { backgroundColor: "#ECFDF5" }]}>
+                  <MaterialIcons name="gps-fixed" size={19} color={!isDesktop ? "#0B8A3E" : "#14263E"} />
                 </View>
                 <View style={styles.authTrustTextBox}>
                   <Text style={styles.authTrustTitle}>
@@ -1986,9 +1996,9 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
               {isDesktop && <View style={styles.authTrustDivider} />}
 
-              <View style={styles.authTrustItem}>
-                <View style={styles.authTrustIconWrap}>
-                  <MaterialIcons name="handshake" size={19} color="#14263E" />
+              <View style={[styles.authTrustItem, isDesktop ? styles.authTrustItemDesktop : styles.authTrustItemMobile]}>
+                <View style={[styles.authTrustIconWrap, !isDesktop && { backgroundColor: "#EFF6FF" }]}>
+                  <MaterialIcons name="handshake" size={19} color={!isDesktop ? "#0A45B5" : "#14263E"} />
                 </View>
                 <View style={styles.authTrustTextBox}>
                   <Text style={styles.authTrustTitle}>
@@ -2161,9 +2171,13 @@ const styles = StyleSheet.create({
     maxWidth: 1180,
     alignSelf: "center",
     paddingHorizontal: 20,
-    paddingBottom: 28,
+    paddingBottom: 12,
     position: "relative",
     zIndex: 10,
+  },
+  contentMobile: {
+    paddingHorizontal: 14,
+    paddingBottom: 0,
   },
   contentDesktopOverlap: {
     marginTop: -66,
@@ -3086,6 +3100,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     marginTop: 4,
   },
+  securityFootnoteMobile: {
+    borderRadius: 14,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    width: "100%",
+  },
   securityText: {
     fontFamily: font,
     fontSize: 12,
@@ -3168,11 +3188,14 @@ const styles = StyleSheet.create({
     fontFamily: font,
   },
 
-  /* Under-Card Trust Assurance Bar (Home Floating Stats Ribbon Look) */
+  /* Under-Card Trust Assurance Cards */
   authTrustBar: {
     width: "100%",
     maxWidth: 1060,
     alignSelf: "center",
+    marginBottom: 0,
+  },
+  authTrustBarDesktop: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -3182,7 +3205,6 @@ const styles = StyleSheet.create({
     borderColor: "rgba(20, 38, 62, 0.06)",
     paddingVertical: 18,
     paddingHorizontal: 24,
-    marginBottom: 24,
     flexWrap: "wrap",
     gap: 16,
     ...Platform.select({
@@ -3198,12 +3220,37 @@ const styles = StyleSheet.create({
       },
     }),
   },
+  authTrustBarMobile: {
+    flexDirection: "column",
+    alignItems: "stretch",
+    gap: 10,
+  },
   authTrustItem: {
-    flex: 1,
-    minWidth: 220,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
+  },
+  authTrustItemDesktop: {
+    flex: 1,
+    minWidth: 220,
+  },
+  authTrustItemMobile: {
+    width: "100%",
+    minWidth: 0,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "rgba(20, 38, 62, 0.08)",
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    ...Platform.select({
+      web: {
+        boxShadow: "0 1px 0 rgba(20, 38, 62, 0.04), 0 10px 24px -14px rgba(20, 38, 62, 0.24)",
+      },
+      default: {
+        elevation: 2,
+      },
+    }),
   },
   authTrustIconWrap: {
     width: 42,
@@ -3212,9 +3259,11 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFF1C0",
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
   },
   authTrustTextBox: {
     flex: 1,
+    minWidth: 0,
   },
   authTrustTitle: {
     fontFamily: font,

@@ -300,10 +300,7 @@ export function MarketplaceShell({
   fullBleed = false,
 }: any) {
   const insets = useSafeAreaInsets();
-  const router = useRouter(),
-    path = usePathname(),
-    { width } = useWindowDimensions(),
-    user = useAuthStore((x) => x.user);
+  const { width } = useWindowDimensions();
   const isDesktop = width >= 768;
 
   return (
@@ -315,64 +312,39 @@ export function MarketplaceShell({
 
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={{ flexGrow: 1 }}
+        contentContainerStyle={{ flexGrow: 1, justifyContent: "space-between" }}
         keyboardShouldPersistTaps="handled"
       >
-        {fullBleed ? (
-          <View style={{ flex: 1 }}>
-            {children}
-          </View>
-        ) : (
-          <View style={s.scroll}>
-            <View style={s.content}>
-              {!!title && (
-                <View style={{ gap: 6 }}>
-                  <Text style={s.h1}>{title}</Text>
-                  {!!subtitle && <Text style={s.muted}>{subtitle}</Text>}
-                </View>
-              )}
+        <View style={fullBleed ? { flex: 1 } : undefined}>
+          {fullBleed ? (
+            <View style={{ flex: 1 }}>
               {children}
             </View>
-          </View>
-        )}
-        {isDesktop && <WebFooter />}
-      </ScrollView>
-
-      {!isDesktop && (
-        <View style={[s.nav, { paddingBottom: Math.max(insets.bottom, 10) }]}>
-          {[
-            ["/home", "home", "Home"],
-            ["/search", "search", "Search"],
-            ["/post", "add", "Post"],
-            ["/messages", "chat-bubble-outline", "Chats"],
-            ["/profile", "person-outline", "Profile"],
-          ].map(([url, icon, text]) => (
-            <Pressable
-              key={url}
-              accessibilityRole="button"
-              onPress={() => router.push(url as any)}
-              style={[s.navItem, url === "/post" && { marginTop: -18 }]}
+          ) : (
+            <View
+              style={[
+                s.scroll,
+                !isDesktop && {
+                  paddingHorizontal: Math.max(14, insets.left || 0),
+                  paddingTop: 14,
+                  paddingBottom: 24,
+                },
+              ]}
             >
-              <View style={url === "/post" ? s.postCircle : undefined}>
-                <Icon
-                  name={icon}
-                  color={
-                    url === "/post" ? "#14263E" : path === url ? "#14263E" : C.muted
-                  }
-                />
+              <View style={s.content}>
+                {!!title && (
+                  <View style={{ gap: 6 }}>
+                    <Text style={[s.h1, !isDesktop && { fontSize: 22, lineHeight: 28 }]}>{title}</Text>
+                    {!!subtitle && <Text style={s.muted}>{subtitle}</Text>}
+                  </View>
+                )}
+                {children}
               </View>
-              <Text
-                style={[
-                  s.navText,
-                  path === url && { color: "#14263E", fontWeight: "800" },
-                ]}
-              >
-                {text}
-              </Text>
-            </Pressable>
-          ))}
+            </View>
+          )}
         </View>
-      )}
+        <WebFooter />
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
@@ -786,21 +758,6 @@ const sSlide = StyleSheet.create({
     borderColor: "#FCC61C",
     transform: [{ scale: 1.06 }],
   },
-  headerArrowBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.12)",
-    alignItems: "center",
-    justifyContent: "center",
-    cursor: "pointer" as any,
-  },
-  arrowBtnDisabled: {
-    opacity: 0.35,
-    backgroundColor: "#F7F4EC",
-  },
   headerRefreshBtn: {
     flexDirection: "row",
     alignItems: "center",
@@ -850,15 +807,23 @@ function SectionHeading({
   const { width } = useWindowDimensions();
   const isCompact = width < 640;
   return (
-    <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", gap: 14, flexWrap: "wrap" }}>
-      <View style={{ flex: 1, minWidth: 220, gap: 4 }}>
+    <View
+      style={{
+        flexDirection: isCompact ? "column" : "row",
+        alignItems: isCompact ? "stretch" : "flex-end",
+        justifyContent: "space-between",
+        gap: isCompact ? 10 : 14,
+        flexWrap: isCompact ? "nowrap" : "wrap",
+      }}
+    >
+      <View style={isCompact ? { width: "100%", gap: 4 } : { flex: 1, minWidth: 220, gap: 4 }}>
         {!!eyebrow && (
           <Text
             style={{
               fontFamily: fontMono,
-              fontSize: 11.5,
+              fontSize: isCompact ? 11 : 11.5,
               fontWeight: "800",
-              letterSpacing: 1.8,
+              letterSpacing: 1.6,
               color: "rgba(20, 38, 62, 0.5)",
               textTransform: "uppercase",
             }}
@@ -867,10 +832,12 @@ function SectionHeading({
           </Text>
         )}
         <Text
+          numberOfLines={isCompact ? 1 : undefined}
+          adjustsFontSizeToFit={isCompact}
           style={{
             fontFamily: fontDisplay,
-            fontSize: isCompact ? 26 : 32,
-            lineHeight: isCompact ? 30 : 37,
+            fontSize: isCompact ? 23 : 32,
+            lineHeight: isCompact ? 29 : 37,
             fontWeight: "600",
             color: "#14263E",
             letterSpacing: -0.5,
@@ -882,18 +849,18 @@ function SectionHeading({
           <Text
             style={{
               fontFamily: font,
-              fontSize: 14.5,
-              lineHeight: 22,
+              fontSize: isCompact ? 13.5 : 14.5,
+              lineHeight: isCompact ? 20 : 22,
               fontWeight: "500",
-              color: "rgba(20, 38, 62, 0.6)",
-              maxWidth: 560,
+              color: "rgba(20, 38, 62, 0.65)",
+              maxWidth: isCompact ? "100%" : 560,
             }}
           >
             {sub}
           </Text>
         )}
       </View>
-      {right}
+      {!!right && (isCompact ? <View style={{ width: "100%" }}>{right}</View> : right)}
     </View>
   );
 }
@@ -1033,7 +1000,16 @@ function PropertySlideRow({
         title={title}
         sub={sub}
         right={
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: width < 640 && !!onRefresh ? "space-between" : "flex-end",
+              width: width < 640 ? "100%" : undefined,
+              gap: 12,
+              flexWrap: "wrap",
+            }}
+          >
             {!!badge && (
               <View
                 style={{
@@ -1046,44 +1022,6 @@ function PropertySlideRow({
                 <Text style={{ fontSize: 12, fontWeight: "800", color: "#14263E", fontFamily: font }}>
                   {badge}
                 </Text>
-              </View>
-            )}
-            {properties.length > 0 && (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel={`Previous ${title}`}
-                  disabled={!canScrollLeft}
-                  onPress={() => slide("left")}
-                  style={[
-                    sSlide.headerArrowBtn,
-                    !canScrollLeft && sSlide.arrowBtnDisabled,
-                  ]}
-                  activeOpacity={0.7}
-                >
-                  <MaterialIcons
-                    name="chevron-left"
-                    size={20}
-                    color={canScrollLeft ? "#14263E" : "#94a3b8"}
-                  />
-                </TouchableOpacity>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel={`Next ${title}`}
-                  disabled={!canScrollRight}
-                  onPress={() => slide("right")}
-                  style={[
-                    sSlide.headerArrowBtn,
-                    !canScrollRight && sSlide.arrowBtnDisabled,
-                  ]}
-                  activeOpacity={0.7}
-                >
-                  <MaterialIcons
-                    name="chevron-right"
-                    size={20}
-                    color={canScrollRight ? "#14263E" : "#94a3b8"}
-                  />
-                </TouchableOpacity>
               </View>
             )}
             {!!onRefresh && (
@@ -1359,17 +1297,17 @@ export function HomeScreen() {
           paddingBottom: isMobile ? 64 : 78,
         }}
       >
-        {/* Signature Geometric Accents */}
+        {/* Signature Geometric Accents (kept subtle on mobile so gold & white copy stays sharp) */}
         <View
           pointerEvents="none"
           style={{
             position: "absolute",
-            right: isMobile ? -110 : -90,
-            top: isMobile ? -160 : -170,
-            width: isMobile ? 300 : 440,
-            height: isMobile ? 300 : 440,
+            right: isMobile ? -85 : -90,
+            top: isMobile ? -105 : -170,
+            width: isMobile ? 210 : 440,
+            height: isMobile ? 210 : 440,
             borderRadius: 220,
-            backgroundColor: "#FCC61C",
+            backgroundColor: isMobile ? "rgba(252, 198, 28, 0.16)" : "#FCC61C",
           }}
         />
         <View
@@ -1523,7 +1461,9 @@ export function HomeScreen() {
                   <View
                     style={[
                       s.searchSegmentLocation,
-                      { flex: 1, minWidth: 150, paddingVertical: 6, paddingHorizontal: 12 },
+                      isMobile
+                        ? { width: "100%", minWidth: 0, paddingVertical: 8, paddingHorizontal: 12 }
+                        : { flex: 1, minWidth: 150, paddingVertical: 6, paddingHorizontal: 12 },
                       focusedField === "location" && { backgroundColor: "#F7F4EC" },
                     ]}
                   >
@@ -1564,7 +1504,9 @@ export function HomeScreen() {
                   <View
                     style={[
                       s.searchSegmentInput,
-                      { flex: 1.3, paddingVertical: 6, paddingHorizontal: 12 },
+                      isMobile
+                        ? { width: "100%", minWidth: 0, paddingVertical: 8, paddingHorizontal: 12 }
+                        : { flex: 1.3, paddingVertical: 6, paddingHorizontal: 12 },
                       focusedField === "query" && { backgroundColor: "#F7F4EC" },
                     ]}
                   >
@@ -2084,7 +2026,15 @@ export function HomeScreen() {
               : "Inspired by verified searches and top owner listings."
           }
           right={
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: isMobile ? "space-between" : "flex-end",
+                width: isMobile ? "100%" : undefined,
+                gap: 12,
+              }}
+            >
               <TouchableOpacity
                 accessibilityRole="button"
                 accessibilityLabel="Refresh recommendations"
@@ -2167,11 +2117,12 @@ export function HomeScreen() {
             <View
               key={item.step}
               style={{
-                flex: 1,
+                flex: isDesktop ? 1 : undefined,
+                width: isDesktop ? undefined : "100%",
                 backgroundColor: "#FFFFFF",
                 borderRadius: 20,
-                padding: 22,
-                paddingTop: 28,
+                padding: isMobile ? 18 : 22,
+                paddingTop: isMobile ? 24 : 28,
                 borderWidth: 1,
                 borderColor: "rgba(20, 38, 62, 0.06)",
                 position: "relative",
@@ -2249,11 +2200,11 @@ export function HomeScreen() {
       ═══════════════════════════════════════════════════════════════ */}
       <View
         style={{
-          marginTop: isMobile ? 44 : 64,
+          marginTop: isMobile ? 36 : 64,
           backgroundColor: "#14263E",
           position: "relative",
           overflow: "hidden",
-          paddingVertical: isMobile ? 42 : 56,
+          paddingVertical: isMobile ? 32 : 56,
         }}
       >
         <View
@@ -2261,9 +2212,9 @@ export function HomeScreen() {
           style={{
             position: "absolute",
             left: -80,
-            top: -80,
-            width: 300,
-            height: 300,
+            top: isMobile ? -85 : -80,
+            width: isMobile ? 210 : 300,
+            height: isMobile ? 210 : 300,
             borderRadius: 150,
             backgroundColor: "#1C3556",
           }}
@@ -2275,34 +2226,34 @@ export function HomeScreen() {
             {
               flexDirection: isDesktop ? "row" : "column",
               alignItems: isDesktop ? "center" : "stretch",
-              gap: isDesktop ? 42 : 28,
+              gap: isDesktop ? 42 : 22,
               position: "relative",
               zIndex: 2,
             },
           ]}
         >
-          {/* Left Editorial Column */}
-          <View style={{ flex: 1, gap: 12 }}>
+          {/* Left Editorial Column (avoid flex:1 in column mode so height hugs content cleanly on mobile) */}
+          <View style={isDesktop ? { flex: 1, gap: 12 } : { width: "100%", gap: 10 }}>
             <Text style={{ fontFamily: fontMono, fontSize: 11.5, fontWeight: "800", letterSpacing: 1.8, color: "#FCC61C" }}>
               WHY MALIKSE
             </Text>
             <Text
               style={{
                 fontFamily: fontDisplay,
-                fontSize: isMobile ? 30 : 38,
-                lineHeight: isMobile ? 34 : 43,
+                fontSize: isMobile ? 27 : 38,
+                lineHeight: isMobile ? 32 : 43,
                 fontWeight: "600",
                 color: "#FFFFFF",
                 letterSpacing: -0.6,
               }}
             >
-              {"Trust is built into\nevery listing."}
+              {isMobile ? "Trust is built into every listing." : "Trust is built into\nevery listing."}
             </Text>
             <Text
               style={{
                 fontFamily: font,
-                fontSize: 15,
-                lineHeight: 23,
+                fontSize: isMobile ? 14 : 15,
+                lineHeight: isMobile ? 21 : 23,
                 fontWeight: "500",
                 color: "rgba(255, 255, 255, 0.72)",
                 maxWidth: 460,
@@ -2315,10 +2266,10 @@ export function HomeScreen() {
               onPress={() => router.push("/search")}
               activeOpacity={0.88}
               style={{
-                marginTop: 10,
+                marginTop: isMobile ? 6 : 10,
                 alignSelf: "flex-start",
-                height: 46,
-                paddingHorizontal: 24,
+                height: isMobile ? 44 : 46,
+                paddingHorizontal: 22,
                 borderRadius: 999,
                 backgroundColor: "#FCC61C",
                 flexDirection: "row",
@@ -2329,15 +2280,21 @@ export function HomeScreen() {
                 }),
               }}
             >
-              <Text style={{ fontFamily: font, fontSize: 14.5, fontWeight: "800", color: "#14263E" }}>
+              <Text style={{ fontFamily: font, fontSize: 14, fontWeight: "800", color: "#14263E" }}>
                 Start exploring
               </Text>
               <Icon name="chevron-right" size={18} color="#14263E" />
             </TouchableOpacity>
           </View>
 
-          {/* Right 2x2 Glassmorphic Feature Grid */}
-          <View style={{ flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 14 }}>
+          {/* Right 2x2 Glassmorphic Feature Grid (2-col balanced grid on mobile too) */}
+          <View
+            style={
+              isDesktop
+                ? { flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 14 }
+                : { width: "100%", flexDirection: "row", flexWrap: "wrap", gap: isMobile ? 10 : 14 }
+            }
+          >
             {[
               { icon: "badge", title: "Owner KYC", desc: "Identity & ownership matched for every seller." },
               { icon: "description", title: "Title check", desc: "Legal & revenue team verifies deeds in 48 hrs." },
@@ -2347,33 +2304,34 @@ export function HomeScreen() {
               <View
                 key={feat.title}
                 style={{
-                  width: isMobile ? "100%" : "47.5%",
+                  width: "47.5%",
+                  minWidth: isMobile ? 142 : 200,
                   flexGrow: 1,
                   backgroundColor: "rgba(255, 255, 255, 0.07)",
                   borderWidth: 1,
                   borderColor: "rgba(255, 255, 255, 0.14)",
-                  borderRadius: 20,
-                  padding: 18,
-                  gap: 8,
+                  borderRadius: isMobile ? 16 : 20,
+                  padding: isMobile ? 13 : 18,
+                  gap: isMobile ? 6 : 8,
                 }}
               >
                 <View
                   style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: 12,
+                    width: isMobile ? 34 : 40,
+                    height: isMobile ? 34 : 40,
+                    borderRadius: isMobile ? 10 : 12,
                     backgroundColor: "#FCC61C",
                     alignItems: "center",
                     justifyContent: "center",
-                    marginBottom: 2,
+                    marginBottom: isMobile ? 0 : 2,
                   }}
                 >
-                  <Icon name={feat.icon} size={20} color="#14263E" />
+                  <Icon name={feat.icon} size={isMobile ? 17 : 20} color="#14263E" />
                 </View>
-                <Text style={{ fontFamily: font, fontSize: 15.5, fontWeight: "800", color: "#FFFFFF" }}>
+                <Text style={{ fontFamily: font, fontSize: isMobile ? 14 : 15.5, fontWeight: "800", color: "#FFFFFF" }}>
                   {feat.title}
                 </Text>
-                <Text style={{ fontFamily: font, fontSize: 13, lineHeight: 19, fontWeight: "500", color: "rgba(255, 255, 255, 0.68)" }}>
+                <Text style={{ fontFamily: font, fontSize: isMobile ? 12 : 13, lineHeight: isMobile ? 17 : 19, fontWeight: "500", color: "rgba(255, 255, 255, 0.68)" }}>
                   {feat.desc}
                 </Text>
               </View>
@@ -3071,21 +3029,29 @@ export function SearchScreen() {
       {/* ═══════════════════════════════════════════════════════════════
           1. NAVY EXPLORE HERO HEADER (Home-matched Navy + Sun Gold + Capsule)
       ═══════════════════════════════════════════════════════════════ */}
-      <View style={exploreStyles.heroSection}>
-        <View style={exploreStyles.heroSunOrb} pointerEvents="none" />
-        <View style={exploreStyles.heroCapsule} pointerEvents="none" />
+      <View style={[exploreStyles.heroSection, isMobile && exploreStyles.heroSectionMobile]}>
+        <View style={[exploreStyles.heroSunOrb, isMobile && exploreStyles.heroSunOrbMobile]} pointerEvents="none" />
+        <View style={[exploreStyles.heroCapsule, isMobile && exploreStyles.heroCapsuleMobile]} pointerEvents="none" />
 
         <View style={[wrapExplore, exploreStyles.heroInner]}>
-          <View style={exploreStyles.headerRow}>
-            <View style={exploreStyles.headerLeft}>
-              <View style={exploreStyles.eyebrowRow}>
-                <View style={exploreStyles.eyebrowPill}>
-                  <MaterialIcons name="explore" size={13} color="#FCC61C" />
-                  <Text style={exploreStyles.eyebrowPillText}>MAP &amp; REGISTRY EXPLORER</Text>
+          <View style={[exploreStyles.headerRow, isMobile && exploreStyles.headerRowMobile]}>
+            <View style={[exploreStyles.headerLeft, isMobile ? exploreStyles.headerLeftMobile : exploreStyles.headerLeftDesktop]}>
+              <View style={[exploreStyles.eyebrowRow, isMobile && exploreStyles.eyebrowRowMobile]}>
+                <View style={[exploreStyles.eyebrowPill, isMobile && exploreStyles.eyebrowPillMobile]}>
+                  <MaterialIcons name="explore" size={isMobile ? 11 : 13} color="#FCC61C" />
+                  <Text
+                    numberOfLines={1}
+                    style={[exploreStyles.eyebrowPillText, isMobile && exploreStyles.eyebrowPillTextMobile]}
+                  >
+                    MAP &amp; REGISTRY EXPLORER
+                  </Text>
                 </View>
-                <View style={exploreStyles.registryPill}>
-                  <MaterialIcons name="check-circle" size={13} color="#0B8A3E" />
-                  <Text style={exploreStyles.registryPillText}>
+                <View style={[exploreStyles.registryPill, isMobile && exploreStyles.registryPillMobile]}>
+                  <MaterialIcons name="check-circle" size={isMobile ? 11 : 13} color="#0B8A3E" />
+                  <Text
+                    numberOfLines={1}
+                    style={[exploreStyles.registryPillText, isMobile && exploreStyles.registryPillTextMobile]}
+                  >
                     Bihar Bhumi Registry Synced
                   </Text>
                 </View>
@@ -3095,20 +3061,21 @@ export function SearchScreen() {
                 {"Explore verified properties "}
                 <Text style={{ color: "#FCC61C" }}>in Bihar.</Text>
               </Text>
-              <Text style={exploreStyles.subtitleText}>
+              <Text style={[exploreStyles.subtitleText, isMobile && { fontSize: 13.5, lineHeight: 20 }]}>
                 Find your place on the map. Every listing is geo-tagged and legal title verified before going live.
               </Text>
             </View>
 
-            {/* Top Right Area Unit Switcher */}
-            <View style={exploreStyles.areaUnitContainer}>
+            {/* Top Right / Mobile Full-Row Area Unit Switcher */}
+            <View style={[exploreStyles.areaUnitContainer, isMobile && exploreStyles.areaUnitContainerMobile]}>
               <Text style={exploreStyles.areaUnitLabel}>Area Unit</Text>
-              <View style={exploreStyles.areaUnitPills}>
+              <View style={[exploreStyles.areaUnitPills, isMobile && { flex: 1, justifyContent: "space-between" }]}>
                 {(["Kattha", "Sq.Ft.", "Decimal", "Bigha"] as const).map((unit) => (
                   <TouchableOpacity
                     key={unit}
                     style={[
                       exploreStyles.unitBtn,
+                      isMobile && exploreStyles.unitBtnMobile,
                       areaUnit === unit && exploreStyles.unitBtnActive,
                     ]}
                     onPress={() => setAreaUnit(unit)}
@@ -3117,6 +3084,7 @@ export function SearchScreen() {
                     <Text
                       style={[
                         exploreStyles.unitBtnText,
+                        isMobile && { fontSize: 11.5 },
                         areaUnit === unit && exploreStyles.unitBtnTextActive,
                       ]}
                     >
@@ -3133,13 +3101,13 @@ export function SearchScreen() {
       {/* ═══════════════════════════════════════════════════════════════
           2. FLOATING SEARCH & FILTER CONSOLE + MAP + VERIFIED INVENTORY
       ═══════════════════════════════════════════════════════════════ */}
-      <View style={[wrapExplore, exploreStyles.mainContentWrap]}>
+      <View style={[wrapExplore, exploreStyles.mainContentWrap, isMobile && { marginTop: -32, gap: 12 }]}>
         {/* Floating Unified Search & Filter Card */}
-        <View style={exploreStyles.searchBoxCard}>
-          {/* Top Controls Row */}
-          <View style={exploreStyles.controlsRow}>
+        <View style={[exploreStyles.searchBoxCard, isMobile && { padding: 13, gap: 10, borderRadius: 18 }]}>
+          {/* Top Controls Row (Desktop multi-column vs Mobile stacked uniform fields) */}
+          <View style={[exploreStyles.controlsRow, isMobile && { flexDirection: "column", alignItems: "stretch", gap: 9 }]}>
             {/* Input 1: Locality Search */}
-            <View style={exploreStyles.inputFieldWrap}>
+            <View style={[exploreStyles.inputFieldWrap, isMobile ? exploreStyles.fieldFullMobile : exploreStyles.inputFieldDesktop]}>
               <MaterialIcons name="search" size={19} color="#14263E" />
               <TextInput
                 accessibilityLabel="Search properties"
@@ -3160,7 +3128,7 @@ export function SearchScreen() {
             </View>
 
             {/* Input 2: District Selector */}
-            <View style={exploreStyles.districtFieldWrap}>
+            <View style={[exploreStyles.districtFieldWrap, isMobile ? exploreStyles.fieldFullMobile : exploreStyles.districtFieldDesktop]}>
               <MaterialIcons name="place" size={18} color="#14263E" />
               <TextInput
                 accessibilityLabel="Filter by district"
@@ -3182,49 +3150,54 @@ export function SearchScreen() {
 
             {/* Input 3: Budget Range Button */}
             <TouchableOpacity
-              style={exploreStyles.budgetDropdownBtn}
+              style={[exploreStyles.budgetDropdownBtn, isMobile && { width: "100%", minWidth: 0, height: 48 }]}
               onPress={() => setShowBudgetDropdown(!showBudgetDropdown)}
               activeOpacity={0.8}
             >
-              <Text style={exploreStyles.budgetText}>
-                {max ? `Up to ₹${(Number(max) / 100000).toFixed(0)}L` : "₹20L - ₹2.50 Cr"}
-              </Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <MaterialIcons name="payments" size={18} color="#14263E" />
+                <Text style={exploreStyles.budgetText}>
+                  {max ? `Up to ₹${(Number(max) / 100000).toFixed(0)}L` : "₹20L - ₹2.50 Cr"}
+                </Text>
+              </View>
               <MaterialIcons name="keyboard-arrow-down" size={18} color="rgba(20, 38, 62, 0.55)" />
             </TouchableOpacity>
 
-            {/* Action 1: Sun Gold Search Button */}
-            <TouchableOpacity
-              style={exploreStyles.searchBtn}
-              onPress={search}
-              activeOpacity={0.85}
-            >
-              <MaterialIcons name="search" size={17} color="#14263E" />
-              <Text style={exploreStyles.searchBtnText}>Search</Text>
-            </TouchableOpacity>
+            <View style={isMobile ? { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 2 } : { flexDirection: "row", alignItems: "center", gap: 10 }}>
+              {/* Action 1: Sun Gold Search Button */}
+              <TouchableOpacity
+                style={[exploreStyles.searchBtn, isMobile && { flex: 1, minWidth: 104, height: 44 }]}
+                onPress={search}
+                activeOpacity={0.85}
+              >
+                <MaterialIcons name="search" size={17} color="#14263E" />
+                <Text style={exploreStyles.searchBtnText}>Search</Text>
+              </TouchableOpacity>
 
-            {/* Action 2: Filters Button */}
-            <TouchableOpacity
-              style={[exploreStyles.filtersBtn, filter && exploreStyles.filtersBtnActive]}
-              onPress={() => setFilter(!filter)}
-              activeOpacity={0.8}
-            >
-              <MaterialIcons name="tune" size={16} color={filter ? "#FCC61C" : "#14263E"} />
-              <Text style={[exploreStyles.filtersBtnText, filter && exploreStyles.filtersBtnTextActive]}>
-                Filters {activeFiltersCount > 0 ? `(${activeFiltersCount})` : "(4)"}
-              </Text>
-            </TouchableOpacity>
+              {/* Action 2: Filters Button */}
+              <TouchableOpacity
+                style={[exploreStyles.filtersBtn, filter && exploreStyles.filtersBtnActive, isMobile && { paddingHorizontal: 13, height: 44 }]}
+                onPress={() => setFilter(!filter)}
+                activeOpacity={0.8}
+              >
+                <MaterialIcons name="tune" size={16} color={filter ? "#FCC61C" : "#14263E"} />
+                <Text style={[exploreStyles.filtersBtnText, filter && exploreStyles.filtersBtnTextActive]}>
+                  Filters {activeFiltersCount > 0 ? `(${activeFiltersCount})` : "(4)"}
+                </Text>
+              </TouchableOpacity>
 
-            {/* Action 3: List / Map Toggle Button */}
-            <TouchableOpacity
-              style={exploreStyles.viewToggleBtn}
-              onPress={() => setMap(!map)}
-              activeOpacity={0.8}
-            >
-              <MaterialIcons name={map ? "view-list" : "map"} size={17} color="#14263E" />
-              <Text style={exploreStyles.viewToggleText}>
-                {map ? "List view" : "Map view"}
-              </Text>
-            </TouchableOpacity>
+              {/* Action 3: List / Map Toggle Button */}
+              <TouchableOpacity
+                style={[exploreStyles.viewToggleBtn, isMobile && { paddingHorizontal: 13, height: 44 }]}
+                onPress={() => setMap(!map)}
+                activeOpacity={0.8}
+              >
+                <MaterialIcons name={map ? "view-list" : "map"} size={17} color="#14263E" />
+                <Text style={exploreStyles.viewToggleText}>
+                  {map ? "List view" : "Map view"}
+                </Text>
+              </TouchableOpacity>
+            </View>
           </View>
 
           {/* Budget Popover when toggled */}
@@ -3270,7 +3243,7 @@ export function SearchScreen() {
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={exploreStyles.quickChipsScroll}
+            contentContainerStyle={[exploreStyles.quickChipsScroll, isMobile && { gap: 7, paddingRight: 8 }]}
           >
             {/* Chip 1: Verified properties only (Always Active) */}
             <TouchableOpacity
@@ -3486,23 +3459,34 @@ export function SearchScreen() {
 
         {/* Interactive Map with Home-matched Overlay HUD */}
         {map && (
-          <View style={exploreStyles.mapWrapper}>
+          <View style={[exploreStyles.mapWrapper, isMobile && { height: 370, borderRadius: 18 }]}>
             {/* Top-Left Cadastral Grid Badge */}
-            <View style={exploreStyles.mapCadastralBadge}>
+            <View
+              style={[
+                exploreStyles.mapCadastralBadge,
+                isMobile && { top: 10, left: 10, maxWidth: "88%" as any, paddingHorizontal: 10, paddingVertical: 5 },
+              ]}
+            >
               <View style={exploreStyles.pulseGreenDot} />
-              <Text style={exploreStyles.mapCadastralTitle}>
-                Bihar Cadastral Survey &amp; GPS Boundary Grid
+              <Text style={[exploreStyles.mapCadastralTitle, { flexShrink: 1 }]} numberOfLines={1}>
+                {isMobile ? "Bihar Cadastral GPS Grid" : "Bihar Cadastral Survey & GPS Boundary Grid"}
               </Text>
               <View style={exploreStyles.epsgTag}>
                 <Text style={exploreStyles.epsgTagText}>EPSG:7760</Text>
               </View>
             </View>
 
-            {/* Top-Right Map Layer Switcher */}
-            <View style={exploreStyles.mapLayerSwitchPills}>
+            {/* Map Layer Switcher (Top-Right on Desktop, Bottom-Left on Mobile) */}
+            <View
+              style={[
+                exploreStyles.mapLayerSwitchPills,
+                isMobile ? exploreStyles.mapLayerSwitchMobile : exploreStyles.mapLayerSwitchDesktop,
+              ]}
+            >
               <TouchableOpacity
                 style={[
                   exploreStyles.layerBtn,
+                  isMobile && exploreStyles.layerBtnMobile,
                   mapLayer === "standard" && exploreStyles.layerBtnActive,
                 ]}
                 onPress={() => setMapLayer("standard")}
@@ -3521,6 +3505,7 @@ export function SearchScreen() {
               <TouchableOpacity
                 style={[
                   exploreStyles.layerBtn,
+                  isMobile && exploreStyles.layerBtnMobile,
                   mapLayer === "satellite" && exploreStyles.layerBtnActive,
                 ]}
                 onPress={() => setMapLayer("satellite")}
@@ -3539,6 +3524,7 @@ export function SearchScreen() {
               <TouchableOpacity
                 style={[
                   exploreStyles.layerBtn,
+                  isMobile && exploreStyles.layerBtnMobile,
                   mapLayer === "mouza" && exploreStyles.layerBtnActive,
                 ]}
                 onPress={() => setMapLayer("mouza")}
@@ -3582,16 +3568,16 @@ export function SearchScreen() {
         {/* Recommended Properties Grid Section */}
         <View style={exploreStyles.bottomSection}>
           {/* Section Header */}
-          <View style={exploreStyles.sectionHeaderRow}>
-            <View style={exploreStyles.sectionHeaderLeft}>
+          <View style={[exploreStyles.sectionHeaderRow, isMobile && { flexDirection: "column", alignItems: "stretch", gap: 12 }]}>
+            <View style={[exploreStyles.sectionHeaderLeft, isMobile && { flex: undefined, width: "100%", minWidth: 0 }]}>
               <Text style={exploreStyles.sectionEyebrow}>VERIFIED INVENTORY</Text>
-              <Text style={exploreStyles.sectionTitle}>{sectionHeading}</Text>
+              <Text style={[exploreStyles.sectionTitle, isMobile && { fontSize: 22, lineHeight: 28 }]}>{sectionHeading}</Text>
               <Text style={exploreStyles.sectionSubtitle}>
                 Showing {Math.max(finalProperties.length, 2418).toLocaleString()} verified properties available for immediate possession &amp; registry
               </Text>
             </View>
 
-            <View style={exploreStyles.sectionHeaderRight}>
+            <View style={[exploreStyles.sectionHeaderRight, isMobile && { width: "100%", justifyContent: "flex-start" }]}>
               {/* Action Bar: Request Field Verification & Compare */}
               <View style={exploreStyles.actionBar}>
                 <TouchableOpacity
@@ -3978,6 +3964,10 @@ const exploreStyles = StyleSheet.create({
     paddingTop: 22,
     paddingBottom: 68,
   },
+  heroSectionMobile: {
+    paddingTop: 18,
+    paddingBottom: 52,
+  },
   heroSunOrb: {
     position: "absolute",
     right: -110,
@@ -3986,6 +3976,14 @@ const exploreStyles = StyleSheet.create({
     height: 360,
     borderRadius: 180,
     backgroundColor: "#FCC61C",
+  },
+  heroSunOrbMobile: {
+    right: -85,
+    top: -105,
+    width: 210,
+    height: 210,
+    borderRadius: 105,
+    backgroundColor: "rgba(252, 198, 28, 0.16)",
   },
   heroCapsule: {
     position: "absolute",
@@ -3996,6 +3994,12 @@ const exploreStyles = StyleSheet.create({
     borderRadius: 60,
     backgroundColor: "#1C3556",
     transform: [{ rotate: "-30deg" }],
+  },
+  heroCapsuleMobile: {
+    right: 24,
+    top: -50,
+    width: 78,
+    height: 210,
   },
   heroInner: {
     position: "relative",
@@ -4008,10 +4012,21 @@ const exploreStyles = StyleSheet.create({
     flexWrap: "wrap",
     gap: 16,
   },
+  headerRowMobile: {
+    flexDirection: "column",
+    alignItems: "stretch",
+    gap: 14,
+  },
   headerLeft: {
     gap: 8,
+  },
+  headerLeftDesktop: {
     flex: 1,
     minWidth: 280,
+  },
+  headerLeftMobile: {
+    width: "100%",
+    minWidth: 0,
   },
   eyebrowRow: {
     flexDirection: "row",
@@ -4019,6 +4034,11 @@ const exploreStyles = StyleSheet.create({
     flexWrap: "wrap",
     gap: 8,
     marginBottom: 2,
+  },
+  eyebrowRowMobile: {
+    flexWrap: "nowrap",
+    gap: 6,
+    width: "100%",
   },
   eyebrowPill: {
     flexDirection: "row",
@@ -4031,12 +4051,23 @@ const exploreStyles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 999,
   },
+  eyebrowPillMobile: {
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    gap: 4,
+    flexShrink: 1,
+  },
   eyebrowPillText: {
     fontFamily: font,
     fontSize: 10.5,
     fontWeight: "800",
     letterSpacing: 1.0,
     color: "#FCC61C",
+  },
+  eyebrowPillTextMobile: {
+    fontSize: 8.5,
+    letterSpacing: 0.3,
+    flexShrink: 1,
   },
   mainTitle: {
     fontSize: 33,
@@ -4065,16 +4096,32 @@ const exploreStyles = StyleSheet.create({
     paddingVertical: 4.5,
     borderRadius: 999,
   },
+  registryPillMobile: {
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    gap: 4,
+    flexShrink: 1,
+  },
   registryPillText: {
     fontSize: 11,
     fontWeight: "800",
     color: "#0B8A3E",
     fontFamily: font,
   },
+  registryPillTextMobile: {
+    fontSize: 9,
+    flexShrink: 1,
+  },
   areaUnitContainer: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
+  },
+  areaUnitContainerMobile: {
+    width: "100%",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: 8,
   },
   areaUnitLabel: {
     fontSize: 12,
@@ -4096,6 +4143,12 @@ const exploreStyles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 999,
+  },
+  unitBtnMobile: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    flex: 1,
+    alignItems: "center",
   },
   unitBtnActive: {
     backgroundColor: "#FCC61C",
@@ -4141,8 +4194,6 @@ const exploreStyles = StyleSheet.create({
     gap: 10,
   },
   inputFieldWrap: {
-    flex: 2,
-    minWidth: 200,
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: "#FAF8F2",
@@ -4153,9 +4204,11 @@ const exploreStyles = StyleSheet.create({
     height: 46,
     gap: 8,
   },
+  inputFieldDesktop: {
+    flex: 2,
+    minWidth: 200,
+  },
   districtFieldWrap: {
-    flex: 1.5,
-    minWidth: 170,
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: "#FAF8F2",
@@ -4165,6 +4218,15 @@ const exploreStyles = StyleSheet.create({
     paddingHorizontal: 13,
     height: 46,
     gap: 8,
+  },
+  districtFieldDesktop: {
+    flex: 1.5,
+    minWidth: 170,
+  },
+  fieldFullMobile: {
+    width: "100%",
+    minWidth: 0,
+    height: 48,
   },
   textInput: {
     flex: 1,
@@ -4432,8 +4494,6 @@ const exploreStyles = StyleSheet.create({
   },
   mapLayerSwitchPills: {
     position: "absolute",
-    top: 14,
-    right: 14,
     zIndex: 500,
     flexDirection: "row",
     alignItems: "center",
@@ -4450,10 +4510,23 @@ const exploreStyles = StyleSheet.create({
       },
     }),
   },
+  mapLayerSwitchDesktop: {
+    top: 14,
+    right: 14,
+  },
+  mapLayerSwitchMobile: {
+    bottom: 12,
+    left: 10,
+    padding: 3,
+  },
   layerBtn: {
     paddingHorizontal: 12,
     paddingVertical: 5.5,
     borderRadius: 999,
+  },
+  layerBtnMobile: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
   layerBtnActive: {
     backgroundColor: "#14263E",
@@ -5876,7 +5949,7 @@ export function ProfileScreen() {
                             style={profileStyles.listingThumbnail}
                             resizeMode="cover"
                           />
-                          <View style={{ flex: 1, minWidth: 200, gap: 3 }}>
+                          <View style={{ flex: 1, minWidth: 160, gap: 3 }}>
                             <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                               <Text style={{ fontSize: 15, fontWeight: "700", color: "#0B1B3F" }}>
                                 {label(p)}
@@ -7516,7 +7589,7 @@ Link: ${url}`;
             ]}
           >
             {/* Left Column: Comprehensive Property Information (NO Duplicate Price) */}
-            <View style={detailStyles.leftCol}>
+            <View style={[detailStyles.leftCol, !isDesktop && { flex: undefined, width: "100%" }]}>
               {/* Key Metrics Quick Strip */}
               <View style={detailStyles.metricsCard}>
                 <View style={detailStyles.metricBox}>
@@ -9050,9 +9123,9 @@ export function PostScreen() {
           </View>
 
           {/* Hero Header Block */}
-          <View style={postStyles.heroHeaderRow}>
+          <View style={[postStyles.heroHeaderRow, !isDesktop && { flexWrap: "wrap", gap: 8 }]}>
             <View style={{ gap: 4, flex: 1 }}>
-              <Text style={postStyles.heroTitle}>Post Your Property in Bihar</Text>
+              <Text style={[postStyles.heroTitle, !isDesktop && { fontSize: 23 }]}>Post Your Property in Bihar</Text>
               <Text style={postStyles.heroSubtitle}>
                 Step {step} of 5 · Private & confidential until verified by your assigned Advisor
               </Text>
@@ -9066,7 +9139,7 @@ export function PostScreen() {
           </View>
 
           {/* Premium Stepper Wizard */}
-          <View style={postStyles.stepperContainer}>
+          <View style={[postStyles.stepperContainer, !isDesktop && { flexWrap: "wrap", gap: 10, paddingHorizontal: 14, paddingVertical: 12 }]}>
             {postSteps.map((st, idx) => {
               const isActive = step === st.num;
               const isCompleted = step > st.num;
@@ -9249,7 +9322,7 @@ export function PostScreen() {
                 {/* Address inputs */}
                 <View style={postStyles.formRowTwoCol}>
                   {/* Pincode with Auto-fill */}
-                  <View style={{ flex: 1, minWidth: 260, gap: 6 }}>
+                  <View style={{ flex: isDesktop ? 1 : undefined, width: isDesktop ? undefined : "100%", minWidth: isDesktop ? 260 : 0, gap: 6 }}>
                     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                       <Text style={postStyles.inputLabel}>
                         Pincode <Text style={{ color: "#EF4444" }}>*</Text>
@@ -9307,7 +9380,7 @@ export function PostScreen() {
                   </View>
 
                   {/* City / District */}
-                  <View style={{ flex: 1, minWidth: 260, gap: 6 }}>
+                  <View style={{ flex: isDesktop ? 1 : undefined, width: isDesktop ? undefined : "100%", minWidth: isDesktop ? 260 : 0, gap: 6 }}>
                     <Text style={postStyles.inputLabel}>
                       City / District <Text style={{ color: "#EF4444" }}>*</Text>
                     </Text>
@@ -9326,7 +9399,7 @@ export function PostScreen() {
 
                 <View style={postStyles.formRowTwoCol}>
                   {/* State */}
-                  <View style={{ flex: 1, minWidth: 260, gap: 6 }}>
+                  <View style={{ flex: isDesktop ? 1 : undefined, width: isDesktop ? undefined : "100%", minWidth: isDesktop ? 260 : 0, gap: 6 }}>
                     <Text style={postStyles.inputLabel}>
                       State <Text style={{ color: "#EF4444" }}>*</Text>
                     </Text>
@@ -9340,7 +9413,7 @@ export function PostScreen() {
                   </View>
 
                   {/* Locality / Block */}
-                  <View style={{ flex: 1, minWidth: 260, gap: 6 }}>
+                  <View style={{ flex: isDesktop ? 1 : undefined, width: isDesktop ? undefined : "100%", minWidth: isDesktop ? 260 : 0, gap: 6 }}>
                     <Text style={postStyles.inputLabel}>Locality / Area / Block</Text>
                     <TextInput
                       style={postStyles.customInput}
@@ -9862,7 +9935,7 @@ export function PostScreen() {
                 </Text>
               </TouchableOpacity>
 
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 14, flexWrap: "wrap", justifyContent: "flex-end", flex: isDesktop ? undefined : 1 }}>
                 <Text style={postStyles.stepIndicatorBadge}>Step {step} of 5</Text>
                 <TouchableOpacity
                   style={[
@@ -11639,7 +11712,6 @@ const s = StyleSheet.create({
     marginHorizontal: 4,
   },
   searchSegmentInput: {
-    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,

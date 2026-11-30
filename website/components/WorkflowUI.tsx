@@ -5,6 +5,7 @@ import FormInput from "./FormInput";
 import { AppTheme } from "../constants/theme";
 import { premiumStyles } from "../constants/typography";
 import AppHeader from "./AppHeader";
+import WebFooter from "./WebFooter";
 
 export function WorkflowScreen({
   title,
@@ -47,18 +48,23 @@ export function WorkflowScreen({
         <ScrollView
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
-          contentContainerStyle={[
-            ui.content,
-            { paddingHorizontal: width < 400 ? 16 : 24, paddingBottom: insets.bottom + 32 },
-            contentStyle,
-          ]}
+          contentContainerStyle={{ flexGrow: 1, justifyContent: "space-between" }}
         >
-          {!!title && !hideHeaderTitle && (
-            <Text accessibilityRole="header" style={[ui.title, titleStyle]}>
-              {title}
-            </Text>
-          )}
-          {children}
+          <View
+            style={[
+              ui.content,
+              { paddingHorizontal: width < 400 ? 14 : 24, paddingBottom: Math.max(insets.bottom + 24, 32) },
+              contentStyle,
+            ]}
+          >
+            {!!title && !hideHeaderTitle && (
+              <Text accessibilityRole="header" style={[ui.title, width < 640 && { fontSize: 23, lineHeight: 29 }, titleStyle]}>
+                {title}
+              </Text>
+            )}
+            {children}
+          </View>
+          <WebFooter />
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
