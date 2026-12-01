@@ -17,6 +17,7 @@ import { useAuthStore } from "../../src/store/authStore";
 import { MaterialIcons } from "@/web/icons";
 import AppHeader from "../../components/AppHeader";
 import WebFooter from "../../components/WebFooter";
+import { FONT_BODY, FONT_DISPLAY } from "../../constants/typography";
 
 const avatarColorPalettes = [
   { bg: "#EEF2FF", text: "#3730A3", border: "#C7D2FE" }, // Indigo
@@ -102,7 +103,9 @@ const getPropertyStatusBadge = (status?: string) => {
 export default function ManageUsersScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const isDesktop = width >= 768;
+  const isMobile = width < 640;
+  const isTablet = width >= 640 && width < 1024;
+  const isDesktop = width >= 1024;
 
   const { user, authState } = useAuthStore();
   const [users, setUsers] = useState<any[]>([]);
@@ -338,9 +341,9 @@ export default function ManageUsersScreen() {
         <AppHeader showBack={false} showNavLinks={true} showPostPropertyBtn={false} />
         <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
           <View style={styles.authWarningCard}>
-            <MaterialIcons name="lock" size={32} color="#DC2626" />
-            <Text style={styles.title}>Admin Access Required</Text>
-            <Text style={styles.description}>Please sign in with administrator credentials to view this page.</Text>
+            <MaterialIcons name="lock" size={32} color="#14263E" />
+            <Text style={styles.authTitle}>Admin Access Required</Text>
+            <Text style={styles.authDescription}>Please sign in with administrator credentials to view this page.</Text>
             <TouchableOpacity style={styles.primaryBtn} onPress={() => router.replace("/login")}>
               <Text style={styles.primaryBtnText}>Go to sign in</Text>
             </TouchableOpacity>
@@ -384,127 +387,161 @@ export default function ManageUsersScreen() {
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.content}>
-          {/* Top Navigation Bar */}
-          <View style={styles.topNav}>
-            <TouchableOpacity
-              style={styles.backButton}
-              onPress={() => (router.canGoBack() ? router.back() : router.replace("/admin/dashboard"))}
+        <View>
+          {/* Navy Header Band matching MalikSe Website Theme */}
+          <View
+            style={[
+              styles.heroBand,
+              {
+                paddingTop: isMobile ? 20 : 28,
+                paddingBottom: isMobile ? 48 : 58,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.heroInner,
+                { paddingHorizontal: isMobile ? 16 : isTablet ? 20 : 28 },
+              ]}
             >
-              <MaterialIcons name="arrow-back" size={18} color="#0A45B5" />
-              <Text style={styles.backButtonText}>Admin dashboard</Text>
-            </TouchableOpacity>
+              <View style={styles.topNav}>
+                <TouchableOpacity
+                  style={styles.backButton}
+                  onPress={() => (router.canGoBack() ? router.back() : router.replace("/admin/dashboard"))}
+                >
+                  <MaterialIcons name="arrow-back" size={16} color="#FFFFFF" />
+                  <Text style={styles.backButtonText}>Admin dashboard</Text>
+                </TouchableOpacity>
 
-            <TouchableOpacity
-              style={styles.refreshButton}
-              onPress={refreshUsers}
-              disabled={loading}
-            >
-              <MaterialIcons name="refresh" size={18} color="#0A45B5" />
-              <Text style={styles.refreshButtonText}>Refresh</Text>
-            </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.refreshButton}
+                  onPress={refreshUsers}
+                  disabled={loading}
+                >
+                  <MaterialIcons name="refresh" size={16} color="#14263E" />
+                  <Text style={styles.refreshButtonText}>Refresh</Text>
+                </TouchableOpacity>
+              </View>
+
+              <Text style={[styles.title, isMobile && { fontSize: 26, lineHeight: 32 }]}>
+                User accounts
+              </Text>
+              <Text style={styles.description}>
+                View registered users, verify identity documents, inspect listed properties and deal history.
+              </Text>
+            </View>
           </View>
 
-      {/* Page Header */}
-      <View style={styles.header}>
-        <View style={styles.titleRow}>
-          <Text style={styles.title}>User Accounts</Text>
-          <View style={styles.countBadge}>
-            <Text style={styles.countBadgeText}>{users.length} Registered</Text>
-          </View>
-        </View>
-        <Text style={styles.description}>
-          View all registered users, verify identity documents, inspect listed properties and deal history.
-        </Text>
-      </View>
+          <View
+            style={[
+              styles.content,
+              {
+                paddingHorizontal: isMobile ? 16 : isTablet ? 20 : 28,
+                marginTop: isMobile ? -26 : -34,
+                paddingTop: 0,
+              },
+            ]}
+          >
+            {/* Interactive KPI Filter Ribbon (4x1 Desktop, 2x2 Tablet/Mobile) */}
+            <View style={styles.kpiRow}>
+              <TouchableOpacity
+                style={[
+                  styles.kpiCard,
+                  { width: isDesktop ? "25%" : "50%", borderRightWidth: isDesktop ? 1 : 1, borderBottomWidth: !isDesktop ? 1 : 0 },
+                  filterTab === "all" && styles.kpiCardActive,
+                ]}
+                onPress={() => setFilterTab("all")}
+                activeOpacity={0.75}
+              >
+                <View style={[styles.kpiIconBox, { backgroundColor: "#FFF4CC", borderColor: "rgba(232,174,0,0.35)" }]}>
+                  <MaterialIcons name="people" size={20} color="#14263E" />
+                </View>
+                <View style={styles.kpiInfo}>
+                  <Text style={styles.kpiValue}>{counts.all}</Text>
+                  <Text style={styles.kpiLabel}>Total Accounts</Text>
+                </View>
+              </TouchableOpacity>
 
-      {/* Global Alerts */}
-      {error ? (
-        <View style={styles.alertError}>
-          <MaterialIcons name="error-outline" size={18} color="#DC2626" />
-          <Text style={styles.alertErrorText}>{error}</Text>
-          <TouchableOpacity onPress={() => setError("")} style={styles.alertClose}>
-            <MaterialIcons name="close" size={16} color="#DC2626" />
-          </TouchableOpacity>
-        </View>
-      ) : null}
+              <TouchableOpacity
+                style={[
+                  styles.kpiCard,
+                  { width: isDesktop ? "25%" : "50%", borderRightWidth: isDesktop ? 1 : 0, borderBottomWidth: !isDesktop ? 1 : 0 },
+                  filterTab === "verified" && styles.kpiCardActive,
+                ]}
+                onPress={() => setFilterTab("verified")}
+                activeOpacity={0.75}
+              >
+                <View style={[styles.kpiIconBox, { backgroundColor: "#EBF9F1", borderColor: "rgba(11,138,62,0.2)" }]}>
+                  <MaterialIcons name="verified" size={20} color="#0B8A3E" />
+                </View>
+                <View style={styles.kpiInfo}>
+                  <Text style={[styles.kpiValue, { color: "#0B8A3E" }]}>{counts.verified}</Text>
+                  <Text style={styles.kpiLabel}>Verified Identity</Text>
+                </View>
+              </TouchableOpacity>
 
-      {successMessage ? (
-        <View style={styles.alertSuccess}>
-          <MaterialIcons name="check-circle" size={18} color="#059669" />
-          <Text style={styles.alertSuccessText}>{successMessage}</Text>
-          <TouchableOpacity onPress={() => setSuccessMessage("")} style={styles.alertClose}>
-            <MaterialIcons name="close" size={16} color="#059669" />
-          </TouchableOpacity>
-        </View>
-      ) : null}
+              <TouchableOpacity
+                style={[
+                  styles.kpiCard,
+                  { width: isDesktop ? "25%" : "50%", borderRightWidth: isDesktop ? 1 : 1, borderBottomWidth: 0 },
+                  filterTab === "pending_kyc" && styles.kpiCardActive,
+                  counts.pending_kyc > 0 && styles.kpiCardAlert,
+                ]}
+                onPress={() => setFilterTab("pending_kyc")}
+                activeOpacity={0.75}
+              >
+                <View style={[styles.kpiIconBox, { backgroundColor: "#FEF3C7", borderColor: "rgba(180,83,9,0.22)" }]}>
+                  <MaterialIcons name="hourglass-empty" size={20} color="#B45309" />
+                </View>
+                <View style={styles.kpiInfo}>
+                  <Text style={[styles.kpiValue, { color: counts.pending_kyc > 0 ? "#B45309" : "#14263E" }]}>
+                    {counts.pending_kyc}
+                  </Text>
+                  <Text style={styles.kpiLabel}>Pending Review</Text>
+                </View>
+              </TouchableOpacity>
 
-      {/* KPI Stat Cards Summary (Quick Interactive Filter) */}
-      <View style={styles.kpiRow}>
-        <TouchableOpacity
-          style={[styles.kpiCard, filterTab === "all" && styles.kpiCardActive]}
-          onPress={() => setFilterTab("all")}
-          activeOpacity={0.7}
-        >
-          <View style={[styles.kpiIconBox, { backgroundColor: "#EFF6FF" }]}>
-            <MaterialIcons name="people" size={20} color="#1D4ED8" />
-          </View>
-          <View style={styles.kpiInfo}>
-            <Text style={styles.kpiValue}>{counts.all}</Text>
-            <Text style={styles.kpiLabel}>Total Accounts</Text>
-          </View>
-        </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.kpiCard,
+                  { width: isDesktop ? "25%" : "50%", borderRightWidth: 0, borderBottomWidth: 0 },
+                  filterTab === "suspended" && styles.kpiCardActive,
+                ]}
+                onPress={() => setFilterTab("suspended")}
+                activeOpacity={0.75}
+              >
+                <View style={[styles.kpiIconBox, { backgroundColor: "#FEF2F2", borderColor: "rgba(185,28,28,0.2)" }]}>
+                  <MaterialIcons name="lock" size={20} color="#B91C1C" />
+                </View>
+                <View style={styles.kpiInfo}>
+                  <Text style={[styles.kpiValue, { color: counts.suspended > 0 ? "#B91C1C" : "#14263E" }]}>
+                    {counts.suspended}
+                  </Text>
+                  <Text style={styles.kpiLabel}>Suspended</Text>
+                </View>
+              </TouchableOpacity>
+            </View>
 
-        <TouchableOpacity
-          style={[styles.kpiCard, filterTab === "verified" && styles.kpiCardActive]}
-          onPress={() => setFilterTab("verified")}
-          activeOpacity={0.7}
-        >
-          <View style={[styles.kpiIconBox, { backgroundColor: "#ECFDF5" }]}>
-            <MaterialIcons name="verified" size={20} color="#059669" />
-          </View>
-          <View style={styles.kpiInfo}>
-            <Text style={[styles.kpiValue, { color: "#059669" }]}>{counts.verified}</Text>
-            <Text style={styles.kpiLabel}>Verified Identity</Text>
-          </View>
-        </TouchableOpacity>
+            {/* Global Alerts */}
+            {error ? (
+              <View style={styles.alertError}>
+                <MaterialIcons name="error-outline" size={18} color="#DC2626" />
+                <Text style={styles.alertErrorText}>{error}</Text>
+                <TouchableOpacity onPress={() => setError("")} style={styles.alertClose}>
+                  <MaterialIcons name="close" size={16} color="#DC2626" />
+                </TouchableOpacity>
+              </View>
+            ) : null}
 
-        <TouchableOpacity
-          style={[
-            styles.kpiCard,
-            filterTab === "pending_kyc" && styles.kpiCardActive,
-            counts.pending_kyc > 0 && styles.kpiCardAlert,
-          ]}
-          onPress={() => setFilterTab("pending_kyc")}
-          activeOpacity={0.7}
-        >
-          <View style={[styles.kpiIconBox, { backgroundColor: "#FFFBEB" }]}>
-            <MaterialIcons name="hourglass-empty" size={20} color="#D97706" />
-          </View>
-          <View style={styles.kpiInfo}>
-            <Text style={[styles.kpiValue, { color: counts.pending_kyc > 0 ? "#D97706" : "#475569" }]}>
-              {counts.pending_kyc}
-            </Text>
-            <Text style={styles.kpiLabel}>Pending Review</Text>
-          </View>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.kpiCard, filterTab === "suspended" && styles.kpiCardActive]}
-          onPress={() => setFilterTab("suspended")}
-          activeOpacity={0.7}
-        >
-          <View style={[styles.kpiIconBox, { backgroundColor: "#FEF2F2" }]}>
-            <MaterialIcons name="lock" size={20} color="#DC2626" />
-          </View>
-          <View style={styles.kpiInfo}>
-            <Text style={[styles.kpiValue, { color: counts.suspended > 0 ? "#DC2626" : "#475569" }]}>
-              {counts.suspended}
-            </Text>
-            <Text style={styles.kpiLabel}>Suspended</Text>
-          </View>
-        </TouchableOpacity>
-      </View>
+            {successMessage ? (
+              <View style={styles.alertSuccess}>
+                <MaterialIcons name="check-circle" size={18} color="#059669" />
+                <Text style={styles.alertSuccessText}>{successMessage}</Text>
+                <TouchableOpacity onPress={() => setSuccessMessage("")} style={styles.alertClose}>
+                  <MaterialIcons name="close" size={16} color="#059669" />
+                </TouchableOpacity>
+              </View>
+            ) : null}
 
       {/* Search & Filter Toolbar */}
       <View style={styles.controlsCard}>
@@ -580,7 +617,7 @@ export default function ManageUsersScreen() {
       {/* Users Directory List */}
       {loading ? (
         <View style={styles.loadingContainer}>
-          <ActivityIndicator color="#0A45B5" size="large" />
+          <ActivityIndicator color="#14263E" size="large" />
           <Text style={styles.loadingText}>Loading registered users...</Text>
         </View>
       ) : filteredUsers.length === 0 ? (
@@ -664,7 +701,7 @@ export default function ManageUsersScreen() {
                         void Linking.openURL(`mailto:${usr.email}`).catch(() => {});
                       }}
                     >
-                      <MaterialIcons name="mail-outline" size={14} color="#0A45B5" />
+                      <MaterialIcons name="mail-outline" size={14} color="#14263E" />
                       <Text selectable style={styles.contactEmailText} numberOfLines={1}>
                         {usr.email}
                       </Text>
@@ -681,7 +718,7 @@ export default function ManageUsersScreen() {
                         void Linking.openURL(`tel:${usr.mobile}`).catch(() => {});
                       }}
                     >
-                      <MaterialIcons name="phone" size={14} color="#0A45B5" />
+                      <MaterialIcons name="phone" size={14} color="#14263E" />
                       <Text selectable style={styles.contactPhoneText}>{usr.mobile}</Text>
                     </TouchableOpacity>
                   ) : null}
@@ -714,7 +751,7 @@ export default function ManageUsersScreen() {
                     <MaterialIcons
                       name={isExpanded ? "expand-less" : "expand-more"}
                       size={18}
-                      color={isExpanded ? "#FFFFFF" : "#0A45B5"}
+                      color={isExpanded ? "#FCC61C" : "#14263E"}
                     />
                   </View>
                 </View>
@@ -729,7 +766,7 @@ export default function ManageUsersScreen() {
                       <View style={styles.sectionCard}>
                         <View style={styles.sectionCardHeader}>
                           <View style={styles.sectionCardTitleRow}>
-                            <MaterialIcons name="badge" size={18} color="#0A45B5" />
+                            <MaterialIcons name="badge" size={18} color="#14263E" />
                             <Text style={styles.sectionCardTitle}>Identity Verification & KYC</Text>
                           </View>
                           <View style={[styles.kycChip, { backgroundColor: kyc.bg, borderColor: kyc.border }]}>
@@ -773,12 +810,12 @@ export default function ManageUsersScreen() {
                                 }}
                               >
                                 <View style={styles.docItemLeft}>
-                                  <MaterialIcons name="description" size={18} color="#0A45B5" />
+                                  <MaterialIcons name="description" size={18} color="#14263E" />
                                   <Text style={styles.docItemName}>Identity Document #{idx + 1}</Text>
                                 </View>
                                 <View style={styles.docItemRight}>
                                   <Text style={styles.docItemAction}>Review</Text>
-                                  <MaterialIcons name="open-in-new" size={14} color="#0A45B5" />
+                                  <MaterialIcons name="open-in-new" size={14} color="#14263E" />
                                 </View>
                               </TouchableOpacity>
                             ))}
@@ -873,14 +910,14 @@ export default function ManageUsersScreen() {
                       <View style={styles.sectionCard}>
                         <View style={styles.sectionCardHeader}>
                           <View style={styles.sectionCardTitleRow}>
-                            <MaterialIcons name="business" size={18} color="#0A45B5" />
+                            <MaterialIcons name="business" size={18} color="#14263E" />
                             <Text style={styles.sectionCardTitle}>Properties Listed ({properties.length})</Text>
                           </View>
                         </View>
 
                         {loadingProps ? (
                           <View style={styles.loadingBox}>
-                            <ActivityIndicator color="#0A45B5" />
+                            <ActivityIndicator color="#14263E" />
                             <Text style={styles.loadingText}>Loading listings...</Text>
                           </View>
                         ) : properties.length === 0 ? (
@@ -945,7 +982,7 @@ export default function ManageUsersScreen() {
                       <View style={styles.sectionCard}>
                         <View style={styles.sectionCardHeader}>
                           <View style={styles.sectionCardTitleRow}>
-                            <MaterialIcons name="receipt-long" size={18} color="#0A45B5" />
+                            <MaterialIcons name="receipt-long" size={18} color="#14263E" />
                             <Text style={styles.sectionCardTitle}>
                               Transactions & Deals (
                               {(transactions.deals?.length || 0) + (transactions.inquiries?.length || 0)})
@@ -955,7 +992,7 @@ export default function ManageUsersScreen() {
 
                         {loadingProps ? (
                           <View style={styles.loadingBox}>
-                            <ActivityIndicator color="#0A45B5" />
+                            <ActivityIndicator color="#14263E" />
                             <Text style={styles.loadingText}>Loading transactions...</Text>
                           </View>
                         ) : (transactions.deals?.length || 0) === 0 && (transactions.inquiries?.length || 0) === 0 ? (
@@ -1069,15 +1106,16 @@ export default function ManageUsersScreen() {
       {nextCursor && (
         <TouchableOpacity style={styles.loadMorePageBtn} disabled={moreBusy} onPress={loadMore}>
           {moreBusy ? (
-            <ActivityIndicator color="#0A45B5" size="small" />
+            <ActivityIndicator color="#14263E" size="small" />
           ) : (
-            <MaterialIcons name="expand-more" size={20} color="#0A45B5" />
+            <MaterialIcons name="expand-more" size={20} color="#14263E" />
           )}
           <Text style={styles.loadMorePageBtnText}>
             {moreBusy ? "Loading additional accounts..." : "Load more user accounts"}
           </Text>
         </TouchableOpacity>
       )}
+          </View>
         </View>
 
         {/* Global Web Footer */}
@@ -1090,7 +1128,15 @@ export default function ManageUsersScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: "#F8FAFC",
+    backgroundColor: "#F7F4EC",
+  },
+  heroBand: {
+    backgroundColor: "#14263E",
+  },
+  heroInner: {
+    width: "100%",
+    maxWidth: 1180,
+    alignSelf: "center",
   },
   scrollView: {
     flex: 1,
@@ -1101,7 +1147,7 @@ const styles = StyleSheet.create({
   },
   content: {
     width: "100%",
-    maxWidth: 1120,
+    maxWidth: 1180,
     alignSelf: "center",
     paddingHorizontal: 20,
     paddingTop: 24,
@@ -1111,39 +1157,37 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 18,
+    marginBottom: 14,
   },
   backButton: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    paddingVertical: 7,
+    paddingVertical: 6,
     paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: "#EFF6FF",
-    borderWidth: 1,
-    borderColor: "#DBEAFE",
+    borderRadius: 999,
+    backgroundColor: "rgba(255, 255, 255, 0.12)",
   },
   backButtonText: {
-    color: "#0A45B5",
-    fontSize: 13.5,
+    fontFamily: FONT_BODY,
+    color: "#FFFFFF",
+    fontSize: 12.5,
     fontWeight: "700",
   },
   refreshButton: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    paddingVertical: 7,
+    paddingVertical: 6,
     paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: "#EFF6FF",
-    borderWidth: 1,
-    borderColor: "#DBEAFE",
+    borderRadius: 999,
+    backgroundColor: "#FCC61C",
   },
   refreshButtonText: {
-    color: "#0A45B5",
-    fontSize: 13,
-    fontWeight: "600",
+    fontFamily: FONT_BODY,
+    color: "#14263E",
+    fontSize: 12.5,
+    fontWeight: "800",
   },
   header: {
     marginBottom: 20,
@@ -1155,15 +1199,17 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   title: {
-    fontSize: 27,
-    fontWeight: "800",
-    color: "#0F172A",
-    letterSpacing: -0.4,
+    fontFamily: FONT_DISPLAY,
+    fontSize: 32,
+    lineHeight: 38,
+    fontWeight: "600",
+    color: "#FFFFFF",
+    letterSpacing: -0.6,
   },
   countBadge: {
-    backgroundColor: "#EFF6FF",
+    backgroundColor: "#FFF4CC",
     borderWidth: 1,
-    borderColor: "#BFDBFE",
+    borderColor: "rgba(232, 174, 0, 0.35)",
     paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: 16,
@@ -1171,12 +1217,14 @@ const styles = StyleSheet.create({
   countBadgeText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#1D4ED8",
+    color: "#14263E",
   },
   description: {
-    color: "#64748B",
-    fontSize: 14,
+    fontFamily: FONT_BODY,
+    color: "rgba(255, 255, 255, 0.78)",
+    fontSize: 14.5,
     lineHeight: 21,
+    marginTop: 6,
   },
   alertError: {
     flexDirection: "row",
@@ -1198,7 +1246,7 @@ const styles = StyleSheet.create({
   alertSuccess: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#ECFDF5",
+    backgroundColor: "#EBF9F1",
     borderWidth: 1,
     borderColor: "#A7F3D0",
     borderRadius: 12,
@@ -1215,79 +1263,76 @@ const styles = StyleSheet.create({
   alertClose: {
     padding: 4,
   },
-  /* KPI Cards */
+  /* KPI Filter Ribbon */
   kpiRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 12,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "rgba(20, 38, 62, 0.08)",
+    overflow: "hidden",
     marginBottom: 18,
+    shadowColor: "#14263E",
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    elevation: 2,
   },
   kpiCard: {
-    flex: 1,
-    minWidth: 170,
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    borderRadius: 14,
-    padding: 14,
+    borderColor: "rgba(20, 38, 62, 0.08)",
+    paddingVertical: 14,
+    paddingHorizontal: 14,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    shadowColor: "#0A45B5",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 6,
-    elevation: 1,
   },
   kpiCardActive: {
-    borderColor: "#0A45B5",
-    backgroundColor: "#F8FAFF",
-    borderWidth: 1.5,
+    backgroundColor: "#FCF7E8",
   },
   kpiCardAlert: {
-    borderColor: "#FCD34D",
+    backgroundColor: "#FFFDF6",
   },
   kpiIconBox: {
     width: 40,
     height: 40,
-    borderRadius: 10,
+    borderRadius: 12,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
   },
   kpiInfo: {
+    flex: 1,
+    minWidth: 0,
     gap: 1,
   },
   kpiValue: {
-    fontSize: 20,
+    fontSize: 19,
     fontWeight: "800",
-    color: "#0F172A",
+    color: "#14263E",
   },
   kpiLabel: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#64748B",
+    color: "rgba(20, 38, 62, 0.65)",
   },
   /* Search & Filter Bar */
   controlsCard: {
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    borderRadius: 14,
+    borderColor: "rgba(20, 38, 62, 0.08)",
+    borderRadius: 16,
     padding: 14,
     marginBottom: 16,
     gap: 12,
-    shadowColor: "#0A45B5",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 6,
-    elevation: 1,
   },
   searchBar: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#F8FAFC",
+    backgroundColor: "#FCF9F1",
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: "rgba(20, 38, 62, 0.1)",
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 9,
@@ -1298,7 +1343,7 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     fontSize: 14,
-    color: "#0F172A",
+    color: "#14263E",
     padding: 0,
     outlineWidth: 0,
   },
@@ -1320,22 +1365,22 @@ const styles = StyleSheet.create({
   filterChip: {
     paddingVertical: 6,
     paddingHorizontal: 12,
-    borderRadius: 18,
-    backgroundColor: "#F1F5F9",
+    borderRadius: 999,
+    backgroundColor: "#F7F4EC",
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: "rgba(20, 38, 62, 0.1)",
   },
   filterChipActive: {
-    backgroundColor: "#0A45B5",
-    borderColor: "#0A45B5",
+    backgroundColor: "#14263E",
+    borderColor: "#14263E",
   },
   filterChipText: {
     fontSize: 12,
     fontWeight: "600",
-    color: "#475569",
+    color: "#14263E",
   },
   filterChipTextActive: {
-    color: "#FFFFFF",
+    color: "#FCC61C",
     fontWeight: "700",
   },
   showingText: {
@@ -1387,13 +1432,15 @@ const styles = StyleSheet.create({
   },
   resetSearchBtn: {
     marginTop: 8,
-    backgroundColor: "#EFF6FF",
+    backgroundColor: "#FFF4CC",
+    borderWidth: 1,
+    borderColor: "rgba(232, 174, 0, 0.35)",
     paddingVertical: 8,
     paddingHorizontal: 16,
-    borderRadius: 8,
+    borderRadius: 10,
   },
   resetSearchBtnText: {
-    color: "#0A45B5",
+    color: "#14263E",
     fontSize: 13,
     fontWeight: "700",
   },
@@ -1401,18 +1448,18 @@ const styles = StyleSheet.create({
   userCard: {
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: "rgba(20, 38, 62, 0.08)",
     borderRadius: 14,
     marginBottom: 10,
     overflow: "hidden",
-    shadowColor: "#0A45B5",
+    shadowColor: "#14263E",
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.03,
     shadowRadius: 5,
     elevation: 1,
   },
   userCardExpanded: {
-    borderColor: "#93C5FD",
+    borderColor: "rgba(232, 174, 0, 0.65)",
     shadowOpacity: 0.08,
     shadowRadius: 10,
   },
@@ -1574,31 +1621,31 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    backgroundColor: "#EFF6FF",
+    backgroundColor: "#FFF4CC",
     borderWidth: 1,
-    borderColor: "#BFDBFE",
+    borderColor: "rgba(232, 174, 0, 0.35)",
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 8,
+    borderRadius: 10,
   },
   actionBtnPillActive: {
-    backgroundColor: "#0A45B5",
-    borderColor: "#0A45B5",
+    backgroundColor: "#14263E",
+    borderColor: "#14263E",
   },
   actionBtnText: {
     fontSize: 12.5,
     fontWeight: "700",
-    color: "#0A45B5",
+    color: "#14263E",
   },
   actionBtnTextActive: {
-    color: "#FFFFFF",
+    color: "#FCC61C",
   },
   /* Expanded Drawer (Split Grid on Desktop) */
   expandedDrawer: {
     padding: 16,
-    backgroundColor: "#F8FAFC",
+    backgroundColor: "#FCF9F1",
     borderTopWidth: 1,
-    borderTopColor: "#E2E8F0",
+    borderTopColor: "rgba(20, 38, 62, 0.08)",
   },
   drawerGrid: {
     flexDirection: "row",
@@ -1659,15 +1706,15 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    backgroundColor: "#F8FAFC",
+    backgroundColor: "#FCF9F1",
     padding: 12,
-    borderRadius: 8,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: "rgba(20, 38, 62, 0.08)",
   },
   emptyDocText: {
     fontSize: 12.5,
-    color: "#64748B",
+    color: "rgba(20, 38, 62, 0.65)",
   },
   docList: {
     gap: 8,
@@ -1676,12 +1723,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    backgroundColor: "#EFF6FF",
+    backgroundColor: "#FFF9E6",
     borderWidth: 1,
-    borderColor: "#BFDBFE",
+    borderColor: "rgba(232, 174, 0, 0.35)",
     paddingVertical: 9,
     paddingHorizontal: 12,
-    borderRadius: 8,
+    borderRadius: 10,
   },
   docItemLeft: {
     flexDirection: "row",
@@ -1691,7 +1738,7 @@ const styles = StyleSheet.create({
   docItemName: {
     fontSize: 13,
     fontWeight: "600",
-    color: "#1E3A8A",
+    color: "#14263E",
   },
   docItemRight: {
     flexDirection: "row",
@@ -1701,7 +1748,7 @@ const styles = StyleSheet.create({
   docItemAction: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#0A45B5",
+    color: "#14263E",
   },
   notesInput: {
     backgroundColor: "#FFFFFF",
@@ -1787,11 +1834,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    backgroundColor: "#F8FAFC",
+    backgroundColor: "#FCF9F1",
     padding: 10,
-    borderRadius: 8,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: "rgba(20, 38, 62, 0.08)",
   },
   propInfo: {
     flex: 1,
@@ -1801,7 +1848,7 @@ const styles = StyleSheet.create({
   propTitle: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#0F172A",
+    color: "#14263E",
   },
   propMetaRow: {
     flexDirection: "row",
@@ -1811,11 +1858,11 @@ const styles = StyleSheet.create({
   propPrice: {
     fontSize: 12.5,
     fontWeight: "700",
-    color: "#0A45B5",
+    color: "#14263E",
   },
   propDistrict: {
     fontSize: 12,
-    color: "#64748B",
+    color: "rgba(20, 38, 62, 0.65)",
   },
   propRight: {
     flexDirection: "row",
@@ -1833,16 +1880,16 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   moreBtn: {
-    paddingVertical: 7,
+    paddingVertical: 8,
     alignItems: "center",
-    backgroundColor: "#F1F5F9",
-    borderRadius: 6,
+    backgroundColor: "#FFF4CC",
+    borderRadius: 8,
     marginTop: 2,
   },
   moreBtnText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "#0A45B5",
+    color: "#14263E",
   },
   txList: {
     gap: 8,
@@ -1851,11 +1898,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    backgroundColor: "#F8FAFC",
+    backgroundColor: "#FCF9F1",
     padding: 10,
-    borderRadius: 8,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: "rgba(20, 38, 62, 0.08)",
     gap: 10,
   },
   txLeft: {
@@ -1865,9 +1912,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   txTypeDeal: {
-    backgroundColor: "#EFF6FF",
+    backgroundColor: "#FFF4CC",
     borderWidth: 1,
-    borderColor: "#BFDBFE",
+    borderColor: "rgba(232, 174, 0, 0.35)",
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
@@ -1875,7 +1922,7 @@ const styles = StyleSheet.create({
   txTypeDealText: {
     fontSize: 10,
     fontWeight: "800",
-    color: "#1D4ED8",
+    color: "#14263E",
   },
   txTypeInquiry: {
     backgroundColor: "#FAF5FF",
@@ -1970,7 +2017,7 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: "rgba(20, 38, 62, 0.1)",
     paddingVertical: 12,
     borderRadius: 12,
     marginTop: 12,
@@ -1978,13 +2025,13 @@ const styles = StyleSheet.create({
   loadMorePageBtnText: {
     fontSize: 13.5,
     fontWeight: "700",
-    color: "#0A45B5",
+    color: "#14263E",
   },
   authWarningCard: {
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    borderRadius: 16,
+    borderColor: "rgba(20, 38, 62, 0.08)",
+    borderRadius: 18,
     padding: 32,
     alignItems: "center",
     gap: 12,
@@ -1992,16 +2039,29 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     marginTop: 60,
   },
+  authTitle: {
+    fontFamily: FONT_DISPLAY,
+    fontSize: 24,
+    fontWeight: "600",
+    color: "#14263E",
+  },
+  authDescription: {
+    fontFamily: FONT_BODY,
+    fontSize: 14,
+    lineHeight: 20,
+    color: "rgba(20, 38, 62, 0.65)",
+    textAlign: "center",
+  },
   primaryBtn: {
-    backgroundColor: "#0A45B5",
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    borderRadius: 10,
+    backgroundColor: "#FCC61C",
+    paddingVertical: 11,
+    paddingHorizontal: 22,
+    borderRadius: 12,
     marginTop: 8,
   },
   primaryBtnText: {
-    color: "#FFFFFF",
+    color: "#14263E",
     fontSize: 14,
-    fontWeight: "700",
+    fontWeight: "800",
   },
 });

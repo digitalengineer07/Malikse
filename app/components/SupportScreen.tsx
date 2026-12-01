@@ -462,9 +462,12 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
           )}
           {linked && (
             <View style={styles.linkedBanner}>
-              <MaterialIcons name="link" size={18} color="#14263E" />
+              <MaterialIcons name="flag" size={18} color="#14263E" />
               <Text style={styles.linkedBannerText}>
-                {tx(`This ${referenceKind} will be linked to the request.`, `यह ${referenceKind === "conversation" ? "बातचीत" : "प्रॉपर्टी"} इस अनुरोध से जुड़ जाएगी।`)}
+                {tx(
+                  `This ${referenceKind} will be linked for MalikSe team review and moderation.`,
+                  `यह ${referenceKind === "conversation" ? "बातचीत" : "प्रॉपर्टी"} MalikSe टीम की समीक्षा और मॉडरेशन के लिए जुड़ जाएगी।`
+                )}
               </Text>
             </View>
           )}

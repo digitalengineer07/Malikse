@@ -1,35 +1,31 @@
 # MalikSe Google Play publication pack
 
-Prepared 7 November 2026 from the current app and server source. Package: `com.devoxa.malikse`.
-
-This pack contains draft publication content, not an assertion that the app is ready for submission. No accounts were created, policies published, or Play Console declarations submitted.
+Updated 1 December 2026 from the current `app/` (v3.1.4), `website/`, and `server/` source. Package: `com.devoxa.malikse`. Operator: **AgHomesIndia**.
 
 | File | Purpose | Status |
 | --- | --- | --- |
-| privacy-policy.md | Public privacy policy copy | Business/contact/retention details required |
-| account-deletion.md | Public deletion page copy and implementation requirements | Deletion functionality not found; implement before publishing claims |
-| data-safety.md | Evidence-based Play Console worksheet | Confirm production SDKs, sharing and transport |
-| store-listing.md | Title, short/full descriptions, release notes | Copy prepared |
-| support-contact.md | Public support text and response templates | Working mailbox required |
-| reviewer-access.md | App access instructions and fixture checklist | Dedicated accounts must be provisioned and tested |
-| screenshots/README.md | Screenshot sequence, captions and capture status | Preview captures are not Android release captures |
+| privacy-policy.md | Public privacy policy record | Live implementation at `website/routes/privacy-policy.tsx` (`https://malikse.com/privacy-policy`) |
+| account-deletion.md | Public deletion & in-app deletion details | Implemented in-app (`Profile → Delete account`) and web (`https://malikse.com/delete-account`) |
+| data-safety.md | Evidence-based Play Console worksheet | Updated for v3.1.4 (FCM Android alerts, Twilio SMS/SMTP OTP, HTTPS transit, deletion implemented) |
+| store-listing.md | Title, short/full descriptions, release notes | Updated with non-government disclaimer & official `.gov.in` sources |
+| support-contact.md | Public support fields and templates | Configured with `support@malikse.com` and `https://malikse.com/support` |
+| reviewer-access.md | App access instructions and fixture checklist | Provision dedicated review accounts privately in Play Console |
+| screenshots/README.md | Screenshot sequence, captions and capture status | Preview captures must be replaced with final v3.1.4 Android release captures |
 
-## Required business inputs
+## Operator & published URLs
 
-- `[LEGAL_ENTITY]`: registered business or individual responsible for MalikSe. Do not infer this from a folder name.
-- `[BUSINESS_ADDRESS]`, `[SUPPORT_EMAIL]`, `[PRIVACY_EMAIL]`, `[PUBLIC_WEBSITE]`.
-- `[PRIVACY_URL]`, `[DELETION_URL]`: actual public HTTPS pages; proposed paths are `/privacy` and `/delete-account` on your chosen website.
-- `[EFFECTIVE_DATE]`, `[DELETION_COMPLETION_PERIOD]`, `[BACKUP_RETENTION_PERIOD]`.
-- `[RETENTION_SCHEDULE]`: specific retained categories, reasons and durations, including any completed-deal or dispute records.
-- `[PROCESSOR_LIST_AND_LOCATIONS]`: actual hosting/database, authentication, email, map, push and storage providers.
-- Dedicated reviewer accounts and safe sample listings, with credentials entered privately in Play Console.
+- **Legal entity / operator:** AgHomesIndia (`4th Floor, Om Ganga Complex, Saguna Danapur Station Road, Patna 801503, Bihar, India`)
+- **Support & privacy email:** `support@malikse.com`
+- **Website:** `https://malikse.com`
+- **Privacy Policy URL:** `https://malikse.com/privacy-policy`
+- **Terms & Conditions URL:** `https://malikse.com/terms-and-conditions`
+- **Account Deletion URL:** `https://malikse.com/delete-account`
 
-## Release blockers discovered
+## Remaining pre-submission checks
 
-1. Account creation is present, but no user account-deletion endpoint or in-app deletion control was found in the inspected account routes and services. A policy page alone does not meet this requirement.
-2. Production provider settings and deployed data flows have not been audited. Installed SDKs alone do not establish whether data is collected.
-3. Screenshots from the browser preview must be replaced by captures from the final Android build before submission. Do not show actual customer messages, IDs or KYC documents.
-4. Support email, legal identity, retention commitments and reviewer credentials are unconfirmed.
+1. Provision dedicated reviewer accounts (`User` with pre-approved KYC, `Advisor`, `Verifier`) privately in Play Console → App access so reviewers do not need OTP/phone verification or personal KYC docs.
+2. Ensure Android release screenshots (`screenshots/README.md`) come from the final v3.1.4 Android build without exposing real customer data.
+3. Verify Play Console Developer Profile & app category declarations accurately match a **private real-estate marketplace** (not affiliated with any government agency).
 
 ## Official references checked
 

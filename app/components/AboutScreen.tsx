@@ -97,8 +97,24 @@ export default function AboutScreen() {
     {
       icon: "lock-outline",
       title: tx("Privacy policy", "प्राइवेसी पॉलिसी"),
-      subtitle: tx("Data protection & platform terms", "डेटा सुरक्षा और नियम"),
+      subtitle: tx("How MalikSe handles your data", "डेटा सुरक्षा और प्राइवेसी जानकारी"),
       onPress: () => openExternal(websiteUrl("/privacy-policy"), tx("Could not open the privacy policy.", "प्राइवेसी पॉलिसी खुल नहीं सकी।")),
+    },
+    {
+      icon: "gavel",
+      title: tx("Terms & conditions", "नियम एवं शर्तें"),
+      subtitle: tx("Platform usage & conduct rules", "प्लेटफ़ॉर्म उपयोग व आचरण नियम"),
+      onPress: () => openExternal(websiteUrl("/terms-and-conditions"), tx("Could not open terms & conditions.", "नियम एवं शर्तें खुल नहीं सकीं।")),
+    },
+    {
+      icon: "delete-outline",
+      title: tx("Account & data deletion", "खाता और डेटा हटाना"),
+      subtitle: tx("Request permanent account removal", "स्थायी खाता विलोपन का अनुरोध करें"),
+      onPress: () => {
+        setLinkError("");
+        if (user) router.push("/delete-account" as Href);
+        else openExternal(websiteUrl("/delete-account"), tx("Could not open account deletion page.", "खाता हटाने का पेज खुल नहीं सका।"));
+      },
     },
   ];
 

@@ -826,7 +826,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                           <View style={styles.compactTrustRow}>
                             <MaterialIcons name="verified" size={16} color="#FCC61C" />
                             <Text style={styles.compactTrustText}>
-                              {label("Bihar's #1 Verified Property Network · 256-Bit SSL", "बिहार का #1 सत्यापित नेटवर्क · 256-बिट SSL")}
+                              {label("Bihar Verified Property Platform · Encrypted HTTPS", "बिहार सत्यापित प्रॉपर्टी प्लेटफ़ॉर्म · सुरक्षित HTTPS")}
                             </Text>
                           </View>
                         </View>
@@ -882,9 +882,9 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                             <View style={styles.loginMetricDivider} />
 
                             <View style={styles.loginMetricItem}>
-                              <Text style={styles.loginMetricValue}>100%</Text>
+                              <Text style={styles.loginMetricValue}>Reviewed</Text>
                               <Text style={styles.loginMetricLabel}>
-                                {label("On-Ground Audit", "मौके पर जांच")}
+                                {label("Platform Listings", "समीक्षित लिस्टिंग")}
                               </Text>
                             </View>
                           </View>
@@ -927,8 +927,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                             <MaterialIcons name="lock" size={15} color="#FCC61C" />
                             <Text style={styles.compactTrustText}>
                               {label(
-                                "Bank-grade 256-bit encrypted access · Private member session",
-                                "सुरक्षित 256-बिट एन्क्रिप्शन · निजी सदस्य सत्र"
+                                "Encrypted HTTPS session · Private member access",
+                                "सुरक्षित HTTPS सत्र · निजी सदस्य पहुंच"
                               )}
                             </Text>
                           </View>
@@ -945,7 +945,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                             <View style={styles.livePulseDot} />
                             <MaterialIcons name="verified-user" size={13} color="#FCC61C" />
                             <Text style={styles.leftBadgeText}>
-                              {label("NEW MEMBER PRIVILEGES · 100% FREE", "नए सदस्य विशेषाधिकार · 100% निःशुल्क")}
+                              {label("DIRECT OWNER PLATFORM · FREE BROWSING", "सीधे मालिक से सौदा · मुफ़्त ब्राउज़िंग")}
                             </Text>
                           </View>
 
@@ -996,7 +996,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                   <MaterialIcons name="done" size={12} color="#6EE7B7" />
                                 </View>
                                 <Text style={styles.auditCheckText}>
-                                  {label("On-ground GPS boundary demarcation with pegs", "अमीन द्वारा मौके पर पैमाइश व जीपीएस सीमांकन")}
+                                  {label("Map location & boundary coordinates checked", "मैप लोकेशन और सीमा कोऑर्डिनेट जांचे गए")}
                                 </Text>
                               </View>
 
@@ -1881,6 +1881,30 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                     )}
                   </TouchableOpacity>
 
+                  <View style={styles.legalNoticeRow}>
+                    <Text style={styles.legalNoticeText}>
+                      {isRegister
+                        ? label("By creating an account, you agree to MalikSe's ", "खाता बनाकर आप हमारी ")
+                        : label("Review our ", "हमारी ")}
+                      <Text
+                        accessibilityRole="link"
+                        style={styles.legalNoticeLink}
+                        onPress={() => router.push("/terms-and-conditions" as any)}
+                      >
+                        {label("Terms & Conditions", "नियम एवं शर्तें")}
+                      </Text>
+                      {label(" and ", " और ")}
+                      <Text
+                        accessibilityRole="link"
+                        style={styles.legalNoticeLink}
+                        onPress={() => router.push("/privacy-policy" as any)}
+                      >
+                        {label("Privacy Policy", "प्राइवेसी पॉलिसी")}
+                      </Text>
+                      {isRegister ? label(".", " से सहमत होते हैं।") : label(".", " पढ़ें।")}
+                    </Text>
+                  </View>
+
                   {/* OR FAST CONNECT Divider and Social Buttons */}
                   {!isForgot && (
                     <>
@@ -1938,8 +1962,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                     <MaterialIcons name="verified-user" size={15} color="#0B8A3E" />
                     <Text style={[styles.securityText, !isDesktop && { flexShrink: 1, fontSize: 11.5 }]}>
                       {label(
-                        "Staff-reviewed listings · 100% Direct Owner Transparency",
-                        "टीम द्वारा सत्यापित संपत्तियां · 100% प्रत्यक्ष मालिक पारदर्शिता"
+                        "Staff-reviewed listings · Direct Owner Transparency",
+                        "टीम द्वारा समीक्षित संपत्तियां · प्रत्यक्ष मालिक पारदर्शिता"
                       )}
                     </Text>
                   </View>
@@ -3050,6 +3074,26 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     color: "rgba(20, 38, 62, 0.48)",
     fontWeight: "600",
+  },
+
+  /* Legal Notice Row */
+  legalNoticeRow: {
+    marginTop: 12,
+    marginBottom: 4,
+    paddingHorizontal: 6,
+  },
+  legalNoticeText: {
+    fontFamily: font,
+    fontSize: 12,
+    lineHeight: 18,
+    color: "rgba(20, 38, 62, 0.68)",
+    textAlign: "center",
+  },
+  legalNoticeLink: {
+    fontFamily: font,
+    fontWeight: "700",
+    color: "#14263E",
+    textDecorationLine: "underline",
   },
 
   /* Security Footnote */

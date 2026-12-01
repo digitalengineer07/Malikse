@@ -3,6 +3,7 @@ import { useRouter, type Href } from "@/web/navigation";
 import React, { useEffect, useState } from "react";
 import {
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,7 +11,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { FONT_BODY, FONT_DISPLAY, FONT_MONO, premiumStyles } from "../constants/typography";
+import { FONT_BODY, FONT_DISPLAY, FONT_NUMERIC, premiumStyles } from "../constants/typography";
 import api, { authService } from "../src/services/authService";
 import { useAuthStore } from "../src/store/authStore";
 import type { UserRole } from "../src/types/auth.types";
@@ -37,6 +38,24 @@ export interface RoleDashboardProps {
   sections?: DashboardSection[];
 }
 
+const C = {
+  bg: "#F7F4EC",
+  navy: "#14263E",
+  navySoft: "#1C3556",
+  gold: "#FCC61C",
+  goldBg: "#FFF4CC",
+  goldBorder: "rgba(232, 174, 0, 0.35)",
+  white: "#FFFFFF",
+  border: "rgba(20, 38, 62, 0.08)",
+  muted: "rgba(20, 38, 62, 0.65)",
+  green: "#0B8A3E",
+  greenBg: "#EBF9F1",
+  amber: "#B45309",
+  amberBg: "#FEF3C7",
+  danger: "#B91C1C",
+  dangerBorder: "rgba(185, 28, 28, 0.25)",
+};
+
 export default function RoleDashboard({
   role,
   title,
@@ -46,13 +65,14 @@ export default function RoleDashboard({
   const router = useRouter();
   const { user, authState } = useAuthStore();
   const { width } = useWindowDimensions();
-  const compact = width < 768;
-  const isTablet = width >= 768 && width < 1100;
-  const cardWidth = compact ? "100%" : isTablet ? "48.5%" : "31.8%";
+
+  const isMobile = width < 640;
+  const isTablet = width >= 640 && width < 1024;
+  const isDesktop = width >= 1024;
+  const isStaff = role !== "user";
 
   const isKycDone = Boolean(user?.isVerifiedIdentity || user?.demoKycComplete);
 
-  // Live portfolio metrics
   const [listings, setListings] = useState<any[]>([]);
   const [wishlist, setWishlist] = useState<any[]>([]);
   const [inquiries, setInquiries] = useState<any[]>([]);
@@ -103,85 +123,141 @@ export default function RoleDashboard({
     return (
       <View style={styles.screen}>
         <AppHeader showNavLinks={false} showPostPropertyBtn={false} showHomeButton showBack={false} />
-        <View style={styles.accessPanel}>
-          <View style={styles.iconBox}>
-            <MaterialIcons name="lock-outline" size={28} color="#0A45B5" />
+        <View style={styles.accessWrap}>
+          <View style={styles.accessPanel}>
+            <View style={styles.goldIconTile}>
+              <MaterialIcons name="lock-outline" size={24} color={C.navy} />
+            </View>
+            <Text style={styles.panelTitle}>Sign in as {role}</Text>
+            <Text style={styles.panelSubtitle}>This workspace is restricted to the {role} role.</Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              style={styles.navyButton}
+              onPress={() => router.replace("/login")}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.navyButtonLabel}>Go to sign in</Text>
+              <MaterialIcons name="arrow-forward" size={18} color={C.white} />
+            </TouchableOpacity>
           </View>
-          <Text style={styles.panelTitle}>Sign in as {role}</Text>
-          <Text style={styles.panelSubtitle}>This dashboard is available to the {role} role.</Text>
-          <TouchableOpacity
-            accessibilityRole="button"
-            style={styles.darkButton}
-            onPress={() => router.replace("/login")}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.darkLabel}>Go to sign in</Text>
-            <MaterialIcons name="arrow-forward" size={18} color="white" />
-          </TouchableOpacity>
         </View>
       </View>
     );
   }
 
-  // Fallback default sections if none provided
-  const displaySections: DashboardSection[] = sections && sections.length > 0 ? sections : [
+  const displaySections: DashboardSection[] =
+    sections && sections.length > 0
+      ? sections
+      : [
+          {
+            title: "My Listings",
+            description: "Manage properties you posted and check buyer interest.",
+            route: "/my-properties",
+            icon: "home-work",
+          },
+          {
+            title: "Saved Properties",
+            description: "View and compare properties you bookmarked.",
+            route: "/saved",
+            icon: "bookmark-border",
+          },
+          {
+            title: "Identity & KYC",
+            description: isKycDone
+              ? "Your identity is verified for posting properties and offers."
+              : "Complete verification to list properties and message owners.",
+            route: "/kyc",
+            icon: "verified-user",
+          },
+          {
+            title: "Chats & Inquiries",
+            description: "Chat directly with buyers, owners, and your advisor.",
+            route: "/messages",
+            icon: "chat-bubble-outline",
+          },
+          {
+            title: "Draw Plot on Map",
+            description: "Pin parcel coordinates on map to measure area accurately.",
+            route: "/post",
+            icon: "layers",
+          },
+          {
+            title: "Circle Rates & Trends",
+            description: "Inspect district circle rates and public price references.",
+            route: "/insights",
+            icon: "insights",
+          },
+        ];
+
+  const toolCols = isMobile
+    ? 1
+    : isTablet
+      ? 2
+      : displaySections.length % 3 === 0
+        ? 3
+        : 2;
+
+  const portfolioCols = isMobile ? 1 : isTablet ? 2 : 3;
+
+  const colWidth = (cols: number, gap: number): any => {
+    if (cols === 1) return "100%";
+    if (Platform.OS === "web") {
+      return `calc((100% - ${(cols - 1) * gap}px) / ${cols})`;
+    }
+    return cols === 3 ? "31.5%" : "48%";
+  };
+
+  const containerStyle = {
+    width: "100%" as const,
+    maxWidth: 1180,
+    alignSelf: "center" as const,
+    paddingHorizontal: isMobile ? 16 : isTablet ? 20 : 28,
+  };
+
+  const kpiItems = [
     {
-      title: "My Listings",
-      description: "Manage properties you posted and check buyer interest.",
-      route: "/my-properties",
-      icon: "home-work",
-      tag: "Portfolio",
-      accentColor: "#0A45B5",
-      actionLabel: "Manage listings",
+      key: "listings",
+      icon: "domain" as const,
+      value: loadingStats ? "…" : String(listings.length),
+      label: "Active Listings",
+      route: "/my-properties" as Href,
+      iconBg: C.goldBg,
+      iconBorder: C.goldBorder,
+      iconColor: C.navy,
     },
     {
-      title: "Saved Properties",
-      description: "View and compare properties you bookmarked.",
-      route: "/saved",
-      icon: "bookmark-border",
-      tag: "Wishlist",
-      accentColor: "#E11D48",
-      actionLabel: "View saved",
+      key: "saved",
+      icon: "favorite-border" as const,
+      value: loadingStats ? "…" : String(wishlist.length),
+      label: "Saved Properties",
+      route: "/saved" as Href,
+      iconBg: C.goldBg,
+      iconBorder: C.goldBorder,
+      iconColor: C.navy,
     },
     {
-      title: "Identity & KYC",
-      description: isKycDone
-        ? "Your identity is verified. You can list properties and make offers."
-        : "Quick verification to list properties and contact owners directly.",
-      route: "/kyc",
-      icon: "verified-user",
-      tag: isKycDone ? "Certified ✓" : "Required",
-      accentColor: "#059669",
-      actionLabel: isKycDone ? "View status" : "Verify now",
+      key: "kyc",
+      icon: (isKycDone ? "verified-user" : "pending-actions") as React.ComponentProps<typeof MaterialIcons>["name"],
+      value: isKycDone ? "Verified" : "Pending",
+      label: "Identity & KYC",
+      route: "/kyc" as Href,
+      iconBg: isKycDone ? C.greenBg : C.amberBg,
+      iconBorder: isKycDone ? "rgba(11, 138, 62, 0.22)" : "rgba(180, 83, 9, 0.25)",
+      iconColor: isKycDone ? C.green : C.amber,
     },
     {
-      title: "Chats & Inquiries",
-      description: "Chat with buyers, sellers, and your assigned advisor.",
-      route: "/messages",
-      icon: "chat-bubble-outline",
-      tag: "Messages",
-      accentColor: "#7C3AED",
-      actionLabel: "Open chats",
-    },
-    {
-      title: "Draw Plot on Map",
-      description: "Pin boundary points on satellite map to calculate area in Kattha & Sq.Ft.",
-      route: "/post",
-      icon: "layers",
-      tag: "Satellite Map",
-      accentColor: "#0284C7",
-      actionLabel: "Start mapping",
-    },
-    {
-      title: "Circle Rates & Trends",
-      description: "Check indicative circle rate benchmarks and locality price trends.",
-      route: "/insights",
-      icon: "insights",
-      tag: "Price Trends",
-      accentColor: "#0F766E",
-      actionLabel: "View rates",
+      key: "messages",
+      icon: "chat-bubble-outline" as const,
+      value: loadingStats ? "…" : String(inquiries.length),
+      label: "Deal Conversations",
+      route: "/messages" as Href,
+      iconBg: C.goldBg,
+      iconBorder: C.goldBorder,
+      iconColor: C.navy,
     },
   ];
+
+  const gridGap = isMobile ? 12 : 16;
 
   return (
     <View style={styles.screen}>
@@ -191,540 +267,442 @@ export default function RoleDashboard({
         style={{ flex: 1 }}
         contentContainerStyle={{ flexGrow: 1, justifyContent: "space-between" }}
       >
-        <View style={[styles.content, compact && styles.contentCompact]}>
-        {/* Workspace Topline Breadcrumb & Status */}
-        <View style={styles.topline}>
-          <View style={styles.breadcrumbGroup}>
-            <MaterialIcons name="space-dashboard" size={15} color="#0A45B5" />
-            <Text style={styles.eyebrow}>MALIKSE / WORKSPACE COMMAND CENTER</Text>
-          </View>
-          <View style={styles.toplineRight}>
-            {isKycDone && (
-              <View style={styles.verifiedPill}>
-                <MaterialIcons name="verified" size={13} color="#059669" />
-                <Text style={styles.verifiedPillText}>Verified Citizen</Text>
-              </View>
-            )}
-            <View style={styles.rolePill}>
-              <View style={styles.roleDot} />
-              <Text style={styles.roleText}>{role}</Text>
-            </View>
-          </View>
-        </View>
-
-        {/* Title Row - Executive Header with Quick Action CTAs */}
-        <View style={[styles.titleRow, compact && styles.titleRowCompact]}>
-          <View style={styles.titleTextContainer}>
-            <Text accessibilityRole="header" style={[styles.title, compact && styles.titleCompact]}>
-              {title}
-            </Text>
-            <Text style={styles.subtitle}>{subtitle}</Text>
-          </View>
-          <View style={styles.headerCtaGroup}>
-            <TouchableOpacity
-              accessibilityRole="button"
-              style={styles.primaryPostBtn}
-              onPress={() => router.push("/post")}
-              activeOpacity={0.85}
-            >
-              <MaterialIcons name="add" size={18} color="#FFFFFF" />
-              <Text style={styles.primaryPostBtnLabel}>Post Property</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              accessibilityRole="button"
-              style={styles.secondaryExploreBtn}
-              onPress={() => router.push("/home")}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.secondaryExploreBtnLabel}>Explore Spaces</Text>
-              <MaterialIcons name="north-east" size={15} color="#0A45B5" />
-            </TouchableOpacity>
-          </View>
-        </View>
-        {role === "admin" && <NotificationFailures />}
-
-        {role === "advisor" && (
-          <View style={{
-            backgroundColor: "#0B192C",
-            borderRadius: 16,
-            padding: 24,
-            marginBottom: 24,
-            borderWidth: 1,
-            borderColor: "#E5A93C",
-          }}>
-            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
-              <View style={{ backgroundColor: "#E5A93C", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <MaterialIcons name="verified-user" size={16} color="#0B192C" />
-                <Text style={{ fontSize: 11, fontWeight: "700", color: "#0B192C" }}>YOUR UNIQUE ADVISOR ID</Text>
-              </View>
-              <Text style={{ color: "#94A3B8", fontSize: 13 }}>
-                {user?.assignedDistricts?.length ? "Districts: " + user.assignedDistricts.join(", ") : "Coverage: All Districts"}
-              </Text>
-            </View>
-            <Text style={{ fontSize: 32, fontWeight: "800", color: "#E5A93C", letterSpacing: 2, marginBottom: 8 }}>
-              {user?.advisorCode || "Loading ID..."}
-            </Text>
-            <Text style={{ color: "#CBD5E1", fontSize: 14 }}>
-              Share this ID with property sellers so their listings are assigned directly to you for review, offers, and chat.
-            </Text>
-          </View>
-        )}
-
-        {/* KPI Performance & Portfolio Metrics Bar */}
-        <View style={styles.metricsGrid}>
-          {/* Card 1: My Listings */}
-          <TouchableOpacity
-            style={[styles.metricCard, compact && styles.metricCardCompact]}
-            onPress={() => router.push("/my-properties")}
-            activeOpacity={0.88}
-          >
-            <View style={styles.metricCardHeader}>
-              <View style={[styles.metricIconWrap, { backgroundColor: "#EFF6FF" }]}>
-                <MaterialIcons name="domain" size={20} color="#0A45B5" />
-              </View>
-              <View style={[styles.metricBadge, { backgroundColor: "#EFF6FF" }]}>
-                <Text style={[styles.metricBadgeText, { color: "#0A45B5" }]}>Portfolio</Text>
-              </View>
-            </View>
-            <Text style={styles.metricNumber}>
-              {loadingStats ? "..." : listings.length}
-            </Text>
-            <Text style={styles.metricLabel}>Active Listings</Text>
-            <View style={styles.metricFooter}>
-              <Text style={[styles.metricActionText, { color: "#0A45B5" }]}>Manage portfolio</Text>
-              <MaterialIcons name="arrow-forward" size={13} color="#0A45B5" />
-            </View>
-          </TouchableOpacity>
-
-          {/* Card 2: Wishlist */}
-          <TouchableOpacity
-            style={[styles.metricCard, compact && styles.metricCardCompact]}
-            onPress={() => router.push("/saved")}
-            activeOpacity={0.88}
-          >
-            <View style={styles.metricCardHeader}>
-              <View style={[styles.metricIconWrap, { backgroundColor: "#FEF2F2" }]}>
-                <MaterialIcons name="favorite-border" size={20} color="#E11D48" />
-              </View>
-              <View style={[styles.metricBadge, { backgroundColor: "#FEF2F2" }]}>
-                <Text style={[styles.metricBadgeText, { color: "#E11D48" }]}>Wishlist</Text>
-              </View>
-            </View>
-            <Text style={styles.metricNumber}>
-              {loadingStats ? "..." : wishlist.length}
-            </Text>
-            <Text style={styles.metricLabel}>Saved Properties</Text>
-            <View style={styles.metricFooter}>
-              <Text style={[styles.metricActionText, { color: "#E11D48" }]}>View wishlist</Text>
-              <MaterialIcons name="arrow-forward" size={13} color="#E11D48" />
-            </View>
-          </TouchableOpacity>
-
-          {/* Card 3: Bihar Land KYC */}
-          <TouchableOpacity
-            style={[styles.metricCard, compact && styles.metricCardCompact]}
-            onPress={() => router.push("/kyc")}
-            activeOpacity={0.88}
-          >
-            <View style={styles.metricCardHeader}>
-              <View
-                style={[
-                  styles.metricIconWrap,
-                  { backgroundColor: isKycDone ? "#ECFDF5" : "#FFFBEB" },
-                ]}
-              >
-                <MaterialIcons
-                  name={isKycDone ? "verified-user" : "pending-actions"}
-                  size={20}
-                  color={isKycDone ? "#059669" : "#D97706"}
-                />
-              </View>
-              <View
-                style={[
-                  styles.metricBadge,
-                  { backgroundColor: isKycDone ? "#ECFDF5" : "#FFFBEB" },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.metricBadgeText,
-                    { color: isKycDone ? "#059669" : "#D97706" },
-                  ]}
-                >
-                  {isKycDone ? "Certified" : "Action Req."}
-                </Text>
-              </View>
-            </View>
-            <Text
-              style={[
-                styles.metricNumber,
-                { fontSize: 20, paddingTop: 4, letterSpacing: -0.4 },
-              ]}
-            >
-              {isKycDone ? "Verified ✓" : "Pending KYC"}
-            </Text>
-            <Text style={styles.metricLabel}>Bihar 7-Point Land Check</Text>
-            <View style={styles.metricFooter}>
-              <Text
-                style={[
-                  styles.metricActionText,
-                  { color: isKycDone ? "#059669" : "#D97706" },
-                ]}
-              >
-                {isKycDone ? "View certification" : "Complete check"}
-              </Text>
-              <MaterialIcons
-                name="arrow-forward"
-                size={13}
-                color={isKycDone ? "#059669" : "#D97706"}
-              />
-            </View>
-          </TouchableOpacity>
-
-          {/* Card 4: Inquiries */}
-          <TouchableOpacity
-            style={[styles.metricCard, compact && styles.metricCardCompact]}
-            onPress={() => router.push("/messages")}
-            activeOpacity={0.88}
-          >
-            <View style={styles.metricCardHeader}>
-              <View style={[styles.metricIconWrap, { backgroundColor: "#F5F3FF" }]}>
-                <MaterialIcons name="chat-bubble-outline" size={20} color="#7C3AED" />
-              </View>
-              <View style={[styles.metricBadge, { backgroundColor: "#F5F3FF" }]}>
-                <Text style={[styles.metricBadgeText, { color: "#7C3AED" }]}>Inquiries</Text>
-              </View>
-            </View>
-            <Text style={styles.metricNumber}>
-              {loadingStats ? "..." : inquiries.length}
-            </Text>
-            <Text style={styles.metricLabel}>Deal Conversations</Text>
-            <View style={styles.metricFooter}>
-              <Text style={[styles.metricActionText, { color: "#7C3AED" }]}>Open messages</Text>
-              <MaterialIcons name="arrow-forward" size={13} color="#7C3AED" />
-            </View>
-          </TouchableOpacity>
-        </View>
-
-        {/* Luxury Architectural Hero Showcase */}
-        <View style={[styles.hero, compact && styles.heroCompact]}>
-          <Image
-            source={{ uri: new URL("../assets/saved_villa_house.jpg", import.meta.url).href }}
-            style={styles.heroBackground}
-            resizeMode="cover"
-          />
+        <View>
+          {/* Full-Bleed Deep Navy Header Band matching Home / Privacy / About */}
           <View
             style={[
-              styles.heroShade,
-              Platform.OS === "web"
-                ? ({
-                  background:
-                    "linear-gradient(135deg, rgba(11, 27, 63, 0.95) 0%, rgba(10, 69, 181, 0.82) 50%, rgba(11, 27, 63, 0.90) 100%)",
-                } as any)
-                : undefined,
+              styles.heroBand,
+              {
+                paddingTop: isMobile ? 22 : isTablet ? 28 : 34,
+                paddingBottom: isMobile ? 54 : isTablet ? 64 : 74,
+              },
             ]}
-          />
-          <View style={styles.heroCopy}>
-            <View style={styles.welcomePill}>
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>
-                  {user.name?.charAt(0).toUpperCase() || "U"}
-                </Text>
-              </View>
-              <Text style={styles.welcome}>Welcome back, {user.name || "Nikhil"}</Text>
-              {isKycDone && (
-                <View style={styles.verifiedMiniTag}>
-                  <MaterialIcons name="check-circle" size={12} color="#34D399" />
-                  <Text style={styles.verifiedMiniTagText}>Verified Account</Text>
-                </View>
-              )}
+          >
+            <View pointerEvents="none" style={styles.heroAccentLayer}>
+              <View
+                style={{
+                  position: "absolute",
+                  right: isMobile ? -70 : -95,
+                  top: isMobile ? -95 : -145,
+                  width: isMobile ? 190 : 320,
+                  height: isMobile ? 190 : 320,
+                  borderRadius: 160,
+                  backgroundColor: "rgba(252, 198, 28, 0.14)",
+                }}
+              />
+              <View
+                style={{
+                  position: "absolute",
+                  right: isMobile ? 70 : 210,
+                  top: isMobile ? 30 : 40,
+                  width: isMobile ? 84 : 136,
+                  height: isMobile ? 260 : 420,
+                  borderRadius: 72,
+                  backgroundColor: C.navySoft,
+                  transform: [{ rotate: "-30deg" }],
+                }}
+              />
             </View>
 
-            <Text style={[styles.heroTitle, compact && styles.heroTitleCompact]}>
-              Direct Cadastral Land &{"\n"}Premium Spaces in Bihar.
-            </Text>
-
-            <Text style={styles.heroDescription}>
-              High-resolution satellite plot boundary pinning, certified Khatiyan registry records, and verified direct contact with zero broker friction.
-            </Text>
-
-            <View style={[styles.heroActionRow, compact && styles.heroActionRowCompact]}>
-              <TouchableOpacity
-                accessibilityRole="button"
-                style={styles.whiteButton}
-                onPress={() => router.push("/post")}
-                activeOpacity={0.88}
-              >
-                <MaterialIcons name="add" size={18} color="#0A45B5" />
-                <Text style={styles.whiteLabel}>Post New Property</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                accessibilityRole="button"
-                style={styles.heroGlassBtn}
-                onPress={() => router.push("/home")}
-                activeOpacity={0.88}
-              >
-                <Text style={styles.heroGlassLabel}>Explore Marketplace</Text>
-                <MaterialIcons name="north-east" size={16} color="#FFFFFF" />
-              </TouchableOpacity>
-            </View>
-
-            {/* Feature Highlights Strip inside Hero */}
-            <View style={[styles.heroFeatureStrip, compact && styles.heroFeatureStripCompact]}>
-              <View style={styles.heroFeatureItem}>
-                <MaterialIcons name="layers" size={14} color="#60A5FA" />
-                <Text style={styles.heroFeatureText}>Sub-meter Cadastral Pinning</Text>
-              </View>
-              <View style={styles.heroFeatureItem}>
-                <MaterialIcons name="verified" size={14} color="#34D399" />
-                <Text style={styles.heroFeatureText}>7-Point Legal Ownership Check</Text>
-              </View>
-              <View style={styles.heroFeatureItem}>
-                <MaterialIcons name="check-circle" size={14} color="#FBBF24" />
-                <Text style={styles.heroFeatureText}>0% Brokerage Direct Deals</Text>
-              </View>
-            </View>
-          </View>
-        </View>
-
-        {/* Section Heading for Tools */}
-        <View style={styles.sectionHeading}>
-          <View>
-            <Text style={styles.eyebrow}>QUICK ACTIONS</Text>
-            <Text accessibilityRole="header" style={styles.sectionTitle}>
-              Everything you need in one place
-            </Text>
-          </View>
-          <Text style={styles.sectionNote}>Shortcuts & tools</Text>
-        </View>
-
-        {/* Tools Cards Grid */}
-        <View style={styles.grid}>
-          {displaySections.map((section, index) => {
-            const isEnabled = Boolean(section.route);
-            const iconName =
-              section.icon || (index === 0 ? "home-work" : index === 1 ? "bookmark-border" : "space-dashboard");
-            const accent = section.accentColor || "#0A45B5";
-
-            // Dynamic badges
-            let dynamicTag = section.tag;
-            if (section.route === "/my-properties") {
-              dynamicTag = listings.length > 0 ? `${listings.length} Active` : "0 Listed";
-            } else if (section.route === "/saved") {
-              dynamicTag = wishlist.length > 0 ? `${wishlist.length} Saved` : "0 Saved";
-            } else if (section.route === "/messages") {
-              dynamicTag = inquiries.length > 0 ? `${inquiries.length} Active` : "0 Messages";
-            }
-
-            return (
-              <TouchableOpacity
-                key={section.title}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: !isEnabled }}
+            <View style={[containerStyle, { position: "relative", zIndex: 2 }]}>
+              <View
                 style={[
-                  styles.card,
-                  { width: cardWidth },
-                  !isEnabled && styles.disabledCard,
+                  styles.heroHeaderRow,
+                  isMobile && styles.heroHeaderRowMobile,
                 ]}
-                disabled={!isEnabled}
-                onPress={() => section.route && router.push(section.route)}
-                activeOpacity={0.88}
               >
-                <View style={styles.cardTop}>
-                  <View style={[styles.iconBox, { backgroundColor: `${accent}12`, borderColor: `${accent}25` }]}>
-                    <MaterialIcons name={iconName} size={22} color={accent} />
-                  </View>
-                  {dynamicTag ? (
-                    <View style={[styles.cardTag, { backgroundColor: `${accent}10` }]}>
-                      <Text style={[styles.cardTagText, { color: accent }]}>{dynamicTag}</Text>
-                    </View>
-                  ) : null}
-                </View>
-
-                <Text style={styles.cardTitle}>{section.title}</Text>
-                <Text style={styles.cardDescription}>{section.description}</Text>
-
-                <View style={styles.cardBottom}>
-                  <Text style={[styles.cardAction, { color: accent }]}>
-                    {section.actionLabel || (isEnabled ? "Open" : "Coming soon")}
+                <View style={styles.heroHeaderText}>
+                  <Text
+                    accessibilityRole="header"
+                    style={[
+                      styles.heroHeading,
+                      isMobile ? styles.heroHeadingMobile : isTablet ? styles.heroHeadingTablet : null,
+                    ]}
+                  >
+                    {title}
                   </Text>
-                  <View style={[styles.arrowCircle, { backgroundColor: `${accent}12`, borderColor: `${accent}25` }]}>
-                    <MaterialIcons
-                      name={isEnabled ? "north-east" : "schedule"}
-                      size={16}
-                      color={accent}
-                    />
-                  </View>
+                  <Text style={[styles.heroSubheading, isMobile && { fontSize: 13.5, lineHeight: 20 }]}>
+                    {subtitle}
+                  </Text>
                 </View>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
 
-        {/* Active Portfolio Preview or Promo Banner */}
-        {listings.length > 0 ? (
-          <View style={styles.portfolioSection}>
-            <View style={styles.sectionHeading}>
-              <View>
-                <Text style={styles.eyebrow}>YOUR PROPERTIES</Text>
-                <Text accessibilityRole="header" style={styles.sectionTitle}>
-                  Active Portfolio Preview
+                <View style={[styles.heroCtaGroup, isMobile && styles.heroCtaGroupMobile]}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => router.push("/post")}
+                    style={({ hovered }: any) => [
+                      styles.goldBtn,
+                      isMobile && styles.ctaBtnMobile,
+                      Platform.OS === "web" &&
+                        hovered && { backgroundColor: "#F0B90B", transform: [{ translateY: -1 }] },
+                    ]}
+                  >
+                    <MaterialIcons name="add" size={18} color={C.navy} />
+                    <Text style={styles.goldBtnLabel}>Post Property</Text>
+                  </Pressable>
+
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => router.push("/home")}
+                    style={({ hovered }: any) => [
+                      styles.glassBtn,
+                      isMobile && styles.ctaBtnMobile,
+                      Platform.OS === "web" &&
+                        hovered && { backgroundColor: "rgba(255, 255, 255, 0.2)" },
+                    ]}
+                  >
+                    <Text style={styles.glassBtnLabel}>Explore Spaces</Text>
+                    <MaterialIcons name="north-east" size={15} color={C.white} />
+                  </Pressable>
+                </View>
+              </View>
+            </View>
+          </View>
+
+          {/* Floating 4-Column Metric Strip overlapping the navy hero edge */}
+          <View
+            style={[
+              containerStyle,
+              {
+                marginTop: isMobile ? -32 : -40,
+                position: "relative",
+                zIndex: 20,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.kpiStrip,
+                isMobile && { borderRadius: 16, paddingVertical: 4, paddingHorizontal: 4 },
+              ]}
+            >
+              {kpiItems.map((item, idx) => (
+                <Pressable
+                  key={item.key}
+                  accessibilityRole="button"
+                  onPress={() => router.push(item.route)}
+                  style={({ hovered }: any) => ({
+                    width: isDesktop ? "25%" : "50%",
+                    flexDirection: isMobile ? "column" : "row",
+                    alignItems: "center",
+                    justifyContent: isMobile ? "center" : isDesktop ? "center" : "flex-start",
+                    gap: isMobile ? 8 : 12,
+                    paddingHorizontal: isMobile ? 10 : isTablet ? 18 : 14,
+                    paddingVertical: isDesktop ? 8 : 14,
+                    borderRightWidth: isDesktop ? (idx < 3 ? 1 : 0) : idx % 2 === 0 ? 1 : 0,
+                    borderRightColor: C.border,
+                    borderBottomWidth: !isDesktop && idx < 2 ? 1 : 0,
+                    borderBottomColor: C.border,
+                    backgroundColor: Platform.OS === "web" && hovered ? "#FCF9F1" : "transparent",
+                    ...Platform.select({
+                      web: { cursor: "pointer", transition: "background-color 0.16s" } as any,
+                    }),
+                  })}
+                >
+                  <View
+                    style={{
+                      width: isMobile ? 38 : 42,
+                      height: isMobile ? 38 : 42,
+                      borderRadius: 12,
+                      backgroundColor: item.iconBg,
+                      borderWidth: 1,
+                      borderColor: item.iconBorder,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <MaterialIcons name={item.icon} size={20} color={item.iconColor} />
+                  </View>
+                  <View style={{ alignItems: isMobile ? "center" : "flex-start", minWidth: 0 }}>
+                    <Text
+                      style={{
+                        fontFamily: FONT_NUMERIC,
+                        fontSize: isMobile ? 18 : 21,
+                        lineHeight: isMobile ? 22 : 26,
+                        fontWeight: "800",
+                        color: item.key === "kyc" && !isKycDone ? C.amber : C.navy,
+                        letterSpacing: -0.4,
+                        textAlign: isMobile ? "center" : "left",
+                      }}
+                    >
+                      {item.value}
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        fontFamily: FONT_BODY,
+                        fontSize: 12.5,
+                        fontWeight: "600",
+                        color: C.muted,
+                        textAlign: isMobile ? "center" : "left",
+                      }}
+                    >
+                      {item.label}
+                    </Text>
+                  </View>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+
+          {/* Main Workspace Area */}
+          <View
+            style={[
+              containerStyle,
+              {
+                paddingTop: isMobile ? 22 : 30,
+                paddingBottom: isMobile ? 28 : 40,
+                gap: isMobile ? 24 : 30,
+              },
+            ]}
+          >
+            {role === "admin" && <NotificationFailures />}
+
+            {role === "advisor" && (
+              <View style={styles.advisorBanner}>
+                <View style={styles.advisorHeader}>
+                  <View style={styles.advisorCodeBadge}>
+                    <MaterialIcons name="verified-user" size={15} color={C.navy} />
+                    <Text style={styles.advisorBadgeText}>Advisor ID</Text>
+                  </View>
+                  <Text style={styles.advisorDistricts}>
+                    {user?.assignedDistricts?.length
+                      ? `Districts: ${user.assignedDistricts.join(", ")}`
+                      : "All districts"}
+                  </Text>
+                </View>
+                <Text style={styles.advisorCodeText}>
+                  {user?.advisorCode || "Loading ID..."}
+                </Text>
+                <Text style={styles.advisorHelp}>
+                  Share this ID with sellers so their property submissions assign directly to you.
                 </Text>
               </View>
-              <TouchableOpacity
-                style={styles.viewAllBtn}
-                onPress={() => router.push("/my-properties")}
-                activeOpacity={0.75}
-              >
-                <Text style={styles.viewAllText}>View all ({listings.length})</Text>
-                <MaterialIcons name="arrow-forward" size={15} color="#0A45B5" />
-              </TouchableOpacity>
-            </View>
+            )}
 
-            <View style={styles.portfolioGrid}>
-              {listings.slice(0, 3).map((item: any) => {
-                const photo = item.media?.photos?.[0];
-                const price = formatPrice(item.price);
-                const district = item.location?.city || item.location?.district || "Bihar";
-                const isVerified = item.verificationStatus === "approved" || item.isVerified;
+            {/* Workspace Tools Grid (Simple, Symmetrical & Zero Badge Clutter) */}
+            <View style={{ gap: 14 }}>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>
+                {isStaff ? "Workspace tools" : "Quick tools"}
+              </Text>
 
-                return (
-                  <TouchableOpacity
-                    key={item._id || item.id}
-                    style={[styles.portfolioCard, compact && styles.portfolioCardCompact]}
-                    onPress={() => router.push(`/my-properties`)}
-                    activeOpacity={0.88}
-                  >
-                    <View style={styles.portfolioImageWrap}>
-                      {photo ? (
-                        <Image source={{ uri: photo }} style={styles.portfolioImage} resizeMode="cover" isPublic={item.status === "verified"} thumbnailWidth={600} />
-                      ) : (
-                        <View style={styles.portfolioImagePlaceholder}>
-                          <MaterialIcons name="landscape" size={32} color="#94A3B8" />
+              <View style={[styles.grid, { gap: gridGap }]}>
+                {displaySections.map((section, index) => {
+                  const isEnabled = Boolean(section.route);
+                  const fallbackIcons: React.ComponentProps<typeof MaterialIcons>["name"][] = [
+                    "badge",
+                    "group",
+                    "fact-check",
+                    "storefront",
+                  ];
+                  const iconName =
+                    section.icon || fallbackIcons[index % fallbackIcons.length] || "space-dashboard";
+
+                  return (
+                    <Pressable
+                      key={section.title}
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: !isEnabled }}
+                      disabled={!isEnabled}
+                      onPress={() => section.route && router.push(section.route)}
+                      style={({ hovered }: any) => [
+                        styles.toolCard,
+                        isMobile && styles.toolCardMobile,
+                        { width: colWidth(toolCols, gridGap) },
+                        !isEnabled && styles.disabledCard,
+                        Platform.OS === "web" &&
+                          hovered &&
+                          isEnabled && {
+                            borderColor: "rgba(232, 174, 0, 0.7)",
+                            transform: [{ translateY: -2 }],
+                            boxShadow: "0 16px 32px -18px rgba(20, 38, 62, 0.28)",
+                          },
+                      ]}
+                    >
+                      <View style={styles.toolCardTop}>
+                        <View style={styles.goldIconTile}>
+                          <MaterialIcons name={iconName} size={22} color={C.navy} />
                         </View>
-                      )}
-                      <View style={styles.portfolioBadgeWrap}>
-                        <View
-                          style={[
-                            styles.statusPill,
-                            isVerified ? styles.statusPillVerified : styles.statusPillPending,
-                          ]}
-                        >
+                        <View style={styles.arrowCircle}>
                           <MaterialIcons
-                            name={isVerified ? "check-circle" : "access-time"}
-                            size={12}
-                            color={isVerified ? "#059669" : "#D97706"}
+                            name={isEnabled ? "arrow-forward" : "schedule"}
+                            size={16}
+                            color={C.navy}
                           />
-                          <Text
-                            style={[
-                              styles.statusPillText,
-                              isVerified ? styles.statusPillTextVerified : styles.statusPillTextPending,
-                            ]}
-                          >
-                            {isVerified ? "Verified" : "Under Review"}
-                          </Text>
                         </View>
                       </View>
-                    </View>
-                    <View style={styles.portfolioBody}>
-                      <Text style={styles.portfolioPrice}>{price}</Text>
-                      <Text style={styles.portfolioTitle} numberOfLines={1}>
-                        {item.title || `${item.type || "Property"} in ${district}`}
-                      </Text>
-                      <View style={styles.portfolioLocRow}>
-                        <MaterialIcons name="location-on" size={13} color="#64748B" />
-                        <Text style={styles.portfolioLocText} numberOfLines={1}>
-                          {district}, Bihar
-                        </Text>
-                      </View>
-                    </View>
-                    <View style={styles.portfolioCardFooter}>
-                      <Text style={styles.portfolioManageText}>Manage Listing</Text>
-                      <MaterialIcons name="arrow-forward" size={13} color="#0A45B5" />
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </View>
-        ) : (
-          <View style={[styles.promoBanner, compact && styles.promoBannerCompact]}>
-            <View style={styles.promoIconWrap}>
-              <MaterialIcons name="home-work" size={28} color="#0A45B5" />
-            </View>
-            <View style={styles.promoContent}>
-              <Text style={styles.promoTitle}>Have land, an apartment, or commercial shop to sell in Bihar?</Text>
-              <Text style={styles.promoSubtitle}>
-                List with sub-meter cadastral satellite pinning, auto Kattha/Decimal calculators, and direct buyer connections with 0% brokerage.
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={styles.promoBtn}
-              onPress={() => router.push("/post")}
-              activeOpacity={0.85}
-            >
-              <MaterialIcons name="add" size={18} color="#FFFFFF" />
-              <Text style={styles.promoBtnLabel}>Post Your First Property</Text>
-            </TouchableOpacity>
-          </View>
-        )}
 
-        {/* Enhanced Executive Account Bar */}
-        <View style={[styles.accountBar, compact && styles.accountCompact]}>
-          <View style={styles.accountIdentity}>
-            <View style={styles.accountIcon}>
-              <Text style={styles.accountAvatarText}>
-                {user.name?.charAt(0).toUpperCase() || "U"}
-              </Text>
-            </View>
-            <View>
-              <View style={styles.accountNameRow}>
-                <Text style={styles.accountTitle}>{user.name || "Nikhil"}</Text>
-                {isKycDone && (
-                  <View style={styles.accountVerifiedPill}>
-                    <MaterialIcons name="verified" size={13} color="#059669" />
-                    <Text style={styles.accountVerifiedText}>Verified Account</Text>
-                  </View>
-                )}
+                      <View style={{ gap: 6 }}>
+                        <Text style={styles.cardTitle}>{section.title}</Text>
+                        <Text style={styles.cardDescription}>{section.description}</Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
               </View>
-              <Text style={styles.accountDescription}>
-                {user.mobile ? `+91 ${user.mobile}` : user.email || "Registered MalikSe Member"} • Role: {user.role || "User"}
-              </Text>
+            </View>
+
+            {/* Active Portfolio Preview (when properties exist) */}
+            {listings.length > 0 ? (
+              <View style={{ gap: 14 }}>
+                <View style={styles.portfolioHeader}>
+                  <Text accessibilityRole="header" style={styles.sectionTitle}>
+                    Your properties
+                  </Text>
+                  <TouchableOpacity
+                    style={styles.viewAllBtn}
+                    onPress={() => router.push("/my-properties")}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={styles.viewAllText}>View all ({listings.length})</Text>
+                    <MaterialIcons name="arrow-forward" size={15} color={C.navy} />
+                  </TouchableOpacity>
+                </View>
+
+                <View style={[styles.grid, { gap: gridGap }]}>
+                  {listings.slice(0, 3).map((item: any) => {
+                    const photo = item.media?.photos?.[0];
+                    const price = formatPrice(item.price);
+                    const district = item.location?.city || item.location?.district || "Bihar";
+                    const isVerified = item.verificationStatus === "approved" || item.isVerified;
+
+                    return (
+                      <TouchableOpacity
+                        key={item._id || item.id}
+                        style={[
+                          styles.portfolioCard,
+                          { width: colWidth(portfolioCols, gridGap) },
+                        ]}
+                        onPress={() => router.push("/my-properties")}
+                        activeOpacity={0.88}
+                      >
+                        <View style={styles.portfolioImageWrap}>
+                          {photo ? (
+                            <Image
+                              source={{ uri: photo }}
+                              style={styles.portfolioImage}
+                              resizeMode="cover"
+                              isPublic={item.status === "verified"}
+                              thumbnailWidth={600}
+                            />
+                          ) : (
+                            <View style={styles.portfolioImagePlaceholder}>
+                              <MaterialIcons name="landscape" size={32} color="rgba(20, 38, 62, 0.35)" />
+                            </View>
+                          )}
+                          <View style={styles.portfolioBadgeWrap}>
+                            <View style={styles.statusPill}>
+                              <MaterialIcons
+                                name={isVerified ? "check-circle" : "access-time"}
+                                size={12}
+                                color={isVerified ? C.green : C.amber}
+                              />
+                              <Text
+                                style={[
+                                  styles.statusPillText,
+                                  { color: isVerified ? C.green : C.amber },
+                                ]}
+                              >
+                                {isVerified ? "Verified" : "Under Review"}
+                              </Text>
+                            </View>
+                          </View>
+                        </View>
+                        <View style={styles.portfolioBody}>
+                          <Text style={styles.portfolioPrice}>{price}</Text>
+                          <Text style={styles.portfolioTitle} numberOfLines={1}>
+                            {item.title || `${item.type || "Property"} in ${district}`}
+                          </Text>
+                          <View style={styles.portfolioLocRow}>
+                            <MaterialIcons name="location-on" size={13} color={C.muted} />
+                            <Text style={styles.portfolioLocText} numberOfLines={1}>
+                              {district}, Bihar
+                            </Text>
+                          </View>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : !isStaff ? (
+              <View style={[styles.promoBanner, isMobile && styles.promoBannerCompact]}>
+                <View style={styles.goldIconTile}>
+                  <MaterialIcons name="home-work" size={22} color={C.navy} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.promoTitle}>Have a property to sell in Bihar?</Text>
+                  <Text style={styles.promoSubtitle}>
+                    Publish direct owner listings with map boundary coordinates and zero broker fee.
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={[styles.goldBtn, isMobile && { alignSelf: "flex-start" }]}
+                  onPress={() => router.push("/post")}
+                  activeOpacity={0.85}
+                >
+                  <MaterialIcons name="add" size={18} color={C.navy} />
+                  <Text style={styles.goldBtnLabel}>Post Property</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+
+            {/* Clean Account Strip */}
+            <View style={[styles.accountBar, (isMobile || isTablet) && styles.accountCompact]}>
+              <View style={styles.accountIdentity}>
+                <View style={styles.accountAvatar}>
+                  <Text style={styles.accountAvatarText}>
+                    {user.name?.charAt(0).toUpperCase() || "U"}
+                  </Text>
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.accountTitle} numberOfLines={1}>
+                    {user.name || "MalikSe Member"}
+                  </Text>
+                  <Text style={styles.accountDescription} numberOfLines={1}>
+                    {user.mobile ? `+91 ${user.mobile}` : user.email || "Registered account"} · {user.role}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.accountActions}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={styles.profileButton}
+                  onPress={() => router.push("/profile")}
+                  activeOpacity={0.8}
+                >
+                  <MaterialIcons name="person" size={15} color={C.white} />
+                  <Text style={styles.profileButtonLabel}>Profile</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={styles.kycButton}
+                  onPress={() => router.push("/kyc")}
+                  activeOpacity={0.8}
+                >
+                  <MaterialIcons name="verified-user" size={15} color={C.navy} />
+                  <Text style={styles.kycButtonLabel}>Identity & KYC</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  style={styles.signOut}
+                  onPress={() => {
+                    authService.logout().finally(() => router.replace("/login"));
+                  }}
+                  activeOpacity={0.8}
+                >
+                  <MaterialIcons name="logout" size={15} color={C.danger} />
+                  <Text style={styles.signOutLabel}>Sign out</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           </View>
-          <View style={styles.accountActions}>
-            <TouchableOpacity
-              accessibilityRole="button"
-              style={styles.profileButton}
-              onPress={() => router.push("/profile")}
-              activeOpacity={0.8}
-            >
-              <MaterialIcons name="person" size={16} color="#FFFFFF" />
-              <Text style={styles.profileButtonLabel}>Personal Profile</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              accessibilityRole="button"
-              style={styles.kycButton}
-              onPress={() => router.push("/kyc")}
-              activeOpacity={0.8}
-            >
-              <MaterialIcons name="verified-user" size={15} color="#0A45B5" />
-              <Text style={styles.kycButtonLabel}>Bihar Land KYC</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              accessibilityRole="button"
-              style={styles.signOut}
-              onPress={() => {
-                authService.logout().finally(() => router.replace("/login"));
-              }}
-              activeOpacity={0.8}
-            >
-              <MaterialIcons name="logout" size={14} color="#E11D48" />
-              <Text style={styles.signOutLabel}>Sign out</Text>
-            </TouchableOpacity>
-          </View>
         </View>
-        </View>
+
         <WebFooter />
       </ScrollView>
     </View>
@@ -732,495 +710,314 @@ export default function RoleDashboard({
 }
 
 const styles = premiumStyles({
-  screen: { flex: 1, backgroundColor: "#F8FAFC" },
-  content: {
-    width: "100%",
-    maxWidth: 1240,
-    alignSelf: "center",
-    paddingHorizontal: 32,
-    paddingTop: 24,
-    paddingBottom: 32,
+  screen: {
+    flex: 1,
+    backgroundColor: C.bg,
   },
-  contentCompact: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 24 },
 
-  // Topline Breadcrumb & Status
-  topline: {
+  // Navy Header Band
+  heroBand: {
+    backgroundColor: C.navy,
+    position: "relative",
+    overflow: "hidden",
+  },
+  heroAccentLayer: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    overflow: "hidden",
+  },
+  heroHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 12,
-    marginBottom: 14,
+    gap: 24,
     flexWrap: "wrap",
   },
-  breadcrumbGroup: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-  },
-  eyebrow: {
-    fontFamily: FONT_MONO,
-    color: "#0A45B5",
-    fontSize: 10.5,
-    fontWeight: "700",
-    letterSpacing: 1.5,
-  },
-  toplineRight: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  verifiedPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    backgroundColor: "#ECFDF5",
-    borderWidth: 1,
-    borderColor: "#A7F3D0",
-    borderRadius: 16,
-  },
-  verifiedPillText: {
-    color: "#059669",
-    fontSize: 11.5,
-    fontWeight: "700",
-  },
-  rolePill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingVertical: 5,
-    paddingHorizontal: 12,
-    backgroundColor: "#EFF6FF",
-    borderWidth: 1,
-    borderColor: "#DBEAFE",
-    borderRadius: 20,
-  },
-  roleDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: "#0A45B5" },
-  roleText: { textTransform: "capitalize", color: "#0B1B3F", fontSize: 12, fontWeight: "700" },
-
-  // Title Row
-  titleRow: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    justifyContent: "space-between",
-    gap: 20,
-    marginBottom: 24,
-  },
-  titleRowCompact: {
+  heroHeaderRowMobile: {
     flexDirection: "column",
     alignItems: "flex-start",
     gap: 16,
   },
-  titleTextContainer: {
+  heroHeaderText: {
     flex: 1,
+    minWidth: 240,
   },
-  title: {
-    color: "#0B1B3F",
-    fontSize: 34,
-    fontWeight: "800",
-    letterSpacing: -0.8,
-  },
-  titleCompact: { fontSize: 26 },
-  subtitle: {
-    color: "#64748B",
-    fontSize: 14,
-    lineHeight: 22,
-    marginTop: 6,
-    maxWidth: 680,
-    fontWeight: "500",
-  },
-  headerCtaGroup: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    flexWrap: "wrap",
-  },
-  primaryPostBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingVertical: 11,
-    paddingHorizontal: 18,
-    backgroundColor: "#0A45B5",
-    borderRadius: 24,
-    shadowColor: "#0A45B5",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 10,
-    elevation: 3,
-    cursor: "pointer",
-  },
-  primaryPostBtnLabel: {
-    color: "#FFFFFF",
-    fontSize: 13.5,
-    fontWeight: "700",
-  },
-  secondaryExploreBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 24,
-    borderWidth: 1.5,
-    borderColor: "#E2E8F0",
-    cursor: "pointer",
-  },
-  secondaryExploreBtnLabel: {
-    color: "#0B1B3F",
-    fontSize: 13.5,
-    fontWeight: "700",
-  },
-
-  // KPI Metrics Grid
-  metricsGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 14,
-    marginBottom: 28,
-  },
-  metricCard: {
-    flex: 1,
-    minWidth: 230,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 20,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    shadowColor: "#0B1B3F",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.04,
-    shadowRadius: 12,
-    elevation: 1,
-    cursor: "pointer",
-  },
-  metricCardCompact: {
-    minWidth: "47%",
-    flexGrow: 1,
-  },
-  metricCardHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 12,
-  },
-  metricIconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  metricBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 12,
-  },
-  metricBadgeText: {
-    fontSize: 11,
-    fontWeight: "700",
-  },
-  metricNumber: {
-    fontSize: 26,
-    fontWeight: "800",
-    color: "#0B1B3F",
-    letterSpacing: -0.5,
-    lineHeight: 32,
-  },
-  metricLabel: {
-    fontSize: 12.5,
-    fontWeight: "600",
-    color: "#64748B",
-    marginTop: 2,
-    marginBottom: 10,
-  },
-  metricFooter: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: "#F1F5F9",
-  },
-  metricActionText: {
-    fontSize: 12,
-    fontWeight: "700",
-  },
-
-  // Luxury Hero Banner
-  hero: {
-    marginBottom: 36,
-    borderRadius: 28,
-    backgroundColor: "#0B1B3F",
-    minHeight: 380,
-    flexDirection: "row",
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.2)",
-    shadowColor: "#0B1B3F",
-    shadowOffset: { width: 0, height: 14 },
-    shadowOpacity: 0.16,
-    shadowRadius: 30,
-    elevation: 6,
-  },
-  heroBackground: { ...StyleSheet.absoluteFill, width: "100%", height: "100%" },
-  heroShade: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(11, 27, 63, 0.85)" },
-  heroCompact: { flexDirection: "column", borderRadius: 22, minHeight: 340 },
-  heroCopy: { flex: 1, padding: 32, gap: 16, justifyContent: "center" },
-  welcomePill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: "rgba(255, 255, 255, 0.16)",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.25)",
-    borderRadius: 24,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    alignSelf: "flex-start",
-    flexWrap: "wrap",
-  },
-  avatar: {
-    backgroundColor: "#0A45B5",
-    height: 26,
-    width: 26,
-    borderRadius: 13,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatarText: { fontSize: 12.5, color: "#FFFFFF", fontWeight: "800" },
-  welcome: { fontFamily: FONT_BODY, fontSize: 13, color: "#FFFFFF", fontWeight: "600" },
-  verifiedMiniTag: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: "rgba(16, 185, 129, 0.25)",
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 12,
-  },
-  verifiedMiniTagText: {
-    color: "#6EE7B7",
-    fontSize: 11,
-    fontWeight: "700",
-  },
-  heroTitle: {
+  heroHeading: {
     fontFamily: FONT_DISPLAY,
-    fontSize: 30,
-    lineHeight: 38,
+    fontSize: 38,
+    lineHeight: 44,
     fontWeight: "600",
-    letterSpacing: -0.6,
-    color: "#FFFFFF",
+    letterSpacing: -0.9,
+    color: C.white,
   },
-  heroTitleCompact: { fontSize: 24, lineHeight: 32 },
-  heroDescription: {
+  heroHeadingTablet: {
+    fontSize: 32,
+    lineHeight: 38,
+  },
+  heroHeadingMobile: {
+    fontSize: 27,
+    lineHeight: 33,
+  },
+  heroSubheading: {
     fontFamily: FONT_BODY,
-    color: "#D9EEFC",
-    fontSize: 14.5,
+    fontSize: 15,
     lineHeight: 22,
-    maxWidth: 520,
+    fontWeight: "500",
+    color: "rgba(255, 255, 255, 0.78)",
+    marginTop: 6,
+    maxWidth: 620,
   },
-  heroActionRow: {
+  heroCtaGroup: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    marginTop: 4,
-    flexWrap: "wrap",
-  },
-  heroActionRowCompact: {
-    flexDirection: "column",
-    alignItems: "stretch",
-  },
-  whiteButton: {
-    alignSelf: "flex-start",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 28,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 10,
-    elevation: 3,
-    cursor: "pointer",
-  },
-  whiteLabel: { color: "#0A45B5", fontSize: 13.5, fontWeight: "700" },
-  heroGlassBtn: {
-    alignSelf: "flex-start",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    backgroundColor: "rgba(255, 255, 255, 0.15)",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.3)",
-    borderRadius: 28,
-    cursor: "pointer",
-  },
-  heroGlassLabel: { color: "#FFFFFF", fontSize: 13.5, fontWeight: "700" },
-  heroFeatureStrip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 16,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: "rgba(255, 255, 255, 0.15)",
-    flexWrap: "wrap",
-  },
-  heroFeatureStripCompact: {
     gap: 10,
+    flexShrink: 0,
   },
-  heroFeatureItem: {
+  heroCtaGroupMobile: {
+    width: "100%",
+  },
+  ctaBtnMobile: {
+    flex: 1,
+    justifyContent: "center",
+    paddingHorizontal: 12,
+  },
+  goldBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    height: 44,
+    paddingHorizontal: 18,
+    backgroundColor: C.gold,
+    borderRadius: 12,
+    cursor: "pointer",
+    ...Platform.select({
+      web: {
+        transition: "background-color 0.16s, transform 0.16s",
+        boxShadow: "0 10px 20px -10px rgba(232, 174, 0, 0.85)",
+      } as any,
+    }),
+  },
+  goldBtnLabel: {
+    fontFamily: FONT_BODY,
+    color: C.navy,
+    fontSize: 13.5,
+    fontWeight: "800",
+  },
+  glassBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    height: 44,
+    paddingHorizontal: 18,
+    backgroundColor: "rgba(255, 255, 255, 0.11)",
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.22)",
+    borderRadius: 12,
+    cursor: "pointer",
+    ...Platform.select({
+      web: { transition: "background-color 0.16s" } as any,
+    }),
+  },
+  glassBtnLabel: {
+    fontFamily: FONT_BODY,
+    color: C.white,
+    fontSize: 13.5,
+    fontWeight: "700",
+  },
+
+  // Floating 4-Column Metric Strip
+  kpiStrip: {
+    backgroundColor: C.white,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: C.border,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    overflow: "hidden",
+    ...Platform.select({
+      web: {
+        boxShadow: "0 18px 38px -16px rgba(12, 26, 44, 0.22), 0 4px 10px -4px rgba(12, 26, 44, 0.06)",
+      } as any,
+    }),
+  },
+
+  // Advisor ID Banner
+  advisorBanner: {
+    backgroundColor: C.navy,
+    borderRadius: 18,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: "rgba(252, 198, 28, 0.45)",
+    gap: 8,
+  },
+  advisorHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  advisorCodeBadge: {
+    backgroundColor: C.gold,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
   },
-  heroFeatureText: {
-    color: "#E2E8F0",
-    fontSize: 12,
+  advisorBadgeText: {
+    fontFamily: FONT_BODY,
+    fontSize: 11.5,
+    fontWeight: "800",
+    color: C.navy,
+  },
+  advisorDistricts: {
+    fontFamily: FONT_BODY,
+    color: "rgba(255, 255, 255, 0.72)",
+    fontSize: 13,
     fontWeight: "600",
   },
-
-  // Section Heading
-  sectionHeading: {
-    flexWrap: "wrap",
-    flexDirection: "row",
-    alignItems: "flex-end",
-    justifyContent: "space-between",
-    gap: 12,
-    marginBottom: 20,
-  },
-  sectionTitle: {
-    color: "#0B1B3F",
+  advisorCodeText: {
+    fontFamily: FONT_NUMERIC,
+    fontSize: 28,
     fontWeight: "800",
-    fontSize: 24,
-    letterSpacing: -0.6,
-    marginTop: 4,
+    color: C.gold,
+    letterSpacing: 1.5,
   },
-  sectionNote: { color: "#64748B", fontSize: 12.5, fontWeight: "600" },
+  advisorHelp: {
+    fontFamily: FONT_BODY,
+    color: "rgba(255, 255, 255, 0.76)",
+    fontSize: 13.5,
+    lineHeight: 20,
+  },
 
-  // Tools Cards Grid
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 16, marginBottom: 36 },
-  card: {
-    minHeight: 220,
-    borderRadius: 22,
-    padding: 22,
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    shadowColor: "#0B1B3F",
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.04,
-    shadowRadius: 16,
-    elevation: 2,
-    cursor: "pointer",
-    justifyContent: "space-between",
+  // Section Titles & Grids
+  sectionTitle: {
+    fontFamily: FONT_DISPLAY,
+    color: C.navy,
+    fontWeight: "600",
+    fontSize: 22,
+    lineHeight: 28,
+    letterSpacing: -0.4,
   },
-  disabledCard: { backgroundColor: "#F8FAFC", opacity: 0.65 },
-  cardTop: {
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+  },
+  toolCard: {
+    minHeight: 158,
+    borderRadius: 18,
+    padding: 20,
+    backgroundColor: C.white,
+    borderWidth: 1,
+    borderColor: C.border,
+    justifyContent: "space-between",
+    gap: 14,
+    cursor: "pointer",
+    ...Platform.select({
+      web: {
+        transition: "transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease",
+        boxShadow: "0 10px 24px -18px rgba(20, 38, 62, 0.24)",
+      } as any,
+    }),
+  },
+  toolCardMobile: {
+    minHeight: 132,
+    padding: 18,
+  },
+  disabledCard: {
+    opacity: 0.6,
+  },
+  toolCardTop: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 16,
   },
-  iconBox: {
+  goldIconTile: {
     width: 44,
     height: 44,
-    borderRadius: 14,
+    borderRadius: 13,
+    backgroundColor: C.goldBg,
     borderWidth: 1,
+    borderColor: C.goldBorder,
     alignItems: "center",
     justifyContent: "center",
   },
-  cardTag: {
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 14,
-  },
-  cardTagText: {
-    fontSize: 11,
-    fontWeight: "700",
+  arrowCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: C.bg,
+    borderWidth: 1,
+    borderColor: C.border,
+    alignItems: "center",
+    justifyContent: "center",
   },
   cardTitle: {
-    fontSize: 18,
+    fontFamily: FONT_BODY,
+    fontSize: 16.5,
     fontWeight: "800",
-    letterSpacing: -0.3,
-    color: "#0B1B3F",
-    lineHeight: 24,
+    letterSpacing: -0.2,
+    color: C.navy,
+    lineHeight: 22,
   },
   cardDescription: {
-    color: "#64748B",
-    fontSize: 13,
+    fontFamily: FONT_BODY,
+    color: C.muted,
+    fontSize: 13.5,
     lineHeight: 20,
-    marginTop: 6,
-    flex: 1,
-  },
-  cardBottom: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginTop: 18,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: "#F1F5F9",
-  },
-  cardAction: { fontSize: 12.5, fontWeight: "700" },
-  arrowCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
   },
 
   // Active Portfolio Preview
-  portfolioSection: {
-    marginBottom: 36,
+  portfolioHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
   },
   viewAllBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    backgroundColor: C.white,
+    borderWidth: 1,
+    borderColor: C.border,
     cursor: "pointer",
   },
   viewAllText: {
-    fontSize: 13,
+    fontFamily: FONT_BODY,
+    fontSize: 12.5,
     fontWeight: "700",
-    color: "#0A45B5",
-  },
-  portfolioGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 16,
+    color: C.navy,
   },
   portfolioCard: {
-    flex: 1,
-    minWidth: 260,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 20,
+    backgroundColor: C.white,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: C.border,
     overflow: "hidden",
-    shadowColor: "#0B1B3F",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 14,
-    elevation: 2,
     cursor: "pointer",
-  },
-  portfolioCardCompact: {
-    minWidth: "100%",
+    ...Platform.select({
+      web: {
+        boxShadow: "0 10px 24px -18px rgba(20, 38, 62, 0.24)",
+      } as any,
+    }),
   },
   portfolioImageWrap: {
     width: "100%",
-    height: 140,
-    backgroundColor: "#F1F5F9",
+    height: 136,
+    backgroundColor: "#EFECE2",
     position: "relative",
   },
   portfolioImage: {
@@ -1232,7 +1029,7 @@ const styles = premiumStyles({
     height: "100%",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#F1F5F9",
+    backgroundColor: "#EFECE2",
   },
   portfolioBadgeWrap: {
     position: "absolute",
@@ -1245,267 +1042,235 @@ const styles = premiumStyles({
     gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: 12,
-  },
-  statusPillVerified: {
-    backgroundColor: "rgba(255, 255, 255, 0.94)",
-  },
-  statusPillPending: {
-    backgroundColor: "rgba(255, 255, 255, 0.94)",
+    borderRadius: 999,
+    backgroundColor: "rgba(255, 255, 255, 0.96)",
   },
   statusPillText: {
+    fontFamily: FONT_BODY,
     fontSize: 11,
     fontWeight: "700",
   },
-  statusPillTextVerified: {
-    color: "#059669",
-  },
-  statusPillTextPending: {
-    color: "#D97706",
-  },
   portfolioBody: {
     padding: 14,
+    gap: 2,
   },
   portfolioPrice: {
+    fontFamily: FONT_NUMERIC,
     fontSize: 18,
     fontWeight: "800",
-    color: "#0B1B3F",
-    letterSpacing: -0.4,
+    color: C.navy,
+    letterSpacing: -0.3,
   },
   portfolioTitle: {
+    fontFamily: FONT_BODY,
     fontSize: 13.5,
-    fontWeight: "600",
-    color: "#1E293B",
-    marginTop: 3,
+    fontWeight: "700",
+    color: C.navy,
+    marginTop: 2,
   },
   portfolioLocRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    marginTop: 6,
+    marginTop: 4,
   },
   portfolioLocText: {
+    fontFamily: FONT_BODY,
     fontSize: 12,
-    color: "#64748B",
-    fontWeight: "500",
-  },
-  portfolioCardFooter: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    backgroundColor: "#F8FAFC",
-    borderTopWidth: 1,
-    borderTopColor: "#F1F5F9",
-  },
-  portfolioManageText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#0A45B5",
+    color: C.muted,
+    fontWeight: "600",
   },
 
-  // Promo Banner for 0 Listings
+  // Consumer 0-Listing Prompt
   promoBanner: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 20,
-    padding: 24,
-    backgroundColor: "#EFF6FF",
-    borderWidth: 1.5,
-    borderColor: "#BFDBFE",
-    borderRadius: 22,
-    marginBottom: 36,
+    gap: 16,
+    padding: 20,
+    backgroundColor: C.white,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: 18,
   },
   promoBannerCompact: {
     flexDirection: "column",
     alignItems: "flex-start",
-    gap: 16,
-  },
-  promoIconWrap: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: "#FFFFFF",
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: "#0A45B5",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 2,
-  },
-  promoContent: {
-    flex: 1,
+    gap: 14,
   },
   promoTitle: {
-    fontSize: 16,
+    fontFamily: FONT_BODY,
+    fontSize: 15.5,
     fontWeight: "800",
-    color: "#0B1B3F",
+    color: C.navy,
     lineHeight: 22,
   },
   promoSubtitle: {
-    fontSize: 13,
-    color: "#475569",
-    marginTop: 4,
+    fontFamily: FONT_BODY,
+    fontSize: 13.5,
+    color: C.muted,
+    marginTop: 2,
     lineHeight: 19,
   },
-  promoBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    backgroundColor: "#0A45B5",
-    borderRadius: 24,
-    shadowColor: "#0A45B5",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 10,
-    elevation: 3,
-    cursor: "pointer",
-  },
-  promoBtnLabel: {
-    color: "#FFFFFF",
-    fontSize: 13.5,
-    fontWeight: "700",
-  },
 
-  // Executive Account Bar
+  // Account Strip
   accountBar: {
-    marginTop: 10,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    padding: 22,
-    backgroundColor: "#FFFFFF",
+    padding: 18,
+    backgroundColor: C.white,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    borderRadius: 24,
-    gap: 20,
-    shadowColor: "#0B1B3F",
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.04,
-    shadowRadius: 20,
-    elevation: 2,
+    borderColor: C.border,
+    borderRadius: 18,
+    gap: 16,
+    ...Platform.select({
+      web: {
+        boxShadow: "0 10px 24px -18px rgba(20, 38, 62, 0.2)",
+      } as any,
+    }),
   },
-  accountCompact: { flexDirection: "column", alignItems: "stretch" },
+  accountCompact: {
+    flexDirection: "column",
+    alignItems: "stretch",
+  },
   accountIdentity: {
-    flexShrink: 1,
+    flex: 1,
+    minWidth: 0,
     flexDirection: "row",
     alignItems: "center",
-    gap: 14,
+    gap: 12,
   },
-  accountIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: "#EFF6FF",
-    borderWidth: 1.5,
-    borderColor: "#BFDBFE",
+  accountAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: C.navy,
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
   },
   accountAvatarText: {
-    fontSize: 18,
+    fontFamily: FONT_BODY,
+    fontSize: 16,
     fontWeight: "800",
-    color: "#0A45B5",
+    color: C.gold,
   },
-  accountNameRow: {
+  accountTitle: {
+    fontFamily: FONT_BODY,
+    fontSize: 16,
+    fontWeight: "800",
+    color: C.navy,
+  },
+  accountDescription: {
+    fontFamily: FONT_BODY,
+    fontSize: 13,
+    color: C.muted,
+    marginTop: 2,
+    textTransform: "capitalize",
+  },
+  accountActions: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: 8,
-    flexWrap: "wrap",
   },
-  accountTitle: { fontSize: 17, fontWeight: "800", color: "#0B1B3F" },
-  accountVerifiedPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: "#ECFDF5",
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 10,
-  },
-  accountVerifiedText: {
-    fontSize: 11,
-    color: "#059669",
-    fontWeight: "700",
-  },
-  accountDescription: { fontSize: 13, color: "#64748B", marginTop: 3 },
-  accountActions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 },
   profileButton: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 7,
-    backgroundColor: "#0B1B3F",
-    borderRadius: 22,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    shadowColor: "#0B1B3F",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
-    elevation: 2,
+    gap: 6,
+    backgroundColor: C.navy,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
     cursor: "pointer",
   },
-  profileButtonLabel: { color: "#FFFFFF", fontSize: 13, fontWeight: "700" },
+  profileButtonLabel: {
+    fontFamily: FONT_BODY,
+    color: C.white,
+    fontSize: 13,
+    fontWeight: "700",
+  },
   kycButton: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#EFF6FF",
+    backgroundColor: C.goldBg,
     borderWidth: 1,
-    borderColor: "#BFDBFE",
-    borderRadius: 22,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    borderColor: C.goldBorder,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
     cursor: "pointer",
   },
-  kycButtonLabel: { color: "#0A45B5", fontSize: 13, fontWeight: "700" },
+  kycButtonLabel: {
+    fontFamily: FONT_BODY,
+    color: C.navy,
+    fontSize: 13,
+    fontWeight: "700",
+  },
   signOut: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: 22,
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1.5,
-    borderColor: "#FECDD3",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: C.white,
+    borderWidth: 1,
+    borderColor: C.dangerBorder,
     cursor: "pointer",
   },
-  signOutLabel: { fontSize: 13, color: "#E11D48", fontWeight: "700" },
+  signOutLabel: {
+    fontFamily: FONT_BODY,
+    fontSize: 13,
+    color: C.danger,
+    fontWeight: "700",
+  },
 
-  // Access Panel
+  // Access Gate
+  accessWrap: {
+    flex: 1,
+    paddingHorizontal: 16,
+    justifyContent: "center",
+  },
   accessPanel: {
     width: "100%",
-    maxWidth: 520,
+    maxWidth: 480,
     alignSelf: "center",
-    padding: 32,
-    marginTop: 40,
-    gap: 16,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 24,
+    padding: 28,
+    gap: 14,
+    backgroundColor: C.white,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    shadowColor: "#0B1B3F",
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.06,
-    shadowRadius: 22,
-    elevation: 3,
+    borderColor: C.border,
   },
-  panelTitle: { color: "#0B1B3F", fontSize: 24, fontWeight: "800" },
-  panelSubtitle: { color: "#64748B", fontSize: 14, lineHeight: 21 },
-  darkButton: {
-    backgroundColor: "#0B1B3F",
-    borderRadius: 26,
-    padding: 15,
+  panelTitle: {
+    fontFamily: FONT_DISPLAY,
+    color: C.navy,
+    fontSize: 24,
+    fontWeight: "600",
+  },
+  panelSubtitle: {
+    fontFamily: FONT_BODY,
+    color: C.muted,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  navyButton: {
+    backgroundColor: C.navy,
+    borderRadius: 12,
+    paddingVertical: 13,
+    paddingHorizontal: 18,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginTop: 12,
+    marginTop: 6,
     cursor: "pointer",
   },
-  darkLabel: { color: "#FFFFFF", fontSize: 14, fontWeight: "700" },
+  navyButtonLabel: {
+    fontFamily: FONT_BODY,
+    color: C.white,
+    fontSize: 14,
+    fontWeight: "700",
+  },
 });

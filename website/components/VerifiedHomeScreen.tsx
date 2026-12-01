@@ -229,13 +229,6 @@ export default function VerifiedHomeScreen() {
   const [nextCursor, setNextCursor] = useState<string>();
   const page = pagination.key === filterKey ? pagination.page : 1;
 
-  // Website Screen-Overlapping Luxury Ad State
-  const [isOverlayAdVisible, setIsOverlayAdVisible] = useState(false);
-  const [adStep, setAdStep] = useState<"details" | "claim" | "success">("details");
-  const [leadName, setLeadName] = useState("");
-  const [leadPhone, setLeadPhone] = useState("");
-  const [leadError, setLeadError] = useState("");
-
   // Dynamic Plot Recommendation Engine State
   const [recCategory, setRecCategory] = useState<RecommendationCategory>("for_you");
   const [userAffinity, setUserAffinity] = useState<UserAffinityProfile>(() => getUserAffinity());
@@ -245,33 +238,6 @@ export default function VerifiedHomeScreen() {
   );
   const [tempDistrict, setTempDistrict] = useState<string>(userAffinity.preferredDistrict || "");
   const [tempBudget, setTempBudget] = useState<number | undefined>(userAffinity.preferredBudgetMax);
-
-  // Automatically trigger the luxury overlapping ad 1.4s after landing
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setIsOverlayAdVisible(true);
-    }, 1400);
-    return () => clearTimeout(timer);
-  }, []);
-
-  const handleClaimOffer = () => {
-    setAdStep("claim");
-    setLeadError("");
-  };
-
-  const handleLeadSubmit = () => {
-    if (!leadName.trim() || leadName.trim().length < 2) {
-      setLeadError("Please enter your full name.");
-      return;
-    }
-    const clean = leadPhone.trim().replace(/\D/g, "");
-    if (!/^[0-9]{10}$/.test(clean)) {
-      setLeadError("Please enter a valid 10-digit WhatsApp number.");
-      return;
-    }
-    setLeadError("");
-    setAdStep("success");
-  };
 
   useFocusEffect(
     useCallback(() => {
@@ -789,9 +755,9 @@ export default function VerifiedHomeScreen() {
                 <View style={[s.trustIconBox, { backgroundColor: "#ECFDF5" }]}>
                   <MaterialIcons name="gps-fixed" size={26} color="#059669" />
                 </View>
-                <Text style={s.trustCardTitle}>GPS Demarcation</Text>
+                <Text style={s.trustCardTitle}>Location &amp; Pin Check</Text>
                 <Text style={s.trustCardDesc}>
-                  On-ground satellite coordinates mapped with surveyor pegs to ensure zero boundary encroachment disputes.
+                  Map pins and owner-submitted boundary coordinates reviewed to help buyers locate properties accurately.
                 </Text>
               </View>
 
@@ -800,9 +766,9 @@ export default function VerifiedHomeScreen() {
                 <View style={[s.trustIconBox, { backgroundColor: "#FEF3C7" }]}>
                   <MaterialIcons name="gavel" size={26} color="#D97706" />
                 </View>
-                <Text style={s.trustCardTitle}>30-Year Title Search</Text>
+                <Text style={s.trustCardTitle}>Title &amp; Dispute Screening</Text>
                 <Text style={s.trustCardDesc}>
-                  Empanelled High Court advocates audit 30 years of registered sale deeds, ensuring non-encumbrance clearance.
+                  Staff-assisted review of owner-submitted sale deeds and loan/dispute disclosures; independent legal checks advised.
                 </Text>
               </View>
 
@@ -873,9 +839,9 @@ export default function VerifiedHomeScreen() {
                   <MaterialIcons name="stars" size={14} color="#38BDF8" />
                   <Text style={s.ctaBadgeText}>FOR PROPERTY OWNERS & BUILDERS</Text>
                 </View>
-                <Text style={s.ctaTitle}>Own Land or a Home in Bihar? Sell with 100% Free Verification.</Text>
+                <Text style={s.ctaTitle}>Own Land or a Home in Bihar? List Directly with Platform Review.</Text>
                 <Text style={s.ctaDesc}>
-                  List your property on MalikSe. We audit your Khatiyan & boundary, award the MalikSe Verified Seal, and connect you directly with genuine buyers with ₹0 commission.
+                  Submit your property details, photos, and supporting papers on MalikSe for staff review and connect directly with buyers at ₹0 commission.
                 </Text>
                 <View style={s.ctaButtonsRow}>
                   <TouchableOpacity
@@ -909,13 +875,13 @@ export default function VerifiedHomeScreen() {
           {/* Section 4: Live Trust Numbers Strip */}
           <View style={[s.statsStrip, { flexDirection: isWide ? "row" : "column" }]}>
             <View style={s.statItem}>
-              <Text style={s.statNumber}>100%</Text>
-              <Text style={s.statLabel}>Revenue-Verified Titles</Text>
+              <Text style={s.statNumber}>Screened</Text>
+              <Text style={s.statLabel}>Owner &amp; Document Checks</Text>
             </View>
             {isWide && <View style={s.statDivider} />}
             <View style={s.statItem}>
               <Text style={s.statNumber}>{properties.length > 0 ? properties.length : "8+"}</Text>
-              <Text style={s.statLabel}>Live Verified Properties</Text>
+              <Text style={s.statLabel}>Live Reviewed Properties</Text>
             </View>
             {isWide && <View style={s.statDivider} />}
             <View style={s.statItem}>
@@ -925,7 +891,7 @@ export default function VerifiedHomeScreen() {
             {isWide && <View style={s.statDivider} />}
             <View style={s.statItem}>
               <Text style={s.statNumber}>48h</Text>
-              <Text style={s.statLabel}>Legal Audit Turnaround</Text>
+              <Text style={s.statLabel}>Typical Initial Review</Text>
             </View>
           </View>
         </View>
@@ -933,245 +899,6 @@ export default function VerifiedHomeScreen() {
         {/* Global Website Footer */}
         <WebFooter />
       </ScrollView>
-
-      {/* Floating Bottom-Right Ad Widget (Website Only) */}
-      {!isOverlayAdVisible && (
-        <TouchableOpacity
-          style={s.floatingAdWidget}
-          onPress={() => {
-            setIsOverlayAdVisible(true);
-            setAdStep("details");
-          }}
-          activeOpacity={0.9}
-        >
-          <View style={s.floatingAdSparkle}>
-            <MaterialIcons name="auto-awesome" size={15} color="#D97706" />
-          </View>
-          <View style={s.floatingAdTextBox}>
-            <Text style={s.floatingAdTag}>SPONSORED PRIVILEGE</Text>
-            <Text style={s.floatingAdTitle}>Patliputra Imperial Heights · ₹3.5L Off</Text>
-          </View>
-          <View style={s.floatingAdBtn}>
-            <Text style={s.floatingAdBtnText}>View</Text>
-            <MaterialIcons name="arrow-forward" size={13} color="#FFFFFF" />
-          </View>
-        </TouchableOpacity>
-      )}
-
-      {/* Screen-Overlapping Luxury Ad Modal (Website Only) */}
-      <Modal
-        visible={isOverlayAdVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setIsOverlayAdVisible(false)}
-      >
-        <View style={s.adOverlayBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setIsOverlayAdVisible(false)}
-          />
-
-          <View style={[s.adOverlayCard, { flexDirection: isWide ? "row" : "column" }]}>
-            {/* Left Photo & Luxury Badges */}
-            <View style={[s.adOverlayMedia, { width: isWide ? "46%" : "100%" }]}>
-              <PropertyImage
-                source={{
-                  uri: "https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1200&q=80",
-                }}
-                fallbackUri={PROPERTY_IMAGES.duplexHouse}
-                isPublic
-                style={StyleSheet.absoluteFill}
-                resizeMode="cover"
-              />
-              <View style={s.adOverlayMediaShade} />
-
-              <View style={s.adOverlayBadges}>
-                <View style={s.adOverlayGoldTag}>
-                  <MaterialIcons name="star" size={12} color="#FFFFFF" />
-                  <Text style={s.adOverlayGoldText}>EXCLUSIVE SPONSORED SHOWCASE</Text>
-                </View>
-                <View style={s.adOverlayGreenTag}>
-                  <MaterialIcons name="verified" size={12} color="#FFFFFF" />
-                  <Text style={s.adOverlayGreenText}>SAMPLE PROJECT PREVIEW</Text>
-                </View>
-              </View>
-
-              <View style={s.adOverlayPrivilegeBox}>
-                <Text style={s.adOverlayPrivilegeLabel}>⚡ PRE-LAUNCH PRIVILEGE OFFER</Text>
-                <Text style={s.adOverlayPrivilegeTitle}>Flat ₹3,50,000 Cash Discount on Bookings</Text>
-                <Text style={s.adOverlayPrivilegeSub}>Limited to First 15 Verified MalikSe Investors</Text>
-              </View>
-            </View>
-
-            {/* Right Interactive Column */}
-            <View style={[s.adOverlayBody, { width: isWide ? "54%" : "100%" }]}>
-              {/* Top Bar with Developer Info & Close Button */}
-              <View style={s.adOverlayHeader}>
-                <View style={s.adOverlayDevWrap}>
-                  <MaterialIcons name="business" size={15} color="#03456C" />
-                  <Text style={s.adOverlayDevName}>PATLIPUTRA REALTY & INFRASTRUCTURE</Text>
-                </View>
-                <TouchableOpacity
-                  style={s.adOverlayCloseBtn}
-                  onPress={() => setIsOverlayAdVisible(false)}
-                  activeOpacity={0.7}
-                >
-                  <MaterialIcons name="close" size={20} color="#64748B" />
-                </TouchableOpacity>
-              </View>
-
-              {/* Step 1: Project Details */}
-              {adStep === "details" && (
-                <View style={s.adOverlayContent}>
-                  <Text style={s.adOverlayProjectTitle}>Patliputra Imperial Heights & Luxury Residences</Text>
-                  <View style={s.adOverlayLocationRow}>
-                    <MaterialIcons name="place" size={14} color="#0284C7" />
-                    <Text style={s.adOverlayLocationText}>Bailey Road Extension · Near AIIMS & Airport, Patna</Text>
-                  </View>
-
-                  <View style={s.adOverlayPerksList}>
-                    <View style={s.adOverlayPerkItem}>
-                      <MaterialIcons name="park" size={14} color="#059669" />
-                      <Text style={s.adOverlayPerkText}>45% Green Central Forest Park & Lakefront</Text>
-                    </View>
-                    <View style={s.adOverlayPerkItem}>
-                      <MaterialIcons name="pool" size={14} color="#0284C7" />
-                      <Text style={s.adOverlayPerkText}>Olympic Clubhouse, Rooftop Gym & Solar Energy</Text>
-                    </View>
-                    <View style={s.adOverlayPerkItem}>
-                      <MaterialIcons name="flight" size={14} color="#D97706" />
-                      <Text style={s.adOverlayPerkText}>15 Mins to Patna International Airport & Metro</Text>
-                    </View>
-                    <View style={s.adOverlayPerkItem}>
-                      <MaterialIcons name="account-balance" size={14} color="#7C3AED" />
-                      <Text style={s.adOverlayPerkText}>₹0 Pre-EMI until Possession · Approved by SBI & HDFC</Text>
-                    </View>
-                  </View>
-
-                  <View style={s.adOverlayPricingRow}>
-                    <View>
-                      <Text style={s.adOverlayPriceFrom}>Starting from</Text>
-                      <Text style={s.adOverlayPriceValue}>₹54.9 Lakh*</Text>
-                    </View>
-                    <View style={s.adOverlayPricingDivider} />
-                    <View>
-                      <Text style={s.adOverlayUnitTypes}>2, 3 & 4 BHK Luxury Residences</Text>
-                      <Text style={s.adOverlayReraText}>Illustrative Sample Preview</Text>
-                    </View>
-                  </View>
-
-                  <View style={s.adOverlayBtnRow}>
-                    <TouchableOpacity
-                      style={s.adOverlayClaimBtn}
-                      onPress={handleClaimOffer}
-                      activeOpacity={0.88}
-                    >
-                      <Text style={s.adOverlayClaimBtnText}>Claim ₹3.5L Offer & Brochure</Text>
-                      <MaterialIcons name="arrow-forward" size={16} color="#FFFFFF" />
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={s.adOverlaySkipBtn}
-                      onPress={() => setIsOverlayAdVisible(false)}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={s.adOverlaySkipBtnText}>Continue to Website</Text>
-                    </TouchableOpacity>
-                  </View>
-
-                  <Text style={s.adOverlayFootnote}>
-                    Verified Institutional Partner · Zero Brokerage · Direct Deal
-                  </Text>
-                </View>
-              )}
-
-              {/* Step 2: Instant Claim Form */}
-              {adStep === "claim" && (
-                <View style={s.adOverlayContent}>
-                  <Text style={s.adOverlayProjectTitle}>Claim Your Pre-Launch Privilege</Text>
-                  <Text style={s.adOverlayClaimDesc}>
-                    Receive your exclusive ₹3,50,000 discount voucher, official floor plans, and masterplan directly on WhatsApp.
-                  </Text>
-
-                  {!!leadError && (
-                    <View style={s.leadErrorBox}>
-                      <MaterialIcons name="error-outline" size={15} color="#DC2626" />
-                      <Text style={s.leadErrorText}>{leadError}</Text>
-                    </View>
-                  )}
-
-                  <View style={s.leadField}>
-                    <Text style={s.leadLabel}>Full Name</Text>
-                    <TextInput
-                      style={s.leadInput}
-                      value={leadName}
-                      onChangeText={setLeadName}
-                      placeholder="e.g. Ramesh Kumar"
-                      placeholderTextColor="#94A3B8"
-                    />
-                  </View>
-
-                  <View style={s.leadField}>
-                    <Text style={s.leadLabel}>WhatsApp / Mobile Number</Text>
-                    <View style={s.leadPhoneWrap}>
-                      <View style={s.leadCountryCode}>
-                        <Text style={s.leadCountryCodeText}>+91</Text>
-                      </View>
-                      <TextInput
-                        style={s.leadPhoneInput}
-                        value={leadPhone}
-                        onChangeText={(t) => setLeadPhone(t.replace(/\D/g, "").slice(0, 10))}
-                        placeholder="10-digit mobile number"
-                        placeholderTextColor="#94A3B8"
-                        keyboardType="phone-pad"
-                        maxLength={10}
-                      />
-                    </View>
-                  </View>
-
-                  <TouchableOpacity
-                    style={s.adOverlayClaimBtn}
-                    onPress={handleLeadSubmit}
-                    activeOpacity={0.88}
-                  >
-                    <MaterialIcons name="send" size={16} color="#FFFFFF" />
-                    <Text style={s.adOverlayClaimBtnText}>Send Instant Brochure on WhatsApp</Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={s.adOverlayBackLink}
-                    onPress={() => setAdStep("details")}
-                    activeOpacity={0.7}
-                  >
-                    <Text style={s.adOverlayBackText}>← Back to project details</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-
-              {/* Step 3: Success Confirmation */}
-              {adStep === "success" && (
-                <View style={s.adOverlaySuccessView}>
-                  <View style={s.adOverlaySuccessIcon}>
-                    <MaterialIcons name="check-circle" size={48} color="#10B981" />
-                  </View>
-                  <Text style={s.adOverlaySuccessTitle}>Privilege Voucher Confirmed!</Text>
-                  <Text style={s.adOverlaySuccessVoucher}>VOUCHER CODE: #MALIKSE-VIP-350</Text>
-                  <Text style={s.adOverlaySuccessDesc}>
-                    The official digital brochure, masterplan, and ₹3,50,000 discount voucher have been dispatched to your WhatsApp number.
-                  </Text>
-                  <TouchableOpacity
-                    style={s.adOverlayDoneBtn}
-                    onPress={() => setIsOverlayAdVisible(false)}
-                    activeOpacity={0.88}
-                  >
-                    <Text style={s.adOverlayDoneBtnText}>Explore MalikSe Website</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-            </View>
-          </View>
-        </View>
-      </Modal>
 
       {/* Dynamic Recommendation Preference Customizer Modal */}
       <Modal visible={isCustomizeModalOpen} transparent animationType="fade" onRequestClose={() => setIsCustomizeModalOpen(false)}>

@@ -11,6 +11,9 @@ function resolveApiUrl() {
   if (!__DEV__ && Platform.OS !== "web" && /^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?(?:\/|$)/.test(configuredApiUrl)) {
     return "https://server.malikse.com";
   }
+  if (!__DEV__ && Platform.OS !== "web" && /^http:\/\//i.test(configuredApiUrl)) {
+    return configuredApiUrl.replace(/^http:\/\//i, "https://");
+  }
   if (Platform.OS === "web" || !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(configuredApiUrl)) {
     return configuredApiUrl;
   }

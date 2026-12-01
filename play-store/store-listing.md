@@ -43,7 +43,7 @@ Users should verify all official land records, circle rates (MVR), stamp duty, r
 
 ## Release notes (v3.1.4 / Next Update)
 
-Added clear in-app non-government entity disclaimer and direct official .gov.in source links across Sign-In, Insights, About, KYC, and Property screens; updated store metadata and map attribution transparency; and improved stability and chat updates.
+Added clear in-app non-government entity disclaimer and direct official .gov.in source links across Sign-In, Insights, About, KYC, and Property screens; added in-app Privacy Policy and Terms links across registration, About, and profile views; updated About screen and UGC moderation links; updated store metadata and map attribution transparency; and improved stability and chat updates.
 
 ## Console setup notes
 

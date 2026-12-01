@@ -1,9 +1,37 @@
 import RoleDashboard from "../../components/RoleDashboard";
+
 export default function AdminDashboard() {
- return <RoleDashboard role="admin" title="Admin dashboard" subtitle="Manage staff and track the complete property verification workflow." sections={[
- { title: "Advisors and Verifiers", description: "Register staff and view their accounts.", route: "/admin/staff" },
- { title: "User accounts", description: "View all registered users and their property listings.", route: "/admin/users" },
- { title: "Properties and verification history", description: "Track sellers, reviewers, reports, corrections and approvals. Assign pending reviews.", route: "/admin/properties" },
- { title: "Verified marketplace", description: "Browse published properties.", route: "/search" },
- ]} />;
+  return (
+    <RoleDashboard
+      role="admin"
+      title="Admin dashboard"
+      subtitle="Manage staff accounts, user verifications, and the property review pipeline."
+      sections={[
+        {
+          title: "Advisors and Verifiers",
+          description: "Register new staff members, inspect workloads, and manage active access.",
+          route: "/admin/staff",
+          icon: "badge",
+        },
+        {
+          title: "User accounts",
+          description: "Review registered users, KYC documents, property listings, and deals.",
+          route: "/admin/users",
+          icon: "group",
+        },
+        {
+          title: "Properties and verification history",
+          description: "Track submissions, reviewer decisions, corrections, and pending assignments.",
+          route: "/admin/properties",
+          icon: "fact-check",
+        },
+        {
+          title: "Verified marketplace",
+          description: "Browse published owner-direct listings live on the marketplace.",
+          route: "/search",
+          icon: "storefront",
+        },
+      ]}
+    />
+  );
 }

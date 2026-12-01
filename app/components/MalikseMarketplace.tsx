@@ -2002,6 +2002,15 @@ export function ProfileScreen() {
             icon="info-outline"
             onPress={() => router.push("/about" as any)}
           />
+          <View style={[s.row, { justifyContent: "center", gap: 14, paddingTop: 4 }]}>
+            <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(websiteUrl("/privacy-policy")).catch(() => {})}>
+              <Text style={[s.small, { textDecorationLine: "underline", color: C.ink }]}>{tx("Privacy Policy", "प्राइवेसी पॉलिसी")}</Text>
+            </Pressable>
+            <Text style={s.small}>·</Text>
+            <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(websiteUrl("/terms-and-conditions")).catch(() => {})}>
+              <Text style={[s.small, { textDecorationLine: "underline", color: C.ink }]}>{tx("Terms & Conditions", "नियम एवं शर्तें")}</Text>
+            </Pressable>
+          </View>
         </View>
       )}
     </MarketplaceShell>
@@ -2160,8 +2169,8 @@ export function KycScreen() {
           </View>
           <Text style={s.body}>
             {tx(
-              "Your documents are private and reviewed by authorized MalikSe staff. MalikSe is a private platform and does not represent any government entity.",
-              "आपके कागज़ात निजी रहते हैं और MalikSe के अधिकृत स्टाफ द्वारा जांचे जाते हैं। MalikSe एक निजी प्लेटफ़ॉर्म है और किसी भी सरकारी संस्था का प्रतिनिधित्व नहीं करता।"
+              "Your documents are encrypted in transit (HTTPS/TLS), reviewed only by authorized MalikSe staff to prevent fraud, never sold or shared for ads, and can be removed anytime via Profile → Delete account. MalikSe is a private platform and does not represent any government entity.",
+              "आपके कागज़ात HTTPS/TLS से सुरक्षित भेजे जाते हैं, धोखाधड़ी रोकने के लिए केवल अधिकृत MalikSe स्टाफ द्वारा देखे जाते हैं, विज्ञापन या बिक्री के लिए साझा नहीं किए जाते, और प्रोफ़ाइल → खाता हटाएं से कभी भी हटाए जा सकते हैं। MalikSe एक निजी प्लेटफ़ॉर्म है और किसी भी सरकारी संस्था का प्रतिनिधित्व नहीं करता।"
             )}
           </Text>
           {Boolean(feed.data?.identityReview?.notes) && (
@@ -3229,7 +3238,7 @@ export function PostScreen() {
                   </View>
                 </PostSection>
                 <PostSection title={tx("Map & boundary", "नक्शा और सीमा")}>
-                  <Text style={s.muted}>{tx("Search for the property area or use GPS if you’re on site.", "प्रॉपर्टी का इलाका खोजें या साइट पर हों तो GPS इस्तेमाल करें।")}</Text>
+                  <Text style={s.muted}>{tx("Search for the property area or use optional foreground GPS once when tapped while on site (never tracked in background).", "प्रॉपर्टी का इलाका खोजें या साइट पर होने पर एक बार वैकल्पिक GPS लोकेशन उपयोग करें (बैकग्राउंड में ट्रैक नहीं होती)।")}</Text>
                   <Button secondary title={tx("Use current location", "मेरी मौजूदा लोकेशन लें")} icon="my-location" disabled={action.busy}
                     onPress={() => action.run(async () => {
                       const point = await currentMapLocation();

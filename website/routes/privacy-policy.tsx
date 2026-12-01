@@ -316,10 +316,13 @@ export default function PrivacyPolicy() {
             </p>
             <p>
               <strong>Service &amp; infrastructure processors:</strong> We rely on trusted providers solely to run core
-              functionality: cloud hosting &amp; encrypted database storage, SMS/OTP delivery (e.g., Twilio),
-              transactional SMTP email delivery, Google OAuth (when chosen for Sign-In), push notification relays (Expo),
-              and interactive map tile providers (Google Maps / OpenStreetMap-Leaflet). Requests to map tile providers
-              transmit your IP address and requested map viewport coordinates solely to render map imagery.
+              functionality: cloud hosting &amp; encrypted database storage, SMS/OTP delivery (e.g., Twilio when enabled),
+              transactional SMTP email delivery, Google OAuth (when chosen for Sign-In), push notification relays
+              (Firebase Cloud Messaging / Expo Push Services for Android device alerts when enabled), interactive map &amp;
+              place services (Google Maps / Google Places, OpenStreetMap/Leaflet, and Indian Open Maps vector tiles),
+              and font assets (Google Fonts on web). Requests to map, place, or font providers transmit technical
+              request metadata such as your IP address and requested map viewport coordinates solely to deliver the
+              requested feature.
             </p>
             <p>
               <strong>Legal compliance:</strong> Information may be disclosed if required by applicable Indian law,
@@ -346,8 +349,9 @@ export default function PrivacyPolicy() {
             </p>
             <ul>
               <li>
-                <strong>Active accounts &amp; listings:</strong> retained as long as your account remains active or as
-                needed to provide marketplace services.
+                <strong>Active accounts, KYC records &amp; listings:</strong> retained in access-restricted storage as
+                long as your account remains active or until replaced, updated, or permanently deleted through Account
+                Deletion.
               </li>
               <li>
                 <strong>Discovery engagement logs:</strong> automated discovery/interaction events automatically expire

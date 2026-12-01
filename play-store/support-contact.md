@@ -4,13 +4,14 @@
 
 | Field | Value to supply |
 | --- | --- |
-| Developer/operator | [LEGAL_ENTITY] |
-| Support email | [SUPPORT_EMAIL] — must be a working, monitored mailbox |
-| Website | [PUBLIC_WEBSITE] |
-| Privacy policy | [PRIVACY_URL] |
-| Account-deletion page | [DELETION_URL] |
-| Business address | [BUSINESS_ADDRESS] |
-| Public support phone | [SUPPORT_PHONE_IF_OFFERED] |
+| Developer/operator | AgHomesIndia |
+| Support email | support@malikse.com (ensure inbox is actively monitored) |
+| Website | https://malikse.com |
+| Privacy policy | https://malikse.com/privacy-policy |
+| Terms & conditions | https://malikse.com/terms-and-conditions |
+| Account-deletion page | https://malikse.com/delete-account |
+| Business address | 4th Floor, Om Ganga Complex, Saguna Danapur Station Road, Patna 801503, Bihar, India |
+| Public support page | https://malikse.com/support |
 
 Do not use the source code's noreply sender as a support mailbox without verifying that it receives mail. No mailbox or domain was created by this pack.
 
@@ -18,13 +19,13 @@ Do not use the source code's noreply sender as a support mailbox without verifyi
 
 ### Contact MalikSe
 
-Need help with your account, a property listing, KYC review, wishlist, offer or conversation? Email [SUPPORT_EMAIL]. Include the issue, app version and relevant property or request reference. Screenshots can help, but remove private information first.
+Need help with your account, a property listing, KYC review, wishlist, offer or conversation? Email `support@malikse.com`. Include the issue, app version and relevant property or request reference. Screenshots can help, but remove private information first.
 
 Do not include passwords, one-time codes, full identity documents or payment details. For property offers and negotiations, use the conversation with the Advisor or Verifier assigned to the property.
 
-For privacy questions, contact [PRIVACY_EMAIL]. To delete your account and associated data, visit [DELETION_URL].
+For privacy questions, contact `support@malikse.com`. To delete your account and associated data, visit https://malikse.com/delete-account.
 
-Operated by [LEGAL_ENTITY], [BUSINESS_ADDRESS].
+Operated by AgHomesIndia, 4th Floor, Om Ganga Complex, Saguna Danapur Station Road, Patna 801503, Bihar, India.
 
 ## Support acknowledgement
 
@@ -40,4 +41,4 @@ MalikSe Support
 
 Subject: MalikSe account-deletion request — [REFERENCE]
 
-We have received your account-deletion request. We will first verify account ownership using [SECURE_VERIFICATION_METHOD]. Once verified, processing follows the timeframes and retention exceptions at [DELETION_URL]. We will notify you when the request is complete. Receiving this message does not mean your data has already been deleted.
+We have received your account-deletion request. We will first verify account ownership via password reauthentication on the deletion portal. Once verified, processing follows the timeframes and retention exceptions at https://malikse.com/delete-account. We will notify you when the request is complete. Receiving this message does not mean your data has already been deleted.

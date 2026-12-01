@@ -755,7 +755,7 @@ export default function InsightsScreen() {
                 </Text>
                 <Text style={styles.bannerSub}>
                   {t(language, "insights_banner_sub") ||
-                    "Browse 100% verified plots with Jamabandi check and direct owner contacts."}
+                    "Browse platform-reviewed plots with document checks and direct owner contacts."}
                 </Text>
               </View>
             </View>

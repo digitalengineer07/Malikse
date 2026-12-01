@@ -18,6 +18,7 @@ import { getFallbackPropertyPhotoUrl, resolvePropertyPhotoUrl } from "../src/uti
 import { useRouter } from "@/web/navigation";
 import type { Listing } from "../src/services/workflowService";
 import AppHeader from "./AppHeader";
+import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import PropertyImage from "./PropertyImage";
 import VerifiedPropertyMap from "./VerifiedPropertyMap";
 import WebFooter from "./WebFooter";
@@ -499,17 +500,21 @@ export default function PublicPropertyDetails({
                   </View>
                 </View>
 
-                {/* Verification Shield Banner */}
+                {/* Platform Review Summary Banner */}
                 <View style={styles.trustShieldBanner}>
                   <MaterialIcons name="verified-user" size={26} color="#03456C" />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.trustShieldTitle}>
-                      Certified Ground & Legal Verification
+                      MalikSe Platform Review &amp; Location Check
                     </Text>
                     <Text style={styles.trustShieldDesc}>
-                      On-site GPS coordinates validated and chain-of-title reviewed by certified MalikSe Legal Advisors.
+                      Property location and owner-submitted documents screened by MalikSe staff. Verification does not guarantee legal title; buyers should perform independent legal due diligence.
                     </Text>
                   </View>
+                </View>
+
+                <View style={{ marginTop: 14 }}>
+                  <GovernmentDisclaimerCard compact />
                 </View>
               </View>
 
@@ -669,12 +674,12 @@ export default function PublicPropertyDetails({
                     <View style={{ flex: 1 }}>
                       <Text style={styles.advisorTitle}>Dedicated Property Advisor</Text>
                       <Text style={styles.advisorDesc}>
-                        Need assistance or title deed review? Our Bihar land specialists provide 100% free guidance.
+                        Need assistance or document review? Your assigned property team helps coordinate questions and visits.
                       </Text>
                     </View>
                   </View>
 
-                  {/* Trust Guarantees */}
+                  {/* Trust Summary */}
                   <View style={styles.sidebarTrustRow}>
                     <View style={styles.sidebarTrustItem}>
                       <MaterialIcons name="check-circle" size={14} color="#059669" />
@@ -682,7 +687,7 @@ export default function PublicPropertyDetails({
                     </View>
                     <View style={styles.sidebarTrustItem}>
                       <MaterialIcons name="check-circle" size={14} color="#059669" />
-                      <Text style={styles.sidebarTrustText}>Verified Title</Text>
+                      <Text style={styles.sidebarTrustText}>Staff Reviewed</Text>
                     </View>
                     <View style={styles.sidebarTrustItem}>
                       <MaterialIcons name="check-circle" size={14} color="#059669" />

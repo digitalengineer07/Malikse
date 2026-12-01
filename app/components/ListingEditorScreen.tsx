@@ -154,7 +154,7 @@ export default function ListingEditorScreen() {
         {field("possessionStatus", "Possession details")}
       </View>}
       {step === 2 && <View style={ui.card}>
-        <Text style={ui.muted}>Draw the boundary on the map, or enter the property GPS coordinates. Use current location only while at the property.</Text>
+        <Text style={ui.muted}>Draw the boundary on the map, or enter the property GPS coordinates. Optional foreground location is used once when tapped (never in the background).</Text>
         <View style={{ minHeight: Platform.OS === "web" ? 550 : 460 }}><MapParcelPicker initialPoints={points} onParcelChange={onParcelChange} areaSqFt={form.totalArea} /></View>
         <Action title="Use current GPS location" secondary disabled={busy} onPress={locate} />
         {field("lat", "Latitude *", true)}{field("lng", "Longitude *", true)}

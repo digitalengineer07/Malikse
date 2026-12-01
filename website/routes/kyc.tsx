@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import AppHeader from "../components/AppHeader";
+import GovernmentDisclaimerCard from "../components/GovernmentDisclaimerCard";
 import WebFooter from "../components/WebFooter";
 import { MaterialIcons } from "@/web/icons";
 import { useRouter, useLocalSearchParams } from "@/web/navigation";
@@ -273,15 +274,18 @@ export default function KycScreen() {
             <View style={styles.complianceChip}>
               <MaterialIcons name="shield" size={12} color="#059669" />
               <Text style={styles.complianceChipText}>
-                Bihar Revenue & Land Integrity Compliant
+                Private Platform Identity Screening
               </Text>
             </View>
             <Text accessibilityRole="header" style={styles.heroTitle}>
               Identity Verification
             </Text>
             <Text style={styles.heroSubtitle}>
-              Verify your identity to list properties, contact owners, and make certified offers.
+              Verify your identity on MalikSe to list properties, contact assigned advisors, and submit property offers.
             </Text>
+          </View>
+          <View style={{ marginBottom: 18 }}>
+            <GovernmentDisclaimerCard compact />
           </View>
 
           {/* Feedback Alerts */}
@@ -316,9 +320,9 @@ export default function KycScreen() {
                       <View style={styles.verifiedIconBadge}>
                         <MaterialIcons name="verified" size={40} color="#059669" />
                       </View>
-                      <Text style={styles.verifiedMainTitle}>Identity Verified</Text>
+                      <Text style={styles.verifiedMainTitle}>Identity Approved</Text>
                       <Text style={styles.verifiedMainSubtitle}>
-                        Your account is fully certified. You have complete direct access to list properties, contact verified owners, and submit legally binding offers.
+                        Your platform KYC review is approved. You can now list properties, message assigned staff, and submit offers on MalikSe.
                       </Text>
                     </View>
 
@@ -332,7 +336,7 @@ export default function KycScreen() {
                         <Text style={styles.verifiedInfoLabel}>VERIFICATION STATUS</Text>
                         <View style={styles.verifiedStatusInline}>
                           <MaterialIcons name="check-circle" size={14} color="#059669" />
-                          <Text style={[styles.verifiedInfoValue, { color: "#059669", marginLeft: 4 }]}>Certified ✓</Text>
+                          <Text style={[styles.verifiedInfoValue, { color: "#059669", marginLeft: 4 }]}>Approved ✓</Text>
                         </View>
                       </View>
                     </View>
@@ -361,7 +365,7 @@ export default function KycScreen() {
                   <View style={styles.securityFootnote}>
                     <MaterialIcons name="verified" size={13} color="#059669" />
                     <Text style={styles.securityFootnoteText}>
-                      Member certified under MalikSe verified owner protocols.
+                      Platform KYC approved by MalikSe verification staff.
                     </Text>
                   </View>
                 </View>
@@ -597,7 +601,7 @@ export default function KycScreen() {
                   <View style={styles.securityFootnote}>
                     <MaterialIcons name="lock" size={13} color="#059669" />
                     <Text style={styles.securityFootnoteText}>
-                      Bank-grade 256-bit encrypted transmission · Strict zero-leakage security.
+                      HTTPS/TLS encrypted transmission · Restricted admin-only review access.
                     </Text>
                   </View>
                 </View>
@@ -629,11 +633,11 @@ export default function KycScreen() {
                   <View style={styles.docTagsRow}>
                     <View style={styles.docTag}>
                       <MaterialIcons name="lock" size={12} color="#059669" />
-                      <Text style={styles.docTagText}>AES-256 Vault</Text>
+                      <Text style={styles.docTagText}>HTTPS/TLS</Text>
                     </View>
                     <View style={styles.docTag}>
                       <MaterialIcons name="block" size={12} color="#059669" />
-                      <Text style={styles.docTagText}>Zero Sharing</Text>
+                      <Text style={styles.docTagText}>No Ad Sharing</Text>
                     </View>
                     <View style={styles.docTag}>
                       <MaterialIcons name="verified" size={12} color="#059669" />
@@ -650,9 +654,9 @@ export default function KycScreen() {
                     <View style={styles.privacyFeatureItem}>
                       <MaterialIcons name="check-circle" size={15} color="#059669" style={styles.privacyCheckIcon} />
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.featureItemBold}>Bank-Grade 256-Bit Vault Storage</Text>
+                        <Text style={styles.featureItemBold}>Access-Restricted Document Storage</Text>
                         <Text style={styles.featureItemText}>
-                          Identity documents are stored in encrypted vaults with restricted, staff-only audit access.
+                          Identity documents are sent over HTTPS/TLS and stored in restricted storage accessible only to authorized MalikSe reviewers.
                         </Text>
                       </View>
                     </View>
@@ -660,9 +664,9 @@ export default function KycScreen() {
                     <View style={styles.privacyFeatureItem}>
                       <MaterialIcons name="check-circle" size={15} color="#059669" style={styles.privacyCheckIcon} />
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.featureItemBold}>Zero Third-Party Commercial Sharing</Text>
+                        <Text style={styles.featureItemBold}>Zero Commercial or Ad Sharing</Text>
                         <Text style={styles.featureItemText}>
-                          We never sell, rent, or distribute your identity papers to brokers or marketing agencies.
+                          We never sell, rent, or distribute your identity papers to brokers or advertising agencies.
                         </Text>
                       </View>
                     </View>
@@ -682,7 +686,7 @@ export default function KycScreen() {
                       <View style={{ flex: 1 }}>
                         <Text style={styles.featureItemBold}>Right to Permanent Data Erasure</Text>
                         <Text style={styles.featureItemText}>
-                          You can request complete document deletion at any time via Account Privacy settings.
+                          You can delete your account and KYC files anytime via Delete Account settings (/delete-account).
                         </Text>
                       </View>
                     </View>
@@ -724,7 +728,7 @@ export default function KycScreen() {
                 <View style={styles.securityFootnote}>
                   <MaterialIcons name="verified" size={13} color="#059669" />
                   <Text style={styles.securityFootnoteText}>
-                    100% Direct Owner Transparency across all 38 districts of Bihar.
+                    Direct Owner Transparency across all 38 districts of Bihar.
                   </Text>
                 </View>
               </View>
@@ -737,9 +741,9 @@ export default function KycScreen() {
               <View style={[styles.benefitIconWrap, { backgroundColor: "#ECFDF5" }]}>
                 <MaterialIcons name="verified" size={20} color="#059669" />
               </View>
-              <Text style={styles.benefitTitle}>Certified Badge</Text>
+              <Text style={styles.benefitTitle}>Reviewed Account Badge</Text>
               <Text style={styles.benefitDesc}>
-                Builds instant buyer trust with a verified owner mark on all your properties
+                Shows other members that your platform KYC submission has been reviewed by MalikSe staff
               </Text>
             </View>
 
@@ -759,7 +763,7 @@ export default function KycScreen() {
               </View>
               <Text style={styles.benefitTitle}>Private & Safe</Text>
               <Text style={styles.benefitDesc}>
-                Bank-grade encrypted review. Your documents are strictly shielded and deleted post-audit
+                HTTPS/TLS protected review. Documents remain restricted to authorized staff until account deletion
               </Text>
             </View>
           </View>

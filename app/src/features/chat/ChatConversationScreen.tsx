@@ -629,9 +629,14 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
           </Pressable>
 
           {Boolean(conversation && user?.role !== "admin") && (
-            <Pressable accessibilityRole="button" accessibilityLabel={tx("Report conversation", "बातचीत की रिपोर्ट करें")} style={styles.conversationBack}
-              onPress={() => router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: inquiryId } })}>
-              <MaterialIcons name="flag" size={19} color="#fff" />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tx("Report conversation", "बातचीत की रिपोर्ट करें")}
+              accessibilityHint={tx("Report inappropriate messages or request team review", "अनुचित संदेश की रिपोर्ट करें या टीम समीक्षा मांगें")}
+              style={[styles.conversationBack, styles.reportConversationButton]}
+              onPress={() => router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: inquiryId } })}
+            >
+              <MaterialIcons name="flag" size={18} color={C.sun} />
             </Pressable>
           )}
           <NotificationBell />
@@ -887,6 +892,12 @@ const styles = StyleSheet.create({
     height: 44,
     alignItems: "center",
     justifyContent: "center",
+  },
+  reportConversationButton: {
+    borderRadius: 22,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    borderWidth: 1,
+    borderColor: "rgba(252,198,28,0.28)",
   },
   chatIdentityCard: {
     flex: 1,

@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import axios from "axios";
 import { randomUUID } from "@/web/crypto";
 import PrivacyLayout, { privacyContact } from "../components/PrivacyLayout";
@@ -113,12 +113,25 @@ const TOPIC_MAP: Record<string, { label: string; apiCategory: string }> = {
 export default function SupportPage() {
   const user = useAuthStore((s) => s.user);
   const accessToken = useAuthStore((s) => s.accessToken);
+  const [searchParams] = useSearchParams();
+  const referenceKindParam = searchParams.get("referenceKind");
+  const referenceIdParam = searchParams.get("referenceId") || "";
+  const linkedReference =
+    (referenceKindParam === "property" || referenceKindParam === "conversation") && referenceIdParam
+      ? { kind: referenceKindParam, id: referenceIdParam }
+      : null;
   const [selectedCategory, setSelectedCategory] = useState<FaqCategory>("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [openFaqId, setOpenFaqId] = useState<string>(FAQ_ITEMS[0].id);
   const [copiedEmail, setCopiedEmail] = useState(false);
 
-  const [topic, setTopic] = useState<keyof typeof TOPIC_MAP>("account");
+  const [topic, setTopic] = useState<keyof typeof TOPIC_MAP>(
+    linkedReference?.kind === "conversation"
+      ? "conversation"
+      : linkedReference?.kind === "property"
+        ? "listing"
+        : "account",
+  );
   const [contactInfo, setContactInfo] = useState(user?.email || user?.mobile || "");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
@@ -154,6 +167,7 @@ export default function SupportPage() {
     const cleanSubject = subject.trim() || `MalikSe Support: ${TOPIC_MAP[topic].label}`;
     const bodyLines = [
       `Topic: ${TOPIC_MAP[topic].label}`,
+      ...(linkedReference ? [`Linked ${linkedReference.kind}: ${linkedReference.id}`] : []),
       `Contact / Registered Account: ${contactInfo.trim() || user?.email || user?.mobile || "Not provided"}`,
       "",
       message.trim() || "Please describe how our team can help you:",
@@ -182,6 +196,7 @@ export default function SupportPage() {
           category: TOPIC_MAP[topic].apiCategory,
           subject: trimmedSubject.slice(0, 100),
           body: trimmedMessage.slice(0, 2000),
+          ...(linkedReference ? { referenceKind: linkedReference.kind, referenceId: linkedReference.id } : {}),
         };
         const serialized = JSON.stringify(payload);
         if (requestKey.current?.payload !== serialized) {

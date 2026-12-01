@@ -47,6 +47,7 @@ import type { Deal } from "../src/types/deal.types";
 import { dashboardRoutes } from "../src/utils/accountRoutes";
 import { validMapPoint, type MapFocus, type MapPoint } from "../src/utils/nativeMapHtml";
 import AppHeader from "./AppHeader";
+import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import MapParcelPicker, { LatLngPoint } from "./MapParcelPicker";
 import PropertyImage from "./PropertyImage";
 import SearchAddressDropdown from "./SearchAddressDropdown";
@@ -1168,6 +1169,9 @@ export function HomeScreen() {
   const [homeSuggestionsQuery, setHomeSuggestionsQuery] = useState("");
   const [homeNearby, setHomeNearby] = useState<MapFocus>();
   const [resolvingHomeSearch, setResolvingHomeSearch] = useState(false);
+  const [popularHovered, setPopularHovered] = useState(false);
+  const [popularViewportW, setPopularViewportW] = useState(0);
+  const [popularTrackW, setPopularTrackW] = useState(0);
   const homeKnownPointsRef = useRef<MapPoint[]>([]);
   const homeKnownKeysRef = useRef<Set<string>>(new Set());
   const homePickedRef = useRef<{ query: string; candidate: AddressCandidate } | null>(null);
@@ -1469,6 +1473,64 @@ export function HomeScreen() {
     paddingHorizontal: isMobile ? 16 : 24,
   };
 
+  const popularOverflow = Math.max(0, Math.ceil(popularTrackW - popularViewportW));
+  const popularSlideShift = popularOverflow > 2 ? Math.min(popularOverflow, 140) : 0;
+
+  const popularDistrictPills = popularDistricts.map((d) => {
+    const isSelected =
+      (d === "All Bihar" && (!locationInput || locationInput.toLowerCase() === "all bihar")) ||
+      locationInput.toLowerCase() === d.toLowerCase();
+    return (
+      <Pressable
+        key={d}
+        onPress={() => {
+          const nextVal = d === "All Bihar" ? "" : d;
+          setHomeNearby(undefined);
+          homePickedRef.current = null;
+          setHomeDropdownOpen(false);
+          setLocationInput(nextVal);
+          if (nextVal) saveInterest(nextVal, type);
+          setRefreshSeed(Date.now());
+        }}
+        style={({ hovered }: any) => ({
+          paddingVertical: 5,
+          paddingHorizontal: 12,
+          borderRadius: 999,
+          flexShrink: 0,
+          backgroundColor: isSelected
+            ? "#FCC61C"
+            : hovered
+              ? "rgba(255, 255, 255, 0.18)"
+              : "rgba(255, 255, 255, 0.10)",
+          borderWidth: 1,
+          borderColor: isSelected
+            ? "#FCC61C"
+            : hovered
+              ? "rgba(255, 255, 255, 0.34)"
+              : "rgba(255, 255, 255, 0.18)",
+          ...Platform.select({
+            web: {
+              cursor: "pointer",
+              whiteSpace: "nowrap",
+              transition: "background-color 0.16s, border-color 0.16s",
+            } as any,
+          }),
+        })}
+      >
+        <Text
+          style={{
+            fontSize: 12,
+            fontWeight: isSelected ? "800" : "600",
+            color: isSelected ? "#14263E" : "rgba(255, 255, 255, 0.88)",
+            fontFamily: font,
+          }}
+        >
+          {d}
+        </Text>
+      </Pressable>
+    );
+  });
+
   return (
     <MarketplaceShell fullBleed>
       {/* ═══════════════════════════════════════════════════════════════
@@ -1478,9 +1540,9 @@ export function HomeScreen() {
         style={{
           backgroundColor: "#14263E",
           position: "relative",
-          zIndex: 30,
-          paddingTop: isMobile ? 28 : 40,
-          paddingBottom: isMobile ? 64 : 78,
+          zIndex: homeDropdownOpen ? 60 : 5,
+          paddingTop: isMobile ? 28 : 42,
+          paddingBottom: isMobile ? 76 : 94,
         }}
       >
         {/* Signature Geometric Accents clipped inside inner overlay so autocomplete dropdowns float freely */}
@@ -1523,7 +1585,7 @@ export function HomeScreen() {
         <View style={[wrapContainer, { position: "relative", zIndex: 2 }]}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 32 }}>
             {/* Left Editorial + Interactive Search Console */}
-            <View style={{ flex: 1, maxWidth: showHeroShowcase ? 700 : "100%", gap: 18 }}>
+            <View style={{ flex: 1, minWidth: 0, maxWidth: showHeroShowcase ? 700 : "100%", gap: 18 }}>
               {/* Trust Badge Pill */}
               <View
                 style={{
@@ -1568,11 +1630,11 @@ export function HomeScreen() {
                     fontSize: isMobile ? 14.5 : 16,
                     lineHeight: isMobile ? 22 : 25,
                     fontWeight: "500",
-                    color: "rgba(255, 255, 255, 0.72)",
-                    maxWidth: 500,
+                    color: "rgba(255, 255, 255, 0.78)",
+                    maxWidth: 510,
                   }}
                 >
-                  No brokers. No commission. Every owner and every title is verified before you ever see the listing.
+                  No brokers. No commission. Every owner and listing submission is platform-reviewed before going live.
                 </Text>
               </View>
 
@@ -1815,190 +1877,209 @@ export function HomeScreen() {
                 />
               </View>
 
-              {/* Quick Popular Bihar Districts Selector */}
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={{ gap: 7, paddingVertical: 2, alignItems: "center" }}
+              {/* Single-Line Quick Popular Bihar Districts Static + Hover-Peek Strip */}
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                  paddingVertical: 2,
+                  width: "100%",
+                  minWidth: 0,
+                }}
               >
                 <Text
                   style={{
                     fontSize: 11.5,
                     fontWeight: "800",
-                    color: "rgba(255, 255, 255, 0.65)",
-                    marginRight: 4,
+                    color: "rgba(255, 255, 255, 0.72)",
                     fontFamily: font,
+                    flexShrink: 0,
                   }}
                 >
                   Popular:
                 </Text>
-                {popularDistricts.map((d) => {
-                  const isSelected =
-                    (d === "All Bihar" && (!locationInput || locationInput.toLowerCase() === "all bihar")) ||
-                    locationInput.toLowerCase() === d.toLowerCase();
-                  return (
-                    <TouchableOpacity
-                      key={d}
-                      onPress={() => {
-                        const nextVal = d === "All Bihar" ? "" : d;
-                        setHomeNearby(undefined);
-                        homePickedRef.current = null;
-                        setHomeDropdownOpen(false);
-                        setLocationInput(nextVal);
-                        if (nextVal) saveInterest(nextVal, type);
-                        setRefreshSeed(Date.now());
-                      }}
-                      style={{
-                        paddingVertical: 5,
-                        paddingHorizontal: 12,
-                        borderRadius: 999,
-                        backgroundColor: isSelected ? "#FCC61C" : "rgba(255, 255, 255, 0.10)",
-                        borderWidth: 1,
-                        borderColor: isSelected ? "#FCC61C" : "rgba(255, 255, 255, 0.16)",
-                      }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: 12,
-                          fontWeight: isSelected ? "800" : "600",
-                          color: isSelected ? "#14263E" : "rgba(255, 255, 255, 0.85)",
-                          fontFamily: font,
-                        }}
-                      >
-                        {d}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
+                <View
+                  testID={popularSlideShift > 0 || popularViewportW === 0 ? "popular-marquee-viewport" : undefined}
+                  onLayout={(e) => {
+                    const nextW = e.nativeEvent.layout.width;
+                    setPopularViewportW((prev) => (Math.abs(prev - nextW) > 1 ? nextW : prev));
+                  }}
+                  {...(Platform.OS === "web"
+                    ? ({
+                        onMouseEnter: () => setPopularHovered(true),
+                        onMouseLeave: () => setPopularHovered(false),
+                      } as any)
+                    : {})}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    overflow: "hidden",
+                  }}
+                >
+                  <View
+                    testID="popular-marquee-track"
+                    onLayout={(e) => {
+                      const nextW = e.nativeEvent.layout.width;
+                      setPopularTrackW((prev) => (Math.abs(prev - nextW) > 1 ? nextW : prev));
+                    }}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 7,
+                      paddingRight: 10,
+                      ...Platform.select({
+                        web: {
+                          transition: "transform 0.48s cubic-bezier(0.22, 1, 0.36, 1)",
+                          transform: [{ translateX: popularHovered && popularSlideShift > 0 ? -popularSlideShift : 0 }],
+                        } as any,
+                      }),
+                    }}
+                  >
+                    {popularDistrictPills}
+                  </View>
+                </View>
+              </View>
             </View>
 
             {/* Right Desktop Floating Verified Property Cards Cluster */}
             {showHeroShowcase && (
-              <View style={{ width: 375, height: 375, position: "relative", flexShrink: 0 }}>
-                {/* Top-Right Rotated Card */}
-                <Pressable
-                  onPress={() => showcasePrimary?._id ? router.push(`/property/${showcasePrimary._id}` as any) : router.push("/search")}
-                  style={{
-                    position: "absolute",
-                    right: 0,
-                    top: 2,
-                    width: 238,
-                    backgroundColor: "#FFFFFF",
-                    borderRadius: 18,
-                    overflow: "hidden",
-                    transform: [{ rotate: "3deg" }],
-                    ...Platform.select({
-                      web: { boxShadow: "0 20px 42px -14px rgba(12, 26, 44, 0.5)" },
-                    }),
-                  }}
-                >
-                  <View style={{ height: 140, backgroundColor: "#E9E4D5", position: "relative" }}>
-                    <PropertyImage
-                      source={{
-                        uri:
-                          showcasePrimary?.media?.photos?.[0] ||
-                          PROPERTY_IMAGES.duplexHouse,
-                      }}
-                      fallbackUri={PROPERTY_IMAGES.duplexHouse}
-                      thumbnailWidth={500}
-                      isPublic
-                      style={StyleSheet.absoluteFill}
-                      resizeMode="cover"
-                    />
-                    <View
-                      style={{
-                        position: "absolute",
-                        top: 10,
-                        left: 10,
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 4,
-                        backgroundColor: "rgba(255,255,255,0.96)",
-                        paddingHorizontal: 8,
-                        paddingVertical: 3,
-                        borderRadius: 999,
-                      }}
-                    >
-                      <Icon name="verified-user" size={12} color="#0B8A3E" />
-                      <Text style={{ fontFamily: font, fontSize: 11, fontWeight: "800", color: "#0B8A3E" }}>
-                        Verified
+              <View style={{ width: 375, height: 368, position: "relative", flexShrink: 0 }}>
+                {[
+                  {
+                    key: "primary",
+                    item: showcasePrimary,
+                    fallbackImg: PROPERTY_IMAGES.duplexHouse,
+                    fallbackPrice: "₹65 Lakh",
+                    fallbackSub: "Verified 3 BHK · Patna",
+                    thumbWidth: 500,
+                    posStyle: { right: 2, top: 0, width: 238, zIndex: 1 },
+                    baseRotate: "3deg",
+                    imgHeight: 126,
+                    badgeOffset: 10,
+                    badgePadH: 8,
+                    badgeFontSize: 11,
+                    badgeIconSize: 12,
+                    priceSize: 19,
+                    subSize: 12.5,
+                    subMarginTop: 2,
+                  },
+                  {
+                    key: "secondary",
+                    item: showcaseSecondary,
+                    fallbackImg: PROPERTY_IMAGES.plotDanapurField,
+                    fallbackPrice: "₹42 Lakh",
+                    fallbackSub: "Verified Plot · Danapur",
+                    thumbWidth: 450,
+                    posStyle: { left: 0, top: 202, width: 214, zIndex: 2 },
+                    baseRotate: "-4deg",
+                    imgHeight: 102,
+                    badgeOffset: 8,
+                    badgePadH: 7,
+                    badgeFontSize: 10.5,
+                    badgeIconSize: 11,
+                    priceSize: 17,
+                    subSize: 12,
+                    subMarginTop: 1,
+                  },
+                ].map((card) => (
+                  <Pressable
+                    key={card.key}
+                    onPress={() =>
+                      card.item?._id
+                        ? router.push(`/property/${card.item._id}` as any)
+                        : router.push("/search")
+                    }
+                    style={({ hovered }: any) => ({
+                      position: "absolute",
+                      ...card.posStyle,
+                      backgroundColor: "#FFFFFF",
+                      borderRadius: 18,
+                      borderWidth: 1,
+                      borderColor: "rgba(255, 255, 255, 0.9)",
+                      overflow: "hidden",
+                      transform: [
+                        { rotate: hovered ? "0deg" : card.baseRotate },
+                        ...(hovered ? [{ translateY: -3 }] : []),
+                      ],
+                      ...Platform.select({
+                        web: {
+                          cursor: "pointer",
+                          transition: "transform 0.22s ease, box-shadow 0.22s ease",
+                          boxShadow: hovered
+                            ? "0 24px 48px -12px rgba(12, 26, 44, 0.58)"
+                            : "0 20px 42px -14px rgba(12, 26, 44, 0.48)",
+                        } as any,
+                      }),
+                    })}
+                  >
+                    <View style={{ height: card.imgHeight, backgroundColor: "#E9E4D5", position: "relative" }}>
+                      <PropertyImage
+                        source={{
+                          uri: card.item?.media?.photos?.[0] || card.fallbackImg,
+                        }}
+                        fallbackUri={card.fallbackImg}
+                        thumbnailWidth={card.thumbWidth}
+                        isPublic
+                        style={StyleSheet.absoluteFill}
+                        resizeMode="cover"
+                      />
+                      <View
+                        style={{
+                          position: "absolute",
+                          top: card.badgeOffset,
+                          left: card.badgeOffset,
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 4,
+                          backgroundColor: "rgba(255,255,255,0.96)",
+                          paddingHorizontal: card.badgePadH,
+                          paddingVertical: 3,
+                          borderRadius: 999,
+                        }}
+                      >
+                        <Icon name="verified-user" size={card.badgeIconSize} color="#0B8A3E" />
+                        <Text
+                          style={{
+                            fontFamily: font,
+                            fontSize: card.badgeFontSize,
+                            fontWeight: "800",
+                            color: "#0B8A3E",
+                          }}
+                        >
+                          Verified
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={{ padding: 11 }}>
+                      <Text
+                        style={{
+                          fontFamily: fontNumeric,
+                          fontSize: card.priceSize,
+                          fontWeight: "800",
+                          letterSpacing: -0.4,
+                          color: "#14263E",
+                        }}
+                      >
+                        {card.item ? money(card.item.price) : card.fallbackPrice}
+                      </Text>
+                      <Text
+                        style={{
+                          fontFamily: font,
+                          fontSize: card.subSize,
+                          fontWeight: "700",
+                          color: "rgba(20,38,62,0.7)",
+                          marginTop: card.subMarginTop,
+                        }}
+                        numberOfLines={1}
+                      >
+                        {card.item
+                          ? `${label(card.item)} · ${card.item.location?.district || "Bihar"}`
+                          : card.fallbackSub}
                       </Text>
                     </View>
-                  </View>
-                  <View style={{ padding: 12 }}>
-                    <Text style={{ fontFamily: fontNumeric, fontSize: 19, fontWeight: "800", letterSpacing: -0.4, color: "#14263E" }}>
-                      {showcasePrimary ? money(showcasePrimary.price) : "₹65 Lakh"}
-                    </Text>
-                    <Text style={{ fontFamily: font, fontSize: 12.5, fontWeight: "700", color: "rgba(20,38,62,0.7)", marginTop: 2 }} numberOfLines={1}>
-                      {showcasePrimary
-                        ? `${label(showcasePrimary)} · ${showcasePrimary.location?.district || "Bihar"}`
-                        : "Verified 3 BHK · Patna"}
-                    </Text>
-                  </View>
-                </Pressable>
-
-                {/* Bottom-Left Rotated Card */}
-                <Pressable
-                  onPress={() => showcaseSecondary?._id ? router.push(`/property/${showcaseSecondary._id}` as any) : router.push("/search")}
-                  style={{
-                    position: "absolute",
-                    left: 0,
-                    top: 192,
-                    width: 214,
-                    backgroundColor: "#FFFFFF",
-                    borderRadius: 18,
-                    overflow: "hidden",
-                    transform: [{ rotate: "-4deg" }],
-                    ...Platform.select({
-                      web: { boxShadow: "0 20px 42px -14px rgba(12, 26, 44, 0.5)" },
-                    }),
-                  }}
-                >
-                  <View style={{ height: 108, backgroundColor: "#E9E4D5", position: "relative" }}>
-                    <PropertyImage
-                      source={{
-                        uri:
-                          showcaseSecondary?.media?.photos?.[0] ||
-                          PROPERTY_IMAGES.plotDanapurField,
-                      }}
-                      fallbackUri={PROPERTY_IMAGES.plotDanapurField}
-                      thumbnailWidth={450}
-                      isPublic
-                      style={StyleSheet.absoluteFill}
-                      resizeMode="cover"
-                    />
-                    <View
-                      style={{
-                        position: "absolute",
-                        top: 8,
-                        left: 8,
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 3,
-                        backgroundColor: "rgba(255,255,255,0.96)",
-                        paddingHorizontal: 7,
-                        paddingVertical: 3,
-                        borderRadius: 999,
-                      }}
-                    >
-                      <Icon name="verified-user" size={11} color="#0B8A3E" />
-                      <Text style={{ fontFamily: font, fontSize: 10.5, fontWeight: "800", color: "#0B8A3E" }}>
-                        Verified
-                      </Text>
-                    </View>
-                  </View>
-                  <View style={{ padding: 11 }}>
-                    <Text style={{ fontFamily: fontNumeric, fontSize: 17, fontWeight: "800", letterSpacing: -0.3, color: "#14263E" }}>
-                      {showcaseSecondary ? money(showcaseSecondary.price) : "₹42 Lakh"}
-                    </Text>
-                    <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "700", color: "rgba(20,38,62,0.7)", marginTop: 1 }} numberOfLines={1}>
-                      {showcaseSecondary
-                        ? `${label(showcaseSecondary)} · ${showcaseSecondary.location?.district || "Bihar"}`
-                        : "Verified Plot · Danapur"}
-                    </Text>
-                  </View>
-                </Pressable>
+                  </Pressable>
+                ))}
 
                 {/* Bottom-Right Floating Legal Seal Pill */}
                 <View
@@ -2006,8 +2087,11 @@ export function HomeScreen() {
                     position: "absolute",
                     right: 0,
                     top: 256,
+                    zIndex: 3,
                     backgroundColor: "#FFFFFF",
                     borderRadius: 16,
+                    borderWidth: 1,
+                    borderColor: "rgba(252, 198, 28, 0.45)",
                     paddingHorizontal: 14,
                     paddingVertical: 11,
                     flexDirection: "row",
@@ -2032,10 +2116,10 @@ export function HomeScreen() {
                   </View>
                   <View>
                     <Text style={{ fontFamily: font, fontSize: 13.5, fontWeight: "800", color: "#14263E" }}>
-                      Title verified
+                      Listing reviewed
                     </Text>
                     <Text style={{ fontFamily: font, fontSize: 11.5, fontWeight: "600", color: "rgba(20,38,62,0.58)" }}>
-                      by MalikSe legal team
+                      by MalikSe review team
                     </Text>
                   </View>
                 </View>
@@ -2046,28 +2130,41 @@ export function HomeScreen() {
       </View>
 
       {/* ═══════════════════════════════════════════════════════════════
-          2. FLOATING 4-COLUMN STATS RIBBON (-mt-9 overlapping hero)
+          2. FLOATING 4-COLUMN STATS RIBBON (overlaps hero above dark band)
       ═══════════════════════════════════════════════════════════════ */}
-      <View style={[wrapContainer, { marginTop: -36, position: "relative", zIndex: 10 }]}>
+      <View
+        style={[
+          wrapContainer,
+          {
+            marginTop: isMobile ? -38 : -46,
+            position: "relative",
+            zIndex: 25,
+          },
+        ]}
+      >
         <View
           style={{
             backgroundColor: "#FFFFFF",
-            borderRadius: 20,
+            borderRadius: isMobile ? 18 : 22,
             borderWidth: 1,
-            borderColor: "rgba(20, 38, 62, 0.06)",
-            paddingVertical: isMobile ? 14 : 18,
-            paddingHorizontal: isMobile ? 10 : 14,
+            borderColor: "rgba(20, 38, 62, 0.08)",
+            paddingVertical: isMobile ? 6 : 16,
+            paddingHorizontal: isMobile ? 6 : 12,
             flexDirection: "row",
             flexWrap: "wrap",
+            overflow: "hidden",
             ...Platform.select({
-              web: { boxShadow: "0 1px 0 rgba(20,38,62,.04), 0 16px 34px -18px rgba(20,38,62,.3)" },
+              web: {
+                boxShadow:
+                  "0 20px 44px -16px rgba(12, 26, 44, 0.24), 0 4px 12px -4px rgba(12, 26, 44, 0.08)",
+              },
             }),
           }}
         >
           {[
-            { icon: "verified-user", stat: "100% KYC", desc: "Verified owners" },
+            { icon: "verified-user", stat: "KYC Checked", desc: "Verified owners" },
             { icon: "bolt", stat: "₹0", desc: "Brokerage, always" },
-            { icon: "gavel", stat: "48 hrs", desc: "Legal title check" },
+            { icon: "gavel", stat: "48 hrs", desc: "Initial review" },
             { icon: "location-city", stat: "38 Districts", desc: "Serving all Bihar" },
           ].map((item, idx) => (
             <View
@@ -2076,34 +2173,41 @@ export function HomeScreen() {
                 width: isDesktop ? "25%" : "50%",
                 flexDirection: isMobile ? "column" : "row",
                 alignItems: "center",
-                justifyContent: isDesktop ? "center" : "flex-start",
-                gap: isMobile ? 6 : 12,
-                paddingHorizontal: 14,
-                paddingVertical: isDesktop ? 4 : 10,
-                borderRightWidth: isDesktop && idx < 3 ? 1 : 0,
+                justifyContent: isDesktop ? "center" : isMobile ? "center" : "flex-start",
+                gap: isMobile ? 8 : 12,
+                paddingHorizontal: isMobile ? 10 : isDesktop ? 14 : 18,
+                paddingVertical: isDesktop ? 6 : 14,
+                borderRightWidth: isDesktop ? (idx < 3 ? 1 : 0) : idx % 2 === 0 ? 1 : 0,
                 borderRightColor: "rgba(20, 38, 62, 0.08)",
+                borderBottomWidth: !isDesktop && idx < 2 ? 1 : 0,
+                borderBottomColor: "rgba(20, 38, 62, 0.08)",
               }}
             >
               <View
                 style={{
-                  width: 38,
-                  height: 38,
-                  borderRadius: 12,
-                  backgroundColor: "#FFF1C0",
+                  width: isMobile ? 38 : 42,
+                  height: isMobile ? 38 : 42,
+                  borderRadius: 13,
+                  backgroundColor: "#FFF4CC",
+                  borderWidth: 1,
+                  borderColor: "rgba(232, 174, 0, 0.35)",
                   alignItems: "center",
                   justifyContent: "center",
+                  flexShrink: 0,
                 }}
               >
                 <Icon name={item.icon} size={20} color="#14263E" />
               </View>
-              <View style={{ alignItems: isMobile ? "center" : "flex-start" }}>
+              <View style={{ alignItems: isMobile ? "center" : "flex-start", minWidth: 0 }}>
                 <Text
                   style={{
                     fontFamily: fontNumeric,
-                    fontSize: isMobile ? 20 : 24,
+                    fontSize: isMobile ? 18 : 23,
+                    lineHeight: isMobile ? 22 : 28,
                     fontWeight: "800",
                     color: "#14263E",
                     letterSpacing: -0.5,
+                    textAlign: isMobile ? "center" : "left",
                   }}
                 >
                   {item.stat}
@@ -2113,7 +2217,8 @@ export function HomeScreen() {
                     fontFamily: font,
                     fontSize: 12.5,
                     fontWeight: "600",
-                    color: "rgba(20, 38, 62, 0.56)",
+                    color: "rgba(20, 38, 62, 0.65)",
+                    textAlign: isMobile ? "center" : "left",
                   }}
                 >
                   {item.desc}
@@ -2359,7 +2464,7 @@ export function HomeScreen() {
               step: "1",
               icon: "search",
               title: "Search verified homes",
-              desc: "Browse listings posted directly by owners. Each one carries a Verified badge you can trust.",
+              desc: "Browse listings posted directly by owners, reviewed by our moderation team before publication.",
             },
             {
               step: "2",
@@ -2371,7 +2476,7 @@ export function HomeScreen() {
               step: "3",
               icon: "verified-user",
               title: "Close with zero brokerage",
-              desc: "Pay the owner, not a middleman. We check the title and paperwork until the deal is done.",
+              desc: "Connect directly with owners—zero middlemen and independent due diligence guidance at every step.",
             },
           ].map((item) => (
             <View
@@ -2557,7 +2662,7 @@ export function HomeScreen() {
           >
             {[
               { icon: "badge", title: "Owner KYC", desc: "Identity & ownership matched for every seller." },
-              { icon: "description", title: "Title check", desc: "Legal & revenue team verifies deeds in 48 hrs." },
+              { icon: "description", title: "Document check", desc: "Review team screens owner-submitted documents before listing." },
               { icon: "support-agent", title: "Advisor on call", desc: "One assigned advisor per property, start to finish." },
               { icon: "bolt", title: "Zero brokerage", desc: "Save lakhs in commission on every direct deal." },
             ].map((feat) => (
@@ -3826,7 +3931,7 @@ export function SearchScreen() {
                     numberOfLines={1}
                     style={[exploreStyles.eyebrowPillText, isMobile && exploreStyles.eyebrowPillTextMobile]}
                   >
-                    MAP &amp; REGISTRY EXPLORER
+                    INTERACTIVE PROPERTY MAP EXPLORER
                   </Text>
                 </View>
                 <View style={[exploreStyles.registryPill, isMobile && exploreStyles.registryPillMobile]}>
@@ -3845,7 +3950,7 @@ export function SearchScreen() {
                 <Text style={{ color: "#FCC61C" }}>in Bihar.</Text>
               </Text>
               <Text style={[exploreStyles.subtitleText, isMobile && { fontSize: 13.5, lineHeight: 20 }]}>
-                Find your place on the map. Every listing is geo-tagged and legal title verified before going live.
+                Find your place on the map. Every listing is geo-tagged and reviewed by MalikSe staff before going live.
               </Text>
             </View>
 
@@ -4326,7 +4431,7 @@ export function SearchScreen() {
             >
               <View style={exploreStyles.pulseGreenDot} />
               <Text style={[exploreStyles.mapCadastralTitle, { flexShrink: 1 }]} numberOfLines={1}>
-                {isMobile ? "Bihar Cadastral GPS Grid" : "Bihar Cadastral Survey & GPS Boundary Grid"}
+                {isMobile ? "Bihar Property GPS Grid" : "Bihar Property & Boundary Map Grid"}
               </Text>
               <View style={exploreStyles.epsgTag}>
                 <Text style={exploreStyles.epsgTagText}>EPSG:7760</Text>
@@ -4393,7 +4498,7 @@ export function SearchScreen() {
                     mapLayer === "mouza" && exploreStyles.layerBtnTextActive,
                   ]}
                 >
-                  Revenue Mouza
+                  Boundaries
                 </Text>
               </TouchableOpacity>
             </View>
@@ -4752,8 +4857,8 @@ export function SearchScreen() {
                     <Text style={exploreStyles.compareVal}>{cp.roadWidth || 25} ft Road</Text>
                   </View>
                   <View style={exploreStyles.compareRow}>
-                    <Text style={exploreStyles.compareLabel}>Revenue Record:</Text>
-                    <Text style={[exploreStyles.compareVal, { color: "#0B8A3E" }]}>✓ Jamabandi Verified</Text>
+                    <Text style={exploreStyles.compareLabel}>Listing Check:</Text>
+                    <Text style={[exploreStyles.compareVal, { color: "#0B8A3E" }]}>✓ Platform Reviewed</Text>
                   </View>
 
                   <TouchableOpacity
@@ -6155,7 +6260,7 @@ function SavedPropertyCard({
           {p.badges?.siteVisited && (
             <View style={[savedCardStyles.specChip, { backgroundColor: "#F0FDF4", borderColor: "#BBF7D0" }]}>
               <MaterialIcons name="check" size={14} color="#16A34A" />
-              <Text style={[savedCardStyles.specChipText, { color: "#16A34A" }]}>Ground Surveyed</Text>
+              <Text style={[savedCardStyles.specChipText, { color: "#16A34A" }]}>Map Location Checked</Text>
             </View>
           )}
         </View>
@@ -6922,7 +7027,7 @@ export function ProfileScreen() {
                         No properties listed yet
                       </Text>
                       <Text style={{ fontSize: 13, color: "#64748B", textAlign: "center", maxWidth: 360 }}>
-                        List your plot, apartment, or commercial space with surveyor demarcation and Bihar revenue audit.
+                        List your plot, apartment, or commercial space with map boundary pinning and platform document review.
                       </Text>
                       <TouchableOpacity
                         style={[profileStyles.saveBtn, { marginTop: 6 }]}
@@ -8366,6 +8471,17 @@ Link: ${url}`;
                   {saved ? "Saved" : "Save"}
                 </Text>
               </TouchableOpacity>
+
+              <TouchableOpacity
+                style={detailStyles.actionPillBtn}
+                onPress={() => router.push({ pathname: "/support", params: { referenceKind: "property", referenceId: String(p._id) } } as any)}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Report this listing"
+              >
+                <MaterialIcons name="flag" size={16} color="#475A82" />
+                <Text style={detailStyles.actionPillText}>Report</Text>
+              </TouchableOpacity>
             </View>
           </View>
 
@@ -8557,7 +8673,7 @@ Link: ${url}`;
                 </View>
               </View>
 
-              {/* Bihar Revenue & Verification Integrity Shield */}
+              {/* Platform Review Summary */}
               <View style={detailStyles.trustRibbonCard}>
                 <View
                   style={{
@@ -8568,7 +8684,7 @@ Link: ${url}`;
                 >
                   <MaterialIcons name="verified-user" size={20} color="#15803D" />
                   <Text style={detailStyles.trustRibbonTitle}>
-                    MALIKSE 4-POINT TITLE & REVENUE ASSURANCE
+                    MALIKSE PLATFORM REVIEW SUMMARY
                   </Text>
                 </View>
 
@@ -8576,21 +8692,21 @@ Link: ${url}`;
                   <View style={detailStyles.trustBadgeBox}>
                     <MaterialIcons name="check-circle" size={17} color="#16A34A" />
                     <Text style={detailStyles.trustBadgeBoxText}>
-                      Title Deed & Registry Reviewed
+                      Owner Documents Screened
                     </Text>
                   </View>
 
                   <View style={detailStyles.trustBadgeBox}>
                     <MaterialIcons name="check-circle" size={17} color="#16A34A" />
                     <Text style={detailStyles.trustBadgeBoxText}>
-                      Cadastral GPS Boundary Surveyed
+                      Location &amp; GPS Pin Checked
                     </Text>
                   </View>
 
                   <View style={detailStyles.trustBadgeBox}>
                     <MaterialIcons name="check-circle" size={17} color="#16A34A" />
                     <Text style={detailStyles.trustBadgeBoxText}>
-                      Encumbrance & Dispute Free
+                      Loan &amp; Dispute Disclosures Noted
                     </Text>
                   </View>
 
@@ -8655,7 +8771,7 @@ Link: ${url}`;
                 </View>
               </View>
 
-              {/* Bihar Revenue Land Records (Khata / Khesra / Mauza) */}
+              {/* Property Land Reference Details (Self-Reported / Screened) */}
               {(p.khata || p.khesra || p.location?.mauza || p.location?.policeStation) && (
                 <View style={detailStyles.revenueCard}>
                   <View
@@ -8667,7 +8783,7 @@ Link: ${url}`;
                   >
                     <MaterialIcons name="account-balance" size={18} color="#1D4ED8" />
                     <Text style={detailStyles.revenueLabel}>
-                      BIHAR REVENUE CADASTRAL RECORDS
+                      LAND REFERENCE DETAILS (SELF-REPORTED · VERIFY AT BIHARBHUMI.BIHAR.GOV.IN)
                     </Text>
                   </View>
 
@@ -8688,7 +8804,7 @@ Link: ${url}`;
 
                     {p.location?.mauza && (
                       <View style={detailStyles.revenueItem}>
-                        <Text style={detailStyles.specLabel}>Mauza / Revenue Village</Text>
+                        <Text style={detailStyles.specLabel}>Mauza / Village</Text>
                         <Text style={detailStyles.revenueValue}>{p.location.mauza}</Text>
                       </View>
                     )}
@@ -8703,6 +8819,8 @@ Link: ${url}`;
                 </View>
               )}
 
+              <GovernmentDisclaimerCard compact />
+
               {/* Detailed Description */}
               <View style={detailStyles.cardSection}>
                 <Text style={detailStyles.sectionHeading}>
@@ -8710,17 +8828,17 @@ Link: ${url}`;
                 </Text>
                 <Text style={detailStyles.descriptionText}>
                   {p.description ||
-                    "This verified property is listed directly by the owner on MalikSe. Full title deeds and cadastral boundary maps are pre-reviewed by assigned verification staff. Direct contact ensures zero brokerage and complete transparency throughout the purchase process."}
+                    "This property is listed directly by the owner on MalikSe after platform staff screening of submitted details and location. Direct communication keeps negotiations transparent without broker commissions."}
                 </Text>
               </View>
 
-              {/* Interactive Cadastral Map */}
+              {/* Interactive Property Map */}
               <View style={detailStyles.mapCard}>
                 <View style={detailStyles.mapHeader}>
                   <View style={detailStyles.mapHeaderLeft}>
                     <MaterialIcons name="satellite-alt" size={20} color="#0A45B5" />
                     <Text style={detailStyles.sectionHeading}>
-                      Cadastral Boundary & Satellite GIS
+                      Location Map &amp; Boundary Pinning
                     </Text>
                   </View>
                   {p.location?.lat && p.location?.lng && (
@@ -8748,7 +8866,7 @@ Link: ${url}`;
                     Assigned Property Advisory Team
                   </Text>
                   <Text style={detailStyles.sectionSub}>
-                    A dedicated MalikSe Advisor is assigned to coordinate site visits, inspect revenue records, and assist with direct seller communication.
+                    A dedicated MalikSe Advisor is assigned to coordinate site visits, check submitted documents, and assist with direct communication.
                   </Text>
                   <Text style={detailStyles.advisorRolePill}>
                     Active Local Advisor Assigned
@@ -8854,11 +8972,11 @@ Link: ${url}`;
                   </View>
                 )}
 
-                {/* Safety & Direct Assurance */}
+                {/* Safety & Direct Review Note */}
                 <View style={detailStyles.assuranceBox}>
                   <MaterialIcons name="shield" size={18} color="#059669" />
                   <Text style={detailStyles.assuranceText}>
-                    MalikSe Direct Assurance: Verified deeds, on-ground boundary checks, and direct communication without broker interference.
+                    MalikSe Platform Review: Staff-screened owner submissions and direct communication without broker fees. Perform independent legal checks before purchasing.
                   </Text>
                 </View>
               </View>
@@ -9323,6 +9441,29 @@ export function ChatsScreen() {
                         <Icon name="person-outline" size={16} color={C.ink} />
                         <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "800", color: C.ink }}>
                           Profile
+                        </Text>
+                      </Pressable>
+                    )}
+                    {user?.role !== "admin" && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Report conversation"
+                        onPress={() => router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: selected } } as any)}
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 5,
+                          paddingHorizontal: 11,
+                          paddingVertical: 6,
+                          borderRadius: 999,
+                          backgroundColor: "#FFF5F5",
+                          borderWidth: 1,
+                          borderColor: "#FECACA",
+                        }}
+                      >
+                        <Icon name="flag" size={15} color="#B91C1C" />
+                        <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "700", color: "#B91C1C" }}>
+                          Report
                         </Text>
                       </Pressable>
                     )}
@@ -10302,13 +10443,13 @@ export function PostScreen() {
                 fontSize: 15,
               }}
             >
-              Connect directly with verified buyers across Bihar. Enjoy 0% brokerage, legal deed audit, and on-ground GPS boundary demarcation with your assigned property team.
+              Connect directly with buyers across Bihar. Enjoy 0% brokerage, platform document screening, and interactive map boundary pinning with your assigned property team.
             </Text>
 
             <View style={{ flexDirection: "row", gap: 12, marginVertical: 12, flexWrap: "wrap", justifyContent: "center" }}>
               <View style={postStyles.trustMiniBadge}>
                 <MaterialIcons name="verified" size={16} color="#0A45B5" />
-                <Text style={postStyles.trustMiniBadgeText}>Verified Title Checks</Text>
+                <Text style={postStyles.trustMiniBadgeText}>Document Screening</Text>
               </View>
               <View style={[postStyles.trustMiniBadge, { backgroundColor: "#ECFDF5", borderColor: "#A7F3D0" }]}>
                 <MaterialIcons name="check-circle" size={16} color="#059669" />
@@ -10316,7 +10457,7 @@ export function PostScreen() {
               </View>
               <View style={[postStyles.trustMiniBadge, { backgroundColor: "#FEF3C7", borderColor: "#FDE68A" }]}>
                 <MaterialIcons name="place" size={16} color="#B45309" />
-                <Text style={[postStyles.trustMiniBadgeText, { color: "#B45309" }]}>GPS Demarcated</Text>
+                <Text style={[postStyles.trustMiniBadgeText, { color: "#B45309" }]}>Map Pinned</Text>
               </View>
             </View>
 
@@ -10382,7 +10523,7 @@ export function PostScreen() {
               Property Submitted Successfully!
             </Text>
             <Text style={{ textAlign: "center", maxWidth: 540, lineHeight: 24, color: "#475A82", fontSize: 15 }}>
-              Your listing has been safely registered and placed in review. Your assigned Advisor or Verifier will review legal details and coordinate on-ground cadastral demarcation.
+              Your listing has been submitted and placed in review. Your assigned Advisor or Verifier will review submitted documents and coordinate location checks.
             </Text>
             <View style={{ flexDirection: "row", gap: 14, flexWrap: "wrap", justifyContent: "center", marginTop: 14 }}>
               <TouchableOpacity
@@ -10526,7 +10667,7 @@ export function PostScreen() {
                 <View style={{ gap: 4 }}>
                   <Text style={postStyles.cardHeaderTitle}>What type of property are you listing?</Text>
                   <Text style={postStyles.cardHeaderSubtitle}>
-                    Select your property category to configure the right verification and cadastral parameters.
+                    Select your property category to configure the right listing details and map options.
                   </Text>
                 </View>
 
@@ -10627,7 +10768,7 @@ export function PostScreen() {
                 <View style={{ gap: 4 }}>
                   <Text style={postStyles.cardHeaderTitle}>Where is your property located?</Text>
                   <Text style={postStyles.cardHeaderSubtitle}>
-                    Enter your 6-digit Indian Pincode to auto-fill City and State, then confirm coordinates for on-ground surveyor demarcation.
+                    Enter your 6-digit Indian Pincode to auto-fill City and State, then confirm map coordinates for the property.
                   </Text>
                 </View>
 
@@ -11118,7 +11259,7 @@ export function PostScreen() {
                     <View style={postStyles.demarcationDoneBadge}>
                       <MaterialIcons name="check-circle" size={15} color="#059669" />
                       <Text style={postStyles.demarcationDoneText}>
-                        Boundary Demarcated: {points.length} GPS Cadastral Points
+                        Boundary Pinned: {points.length} GPS Map Points
                       </Text>
                     </View>
                   )}
@@ -11298,9 +11439,9 @@ export function PostScreen() {
                 <MaterialIcons name="place" size={20} color="#059669" />
               </View>
               <View style={{ gap: 2, flex: 1 }}>
-                <Text style={postStyles.trustTileTitle}>Physical GPS Demarcation</Text>
+                <Text style={postStyles.trustTileTitle}>Map Boundary Pinning</Text>
                 <Text style={postStyles.trustTileDesc}>
-                  Surveyor coordinates with boundary corner pegs
+                  Owner-pinned map coordinates &amp; corner boundaries
                 </Text>
               </View>
             </View>
