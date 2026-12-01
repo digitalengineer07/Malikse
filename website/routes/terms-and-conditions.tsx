@@ -38,7 +38,7 @@ export default function TermsAndConditions() {
       title="Clear rules. Trusted property deals."
       eyebrow="MALIKSE · TERMS & CONDITIONS"
       lead="These Terms & Conditions govern your access to and use of MalikSe across our Android and iOS mobile apps and website for verified direct real-estate discovery and transactions."
-      meta="Effective & Updated: 26 November 2026 · Operator: AgHomesIndia (MalikSe Platform)"
+      meta="Effective & Updated: 1 December 2026 · Operator: AgHomesIndia (MalikSe Platform)"
     >
       {/* At-a-Glance Summary Card */}
       <section className="policy-summary-card" aria-label="Terms & Conditions Key Highlights">
@@ -285,7 +285,16 @@ export default function TermsAndConditions() {
             <p>
               <strong>Market Insights &amp; MVR references:</strong> Corridor pricing trends and indicative MVR rates in
               Market Insights are provided purely for general informational comparison and should not be relied upon as
-              certified valuations or investment advice.
+              certified valuations or investment advice. Always verify current government circle rates, stamp duty, and
+              land records directly on{" "}
+              <a href="https://enibandhan.bihar.gov.in/" target="_blank" rel="noopener noreferrer">
+                enibandhan.bihar.gov.in
+              </a>{" "}
+              and{" "}
+              <a href="https://biharbhumi.bihar.gov.in/" target="_blank" rel="noopener noreferrer">
+                biharbhumi.bihar.gov.in
+              </a>
+              .
             </p>
           </section>
 

@@ -764,11 +764,11 @@ export default function VerifiedHomeScreen() {
             <View style={s.sectionHeader}>
               <View style={s.sectionBadge}>
                 <MaterialIcons name="security" size={14} color="#03456C" />
-                <Text style={s.sectionBadgeText}>100% DISPUTE-FREE ASSURANCE</Text>
+                <Text style={s.sectionBadgeText}>STRUCTURED LISTING REVIEW</Text>
               </View>
               <Text style={s.sectionTitle}>Why Buyers & Investors Choose MalikSe</Text>
               <Text style={s.sectionSubtitle}>
-                Every property undergoes Bihar’s strictest 4-stage legal, revenue, and physical boundary audit before being listed.
+                Every property undergoes MalikSe’s 4-stage identity, document, and location check before going live.
               </Text>
             </View>
 
@@ -778,9 +778,9 @@ export default function VerifiedHomeScreen() {
                 <View style={[s.trustIconBox, { backgroundColor: "#E0F2FE" }]}>
                   <MaterialIcons name="account-balance" size={26} color="#03456C" />
                 </View>
-                <Text style={s.trustCardTitle}>Revenue Record Audit</Text>
+                <Text style={s.trustCardTitle}>Submitted Document Review</Text>
                 <Text style={s.trustCardDesc}>
-                  Jamabandi, Khatiyan, LPC, and Mutation records verified directly at the Circle Office (Anchal Adhikari).
+                  Owner-submitted Jamabandi, Khatiyan, LPC, and Mutation documents reviewed by our team. Verify official records on biharbhumi.bihar.gov.in.
                 </Text>
               </View>
 
@@ -992,7 +992,7 @@ export default function VerifiedHomeScreen() {
                 </View>
                 <View style={s.adOverlayGreenTag}>
                   <MaterialIcons name="verified" size={12} color="#FFFFFF" />
-                  <Text style={s.adOverlayGreenText}>BIHAR RERA APPROVED</Text>
+                  <Text style={s.adOverlayGreenText}>SAMPLE PROJECT PREVIEW</Text>
                 </View>
               </View>
 
@@ -1056,7 +1056,7 @@ export default function VerifiedHomeScreen() {
                     <View style={s.adOverlayPricingDivider} />
                     <View>
                       <Text style={s.adOverlayUnitTypes}>2, 3 & 4 BHK Luxury Residences</Text>
-                      <Text style={s.adOverlayReraText}>RERA: BRERAP00184-1/102</Text>
+                      <Text style={s.adOverlayReraText}>Illustrative Sample Preview</Text>
                     </View>
                   </View>
 

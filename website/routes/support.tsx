@@ -41,7 +41,7 @@ const FAQ_ITEMS: FaqItem[] = [
     category: "Buying & Verification",
     question: "Is there any hidden broker commission for buyers on MalikSe?",
     answer:
-      "No. MalikSe connects buyers directly with property owners and assigns an official MalikSe Advisor or Verifier to guide inspection, document checks, and deal closure without third-party broker fees.",
+      "No. MalikSe connects buyers directly with property owners and assigns a MalikSe Advisor or Verifier to guide inspection, document checks, and deal closure without third-party broker fees.",
   },
   {
     id: "report-listing",
@@ -220,11 +220,11 @@ export default function SupportPage() {
     <PrivacyLayout
       title="Help & Support Center"
       eyebrow="MALIKSE · HELP & SUPPORT"
-      lead="Official customer support for the MalikSe Android & iOS apps and web portal. Search frequently asked questions, manage your account, or contact our team directly."
+      lead="Customer support for the MalikSe Android & iOS apps and website (an independent private real estate platform, not a government entity). Search frequently asked questions, manage your account, or contact our team directly."
       meta="Support Hours: Mon – Sat, 9:00 AM – 7:00 PM IST · Target Response: Within 24–48 Hours"
     >
       {/* Top Direct Contact & Verification Channels Summary */}
-      <section className="policy-summary-card" aria-label="Official Support Channels">
+      <section className="policy-summary-card" aria-label="Direct Support Channels">
         <div className="policy-summary-top">
           <h2>Direct Support Channels</h2>
           <span className="policy-verified-pill">Active Help Desk · Bihar &amp; Pan-India Support</span>

@@ -71,6 +71,7 @@ import AccountArtworkFooter from "./AccountArtworkFooter";
 import { AccountHeaderBackdrop, accountHeaderStyle } from "./AccountHeaderBackdrop";
 import { brandHeader, BrandLockup } from "./BrandLockup";
 import EmailChangeForm from "./EmailChangeForm";
+import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import MapParcelPicker, { LatLngPoint } from "./MapParcelPicker";
 import NotificationBell from "./NotificationBell";
 import PropertyImage from "./PropertyImage";
@@ -1885,8 +1886,8 @@ export function ProfileScreen() {
                 id: "about",
                 title: tx("About", "ऐप के बारे में"),
                 subtitle: tx(
-                  `Version ${Constants.expoConfig?.version || "3.1.2"} · App info & policies`,
-                  `संस्करण ${Constants.expoConfig?.version || "3.1.2"} · ऐप जानकारी और नीतियां`
+                  `Version ${Constants.expoConfig?.version || "3.1.4"} · App info & policies`,
+                  `संस्करण ${Constants.expoConfig?.version || "3.1.4"} · ऐप जानकारी और नीतियां`
                 ),
                 icon: "info-outline",
                 onPress: () => router.push("/about" as any),
@@ -1996,7 +1997,7 @@ export function ProfileScreen() {
           <Text style={s.guestAccountDescription}>{tx("Sign in to revisit saved listings and manage your enquiries.", "अपनी पसंदीदा प्रॉपर्टी देखने और पूछताछ संभालने के लिए साइन इन करें।")}</Text>
           <Button title={tx("Sign in / Register", "साइन इन / नया खाता")} onPress={() => router.push({ pathname: "/login", params: { returnTo: "/profile" } })} />
           <Button
-            title={tx(`About MalikSe · v${Constants.expoConfig?.version || "3.1.2"}`, `MalikSe के बारे में · v${Constants.expoConfig?.version || "3.1.2"}`)}
+            title={tx(`About MalikSe · v${Constants.expoConfig?.version || "3.1.4"}`, `MalikSe के बारे में · v${Constants.expoConfig?.version || "3.1.4"}`)}
             secondary
             icon="info-outline"
             onPress={() => router.push("/about" as any)}
@@ -2159,14 +2160,15 @@ export function KycScreen() {
           </View>
           <Text style={s.body}>
             {tx(
-              "Your documents are private and reviewed by authorized staff. Submission does not automatically approve your identity.",
-              "आपके कागज़ात निजी रहते हैं और अधिकृत स्टाफ द्वारा जांचे जाते हैं। जमा करने से अपने आप मंज़ूरी नहीं मिलती।"
+              "Your documents are private and reviewed by authorized MalikSe staff. MalikSe is a private platform and does not represent any government entity.",
+              "आपके कागज़ात निजी रहते हैं और MalikSe के अधिकृत स्टाफ द्वारा जांचे जाते हैं। MalikSe एक निजी प्लेटफ़ॉर्म है और किसी भी सरकारी संस्था का प्रतिनिधित्व नहीं करता।"
             )}
           </Text>
           {Boolean(feed.data?.identityReview?.notes) && (
             <Text style={s.muted}>{feed.data.identityReview.notes}</Text>
           )}
         </View>
+        <GovernmentDisclaimerCard compact />
         <ErrorBox text={feed.error || action.error} />
         {feed.loading && <ActivityIndicator color={C.ink} />}
         {feed.data && !feed.data.isVerifiedIdentity &&
@@ -2435,6 +2437,7 @@ export function PropertyDetailScreen() {
               onPress={() => contact(true)}
             />
           </View>
+          <GovernmentDisclaimerCard compact />
         </>
       )}
     </MarketplaceShell>

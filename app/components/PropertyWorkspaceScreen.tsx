@@ -658,7 +658,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
                 {publicView && (
                   <View style={styles.card}>
                     <Text style={styles.helperText}>
-                      {tx("Approved by the assigned Advisor or Verifier. This is not a guarantee of legal title.", "नियुक्त एडवाइज़र या वेरिफायर द्वारा जांची गई। यह कानूनी मालिकाना हक़ की गारंटी नहीं है।")}
+                      {tx("Reviewed by the assigned Advisor or Verifier. MalikSe is a private platform and does not represent a government entity; this review is not a guarantee of legal title.", "नियुक्त एडवाइज़र या वेरिफायर द्वारा समीक्षा की गई। MalikSe एक निजी प्लेटफ़ॉर्म है और किसी सरकारी संस्था का प्रतिनिधित्व नहीं करता; यह कानूनी मालिकाना हक़ की गारंटी नहीं है।")}
                     </Text>
                     {(!user || user.role === "user") && (
                       <Pressable

@@ -637,7 +637,7 @@ export default function KycScreen() {
                     </View>
                     <View style={styles.docTag}>
                       <MaterialIcons name="verified" size={12} color="#059669" />
-                      <Text style={styles.docTagText}>Bihar RERA</Text>
+                      <Text style={styles.docTagText}>Staff Reviewed</Text>
                     </View>
                     <View style={styles.docTag}>
                       <MaterialIcons name="delete-forever" size={12} color="#059669" />
@@ -672,7 +672,7 @@ export default function KycScreen() {
                       <View style={{ flex: 1 }}>
                         <Text style={styles.featureItemBold}>Purpose-Limited Verification</Text>
                         <Text style={styles.featureItemText}>
-                          Used solely for Bihar Bhumi Jamabandi matching and authentic owner verification.
+                          Used solely for owner identity and property document screening on MalikSe. Verify land records independently at biharbhumi.bihar.gov.in.
                         </Text>
                       </View>
                     </View>

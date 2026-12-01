@@ -38,7 +38,7 @@ export default function PrivacyPolicy() {
       title="Your information. Your choices."
       eyebrow="MALIKSE · PRIVACY POLICY"
       lead="This Privacy Policy explains how MalikSe (mobile apps for Android & iOS and our website) collects, uses, protects, and deletes personal data for verified direct property transactions."
-      meta="Effective & Updated: 25 November 2026 · Operator: AgHomesIndia (MalikSe)"
+      meta="Effective & Updated: 1 December 2026 · Operator: AgHomesIndia (MalikSe)"
     >
       {placeholderContact && (
         <aside className="privacy-notice">
@@ -173,9 +173,23 @@ export default function PrivacyPolicy() {
               property owners, field verifiers, and advisors across Bihar, India.
             </p>
             <p>
-              This Privacy Policy applies across the MalikSe Android application, iOS application, and official website,
+              This Privacy Policy applies across the MalikSe Android application, iOS application, and website,
               and explains exactly what data is processed when you browse listings, verify your identity, post properties,
               communicate with assigned staff, or delete your account.
+            </p>
+            <p>
+              <strong>Non-Government Affiliation Disclaimer:</strong> MalikSe (operated by AgHomesIndia) is a private
+              real estate platform and <strong>does not represent a government entity</strong>. It is not affiliated
+              with, endorsed by, or authorized by the Government of Bihar, Government of India, or any government
+              department. Official land and registration records should always be verified directly at{" "}
+              <a href="https://biharbhumi.bihar.gov.in/" target="_blank" rel="noopener noreferrer">
+                biharbhumi.bihar.gov.in
+              </a>{" "}
+              and{" "}
+              <a href="https://enibandhan.bihar.gov.in/" target="_blank" rel="noopener noreferrer">
+                enibandhan.bihar.gov.in
+              </a>
+              .
             </p>
           </section>
 

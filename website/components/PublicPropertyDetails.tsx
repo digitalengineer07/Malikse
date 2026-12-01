@@ -481,7 +481,7 @@ export default function PublicPropertyDetails({
                       <Text style={styles.disclosureDesc}>
                         {p.disclosures?.hasDispute
                           ? "Disclosed dispute under legal review."
-                          : "100% dispute-free verified title and peaceful possession history."}
+                          : "No legal dispute reported by seller; independent due diligence advised."}
                       </Text>
                     </View>
                   </View>

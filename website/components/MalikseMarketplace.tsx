@@ -3835,7 +3835,7 @@ export function SearchScreen() {
                     numberOfLines={1}
                     style={[exploreStyles.registryPillText, isMobile && exploreStyles.registryPillTextMobile]}
                   >
-                    Bihar Bhumi Registry Synced
+                    Document-Reviewed Listings
                   </Text>
                 </View>
               </View>
@@ -4457,8 +4457,8 @@ export function SearchScreen() {
               <Text style={[exploreStyles.sectionTitle, isMobile && { fontSize: 22, lineHeight: 28 }]}>{sectionHeading}</Text>
               <Text style={exploreStyles.sectionSubtitle}>
                 {activeFiltersCount > 0
-                  ? `Showing ${finalProperties.length} matching verified ${finalProperties.length === 1 ? "property" : "properties"}${nearby?.label ? ` within ${NEARBY_RADIUS_KM} km of ${nearby.label}` : ""}`
-                  : `Showing ${Math.max(finalProperties.length, 2418).toLocaleString()} verified properties available for immediate possession & registry`}
+                  ? `Showing ${finalProperties.length} matching reviewed ${finalProperties.length === 1 ? "property" : "properties"}${nearby?.label ? ` within ${NEARBY_RADIUS_KM} km of ${nearby.label}` : ""}`
+                  : `Showing ${finalProperties.length.toLocaleString()} platform-reviewed ${finalProperties.length === 1 ? "property" : "properties"}`}
               </Text>
             </View>
 
@@ -4800,7 +4800,7 @@ export function SearchScreen() {
                   Field Verification Request Received!
                 </Text>
                 <Text style={{ fontFamily: font, fontSize: 13.5, color: "rgba(20, 38, 62, 0.68)", textAlign: "center", lineHeight: 20 }}>
-                  A MalikSe certified revenue verification officer will physically audit the property boundary, verify circle office Khatiyan records, and issue a digital report.
+                  An assigned MalikSe field reviewer will inspect the property location, check owner-submitted documents, and share a platform review summary.
                 </Text>
                 <TouchableOpacity
                   style={[exploreStyles.compareActionBtn, { width: 160, marginTop: 12 }]}
@@ -4812,7 +4812,7 @@ export function SearchScreen() {
             ) : (
               <View style={{ gap: 14, paddingTop: 4 }}>
                 <Text style={{ fontFamily: font, fontSize: 13.5, color: "rgba(20, 38, 62, 0.7)", lineHeight: 20 }}>
-                  MalikSe field agents conduct on-ground GPS demarcation, measure road frontage, and verify Jamabandi registry numbers directly at the Bihar revenue circle office.
+                  MalikSe field reviewers visit the property location, check road frontage and boundaries, and screen owner-submitted Jamabandi/deed copies. Always confirm official land records at biharbhumi.bihar.gov.in.
                 </Text>
 
                 <View style={{ gap: 6 }}>
@@ -6973,7 +6973,7 @@ export function ProfileScreen() {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={profileStyles.optionTitle}>Identity verification</Text>
-                  <Text style={profileStyles.optionSubtitle}>Submit and track government revenue KYC</Text>
+                  <Text style={profileStyles.optionSubtitle}>Submit and track platform KYC review</Text>
                 </View>
                 <View style={isApproved ? profileStyles.approvedBadge : profileStyles.pendingBadge}>
                   <Text style={isApproved ? profileStyles.approvedBadgeText : profileStyles.pendingBadgeText}>
@@ -6990,7 +6990,7 @@ export function ProfileScreen() {
               {expandedSection === "kyc" && (
                 <View style={profileStyles.expandableBox}>
                   <View style={profileStyles.expandableHeader}>
-                    <Text style={profileStyles.expandableTitle}>Bihar Land Law & Identity Verification</Text>
+                    <Text style={profileStyles.expandableTitle}>Platform Identity &amp; Listing Verification</Text>
                     <TouchableOpacity onPress={() => setExpandedSection(null)}>
                       <MaterialIcons name="close" size={20} color="#64748B" />
                     </TouchableOpacity>
@@ -7003,12 +7003,12 @@ export function ProfileScreen() {
                     />
                     <View style={{ flex: 1 }}>
                       <Text style={{ fontSize: 13, fontWeight: "700", color: isApproved ? "#059669" : "#D97706" }}>
-                        {isApproved ? "100% Certified On-Ground & Document Verified" : "Verification in Progress"}
+                        {isApproved ? "Platform Identity Verification Approved" : "Verification in Progress"}
                       </Text>
                       <Text style={{ fontSize: 12, color: isApproved ? "#047857" : "#B45309", marginTop: 2 }}>
                         {isApproved
-                          ? "Your identity has been authenticated against government records. All properties posted from this account receive instant verified badges."
-                          : "Please submit your verification documents to unlock fast deal closure and verified badges."}
+                          ? "Your submitted KYC documents have been approved by MalikSe reviewers. MalikSe is a private platform and does not represent a government entity."
+                          : "Please submit your verification documents for MalikSe staff review before posting listings or submitting offers."}
                       </Text>
                     </View>
                   </View>
@@ -8387,7 +8387,7 @@ Link: ${url}`;
               <View style={detailStyles.verifiedPill}>
                 <MaterialIcons name="verified" size={14} color="#059669" />
                 <Text style={detailStyles.verifiedPillText}>
-                  100% Verified Property
+                  Platform-Reviewed Property
                 </Text>
               </View>
 
@@ -10429,7 +10429,7 @@ export function PostScreen() {
             <View style={postStyles.verifiedBadgePill}>
               <MaterialIcons name="verified-user" size={15} color="#0A45B5" />
               <Text style={postStyles.verifiedBadgeText}>
-                {isDesktop ? "100% On-Ground & Document-Verified Spaces" : "Verified Portal"}
+                {isDesktop ? "Platform-Reviewed Property Portal" : "Reviewed Portal"}
               </Text>
             </View>
           </View>
@@ -11286,9 +11286,9 @@ export function PostScreen() {
                 <MaterialIcons name="gavel" size={20} color="#0A45B5" />
               </View>
               <View style={{ gap: 2, flex: 1 }}>
-                <Text style={postStyles.trustTileTitle}>Revenue Record Verification</Text>
+                <Text style={postStyles.trustTileTitle}>Submitted Document Review</Text>
                 <Text style={postStyles.trustTileDesc}>
-                  Jamabandi, Khatiyan & Circle Office LPC audit
+                  Owner-submitted Jamabandi, Khatiyan & LPC check
                 </Text>
               </View>
             </View>

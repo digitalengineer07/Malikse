@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import { Redirect, useRouter, useLocalSearchParams, useIsFocused } from "expo-router";
 import AccountArtworkFooter from "./AccountArtworkFooter";
+import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import { StatusBar } from "expo-status-bar";
 import { MaterialIcons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -251,6 +252,11 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
             <Text style={styles.link}>{register ? label("Already have an account? Sign in", "पहले से खाता है? साइन इन करें") : label("New to MalikSe? Create an account", "MalikSe पर नए हैं? खाता बनाएं")}</Text>
           </TouchableOpacity>
         </View>
+        {!(register && challenge) && (
+          <View style={[styles.disclaimerWrap, compactLogin && styles.compactDisclaimerWrap]}>
+            <GovernmentDisclaimerCard variant="showcase" includeSurveySource />
+          </View>
+        )}
         <AccountArtworkFooter wavesOnly={register && !challenge} />
       </ScrollView>
     </KeyboardAvoidingView>
@@ -313,4 +319,6 @@ const styles = StyleSheet.create({
   compactField: { marginBottom: 10 },
   compactAccountSwitch: { marginTop: 0, paddingTop: 8 },
   link: { color: navy, fontFamily: "ManropeBold", lineHeight: 22, textAlign: "center" },
+  disclaimerWrap: { width: "90%", maxWidth: 440, alignSelf: "center", marginTop: 14 },
+  compactDisclaimerWrap: { marginTop: 10 },
 });

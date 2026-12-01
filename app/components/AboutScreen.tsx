@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Image, Linking, Platform, Pressable, Share, StyleSheet, Text, View } from "react-native";
+import { Image, Linking, Pressable, Share, StyleSheet, Text, View } from "react-native";
 import Constants from "expo-constants";
 import { useIsFocused, useRouter, type Href } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
@@ -7,6 +7,7 @@ import { StatusBar } from "expo-status-bar";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import AccountArtworkFooter from "./AccountArtworkFooter";
 import { BrandLockup } from "./BrandLockup";
+import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import NotificationBell from "./NotificationBell";
 import { WorkflowScreen } from "./WorkflowUI";
 import { localizeRole, useL } from "../src/i18n/localize";
@@ -24,19 +25,7 @@ export default function AboutScreen() {
   const user = useAuthStore(state => state.user);
   const [linkError, setLinkError] = useState("");
 
-  const appVersion = Constants.expoConfig?.version || "3.1.2";
-  const nativeBuild = Platform.OS === "web" ? null : Constants.nativeBuildVersion;
-  const packageId = Platform.OS === "ios"
-    ? Constants.expoConfig?.ios?.bundleIdentifier || "com.devoxa.malikse"
-    : Platform.OS === "android"
-      ? Constants.expoConfig?.android?.package || "com.devoxa.malikse"
-      : "malikse.com";
-  const platformLabel = Platform.OS === "android"
-    ? tx("Android app", "Android ऐप")
-    : Platform.OS === "ios"
-      ? tx("iOS app", "iOS ऐप")
-      : tx("Web app", "वेब ऐप");
-  const buildLabel = nativeBuild ? `${platformLabel} (${nativeBuild})` : platformLabel;
+  const appVersion = Constants.expoConfig?.version || "3.1.4";
   const roleLabel = user ? localizeRole(user.role, language) : null;
 
   const openExternal = (url: string, fallbackMessage: string) => {
@@ -80,7 +69,7 @@ export default function AboutScreen() {
   const links: { icon: IconName; title: string; subtitle: string; onPress: () => void }[] = [
     {
       icon: "public",
-      title: tx("Official website", "आधिकारिक वेबसाइट"),
+      title: tx("MalikSe website", "MalikSe वेबसाइट"),
       subtitle: websiteUrl("/").replace(/^https?:\/\//, ""),
       onPress: () => openExternal(websiteUrl("/"), tx("Could not open the MalikSe website.", "MalikSe वेबसाइट खुल नहीं सकी।")),
     },
@@ -132,21 +121,15 @@ export default function AboutScreen() {
           <NotificationBell />
         </View>
         <View style={styles.heroTitleGroup}>
-          <View style={styles.heroTitleRow}>
-            <View style={styles.heroTitleCopy}>
+          <View style={styles.heroTitleCopy}>
+            <View style={styles.heroTitleRow}>
+              <View pointerEvents="none" style={styles.heroEmblem}>
+                <MaterialIcons name="info-outline" size={21} color="#FCC61C" />
+              </View>
               <Text accessibilityRole="header" style={styles.headerTitle}>{tx("About MalikSe", "MalikSe के बारे में")}</Text>
-              <Text style={styles.headerDescription}>
-                {tx("Version information, platform details, and helpful links.", "ऐप संस्करण, प्लेटफ़ॉर्म जानकारी और उपयोगी लिंक।")}
-              </Text>
             </View>
-            <View pointerEvents="none" style={styles.heroEmblem}>
-              <MaterialIcons name="info-outline" size={24} color="#FCC61C" />
-            </View>
-          </View>
-          <View style={styles.headerBanner}>
-            <MaterialIcons name="verified-user" size={15} color="#FCC61C" />
-            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.84} style={styles.headerBannerText}>
-              {tx(`Version ${appVersion} · ${buildLabel}`, `संस्करण ${appVersion} · ${buildLabel}`)}
+            <Text style={styles.headerDescription}>
+              {tx("Platform overview, key features, and helpful links.", "प्लेटफ़ॉर्म जानकारी, मुख्य विशेषताएं और उपयोगी लिंक।")}
             </Text>
           </View>
         </View>
@@ -176,12 +159,16 @@ export default function AboutScreen() {
               <Text style={styles.specValue}>v{appVersion}</Text>
             </View>
             <View style={styles.specTile}>
-              <Text style={styles.specLabel}>{tx("PLATFORM", "प्लेटफ़ॉर्म")}</Text>
-              <Text numberOfLines={1} style={styles.specValue}>{buildLabel}</Text>
+              <Text style={styles.specLabel}>{tx("OPERATED BY", "संचालित संस्था")}</Text>
+              <Text numberOfLines={1} style={styles.specValue}>AgHomesIndia</Text>
             </View>
             <View style={styles.specTile}>
-              <Text style={styles.specLabel}>{Platform.OS === "web" ? tx("DOMAIN", "डोमेन") : tx("PACKAGE ID", "पैकेज ID")}</Text>
-              <Text numberOfLines={1} selectable style={styles.specValue}>{packageId}</Text>
+              <Text style={styles.specLabel}>{tx("CATEGORY", "श्रेणी")}</Text>
+              <Text numberOfLines={1} style={styles.specValue}>{tx("Real Estate", "रियल एस्टेट")}</Text>
+            </View>
+            <View style={styles.specTile}>
+              <Text style={styles.specLabel}>{tx("LANGUAGES", "भाषाएं")}</Text>
+              <Text numberOfLines={1} style={styles.specValue}>{tx("English · हिंदी", "अंग्रेज़ी · हिंदी")}</Text>
             </View>
             {roleLabel && (
               <View style={[styles.specTile, styles.roleSpecTile]}>
@@ -236,6 +223,8 @@ export default function AboutScreen() {
           </View>
         </View>
 
+        <GovernmentDisclaimerCard includeSurveySource showEstimatesNote />
+
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeader}>
             <View style={styles.sectionIcon}>
@@ -243,7 +232,7 @@ export default function AboutScreen() {
             </View>
             <View style={styles.sectionCopy}>
               <Text style={styles.sectionTitle}>{tx("Resources & policies", "सहायता और नीतियां")}</Text>
-              <Text style={styles.sectionSub}>{tx("Official links and direct contact details", "आधिकारिक लिंक और संपर्क जानकारी")}</Text>
+              <Text style={styles.sectionSub}>{tx("Website, support & policy links", "वेबसाइट, सहायता और नीति लिंक")}</Text>
             </View>
           </View>
           {!!linkError && (
@@ -296,33 +285,21 @@ const styles = StyleSheet.create({
   toolbar: { flexDirection: "row", alignItems: "center", gap: 10 },
   brand: { flex: 1, minWidth: 0 },
   headerButton: { width: 44, height: 44, borderRadius: 22, backgroundColor: "rgba(255,255,255,0.14)", alignItems: "center", justifyContent: "center" },
-  heroTitleGroup: { paddingTop: 12, borderTopWidth: 1, borderTopColor: "rgba(255,255,255,0.16)", gap: 10 },
-  heroTitleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
-  heroTitleCopy: { flex: 1, minWidth: 0, gap: 4 },
-  headerTitle: { color: "#fff", fontFamily: "Fraunces", fontSize: 29, lineHeight: 35 },
+  heroTitleGroup: { paddingTop: 12, borderTopWidth: 1, borderTopColor: "rgba(255,255,255,0.16)" },
+  heroTitleRow: { flexDirection: "row", alignItems: "center", gap: 11 },
+  heroTitleCopy: { gap: 6 },
+  headerTitle: { flexShrink: 1, color: "#fff", fontFamily: "Fraunces", fontSize: 29, lineHeight: 35 },
   headerDescription: { color: "rgba(255,255,255,0.82)", fontFamily: "Manrope", fontSize: 13.5, lineHeight: 19 },
   heroEmblem: {
-    width: 46,
-    height: 46,
-    borderRadius: 15,
+    width: 38,
+    height: 38,
+    borderRadius: 12,
     backgroundColor: "rgba(255,255,255,0.11)",
     borderWidth: 1,
     borderColor: "rgba(252,198,28,0.34)",
     alignItems: "center",
     justifyContent: "center",
   },
-  headerBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 14,
-    backgroundColor: "rgba(255,255,255,0.1)",
-    borderWidth: 1,
-    borderColor: "rgba(252,198,28,0.22)",
-  },
-  headerBannerText: { flex: 1, minWidth: 0, color: "#FFF5CD", fontFamily: "ManropeBold", fontSize: 12.5, lineHeight: 17 },
   versionCard: {
     backgroundColor: navy,
     borderRadius: 22,

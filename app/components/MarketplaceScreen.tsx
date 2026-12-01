@@ -23,6 +23,7 @@ import LocationSearchBar from "./LocationSearchBar";
 import PremiumIndiaMap from "./PremiumIndiaMap";
 import BiharLandIntelligenceCard from "./BiharLandIntelligenceCard";
 import BiharDistrictExplorerPanel from "./BiharDistrictExplorerPanel";
+import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import PropertyCard from "./PropertyCard";
 import { BIHAR_DISTRICTS_DATA, type BiharDistrictInfo } from "../src/geo-data/biharDistrictsData";
 
@@ -1068,20 +1069,20 @@ export default function MarketplaceScreen() {
                   <MaterialIcons name="account-balance" size={24} color="#03456C" />
                 </View>
                 <View style={styles.knowledgeTagBadge}>
-                  <Text style={styles.knowledgeTagText}>GOVERNMENT BENCHMARK</Text>
+                  <Text style={styles.knowledgeTagText}>REFERENCE BENCHMARK</Text>
                 </View>
                 <Text style={styles.knowledgeCardTitle}>Minimum Value Register (MVR)</Text>
                 <Text style={styles.knowledgeCardDesc}>
-                  Bihar government official Circle Rates dictate minimum registry valuation and stamp duty. MalikSe lists official MVR benchmarks alongside asking rates to protect you against arbitrary market pricing.
+                  Public Circle Rates published by the Bihar Registration Department indicate minimum registry valuation guidelines. MalikSe shows reference rates alongside asking prices; always verify current official rates at enibandhan.bihar.gov.in.
                 </Text>
                 <View style={styles.knowledgeDivider} />
                 <View style={styles.knowledgeFeatureRow}>
                   <MaterialIcons name="check-circle" size={15} color="#059669" />
-                  <Text style={styles.knowledgeFeatureText}>Circle Rates for all 38 Bihar Districts</Text>
+                  <Text style={styles.knowledgeFeatureText}>Informational District Reference</Text>
                 </View>
                 <View style={styles.knowledgeFeatureRow}>
                   <MaterialIcons name="check-circle" size={15} color="#059669" />
-                  <Text style={styles.knowledgeFeatureText}>Accurate Stamp Duty & Registry Estimates</Text>
+                  <Text style={styles.knowledgeFeatureText}>Indicative Stamp Duty & Registry Estimates</Text>
                 </View>
               </View>
 
@@ -1096,24 +1097,24 @@ export default function MarketplaceScreen() {
                   <MaterialIcons name="verified-user" size={24} color="#0284C7" />
                 </View>
                 <View style={[styles.knowledgeTagBadge, { backgroundColor: "#E0F2FE" }]}>
-                  <Text style={[styles.knowledgeTagText, { color: "#03456C" }]}>PEDIGREE & CLEARANCE</Text>
+                  <Text style={[styles.knowledgeTagText, { color: "#03456C" }]}>DOCUMENT REVIEW</Text>
                 </View>
-                <Text style={styles.knowledgeCardTitle}>Jamabandi & Dakhil-Kharij Audit</Text>
+                <Text style={styles.knowledgeCardTitle}>Jamabandi & Mutation Screening</Text>
                 <Text style={styles.knowledgeCardDesc}>
-                  Every parcel is cross-verified on the Bihar Bhumi Revenue Portal. We audit Khatiyan chain-of-title, active mutation (Dakhil-Kharij) clearance, and up-to-date Land Possession Certificate (LPC) receipts.
+                  Owners submit Khatiyan, Jamabandi, mutation, and Land Possession Certificate (LPC) copies for MalikSe staff screening. Buyers should independently verify official land records at biharbhumi.bihar.gov.in before closing any transaction.
                 </Text>
                 <View style={styles.knowledgeDivider} />
                 <View style={styles.knowledgeFeatureRow}>
                   <MaterialIcons name="check-circle" size={15} color="#059669" />
-                  <Text style={styles.knowledgeFeatureText}>100% Chain-of-Title Pedigree Check</Text>
+                  <Text style={styles.knowledgeFeatureText}>Owner-Submitted Document Screening</Text>
                 </View>
                 <View style={styles.knowledgeFeatureRow}>
                   <MaterialIcons name="check-circle" size={15} color="#059669" />
-                  <Text style={styles.knowledgeFeatureText}>Dispute-Free Revenue Portal Verification</Text>
+                  <Text style={styles.knowledgeFeatureText}>Independent Portal Check Recommended</Text>
                 </View>
               </View>
 
-              {/* Card 3: DGPS Demarcation */}
+              {/* Card 3: Map Boundary Pinning */}
               <View
                 style={[
                   styles.knowledgeCard,
@@ -1124,22 +1125,25 @@ export default function MarketplaceScreen() {
                   <MaterialIcons name="satellite-alt" size={24} color="#059669" />
                 </View>
                 <View style={[styles.knowledgeTagBadge, { backgroundColor: "#D1FAE5" }]}>
-                  <Text style={[styles.knowledgeTagText, { color: "#065F46" }]}>PHYSICAL ACCURACY</Text>
+                  <Text style={[styles.knowledgeTagText, { color: "#065F46" }]}>MAP PINNING</Text>
                 </View>
-                <Text style={styles.knowledgeCardTitle}>DGPS & Bhu-Naksha Demarcation</Text>
+                <Text style={styles.knowledgeCardTitle}>Plot Location & Boundary Pinning</Text>
                 <Text style={styles.knowledgeCardDesc}>
-                  Physical plot corners are mapped by certified surveyors using Electronic Total Stations (ETS) and Bhu-Naksha revenue maps. Corner pillars are geo-tagged with exact GPS latitude and longitude coordinates.
+                  Plot locations and approximate boundary polygons are pinned by owners and field reviewers using interactive map coordinates to help buyers locate sites prior to in-person inspection.
                 </Text>
                 <View style={styles.knowledgeDivider} />
                 <View style={styles.knowledgeFeatureRow}>
                   <MaterialIcons name="check-circle" size={15} color="#059669" />
-                  <Text style={styles.knowledgeFeatureText}>Sub-Centimeter Corner Pillar Demarcation</Text>
+                  <Text style={styles.knowledgeFeatureText}>Interactive Plot Location Markers</Text>
                 </View>
                 <View style={styles.knowledgeFeatureRow}>
                   <MaterialIcons name="check-circle" size={15} color="#059669" />
-                  <Text style={styles.knowledgeFeatureText}>Geo-Tagged High-Resolution Satellite Map</Text>
+                  <Text style={styles.knowledgeFeatureText}>Geo-Tagged Satellite Map Preview</Text>
                 </View>
               </View>
+            </View>
+            <View style={{ marginTop: 16 }}>
+              <GovernmentDisclaimerCard includeSurveySource showEstimatesNote />
             </View>
           </View>
 

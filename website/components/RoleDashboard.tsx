@@ -174,7 +174,7 @@ export default function RoleDashboard({
     },
     {
       title: "Circle Rates & Trends",
-      description: "Check government circle rates and locality price trends.",
+      description: "Check indicative circle rate benchmarks and locality price trends.",
       route: "/insights",
       icon: "insights",
       tag: "Price Trends",

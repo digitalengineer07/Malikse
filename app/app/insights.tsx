@@ -2,6 +2,7 @@ import { AppTheme } from "../constants/theme";
 import TextInput from "../components/FormInput";
 import React, { useState } from "react";
 import {
+  Linking,
   View,
   Text,
   StyleSheet,
@@ -13,6 +14,7 @@ import { useRouter } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
+import GovernmentDisclaimerCard from "../components/GovernmentDisclaimerCard";
 import { useLanguageStore } from "../src/store/languageStore";
 import { t } from "../src/i18n/translations";
 
@@ -180,16 +182,20 @@ export default function InsightsScreen() {
                   <View style={styles.verifiedBadge}>
                     <MaterialIcons name="insights" size={14} color="#059669" />
                     <Text style={styles.verifiedBadgeText}>
-                      {language === "hi" ? "सरकारी MVR एवं ट्रेंड्स" : "Govt MVR & Market Pulse"}
+                      {language === "hi" ? "अनुमानित MVR एवं मार्केट रुझान" : "Indicative MVR & Market Pulse"}
                     </Text>
                   </View>
                 </View>
                 <Text style={styles.pageSubtitle}>
                   {t(language, "insights_page_subtitle") ||
-                    "Bihar & Patna land price trends, government MVR rates & legal diligence guide"}
+                    "Bihar & Patna land price trends, indicative MVR reference & due diligence guide"}
                 </Text>
               </View>
             </View>
+          </View>
+
+          <View style={{ marginBottom: 18 }}>
+            <GovernmentDisclaimerCard showEstimatesNote />
           </View>
 
           {/* ================= 1. KEY MARKET PULSE METRICS ================= */}
@@ -212,10 +218,10 @@ export default function InsightsScreen() {
 
             <View style={styles.metricCard}>
               <View style={styles.metricHeaderRow}>
-                <Text style={[styles.metricValue, { color: "#D97706" }]}>100%</Text>
-                <Text style={styles.metricUnit}>MVR</Text>
+                <Text style={[styles.metricValue, { color: "#D97706" }]}>5</Text>
+                <Text style={styles.metricUnit}>MVR Ref</Text>
               </View>
-              <Text style={styles.metricLabel}>{t(language, "insights_stat_mvr_coverage") || "Govt Circle Rates Tracked"}</Text>
+              <Text style={styles.metricLabel}>{t(language, "insights_stat_mvr_coverage") || "Indicative MVR Corridors"}</Text>
             </View>
 
             <View style={styles.metricCard}>
@@ -372,7 +378,7 @@ export default function InsightsScreen() {
                       </View>
                       <View style={styles.benchmarkDivider} />
                       <View style={styles.benchmarkItem}>
-                        <Text style={styles.benchmarkLabel}>Govt MVR (Circle Rate)</Text>
+                        <Text style={styles.benchmarkLabel}>Indicative MVR Ref.</Text>
                         <Text style={[styles.benchmarkVal, { color: "#D97706" }]}>
                           ₹{item.govtMvrSqFt.toLocaleString("en-IN")}/sq.ft
                         </Text>
@@ -421,7 +427,7 @@ export default function InsightsScreen() {
                 </Text>
                 <Text style={styles.calcSubHeading}>
                   {t(language, "insights_calc_sub") ||
-                    "Instant calculation based on Bihar Registration Department MVR guidelines"}
+                    "Indicative estimate based on public Bihar registration & MVR reference figures"}
                 </Text>
 
                 {/* Desktop 2-column or Mobile 1-column layout */}
@@ -548,7 +554,7 @@ export default function InsightsScreen() {
 
                     <View style={styles.resultItemSmall}>
                       <Text style={styles.resultSmallLabel}>
-                        {t(language, "insights_est_govt_mvr") || "Govt MVR Value"}
+                        {t(language, "insights_est_govt_mvr") || "Indicative MVR Value"}
                       </Text>
                       <Text style={styles.resultSmallVal}>{formatRupees(estimatedMvrValue)}</Text>
                     </View>
@@ -569,15 +575,29 @@ export default function InsightsScreen() {
 
                     <View style={styles.resultDivider} />
 
-                    {/* Total Govt Registration Outlay */}
+                    {/* Total Registration Outlay */}
                     <View style={styles.resultItemSmall}>
                       <Text style={[styles.resultSmallLabel, { fontWeight: "800", color: AppTheme.colors.text, fontSize: 14 }]}>
-                        {t(language, "insights_stamp_duty") || "Est. Total Govt Registration"}
+                        {t(language, "insights_stamp_duty") || "Est. Registration Outlay"}
                       </Text>
                       <Text style={[styles.resultSmallVal, { fontWeight: "900", color: AppTheme.colors.text, fontSize: 16 }]}>
                         {formatRupees(totalGovtOutlay)}
                       </Text>
                     </View>
+
+                    <TouchableOpacity
+                      accessibilityRole="link"
+                      onPress={() => void Linking.openURL("https://enibandhan.bihar.gov.in/").catch(() => {})}
+                      style={[styles.checkBadge, { marginTop: 10 }]}
+                      activeOpacity={0.8}
+                    >
+                      <MaterialIcons name="open-in-new" size={14} color="#065F46" />
+                      <Text style={styles.checkBadgeText}>
+                        {language === "hi"
+                          ? "आधिकारिक दरें देखें: enibandhan.bihar.gov.in"
+                          : "Verify official MVR & duty: enibandhan.bihar.gov.in"}
+                      </Text>
+                    </TouchableOpacity>
 
                     {/* 0% Brokerage Savings Highlight */}
                     <View style={styles.brokerageSavingsHighlight}>
@@ -626,15 +646,22 @@ export default function InsightsScreen() {
                   </View>
                   <Text style={styles.pillarCardDesc}>
                     {language === "hi"
-                      ? "biharbhumi.bihar.gov.in पर रजिस्टर-II में विक्रेता के नाम जमाबंदी अनिवार्य रूप से डिजिटल होनी चाहिए। चालू वित्तीय वर्ष की लगान रसीद (LPC) अद्यतन होनी आवश्यक है।"
-                      : "The plot's Jamabandi in Register-II must be officially digitized on biharbhumi.bihar.gov.in in the seller's name with an up-to-date Land Possession Certificate (LPC) and current year rent receipt."}
+                      ? "खरीद से पहले आधिकारिक पोर्टल पर रजिस्टर-II में विक्रेता के नाम डिजिटल जमाबंदी और चालू वित्तीय वर्ष की लगान रसीद (LPC) अवश्य जांचें।"
+                      : "Before purchasing, verify the seller's digitized Jamabandi in Register-II, up-to-date Land Possession Certificate (LPC), and rent receipt directly on the official Bihar Bhumi portal."}
                   </Text>
-                  <View style={styles.checkBadge}>
-                    <MaterialIcons name="check-circle" size={15} color="#059669" />
+                  <TouchableOpacity
+                    accessibilityRole="link"
+                    onPress={() => void Linking.openURL("https://biharbhumi.bihar.gov.in/").catch(() => {})}
+                    style={styles.checkBadge}
+                    activeOpacity={0.8}
+                  >
+                    <MaterialIcons name="open-in-new" size={14} color="#065F46" />
                     <Text style={styles.checkBadgeText}>
-                      {language === "hi" ? "MalikSe पर 100% जांची जाती है" : "100% Checked on MalikSe"}
+                      {language === "hi"
+                        ? "आधिकारिक स्रोत: biharbhumi.bihar.gov.in"
+                        : "Official source: biharbhumi.bihar.gov.in"}
                     </Text>
-                  </View>
+                  </TouchableOpacity>
                 </View>
 
                 {/* Pillar 2: Khatiyan & CS/RS Survey */}
@@ -655,7 +682,7 @@ export default function InsightsScreen() {
                   <View style={styles.checkBadge}>
                     <MaterialIcons name="check-circle" size={15} color="#059669" />
                     <Text style={styles.checkBadgeText}>
-                      {language === "hi" ? "स्वामित्व श्रृंखला सत्यापन" : "Chain of Title Verified"}
+                      {language === "hi" ? "दस्तावेज़ मिलान संदर्भ" : "Submitted Document Review"}
                     </Text>
                   </View>
                 </View>
@@ -696,14 +723,21 @@ export default function InsightsScreen() {
                   <Text style={styles.pillarCardDesc}>
                     {language === "hi"
                       ? "संबंधित अवर निबंधक कार्यालय से पिछले 13 से 30 वर्षों का गैर-भार प्रमाण पत्र निकालें ताकि बैंक बंधक या न्यायालयी विवाद की पुष्टि हो सके।"
-                      : "Obtain a 13-to-30-year Non-Encumbrance Certificate from the local sub-registrar office to guarantee the land is free of bank mortgages or court injunctions."}
+                      : "Obtain a 13-to-30-year Non-Encumbrance Certificate from the local sub-registrar office to check whether the land is free of bank mortgages or court injunctions."}
                   </Text>
-                  <View style={styles.checkBadge}>
-                    <MaterialIcons name="check-circle" size={15} color="#059669" />
+                  <TouchableOpacity
+                    accessibilityRole="link"
+                    onPress={() => void Linking.openURL("https://enibandhan.bihar.gov.in/").catch(() => {})}
+                    style={styles.checkBadge}
+                    activeOpacity={0.8}
+                  >
+                    <MaterialIcons name="open-in-new" size={14} color="#065F46" />
                     <Text style={styles.checkBadgeText}>
-                      {language === "hi" ? "कानूनी सलाहकार द्वारा समीक्षित" : "Legal Search Report Assistance"}
+                      {language === "hi"
+                        ? "आधिकारिक पोर्टल: enibandhan.bihar.gov.in"
+                        : "Official portal: enibandhan.bihar.gov.in"}
                     </Text>
-                  </View>
+                  </TouchableOpacity>
                 </View>
               </View>
             </View>

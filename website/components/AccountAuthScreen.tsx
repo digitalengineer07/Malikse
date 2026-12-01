@@ -18,6 +18,7 @@ import { authService, type RegisterResponse } from "../src/services/authService"
 import { useAuthStore } from "../src/store/authStore";
 import { useLanguageStore } from "../src/store/languageStore";
 import AppHeader from "./AppHeader";
+import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import WebFooter from "./WebFooter";
 import PasswordStrengthIndicator, { evaluatePasswordStrength } from "./PasswordStrengthIndicator";
 import { FONT_BODY, FONT_DISPLAY } from "../constants/typography";
@@ -896,10 +897,10 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                               </View>
                               <View style={styles.pillarTextBox}>
                                 <Text style={styles.pillarTitle}>
-                                  {label("Circle Office Jamabandi Records", "अंचल कार्यालय जमाबंदी रिकॉर्ड")}
+                                  {label("Document Review Reports", "दस्तावेज़ जांच रिपोर्ट")}
                                 </Text>
                                 <Text style={styles.pillarDesc}>
-                                  {label("Access Khatiyan & LPC legal reports instantly", "खतियान व एलपीसी की कानूनी जांच रिपोर्ट देखें")}
+                                  {label("Review owner-submitted Khatiyan & LPC records", "मालिक द्वारा जमा खतियान व एलपीसी दस्तावेज़ देखें")}
                                 </Text>
                               </View>
                             </View>
@@ -958,8 +959,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
                           <Text style={styles.leftSubtext}>
                             {label(
-                              "Join 12,000+ buyers and owners closing dispute-free real estate deals across all 38 districts of Bihar with certified land records.",
-                              "12,000+ खरीदारों व मालिकों से जुड़ें और बिहार के सभी 38 जिलों में प्रमाणित रिकॉर्ड के साथ सीधे सौदे करें।"
+                              "Connect directly with property owners and assigned advisors across Bihar with zero third-party brokerage.",
+                              "बिहार में सीधे प्रॉपर्टी मालिकों और नियुक्त सलाहकारों से जुड़ें — बिना किसी ब्रोकरेज शुल्क के।"
                             )}
                           </Text>
 
@@ -986,7 +987,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                   <MaterialIcons name="done" size={12} color="#6EE7B7" />
                                 </View>
                                 <Text style={styles.auditCheckText}>
-                                  {label("Circle Office Jamabandi & Khatiyan cross-audited", "अंचल कार्यालय से जमाबंदी व खतियान मिलान पूर्ण")}
+                                  {label("Submitted Jamabandi & Khatiyan documents reviewed", "जमा किए गए जमाबंदी व खतियान दस्तावेज़ों की समीक्षा")}
                                 </Text>
                               </View>
 
@@ -1030,10 +1031,10 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                               </View>
                               <View style={styles.pillarTextBox}>
                                 <Text style={styles.pillarTitle}>
-                                  {label("Circle Office Revenue Audit", "अंचल कार्यालय राजस्व जांच")}
+                                  {label("Document Screening", "दस्तावेज़ जांच")}
                                 </Text>
                                 <Text style={styles.pillarDesc}>
-                                  {label("Jamabandi, Khatiyan & LPC legal verification", "जमाबंदी, खतियान व एलपीसी का कानूनी सत्यापन")}
+                                  {label("Submitted Jamabandi, Khatiyan & LPC review", "जमाबंदी, खतियान व एलपीसी दस्तावेज़ों की समीक्षा")}
                                 </Text>
                               </View>
                             </View>
@@ -1084,10 +1085,10 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                             </View>
                             <View style={styles.socialProofTextBox}>
                               <Text style={styles.socialProofTitle}>
-                                {label("Trusted by 12,000+ property seekers in Bihar", "बिहार में 12,000+ संतुष्ट उपयोगकर्ता")}
+                                {label("Built for Bihar Property Seekers", "बिहार में प्रॉपर्टी खोजने वालों के लिए")}
                               </Text>
                               <Text style={styles.socialProofSub}>
-                                {label("100% staff reviewed · Zero hidden fees", "100% स्टाफ द्वारा सत्यापित · शून्य छुपा ब्रोकरेज")}
+                                {label("Staff reviewed listings · Zero brokerage", "स्टाफ द्वारा समीक्षित लिस्टिंग · शून्य ब्रोकरेज")}
                               </Text>
                             </View>
                           </View>
@@ -1900,22 +1901,6 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                           <GoogleLogo size={18} />
                           <Text style={styles.googleBtnText}>Google</Text>
                         </TouchableOpacity>
-
-                        <TouchableOpacity
-                          style={styles.digiLockerBtn}
-                          onPress={() => {
-                            setSuccessMessage(
-                              label(
-                                "DigiLocker KYC is supported for all verified accounts.",
-                                "डिजीलॉकर केवाईसी सभी सत्यापित खातों के लिए समर्थित है।"
-                              )
-                            );
-                          }}
-                          activeOpacity={0.85}
-                        >
-                          <MaterialIcons name="check-circle" size={16} color="#0B8A3E" />
-                          <Text style={styles.digiLockerBtnText}>DigiLocker KYC</Text>
-                        </TouchableOpacity>
                       </View>
                     </>
                   )}
@@ -1969,12 +1954,12 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                   <MaterialIcons name="gavel" size={19} color="#14263E" />
                 </View>
                 <View style={styles.authTrustTextBox}>
-                  <Text style={styles.authTrustTitle}>
-                    {label("Revenue Record Verification", "राजस्व रिकॉर्ड सत्यापन")}
-                  </Text>
-                  <Text style={styles.authTrustSub}>
-                    {label("Jamabandi, Khatiyan & Circle Office LPC audit", "जमाबंदी, खतियान व अंचल कार्यालय एलपीसी जांच")}
-                  </Text>
+                    <Text style={styles.authTrustTitle}>
+                      {label("Submitted Document Review", "दस्तावेज़ समीक्षा")}
+                    </Text>
+                    <Text style={styles.authTrustSub}>
+                      {label("Owner-submitted Jamabandi, Khatiyan & LPC checks", "मालिक द्वारा जमा जमाबंदी, खतियान व एलपीसी जांच")}
+                    </Text>
                 </View>
               </View>
 
@@ -2009,6 +1994,10 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                   </Text>
                 </View>
               </View>
+            </View>
+
+            <View style={styles.authDisclaimerWrap}>
+              <GovernmentDisclaimerCard variant="showcase" includeSurveySource includeReraSource />
             </View>
           </View>
 
@@ -3033,29 +3022,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: "#14263E",
   },
-  digiLockerBtn: {
-    flex: 1,
-    height: 44,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: "#A7F3D0",
-    backgroundColor: "#ECFDF5",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    ...Platform.select({
-      web: {
-        cursor: "pointer",
-      },
-    }),
-  },
-  digiLockerBtnText: {
-    fontFamily: font,
-    fontSize: 13.5,
-    fontWeight: "800",
-    color: "#0B8A3E",
-  },
 
   /* Switch Row */
   switchRow: {
@@ -3283,5 +3249,11 @@ const styles = StyleSheet.create({
     width: 1,
     height: 36,
     backgroundColor: "rgba(20, 38, 62, 0.08)",
+  },
+  authDisclaimerWrap: {
+    width: "100%",
+    maxWidth: 1060,
+    alignSelf: "center",
+    marginTop: 16,
   },
 });
