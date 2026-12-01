@@ -10,7 +10,7 @@ import {
 } from "@/web/navigation";
 import { useSafeAreaInsets } from "@/web/safeArea";
 import AsyncStorage from "@/web/storage";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -26,14 +26,27 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
+import { BIHAR_DISTRICTS_DATA } from "../src/data/biharDistrictsData";
+import {
+  NEARBY_RADIUS_KM,
+  distanceKm,
+  ensureCandidateCoordinates,
+  fetchAddressAvailability,
+  hasValidCoords,
+  resolveSearchAddress,
+  type AddressCandidate,
+} from "../src/services/addressSearch";
 import api, { authService } from "../src/services/authService";
 import { prepareUpload } from "../src/services/prepareUpload";
+import { fetchRegionCounts } from "../src/services/regionService";
 import { userService } from "../src/services/userService";
 import { useAuthStore } from "../src/store/authStore";
 import { dashboardRoutes } from "../src/utils/accountRoutes";
+import { validMapPoint, type MapFocus, type MapPoint } from "../src/utils/nativeMapHtml";
 import AppHeader from "./AppHeader";
 import MapParcelPicker, { LatLngPoint } from "./MapParcelPicker";
 import PropertyImage from "./PropertyImage";
+import SearchAddressDropdown from "./SearchAddressDropdown";
 import VerifiedPropertyMap from "./VerifiedPropertyMap";
 import WebFooter from "./WebFooter";
 import { FONT_BODY, FONT_DISPLAY, FONT_MONO, FONT_NUMERIC } from "../constants/typography";
@@ -381,6 +394,7 @@ function PropertyCard({
   freshTag,
   onSaved,
   initiallySaved = false,
+  distanceLabel,
   style,
 }: any) {
   const router = useRouter(),
@@ -681,6 +695,7 @@ function PropertyCard({
           <Icon name="location-on" size={14} color="rgba(20, 38, 62, 0.55)" />
           <Text style={s.muted} numberOfLines={1}>
             {p.location?.district}, {p.location?.state || "Bihar"}
+            {distanceLabel ? ` · ${distanceLabel}` : ""}
           </Text>
         </View>
 
@@ -1143,6 +1158,23 @@ export function HomeScreen() {
     [focusedField, setFocusedField] = useState<"location" | "query" | null>(null),
     [prefs, setPrefs] = useState<any>({}),
     [refreshSeed, setRefreshSeed] = useState(() => Date.now());
+  const [homeDropdownOpen, setHomeDropdownOpen] = useState(false);
+  const [homeSuggestions, setHomeSuggestions] = useState<AddressCandidate[]>([]);
+  const [homeSuggesting, setHomeSuggesting] = useState(false);
+  const [homeSuggestionsQuery, setHomeSuggestionsQuery] = useState("");
+  const [homeNearby, setHomeNearby] = useState<MapFocus>();
+  const [resolvingHomeSearch, setResolvingHomeSearch] = useState(false);
+  const homeKnownPointsRef = useRef<MapPoint[]>([]);
+  const homeKnownKeysRef = useRef<Set<string>>(new Set());
+  const homePickedRef = useRef<{ query: string; candidate: AddressCandidate } | null>(null);
+  const homeResolveControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    void fetchRegionCounts({ state: "Bihar" }).catch(() => { });
+    return () => {
+      homeResolveControllerRef.current?.abort();
+    };
+  }, []);
 
   const loadPreferences = useCallback(() => {
     AsyncStorage.getItem(`marketplace_preferences_${user?.id || "guest"}`)
@@ -1196,28 +1228,122 @@ export function HomeScreen() {
     }
   };
 
-  const handleSearch = () => {
+  const handleSearch = async () => {
+    setHomeDropdownOpen(false);
+    const cleanQ = query.trim();
+    const cleanLoc = locationInput.trim();
+    const hasLocFilter =
+      Boolean(cleanLoc) &&
+      cleanLoc.toLowerCase() !== "all bihar" &&
+      cleanLoc.toLowerCase() !== "explore all bihar";
     const params: Record<string, string> = {};
-    if (query.trim()) params.q = query.trim();
-    if (
-      locationInput.trim() &&
-      locationInput.trim().toLowerCase() !== "all bihar" &&
-      locationInput.trim().toLowerCase() !== "explore all bihar"
-    ) {
-      params.district = locationInput.trim();
-      saveInterest(locationInput.trim(), type);
+    if (cleanQ) params.q = cleanQ;
+    if (hasLocFilter) {
+      params.district = cleanLoc;
+      saveInterest(cleanLoc, type);
     }
     if (type) {
       params.type = type;
-      saveInterest(locationInput.trim(), type);
+      saveInterest(hasLocFilter ? cleanLoc : cleanQ, type);
     }
+
+    if (
+      homeNearby &&
+      homePickedRef.current &&
+      homePickedRef.current.query.trim().toLowerCase() === cleanQ.toLowerCase()
+    ) {
+      params.nearLat = String(homeNearby.lat);
+      params.nearLng = String(homeNearby.lng);
+      params.zoom = String(homeNearby.zoom);
+      if (homeNearby.label) params.nearLabel = homeNearby.label;
+      delete params.district;
+    } else if (cleanQ.length >= 2) {
+      const resolveInput =
+        hasLocFilter && !cleanQ.toLowerCase().includes(cleanLoc.toLowerCase())
+          ? `${cleanQ}, ${cleanLoc}`
+          : cleanQ;
+      homeResolveControllerRef.current?.abort();
+      const controller = new AbortController();
+      homeResolveControllerRef.current = controller;
+      setResolvingHomeSearch(true);
+      try {
+        const resolution = await resolveSearchAddress(resolveInput, {
+          type: (type || undefined) as any,
+          signal: controller.signal,
+          propertyPoints: homeKnownPointsRef.current,
+          currentSuggestions: homeSuggestions,
+          suggestionsQuery: homeSuggestionsQuery,
+        });
+        if (controller.signal.aborted) return;
+        if (resolution.kind === "region") {
+          params.district = resolution.query;
+          params.nearLat = String(resolution.focus.lat);
+          params.nearLng = String(resolution.focus.lng);
+          params.zoom = String(resolution.focus.zoom);
+          if (resolution.focus.label) params.nearLabel = resolution.focus.label;
+          params.nearKind = "region";
+        } else if (resolution.kind === "nearby") {
+          params.nearLat = String(resolution.focus.lat);
+          params.nearLng = String(resolution.focus.lng);
+          params.zoom = String(resolution.focus.zoom);
+          if (resolution.focus.label) params.nearLabel = resolution.focus.label;
+          delete params.district;
+        }
+      } catch {
+        // Fallback to standard param navigation if geocoding fails.
+      } finally {
+        if (!controller.signal.aborted) setResolvingHomeSearch(false);
+      }
+    }
+
     router.push({
       pathname: "/search",
       params,
     } as any);
   };
 
+  const onSelectHomeSuggestion = async (candidate: AddressCandidate) => {
+    setHomeDropdownOpen(false);
+    setFocusedField(null);
+    setResolvingHomeSearch(true);
+    homeResolveControllerRef.current?.abort();
+    const controller = new AbortController();
+    homeResolveControllerRef.current = controller;
+    try {
+      const resolved = await ensureCandidateCoordinates(candidate, controller.signal);
+      if (controller.signal.aborted) return;
+      if (resolved.kind === "district" || resolved.kind === "state") {
+        const distName = resolved.kind === "state" ? "" : resolved.district || resolved.mainText;
+        setHomeNearby(undefined);
+        setQuery("");
+        setLocationInput(distName);
+        homePickedRef.current = null;
+        if (distName) saveInterest(distName, type);
+      } else {
+        setQuery(resolved.fullLabel);
+        if (hasValidCoords(resolved)) {
+          const nextFocus: MapFocus = {
+            lat: resolved.lat,
+            lng: resolved.lng,
+            zoom: resolved.kind === "pincode" ? 13.5 : 14.5,
+            label: resolved.mainText,
+          };
+          setHomeNearby(nextFocus);
+          setLocationInput("");
+          homePickedRef.current = { query: resolved.fullLabel, candidate: resolved };
+        } else {
+          setHomeNearby(undefined);
+          if (resolved.district) setLocationInput(resolved.district);
+        }
+        saveInterest(resolved.fullLabel, type);
+      }
+    } finally {
+      if (!controller.signal.aborted) setResolvingHomeSearch(false);
+    }
+  };
+
   const hasActiveSearch = Boolean(
+    homeNearby ||
     query.trim() ||
     (locationInput.trim() && locationInput.trim().toLowerCase() !== "all bihar") ||
     type
@@ -1230,10 +1356,13 @@ export function HomeScreen() {
 
   const liveSearchResults = useData(
     hasActiveSearch
-      ? `/properties/search?limit=12&q=${encodeURIComponent(query.trim())}${activeDistrictParam ? "&district=" + encodeURIComponent(activeDistrictParam) : ""
-      }${type ? "&type=" + type : ""}`
+      ? `/properties/search?limit=12&q=${encodeURIComponent(homeNearby ? "" : query.trim())}${
+          !homeNearby && activeDistrictParam ? "&district=" + encodeURIComponent(activeDistrictParam) : ""
+        }${type ? "&type=" + type : ""}${
+          homeNearby ? `&nearLat=${homeNearby.lat.toFixed(4)}&nearLng=${homeNearby.lng.toFixed(4)}` : ""
+        }`
       : null,
-    [query, activeDistrictParam, type]
+    [query, activeDistrictParam, type, homeNearby?.lat, homeNearby?.lng]
   );
 
   const recentDistrictsParam = (prefs.recentDistricts || []).slice(0, 5).join(",");
@@ -1252,6 +1381,59 @@ export function HomeScreen() {
     recent = useData("/recommendations?mode=new"),
     trending = useData("/recommendations?mode=trending"),
     { width } = useWindowDimensions();
+
+  useEffect(() => {
+    for (const item of [
+      ...(personal.data || []),
+      ...(recent.data || []),
+      ...(trending.data || []),
+      ...(liveSearchResults.data || []),
+    ]) {
+      if (hasValidCoords(item?.location)) {
+        const key = `${item.location.lat.toFixed(4)},${item.location.lng.toFixed(4)}`;
+        if (!homeKnownKeysRef.current.has(key)) {
+          homeKnownKeysRef.current.add(key);
+          homeKnownPointsRef.current.push({ lat: item.location.lat, lng: item.location.lng });
+        }
+      }
+    }
+  }, [personal.data, recent.data, trending.data, liveSearchResults.data]);
+
+  useEffect(() => {
+    const clean = query.trim();
+    if (!homeDropdownOpen || clean.length < 2) return;
+    if (homePickedRef.current?.query === clean) return;
+    const lookupQuery =
+      activeDistrictParam && !clean.toLowerCase().includes(activeDistrictParam.toLowerCase())
+        ? `${clean}, ${activeDistrictParam}`
+        : clean;
+    const controller = new AbortController();
+    let active = true;
+    const timer = setTimeout(() => {
+      setHomeSuggesting(true);
+      void fetchAddressAvailability(lookupQuery, {
+        type: (type || undefined) as any,
+        signal: controller.signal,
+        propertyPoints: homeKnownPointsRef.current,
+      })
+        .then((items) => {
+          if (!active) return;
+          setHomeSuggestions(items);
+          setHomeSuggestionsQuery(lookupQuery);
+        })
+        .catch(() => {
+          if (active) setHomeSuggestions([]);
+        })
+        .finally(() => {
+          if (active) setHomeSuggesting(false);
+        });
+    }, 400);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, activeDistrictParam, type, homeDropdownOpen]);
 
   const isMobile = width < 640;
   const isTablet = width >= 640 && width < 960;
@@ -1292,37 +1474,47 @@ export function HomeScreen() {
         style={{
           backgroundColor: "#14263E",
           position: "relative",
-          overflow: "hidden",
+          zIndex: 30,
           paddingTop: isMobile ? 28 : 40,
           paddingBottom: isMobile ? 64 : 78,
         }}
       >
-        {/* Signature Geometric Accents (kept subtle on mobile so gold & white copy stays sharp) */}
+        {/* Signature Geometric Accents clipped inside inner overlay so autocomplete dropdowns float freely */}
         <View
           pointerEvents="none"
           style={{
             position: "absolute",
-            right: isMobile ? -85 : -90,
-            top: isMobile ? -105 : -170,
-            width: isMobile ? 210 : 440,
-            height: isMobile ? 210 : 440,
-            borderRadius: 220,
-            backgroundColor: isMobile ? "rgba(252, 198, 28, 0.16)" : "#FCC61C",
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            overflow: "hidden",
           }}
-        />
-        <View
-          pointerEvents="none"
-          style={{
-            position: "absolute",
-            right: isMobile ? 80 : 270,
-            top: isMobile ? 50 : 60,
-            width: isMobile ? 96 : 160,
-            height: isMobile ? 300 : 540,
-            borderRadius: 90,
-            backgroundColor: "#1C3556",
-            transform: [{ rotate: "-30deg" }],
-          }}
-        />
+        >
+          <View
+            style={{
+              position: "absolute",
+              right: isMobile ? -85 : -90,
+              top: isMobile ? -105 : -170,
+              width: isMobile ? 210 : 440,
+              height: isMobile ? 210 : 440,
+              borderRadius: 220,
+              backgroundColor: isMobile ? "rgba(252, 198, 28, 0.16)" : "#FCC61C",
+            }}
+          />
+          <View
+            style={{
+              position: "absolute",
+              right: isMobile ? 80 : 270,
+              top: isMobile ? 50 : 60,
+              width: isMobile ? 96 : 160,
+              height: isMobile ? 300 : 540,
+              borderRadius: 90,
+              backgroundColor: "#1C3556",
+              transform: [{ rotate: "-30deg" }],
+            }}
+          />
+        </View>
 
         <View style={[wrapContainer, { position: "relative", zIndex: 2 }]}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 32 }}>
@@ -1383,6 +1575,8 @@ export function HomeScreen() {
               {/* Interactive Search Console Card */}
               <View
                 style={{
+                  position: "relative",
+                  zIndex: 40,
                   backgroundColor: "#FFFFFF",
                   borderRadius: 18,
                   padding: 10,
@@ -1517,19 +1711,48 @@ export function HomeScreen() {
                       </Text>
                       <TextInput
                         accessibilityLabel="Search property"
-                        placeholder="Locality, road corridor or ID..."
+                        placeholder="Address, landmark, area or pincode..."
                         placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                        autoCorrect={false}
+                        autoCapitalize="none"
+                        {...(Platform.OS === "web" ? ({ autoComplete: "off", spellCheck: false } as any) : {})}
                         value={query}
-                        onChangeText={setQuery}
-                        onFocus={() => setFocusedField("query")}
-                        onBlur={() => setFocusedField(null)}
+                        onChangeText={(next) => {
+                          setQuery(next);
+                          setHomeNearby(undefined);
+                          homePickedRef.current = null;
+                          if (next.trim().length >= 2) {
+                            setHomeDropdownOpen(true);
+                            setHomeSuggesting(true);
+                          } else {
+                            setHomeDropdownOpen(false);
+                            setHomeSuggesting(false);
+                            setHomeSuggestions([]);
+                            setHomeSuggestionsQuery("");
+                          }
+                        }}
+                        onFocus={() => {
+                          setFocusedField("query");
+                          if (query.trim().length >= 2) setHomeDropdownOpen(true);
+                        }}
+                        onBlur={() => {
+                          setFocusedField(null);
+                          setHomeDropdownOpen(false);
+                        }}
                         style={[s.searchTextInput, { fontSize: 13.5, height: 22 }]}
-                        onSubmitEditing={handleSearch}
+                        onSubmitEditing={() => void handleSearch()}
                       />
                     </View>
                     {!!query && (
                       <TouchableOpacity
-                        onPress={() => setQuery("")}
+                        onPress={() => {
+                          setQuery("");
+                          setHomeNearby(undefined);
+                          homePickedRef.current = null;
+                          setHomeDropdownOpen(false);
+                          setHomeSuggestions([]);
+                          setHomeSuggestionsQuery("");
+                        }}
                         style={s.searchClearBtn}
                         accessibilityLabel="Clear query"
                       >
@@ -1541,7 +1764,8 @@ export function HomeScreen() {
                   <TouchableOpacity
                     accessibilityRole="button"
                     accessibilityLabel="Search"
-                    onPress={handleSearch}
+                    disabled={resolvingHomeSearch}
+                    onPress={() => void handleSearch()}
                     activeOpacity={0.88}
                     style={{
                       height: 48,
@@ -1559,12 +1783,32 @@ export function HomeScreen() {
                       }),
                     }}
                   >
-                    <Icon name="search" size={17} color="#14263E" />
+                    {resolvingHomeSearch ? (
+                      <ActivityIndicator size="small" color="#14263E" />
+                    ) : (
+                      <Icon name="search" size={17} color="#14263E" />
+                    )}
                     <Text style={{ fontFamily: font, fontSize: 14.5, fontWeight: "800", color: "#14263E" }}>
                       Search
                     </Text>
                   </TouchableOpacity>
                 </View>
+
+                <SearchAddressDropdown
+                  visible={homeDropdownOpen}
+                  query={query}
+                  loading={homeSuggesting}
+                  suggestions={homeSuggestions}
+                  onSelect={(candidate) => void onSelectHomeSuggestion(candidate)}
+                  style={{
+                    position: "absolute",
+                    top: "100%",
+                    left: 0,
+                    right: 0,
+                    marginTop: 8,
+                    zIndex: 999,
+                  }}
+                />
               </View>
 
               {/* Quick Popular Bihar Districts Selector */}
@@ -1593,6 +1837,9 @@ export function HomeScreen() {
                       key={d}
                       onPress={() => {
                         const nextVal = d === "All Bihar" ? "" : d;
+                        setHomeNearby(undefined);
+                        homePickedRef.current = null;
+                        setHomeDropdownOpen(false);
                         setLocationInput(nextVal);
                         if (nextVal) saveInterest(nextVal, type);
                         setRefreshSeed(Date.now());
@@ -1883,12 +2130,17 @@ export function HomeScreen() {
             title="Search Results"
             badge={`${liveSearchResults.data?.length ?? 0} Found`}
             sub={
-              `${query.trim() ? `Matching "${query.trim()}"` : "All listings"}${activeDistrictParam ? ` in ${activeDistrictParam}` : ""
+              `${homeNearby?.label ? `Within 25 km of ${homeNearby.label}` : query.trim() ? `Matching "${query.trim()}"` : "All listings"}${
+                !homeNearby && activeDistrictParam ? ` in ${activeDistrictParam}` : ""
               }${type ? ` · ${types.find((t) => t[0] === type)?.[1] || type}` : ""}`
             }
             feed={liveSearchResults}
             emptyTitle="No properties found"
-            emptyText={`No matching verified spaces for "${query || activeDistrictParam}". Try searching by another district or keyword.`}
+            emptyText={
+              homeNearby?.label
+                ? `No verified properties found within 25 km of ${homeNearby.label}. Open in Map to explore nearby corridors.`
+                : `No matching verified spaces for "${query || activeDistrictParam}". Try searching by another address or keyword.`
+            }
             headerRight={
               <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
                 <TouchableOpacity
@@ -1896,6 +2148,10 @@ export function HomeScreen() {
                     setQuery("");
                     setLocationInput("");
                     setType("");
+                    setHomeNearby(undefined);
+                    homePickedRef.current = null;
+                    setHomeDropdownOpen(false);
+                    setHomeSuggestions([]);
                   }}
                   style={{
                     paddingVertical: 6,
@@ -1908,7 +2164,7 @@ export function HomeScreen() {
                     Reset Filters
                   </Text>
                 </TouchableOpacity>
-                <ViewAllPill onPress={handleSearch} labelText="Open in Map" />
+                <ViewAllPill onPress={() => void handleSearch()} labelText="Open in Map" />
               </View>
             }
           />
@@ -2801,6 +3057,46 @@ export function SearchScreen() {
     [verifySuccess, setVerifySuccess] = useState(false),
     [verifyPhone, setVerifyPhone] = useState(user?.mobile || "");
 
+  const [nearby, setNearby] = useState<MapFocus>();
+  const [regionFocus, setRegionFocus] = useState<MapFocus>();
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [suggestions, setSuggestions] = useState<AddressCandidate[]>([]);
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestionsQuery, setSuggestionsQuery] = useState("");
+  const [resolvingSearch, setResolvingSearch] = useState(false);
+  const [searchNotice, setSearchNotice] = useState("");
+  const knownPointsRef = useRef<MapPoint[]>([]);
+  const knownKeysRef = useRef<Set<string>>(new Set());
+  const resolveControllerRef = useRef<AbortController | null>(null);
+  const lastPickedRef = useRef<{ query: string; candidate: AddressCandidate } | null>(null);
+  const autoResolvedParamRef = useRef("");
+  const userEditedQueryRef = useRef(false);
+  const latestSuggestionsRef = useRef<{ items: AddressCandidate[]; query: string }>({
+    items: [],
+    query: "",
+  });
+  latestSuggestionsRef.current = { items: suggestions, query: suggestionsQuery };
+
+  const findDistrictCenter = useCallback((name?: string): MapFocus | undefined => {
+    const clean = String(name || "").trim().toLowerCase();
+    if (!clean) return undefined;
+    const match = BIHAR_DISTRICTS_DATA.find(
+      (d) => d.name.toLowerCase() === clean || d.headquarters.toLowerCase() === clean
+    );
+    if (match) {
+      return { lat: match.lat, lng: match.lng, zoom: match.zoom || 11.5, label: match.name };
+    }
+    const legacy = Object.entries(BIHAR_DISTRICT_COORDS).find(([key]) => key.toLowerCase() === clean);
+    return legacy ? { lat: legacy[1].lat, lng: legacy[1].lng, zoom: 11.5, label: legacy[0] } : undefined;
+  }, []);
+
+  useEffect(() => {
+    void fetchRegionCounts({ state: "Bihar" }).catch(() => { });
+    return () => {
+      resolveControllerRef.current?.abort();
+    };
+  }, []);
+
   useEffect(() => {
     if (typeof window !== "undefined" && typeof navigator !== "undefined" && navigator?.geolocation) {
       navigator.geolocation.getCurrentPosition(
@@ -2841,145 +3137,628 @@ export function SearchScreen() {
   };
 
   useEffect(() => {
-    const qVal = String(params.q || params.location || "");
-    setQuery(qVal);
-    setSubmitted(qVal);
-    if (params.district !== undefined) setDistrict(String(params.district || ""));
-    if (params.type !== undefined) setType(String(params.type || ""));
-  }, [params.q, params.location, params.district, params.type]);
+    const qVal = String(params.q || params.location || "").trim();
+    const dVal = String(params.district || "").trim();
+    const nearLat = Number(params.nearLat);
+    const nearLng = Number(params.nearLng);
+    const nearZoom = Number(params.zoom);
+    const nearLabel = String(params.nearLabel || qVal || "").trim();
+    const nearKind = String(params.nearKind || "").trim();
 
+    setQuery(qVal);
+    userEditedQueryRef.current = false;
+    if (params.district !== undefined) setDistrict(dVal);
+    if (params.type !== undefined) setType(String(params.type || ""));
+    setSearchNotice("");
+
+    if (
+      params.nearLat !== undefined &&
+      params.nearLng !== undefined &&
+      Number.isFinite(nearLat) &&
+      Number.isFinite(nearLng) &&
+      validMapPoint({ lat: nearLat, lng: nearLng })
+    ) {
+      const focus: MapFocus = {
+        lat: nearLat,
+        lng: nearLng,
+        zoom: Number.isFinite(nearZoom) ? nearZoom : nearKind === "region" ? 11.5 : 14.5,
+        label: nearLabel || undefined,
+      };
+      if (nearKind === "region") {
+        setNearby(undefined);
+        setRegionFocus(focus);
+      } else {
+        setRegionFocus(undefined);
+        setNearby(focus);
+        setDistrict("");
+      }
+      setSubmitted("");
+      autoResolvedParamRef.current = `${qVal}::${dVal}`;
+      return;
+    }
+
+    if (qVal) {
+      const paramKey = `${qVal}::${dVal}`;
+      if (autoResolvedParamRef.current === paramKey) return;
+      autoResolvedParamRef.current = paramKey;
+      const resolveInput =
+        dVal && !qVal.toLowerCase().includes(dVal.toLowerCase()) ? `${qVal}, ${dVal}` : qVal;
+      const controller = new AbortController();
+      setResolvingSearch(true);
+      void resolveSearchAddress(resolveInput, {
+        signal: controller.signal,
+        propertyPoints: knownPointsRef.current,
+      })
+        .then((resolution) => {
+          if (controller.signal.aborted) return;
+          if (resolution.kind === "region") {
+            setNearby(undefined);
+            setRegionFocus(resolution.focus);
+            setDistrict(resolution.query);
+            setSubmitted("");
+            lastPickedRef.current = { query: qVal, candidate: resolution.candidate };
+          } else if (resolution.kind === "nearby") {
+            setRegionFocus(undefined);
+            setNearby(resolution.focus);
+            setDistrict("");
+            setSubmitted("");
+            lastPickedRef.current = { query: qVal, candidate: resolution.candidate };
+          } else if (resolution.kind === "keyword") {
+            setNearby(undefined);
+            setRegionFocus(undefined);
+            setSubmitted(resolution.query);
+          } else {
+            setNearby(undefined);
+            setRegionFocus(undefined);
+            setSearchNotice(
+              `Could not pinpoint "${qVal}" on the map — searching matching listing text instead.`
+            );
+            setSubmitted(qVal);
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setSubmitted(qVal);
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setResolvingSearch(false);
+        });
+      return () => controller.abort();
+    }
+
+    setSubmitted("");
+    setNearby(undefined);
+    setRegionFocus(dVal ? findDistrictCenter(dVal) : undefined);
+  }, [
+    params.q,
+    params.location,
+    params.district,
+    params.type,
+    params.nearLat,
+    params.nearLng,
+    params.zoom,
+    params.nearLabel,
+    params.nearKind,
+    findDistrictCenter,
+  ]);
+
+  const nearbyQuery = nearby
+    ? `&nearLat=${nearby.lat.toFixed(4)}&nearLng=${nearby.lng.toFixed(4)}`
+    : "";
   const feed = useData(
-    `/properties/search?limit=50&q=${encodeURIComponent(submitted)}${district ? "&district=" + encodeURIComponent(district) : ""
-    }${type ? "&type=" + type : ""}${max ? "&maxPrice=" + max : ""}`,
-    [submitted, district, type, max]
+    `/properties/search?limit=50&q=${encodeURIComponent(nearby ? "" : submitted)}${
+      !nearby && district ? "&district=" + encodeURIComponent(district) : ""
+    }${type ? "&type=" + type : ""}${max ? "&maxPrice=" + max : ""}${nearbyQuery}`,
+    [submitted, district, type, max, nearby?.lat, nearby?.lng]
   );
   const select = useCallback((p: any) => setSelected(p), []);
 
   useEffect(() => {
-    if (submitted && feed.data)
+    for (const item of feed.data || []) {
+      if (hasValidCoords(item?.location)) {
+        const key = `${item.location.lat.toFixed(4)},${item.location.lng.toFixed(4)}`;
+        if (!knownKeysRef.current.has(key)) {
+          knownKeysRef.current.add(key);
+          knownPointsRef.current.push({ lat: item.location.lat, lng: item.location.lng });
+        }
+      }
+    }
+  }, [feed.data]);
+
+  useEffect(() => {
+    const clean = query.trim();
+    if (!dropdownOpen || clean.length < 2) return;
+    if (lastPickedRef.current?.query === clean) return;
+    const lookupQuery =
+      district.trim() && !clean.toLowerCase().includes(district.trim().toLowerCase())
+        ? `${clean}, ${district.trim()}`
+        : clean;
+    const controller = new AbortController();
+    let active = true;
+    const timer = setTimeout(() => {
+      setSuggesting(true);
+      void fetchAddressAvailability(lookupQuery, {
+        type: (type || undefined) as any,
+        signal: controller.signal,
+        propertyPoints: knownPointsRef.current,
+      })
+        .then((items) => {
+          if (!active) return;
+          setSuggestions(items);
+          setSuggestionsQuery(lookupQuery);
+        })
+        .catch(() => {
+          if (active) setSuggestions([]);
+        })
+        .finally(() => {
+          if (active) setSuggesting(false);
+        });
+    }, 400);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, district, type, dropdownOpen]);
+
+  // Refresh the map only after the user pauses typing their address cleanly.
+  useEffect(() => {
+    if (!userEditedQueryRef.current) return;
+    const clean = query.trim();
+    const cleanDistrict = district.trim();
+    const controller = new AbortController();
+
+    if (!clean) {
+      const resetTimer = setTimeout(() => {
+        if (!userEditedQueryRef.current) return;
+        userEditedQueryRef.current = false;
+        setNearby(undefined);
+        setSubmitted("");
+        setSelected(null);
+        setRegionFocus(cleanDistrict ? findDistrictCenter(cleanDistrict) : undefined);
+      }, 450);
+      return () => clearTimeout(resetTimer);
+    }
+
+    if (clean.length < 3 || lastPickedRef.current?.query === clean) return;
+
+    const resolveInput =
+      cleanDistrict && !clean.toLowerCase().includes(cleanDistrict.toLowerCase())
+        ? `${clean}, ${cleanDistrict}`
+        : clean;
+
+    const idleTimer = setTimeout(() => {
+      if (!userEditedQueryRef.current) return;
+      const fresh = latestSuggestionsRef.current;
+      void resolveSearchAddress(resolveInput, {
+        type: (type || undefined) as any,
+        signal: controller.signal,
+        propertyPoints: knownPointsRef.current,
+        currentSuggestions: fresh.items,
+        suggestionsQuery: fresh.query,
+      })
+        .then((resolution) => {
+          if (controller.signal.aborted || !userEditedQueryRef.current) return;
+          if (resolution.kind === "region") {
+            userEditedQueryRef.current = false;
+            setSelected(null);
+            setNearby(undefined);
+            setRegionFocus(resolution.focus);
+            setSubmitted(resolution.query);
+            setVisibleLimit(8);
+            lastPickedRef.current = { query: clean, candidate: resolution.candidate };
+          } else if (resolution.kind === "nearby") {
+            userEditedQueryRef.current = false;
+            setSelected(null);
+            setRegionFocus(undefined);
+            setNearby(resolution.focus);
+            setSubmitted("");
+            setVisibleLimit(8);
+            lastPickedRef.current = { query: clean, candidate: resolution.candidate };
+          } else if (resolution.kind === "keyword") {
+            userEditedQueryRef.current = false;
+            setSelected(null);
+            setNearby(undefined);
+            setRegionFocus(undefined);
+            setSubmitted(resolution.query);
+            setVisibleLimit(8);
+          }
+        })
+        .catch(() => { });
+    }, 850);
+
+    return () => {
+      clearTimeout(idleTimer);
+      controller.abort();
+    };
+  }, [query, district, type, findDistrictCenter]);
+
+  useEffect(() => {
+    if ((submitted || nearby) && feed.data)
       for (const property of feed.data.slice(0, 5))
         void api
           .post(`/recommendations/${property._id}/activity`, { kind: "search" })
           .catch(() => { });
-  }, [feed.data, submitted]);
+  }, [feed.data, submitted, nearby]);
 
-  const search = () => {
-    setSubmitted(query);
-    setShowBudgetDropdown(false);
-    if (user)
+  const saveSearchPreference = (locationText: string) => {
+    if (user) {
       void api
         .post("/recommendations/preferences", {
-          district: district || query,
+          district: locationText,
           type,
           ...(max ? { maxPrice: Number(max) } : {}),
         })
         .catch(() => { });
+    }
     void AsyncStorage.setItem(
       `marketplace_preferences_${user?.id || "guest"}`,
-      JSON.stringify({ district: district || query, type, maxPrice: max }),
+      JSON.stringify({ district: locationText, type, maxPrice: max }),
     );
   };
 
-  // 1. Available properties only (filter out sold, reserved, inactive, rejected):
-  const rawApiProperties = (feed.data || []).filter(
-    (p: any) =>
-      p.status !== "sold" &&
-      p.status !== "reserved" &&
-      p.status !== "rejected" &&
-      !p.reservedDealId
-  );
-
-  const combined = [...rawApiProperties];
-  for (const def of DEFAULT_EXPLORE_PROPERTIES) {
-    if (!combined.some((p: any) => p._id === def._id || p.title === def.title)) {
-      combined.push(def);
+  const applyResolvedCandidate = (candidate: AddressCandidate) => {
+    setSelected(null);
+    setVisibleLimit(8);
+    if (candidate.kind === "district" || candidate.kind === "state") {
+      const distName = candidate.kind === "state" ? "" : candidate.district || candidate.mainText;
+      setNearby(undefined);
+      setRegionFocus({
+        lat: candidate.lat,
+        lng: candidate.lng,
+        zoom: candidate.zoom || 11.5,
+        label: candidate.mainText,
+      });
+      setDistrict(distName);
+      setSubmitted("");
+      saveSearchPreference(distName || candidate.mainText);
+    } else {
+      setRegionFocus(undefined);
+      setDistrict("");
+      setNearby({
+        lat: candidate.lat,
+        lng: candidate.lng,
+        zoom: candidate.kind === "pincode" ? 13.5 : 14.5,
+        label: candidate.mainText,
+      });
+      setSubmitted("");
+      saveSearchPreference(candidate.fullLabel);
     }
-  }
+  };
 
-  // 2. Filter available properties by active search tags / controls:
-  const filteredAvailable = combined.filter((p: any) => {
-    if (p.status === "sold" || p.status === "reserved" || p.reservedDealId) return false;
+  const onSelectSuggestion = async (candidate: AddressCandidate) => {
+    userEditedQueryRef.current = false;
+    setDropdownOpen(false);
+    setShowBudgetDropdown(false);
+    setSearchNotice("");
+    setQuery(candidate.fullLabel);
+    setResolvingSearch(true);
+    resolveControllerRef.current?.abort();
+    const controller = new AbortController();
+    resolveControllerRef.current = controller;
+    try {
+      const resolved = await ensureCandidateCoordinates(candidate, controller.signal);
+      if (controller.signal.aborted) return;
+      if (hasValidCoords(resolved)) {
+        lastPickedRef.current = { query: resolved.fullLabel, candidate: resolved };
+        applyResolvedCandidate(resolved);
+      } else {
+        setNearby(undefined);
+        setRegionFocus(undefined);
+        setSubmitted(candidate.district || candidate.mainText);
+        saveSearchPreference(candidate.fullLabel);
+      }
+    } finally {
+      if (!controller.signal.aborted) setResolvingSearch(false);
+    }
+  };
 
-    if (type) {
-      const pType = (p.type || "").toLowerCase();
-      if (type === "shop" && pType !== "shop" && pType !== "commercial") return false;
-      if (type !== "shop" && pType !== type.toLowerCase()) return false;
+  const clearLocalitySearch = () => {
+    userEditedQueryRef.current = false;
+    resolveControllerRef.current?.abort();
+    lastPickedRef.current = null;
+    setQuery("");
+    setSuggestions([]);
+    setSuggestionsQuery("");
+    setDropdownOpen(false);
+    setSuggesting(false);
+    setResolvingSearch(false);
+    setSearchNotice("");
+    setNearby(undefined);
+    setRegionFocus(district ? findDistrictCenter(district) : undefined);
+    setSelected(null);
+    setSubmitted("");
+    setVisibleLimit(8);
+  };
+
+  const clearAllFilters = () => {
+    userEditedQueryRef.current = false;
+    resolveControllerRef.current?.abort();
+    lastPickedRef.current = null;
+    setQuery("");
+    setSubmitted("");
+    setDistrict("");
+    setType("");
+    setMax("");
+    setDirectOnly(false);
+    setCornerPlot(false);
+    setNearby(undefined);
+    setRegionFocus(undefined);
+    setSelected(null);
+    setSearchNotice("");
+    setDropdownOpen(false);
+    setSuggestions([]);
+    setSuggestionsQuery("");
+    setVisibleLimit(8);
+  };
+
+  const search = async () => {
+    userEditedQueryRef.current = false;
+    setDropdownOpen(false);
+    setShowBudgetDropdown(false);
+    setSearchNotice("");
+    const clean = query.trim();
+    const cleanDistrict = district.trim();
+
+    if (!clean) {
+      setNearby(undefined);
+      setSubmitted("");
+      setSelected(null);
+      setVisibleLimit(8);
+      if (cleanDistrict) {
+        const center = findDistrictCenter(cleanDistrict);
+        if (center) {
+          setRegionFocus(center);
+        } else {
+          resolveControllerRef.current?.abort();
+          const controller = new AbortController();
+          resolveControllerRef.current = controller;
+          setResolvingSearch(true);
+          try {
+            const resolution = await resolveSearchAddress(cleanDistrict, { signal: controller.signal });
+            if (!controller.signal.aborted && (resolution.kind === "region" || resolution.kind === "nearby")) {
+              setRegionFocus(resolution.focus);
+            }
+          } finally {
+            if (!controller.signal.aborted) setResolvingSearch(false);
+          }
+        }
+        saveSearchPreference(cleanDistrict);
+      } else {
+        const alreadyReset = !nearby && !regionFocus && submitted === "";
+        setRegionFocus(undefined);
+        if (alreadyReset) void feed.refresh();
+      }
+      return;
     }
 
-    if (max && Number(max) > 0 && p.price > Number(max)) return false;
-
-    if (directOnly) {
-      const isDirect =
-        p.isDirectOwner ||
-        p.highlightTag?.label === "Direct Malik" ||
-        (p.title || "").toLowerCase().includes("direct");
-      if (!isDirect) return false;
+    if (lastPickedRef.current && lastPickedRef.current.query.trim().toLowerCase() === clean.toLowerCase()) {
+      const picked = lastPickedRef.current.candidate;
+      const isRegion = picked.kind === "district" || picked.kind === "state";
+      if (
+        (isRegion && regionFocus?.lat === picked.lat && regionFocus?.lng === picked.lng) ||
+        (!isRegion && nearby?.lat === picked.lat && nearby?.lng === picked.lng)
+      ) {
+        void feed.refresh();
+        return;
+      }
+      applyResolvedCandidate(picked);
+      return;
     }
 
-    if (cornerPlot) {
-      const isCorner =
-        p.cornerPlot ||
-        (p.roadWidth && p.roadWidth >= 30) ||
-        (p.title || "").toLowerCase().includes("corner") ||
-        p.featureChip === "Corner";
-      if (!isCorner) return false;
+    const resolveInput =
+      cleanDistrict && !clean.toLowerCase().includes(cleanDistrict.toLowerCase())
+        ? `${clean}, ${cleanDistrict}`
+        : clean;
+
+    resolveControllerRef.current?.abort();
+    const controller = new AbortController();
+    resolveControllerRef.current = controller;
+    setResolvingSearch(true);
+    try {
+      const resolution = await resolveSearchAddress(resolveInput, {
+        type: (type || undefined) as any,
+        signal: controller.signal,
+        propertyPoints: knownPointsRef.current,
+        currentSuggestions: suggestions,
+        suggestionsQuery,
+      });
+      if (controller.signal.aborted) return;
+
+      if (resolution.kind === "keyword") {
+        setNearby(undefined);
+        setRegionFocus(undefined);
+        setSelected(null);
+        setVisibleLimit(8);
+        if (submitted === resolution.query) void feed.refresh();
+        else setSubmitted(resolution.query);
+        saveSearchPreference(resolution.query);
+      } else if (resolution.kind === "region") {
+        const sameFocus =
+          regionFocus &&
+          Math.abs(regionFocus.lat - resolution.focus.lat) < 0.0005 &&
+          Math.abs(regionFocus.lng - resolution.focus.lng) < 0.0005 &&
+          district.toLowerCase() === resolution.query.toLowerCase();
+        setSelected(null);
+        setNearby(undefined);
+        setRegionFocus(resolution.focus);
+        setDistrict(resolution.query);
+        setMap(true);
+        setSubmitted("");
+        setVisibleLimit(8);
+        lastPickedRef.current = { query: clean, candidate: resolution.candidate };
+        saveSearchPreference(resolution.query);
+        if (sameFocus) void feed.refresh();
+      } else if (resolution.kind === "nearby") {
+        const sameNearby =
+          nearby &&
+          Math.abs(nearby.lat - resolution.focus.lat) < 0.0005 &&
+          Math.abs(nearby.lng - resolution.focus.lng) < 0.0005 &&
+          submitted === "";
+        setSelected(null);
+        setRegionFocus(undefined);
+        setDistrict("");
+        setNearby(resolution.focus);
+        setMap(true);
+        setSubmitted("");
+        setVisibleLimit(8);
+        lastPickedRef.current = { query: clean, candidate: resolution.candidate };
+        saveSearchPreference(resolution.candidate.fullLabel);
+        if (sameNearby) void feed.refresh();
+      } else {
+        setNearby(undefined);
+        setRegionFocus(undefined);
+        setSelected(null);
+        setVisibleLimit(8);
+        setSearchNotice(
+          `Could not pinpoint "${clean}" on the map — searching matching listing text instead.`
+        );
+        if (submitted === clean) void feed.refresh();
+        else setSubmitted(clean);
+        saveSearchPreference(clean);
+      }
+    } finally {
+      if (!controller.signal.aborted) setResolvingSearch(false);
     }
+  };
 
-    if (district) {
-      const pDist = (p.location?.district || "").toLowerCase();
-      if (!pDist.includes(district.toLowerCase())) return false;
-    }
-
-    if (submitted) {
-      const sLower = submitted.toLowerCase();
-      const match =
-        (p.title || "").toLowerCase().includes(sLower) ||
-        (p.location?.district || "").toLowerCase().includes(sLower) ||
-        (p.location?.mauza || "").toLowerCase().includes(sLower) ||
-        (p.location?.block || "").toLowerCase().includes(sLower);
-      if (!match) return false;
-    }
-
-    return true;
-  });
-
-  // 3. User Location Awareness & Higher Selling Area Ranking:
+  // 1-4. Memoize available properties, filtering, and ranking so typing never triggers map re-renders.
   const effectiveLocation =
-    district.trim() || (submitted.trim() ? submitted.trim() : null) || detectedDistrict;
+    district.trim() ||
+    nearby?.label ||
+    (submitted.trim() ? submitted.trim() : null) ||
+    detectedDistrict;
 
-  const scoredProperties = filteredAvailable.map((p: any) => ({
-    property: p,
-    score: calculatePropertyScore(p, effectiveLocation),
-  }));
+  const combined = useMemo(() => {
+    const rawApiProperties = (feed.data || []).filter(
+      (p: any) =>
+        p.status !== "sold" &&
+        p.status !== "reserved" &&
+        p.status !== "rejected" &&
+        !p.reservedDealId
+    );
+    const merged = [...rawApiProperties];
+    for (const def of DEFAULT_EXPLORE_PROPERTIES) {
+      if (!merged.some((p: any) => p._id === def._id || p.title === def.title)) {
+        merged.push(def);
+      }
+    }
+    return merged;
+  }, [feed.data]);
 
-  // 4. Sort properties based on active Sort option:
-  scoredProperties.sort((a, b) => {
-    if (sortBy === "recommended") {
+  const finalProperties = useMemo(() => {
+    const filteredAvailable = combined.filter((p: any) => {
+      if (p.status === "sold" || p.status === "reserved" || p.reservedDealId) return false;
+
+      if (type) {
+        const pType = (p.type || "").toLowerCase();
+        if (type === "shop" && pType !== "shop" && pType !== "commercial") return false;
+        if (type !== "shop" && pType !== type.toLowerCase()) return false;
+      }
+
+      if (max && Number(max) > 0 && p.price > Number(max)) return false;
+
+      if (directOnly) {
+        const isDirect =
+          p.isDirectOwner ||
+          p.highlightTag?.label === "Direct Malik" ||
+          (p.title || "").toLowerCase().includes("direct");
+        if (!isDirect) return false;
+      }
+
+      if (cornerPlot) {
+        const isCorner =
+          p.cornerPlot ||
+          (p.roadWidth && p.roadWidth >= 30) ||
+          (p.title || "").toLowerCase().includes("corner") ||
+          p.featureChip === "Corner";
+        if (!isCorner) return false;
+      }
+
+      if (nearby) {
+        if (hasValidCoords(p.location)) {
+          if (distanceKm(nearby, p.location) > NEARBY_RADIUS_KM) return false;
+        } else {
+          const center = findDistrictCenter(p.location?.district);
+          if (!center || distanceKm(nearby, center) > NEARBY_RADIUS_KM) return false;
+        }
+        return true;
+      }
+
+      if (district) {
+        const pDist = (p.location?.district || "").toLowerCase();
+        if (!pDist.includes(district.toLowerCase())) return false;
+      }
+
+      if (submitted) {
+        const sLower = submitted.toLowerCase();
+        const match =
+          (p.title || "").toLowerCase().includes(sLower) ||
+          (p.location?.district || "").toLowerCase().includes(sLower) ||
+          (p.location?.mauza || "").toLowerCase().includes(sLower) ||
+          (p.location?.block || "").toLowerCase().includes(sLower) ||
+          (p.location?.pincode || "").toLowerCase().includes(sLower);
+        if (!match) return false;
+      }
+
+      return true;
+    });
+
+    const scoredProperties = filteredAvailable.map((p: any) => ({
+      property: p,
+      score: calculatePropertyScore(p, effectiveLocation),
+      distKm: nearby && hasValidCoords(p.location) ? distanceKm(nearby, p.location) : Number.POSITIVE_INFINITY,
+    }));
+
+    scoredProperties.sort((a, b) => {
+      if (sortBy === "recommended") {
+        if (nearby && a.distKm !== b.distKm) return a.distKm - b.distKm;
+        return b.score - a.score;
+      }
+      if (sortBy === "price_asc") {
+        return (a.property.price || 0) - (b.property.price || 0);
+      }
+      if (sortBy === "price_desc") {
+        return (b.property.price || 0) - (a.property.price || 0);
+      }
+      if (sortBy === "area_desc") {
+        const areaA = a.property.sellableArea || a.property.totalArea || 0;
+        const areaB = b.property.sellableArea || b.property.totalArea || 0;
+        return areaB - areaA;
+      }
+      if (sortBy === "newest") {
+        return String(b.property._id).localeCompare(String(a.property._id));
+      }
       return b.score - a.score;
-    }
-    if (sortBy === "price_asc") {
-      return (a.property.price || 0) - (b.property.price || 0);
-    }
-    if (sortBy === "price_desc") {
-      return (b.property.price || 0) - (a.property.price || 0);
-    }
-    if (sortBy === "area_desc") {
-      const areaA = a.property.sellableArea || a.property.totalArea || 0;
-      const areaB = b.property.sellableArea || b.property.totalArea || 0;
-      return areaB - areaA;
-    }
-    if (sortBy === "newest") {
-      return String(b.property._id).localeCompare(String(a.property._id));
-    }
-    return b.score - a.score;
-  });
+    });
 
-  const finalProperties = scoredProperties.map((s) => s.property);
+    return scoredProperties.map((s) => s.property);
+  }, [
+    combined,
+    type,
+    max,
+    directOnly,
+    cornerPlot,
+    nearby,
+    district,
+    submitted,
+    sortBy,
+    effectiveLocation,
+    findDistrictCenter,
+  ]);
   const visibleProperties = finalProperties.slice(0, visibleLimit);
+  const activeFocus = useMemo(() => nearby ?? regionFocus, [nearby, regionFocus]);
+  const formatDistance = (p: any): string | undefined => {
+    if (!nearby || !hasValidCoords(p?.location)) return undefined;
+    const km = distanceKm(nearby, p.location);
+    if (!Number.isFinite(km)) return undefined;
+    return km < 1 ? `${Math.round(km * 1000)} m away` : `${km.toFixed(1)} km away`;
+  };
 
   // Dynamic Section Title:
   let sectionHeading = "Properties in Begusarai, Patna & Bhagalpur";
-  if (effectiveLocation) {
+  if (nearby?.label) {
+    sectionHeading = `Properties near ${nearby.label}`;
+  } else if (effectiveLocation) {
     const locCap =
       effectiveLocation.charAt(0).toUpperCase() + effectiveLocation.slice(1).toLowerCase();
     if (locCap.toLowerCase().includes("patna")) {
@@ -3014,7 +3793,7 @@ export function SearchScreen() {
     compareProps.push(combined[0], combined[1]);
   }
 
-  const activeFiltersCount = (submitted ? 1 : 0) + (district ? 1 : 0) + (type ? 1 : 0) + (max ? 1 : 0) + (directOnly ? 1 : 0) + (cornerPlot ? 1 : 0);
+  const activeFiltersCount = (nearby ? 1 : 0) + (submitted ? 1 : 0) + (district ? 1 : 0) + (type ? 1 : 0) + (max ? 1 : 0) + (directOnly ? 1 : 0) + (cornerPlot ? 1 : 0);
 
   const isMobile = windowWidth < 680;
   const wrapExplore = {
@@ -3105,26 +3884,72 @@ export function SearchScreen() {
         {/* Floating Unified Search & Filter Card */}
         <View style={[exploreStyles.searchBoxCard, isMobile && { padding: 13, gap: 10, borderRadius: 18 }]}>
           {/* Top Controls Row (Desktop multi-column vs Mobile stacked uniform fields) */}
-          <View style={[exploreStyles.controlsRow, isMobile && { flexDirection: "column", alignItems: "stretch", gap: 9 }]}>
-            {/* Input 1: Locality Search */}
-            <View style={[exploreStyles.inputFieldWrap, isMobile ? exploreStyles.fieldFullMobile : exploreStyles.inputFieldDesktop]}>
-              <MaterialIcons name="search" size={19} color="#14263E" />
-              <TextInput
-                accessibilityLabel="Search properties"
-                value={query}
-                onChangeText={setQuery}
-                placeholder="Bailey Road, Saguna More, Patna"
-                placeholderTextColor="rgba(20, 38, 62, 0.42)"
-                onSubmitEditing={search}
-                style={exploreStyles.textInput}
+          <View style={[exploreStyles.controlsRow, { position: "relative", zIndex: 50 }, isMobile && { flexDirection: "column", alignItems: "stretch", gap: 9 }]}>
+            {/* Input 1: Address & Locality Search with Google-Maps Autocomplete */}
+            <View
+              style={
+                isMobile
+                  ? { width: "100%", position: "relative", zIndex: 60 }
+                  : { flex: 2, minWidth: 200, position: "relative", zIndex: 60 }
+              }
+            >
+              <View style={[exploreStyles.inputFieldWrap, isMobile && exploreStyles.fieldFullMobile]}>
+                <MaterialIcons name="search" size={19} color="#14263E" />
+                <TextInput
+                  accessibilityLabel="Search properties"
+                  autoCorrect={false}
+                  autoCapitalize="none"
+                  {...(Platform.OS === "web" ? ({ autoComplete: "off", spellCheck: false } as any) : {})}
+                  value={query}
+                  onChangeText={(next) => {
+                    userEditedQueryRef.current = true;
+                    setQuery(next);
+                    setSearchNotice("");
+                    lastPickedRef.current = null;
+                    if (next.trim().length >= 2) {
+                      setDropdownOpen(true);
+                      setSuggesting(true);
+                    } else {
+                      setDropdownOpen(false);
+                      setSuggesting(false);
+                      setSuggestions([]);
+                      setSuggestionsQuery("");
+                    }
+                  }}
+                  onFocus={() => {
+                    if (query.trim().length >= 2) setDropdownOpen(true);
+                  }}
+                  onBlur={() => setDropdownOpen(false)}
+                  placeholder="Address, landmark, area or pincode"
+                  placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                  onSubmitEditing={() => void search()}
+                  style={exploreStyles.textInput}
+                />
+                {!!query ? (
+                  <TouchableOpacity onPress={clearLocalitySearch} accessibilityLabel="Clear search text">
+                    <MaterialIcons name="close" size={16} color="rgba(20, 38, 62, 0.48)" />
+                  </TouchableOpacity>
+                ) : (
+                  <MaterialIcons name="keyboard-arrow-down" size={18} color="rgba(20, 38, 62, 0.45)" />
+                )}
+              </View>
+
+              <SearchAddressDropdown
+                visible={dropdownOpen}
+                query={query}
+                loading={suggesting}
+                suggestions={suggestions}
+                onSelect={(candidate) => void onSelectSuggestion(candidate)}
+                style={{
+                  position: "absolute",
+                  top: "100%",
+                  left: 0,
+                  right: 0,
+                  marginTop: 6,
+                  zIndex: 999,
+                  ...(!isMobile ? { minWidth: 360 } : {}),
+                }}
               />
-              {!!query ? (
-                <TouchableOpacity onPress={() => { setQuery(""); setSubmitted(""); }}>
-                  <MaterialIcons name="close" size={16} color="rgba(20, 38, 62, 0.48)" />
-                </TouchableOpacity>
-              ) : (
-                <MaterialIcons name="keyboard-arrow-down" size={18} color="rgba(20, 38, 62, 0.45)" />
-              )}
             </View>
 
             {/* Input 2: District Selector */}
@@ -3136,11 +3961,16 @@ export function SearchScreen() {
                 onChangeText={setDistrict}
                 placeholder="Patna, Begusarai, Bhagalpur"
                 placeholderTextColor="rgba(20, 38, 62, 0.42)"
-                onSubmitEditing={search}
+                onSubmitEditing={() => void search()}
                 style={exploreStyles.textInput}
               />
               {!!district ? (
-                <TouchableOpacity onPress={() => setDistrict("")}>
+                <TouchableOpacity
+                  onPress={() => {
+                    setDistrict("");
+                    if (!nearby) setRegionFocus(undefined);
+                  }}
+                >
                   <MaterialIcons name="close" size={16} color="rgba(20, 38, 62, 0.48)" />
                 </TouchableOpacity>
               ) : (
@@ -3167,10 +3997,15 @@ export function SearchScreen() {
               {/* Action 1: Sun Gold Search Button */}
               <TouchableOpacity
                 style={[exploreStyles.searchBtn, isMobile && { flex: 1, minWidth: 104, height: 44 }]}
-                onPress={search}
+                disabled={resolvingSearch}
+                onPress={() => void search()}
                 activeOpacity={0.85}
               >
-                <MaterialIcons name="search" size={17} color="#14263E" />
+                {resolvingSearch ? (
+                  <ActivityIndicator size="small" color="#14263E" />
+                ) : (
+                  <MaterialIcons name="search" size={17} color="#14263E" />
+                )}
                 <Text style={exploreStyles.searchBtnText}>Search</Text>
               </TouchableOpacity>
 
@@ -3352,13 +4187,24 @@ export function SearchScreen() {
         </View>
 
         {/* Active Filter Tags */}
-        {(!!submitted || !!district || !!type || !!max || directOnly || cornerPlot) && (
+        {(Boolean(nearby) || !!submitted || !!district || !!type || !!max || directOnly || cornerPlot) && (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", paddingVertical: 2 }}>
             <Text style={{ fontSize: 12.5, color: "rgba(20, 38, 62, 0.62)", fontWeight: "700", fontFamily: font }}>Active Filters:</Text>
+            {nearby && (
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "#FFF1C0", paddingHorizontal: 11, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: "rgba(232, 174, 0, 0.35)" }}>
+                <MaterialIcons name="place" size={13} color="#14263E" />
+                <Text style={{ fontSize: 12, fontWeight: "800", color: "#14263E", fontFamily: font }}>
+                  Near: {nearby.label || query} ({NEARBY_RADIUS_KM} km)
+                </Text>
+                <TouchableOpacity onPress={clearLocalitySearch}>
+                  <MaterialIcons name="close" size={14} color="#14263E" />
+                </TouchableOpacity>
+              </View>
+            )}
             {!!submitted && (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "#FFF1C0", paddingHorizontal: 11, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: "rgba(232, 174, 0, 0.35)" }}>
-                <Text style={{ fontSize: 12, fontWeight: "800", color: "#14263E", fontFamily: font }}>Locality: "{submitted}"</Text>
-                <TouchableOpacity onPress={() => { setQuery(""); setSubmitted(""); }}>
+                <Text style={{ fontSize: 12, fontWeight: "800", color: "#14263E", fontFamily: font }}>Locality: &quot;{submitted}&quot;</Text>
+                <TouchableOpacity onPress={clearLocalitySearch}>
                   <MaterialIcons name="close" size={14} color="#14263E" />
                 </TouchableOpacity>
               </View>
@@ -3366,7 +4212,7 @@ export function SearchScreen() {
             {!!district && (
               <View style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "#ECFDF5", paddingHorizontal: 11, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: "#A7F3D0" }}>
                 <Text style={{ fontSize: 12, fontWeight: "800", color: "#0B8A3E", fontFamily: font }}>District: {district}</Text>
-                <TouchableOpacity onPress={() => setDistrict("")}>
+                <TouchableOpacity onPress={() => { setDistrict(""); if (!nearby) setRegionFocus(undefined); }}>
                   <MaterialIcons name="close" size={14} color="#0B8A3E" />
                 </TouchableOpacity>
               </View>
@@ -3387,9 +4233,16 @@ export function SearchScreen() {
                 </TouchableOpacity>
               </View>
             )}
-            <TouchableOpacity onPress={() => { setQuery(""); setSubmitted(""); setDistrict(""); setType(""); setMax(""); setDirectOnly(false); setCornerPlot(false); }}>
+            <TouchableOpacity onPress={clearAllFilters}>
               <Text style={{ fontSize: 12, fontWeight: "800", color: "#DC2626", marginLeft: 4, fontFamily: font, textDecorationLine: "underline" }}>Clear All</Text>
             </TouchableOpacity>
+          </View>
+        )}
+
+        {!!searchNotice && (
+          <View style={exploreStyles.searchNoticeBox}>
+            <MaterialIcons name="info-outline" size={16} color="#8C4518" />
+            <Text style={exploreStyles.searchNoticeText}>{searchNotice}</Text>
           </View>
         )}
 
@@ -3542,17 +4395,43 @@ export function SearchScreen() {
             </View>
 
             <VerifiedPropertyMap
-              properties={feed.data || []}
+              properties={finalProperties}
               onSelect={select}
+              focus={activeFocus}
               mapLayer={mapLayer}
             />
+            {(resolvingSearch || feed.loading) && (
+              <View
+                pointerEvents="none"
+                style={{
+                  position: "absolute",
+                  bottom: 14,
+                  right: 14,
+                  zIndex: 550,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                  backgroundColor: "rgba(255, 255, 255, 0.96)",
+                  borderWidth: 1,
+                  borderColor: "rgba(20, 38, 62, 0.1)",
+                  borderRadius: 999,
+                  paddingHorizontal: 12,
+                  paddingVertical: 7,
+                }}
+              >
+                <ActivityIndicator size="small" color="#14263E" />
+                <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "700", color: "#14263E" }}>
+                  {resolvingSearch ? "Locating address on map…" : "Loading properties…"}
+                </Text>
+              </View>
+            )}
           </View>
         )}
 
         {selected && map && (
           <View style={exploreStyles.selectedPreviewCard}>
             <View style={{ flex: 1 }}>
-              <PropertyCard property={selected} compact />
+              <PropertyCard property={selected} compact distanceLabel={formatDistance(selected)} />
             </View>
             <TouchableOpacity
               style={exploreStyles.selectedActionBtn}
@@ -3573,7 +4452,9 @@ export function SearchScreen() {
               <Text style={exploreStyles.sectionEyebrow}>VERIFIED INVENTORY</Text>
               <Text style={[exploreStyles.sectionTitle, isMobile && { fontSize: 22, lineHeight: 28 }]}>{sectionHeading}</Text>
               <Text style={exploreStyles.sectionSubtitle}>
-                Showing {Math.max(finalProperties.length, 2418).toLocaleString()} verified properties available for immediate possession &amp; registry
+                {activeFiltersCount > 0
+                  ? `Showing ${finalProperties.length} matching verified ${finalProperties.length === 1 ? "property" : "properties"}${nearby?.label ? ` within ${NEARBY_RADIUS_KM} km of ${nearby.label}` : ""}`
+                  : `Showing ${Math.max(finalProperties.length, 2418).toLocaleString()} verified properties available for immediate possession & registry`}
               </Text>
             </View>
 
@@ -3768,6 +4649,7 @@ export function SearchScreen() {
                       <MaterialIcons name="location-on" size={13} color="rgba(20, 38, 62, 0.5)" />
                       <Text style={exploreStyles.cardLocationText} numberOfLines={1}>
                         {`${p.location?.district || "Patna"}, ${p.location?.state || "Bihar"}`}
+                        {formatDistance(p) ? ` · ${formatDistance(p)}` : ""}
                       </Text>
                     </View>
 
@@ -3789,6 +4671,22 @@ export function SearchScreen() {
               );
             })}
           </View>
+
+          {finalProperties.length === 0 && !feed.loading && !resolvingSearch && (
+            <Empty
+              title="No matches yet"
+              text={
+                nearby?.label
+                  ? `No verified properties within ${NEARBY_RADIUS_KM} km of ${nearby.label} match your current filters.`
+                  : "Try a different address, district, or budget."
+              }
+              action={
+                activeFiltersCount > 0 ? (
+                  <Button title="Show all properties" secondary onPress={clearAllFilters} />
+                ) : undefined
+              }
+            />
+          )}
 
           {/* Load More Button */}
           {visibleLimit < finalProperties.length && (
@@ -4175,6 +5073,8 @@ const exploreStyles = StyleSheet.create({
     gap: 14,
   },
   searchBoxCard: {
+    position: "relative",
+    zIndex: 40,
     backgroundColor: "#FFFFFF",
     borderRadius: 20,
     borderWidth: 1,
@@ -4186,6 +5086,22 @@ const exploreStyles = StyleSheet.create({
         boxShadow: "0 1px 0 rgba(20, 38, 62, 0.05), 0 22px 44px -18px rgba(12, 26, 44, 0.34)",
       },
     }),
+  },
+  searchNoticeBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#FCEBD9",
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: 12,
+  },
+  searchNoticeText: {
+    flex: 1,
+    fontFamily: font,
+    fontSize: 12.5,
+    fontWeight: "600",
+    color: "#8C4518",
   },
   controlsRow: {
     flexDirection: "row",
@@ -4433,6 +5349,7 @@ const exploreStyles = StyleSheet.create({
   },
   mapWrapper: {
     position: "relative",
+    zIndex: 1,
     height: 490,
     borderRadius: 24,
     overflow: "hidden",
@@ -4441,6 +5358,7 @@ const exploreStyles = StyleSheet.create({
     backgroundColor: "#E9E4D5",
     ...Platform.select({
       web: {
+        isolation: "isolate",
         boxShadow: "0 1px 0 rgba(20, 38, 62, 0.04), 0 20px 42px -20px rgba(20, 38, 62, 0.28)",
       },
     }),

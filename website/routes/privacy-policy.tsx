@@ -154,9 +154,6 @@ export default function PrivacyPolicy() {
               <Link to="/delete-account" className="policy-toc-btn">
                 Delete Account &amp; Data →
               </Link>
-              <a href={`mailto:${privacyContact}`} className="policy-toc-mail">
-                Email {privacyContact}
-              </a>
             </div>
           </div>
         </aside>

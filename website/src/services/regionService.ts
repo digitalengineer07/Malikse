@@ -2,6 +2,7 @@ import api from "./authService";
 import type { PropertyType } from "../types/property.types";
 import { fetchGooglePlaceSuggestions } from "../utils/googleMaps";
 import { BIHAR_DISTRICTS_DATA } from "../data/biharDistrictsData";
+import { searchGeneration, searchKey } from "./searchCache";
 
 export type RegionGroup = { key: string; name: string; count: number; lat: number; lng: number };
 export type RegionCounts = { level: "state" | "district" | "pincode"; groups: RegionGroup[] };
@@ -16,17 +17,41 @@ export type LocationSuggestion = {
   placeId?: string;
 };
 
+type RegionFilters = { state?: string; district?: string; type?: PropertyType };
+const regionResults = new Map<string, { data: RegionCounts; fetchedAt: number; generation: number }>();
+
+/** Return fresh cached region counts within the active search generation window. */
+export function cachedRegionCounts(filters: RegionFilters): RegionCounts | undefined {
+  const cached = regionResults.get(searchKey(filters));
+  return cached && cached.generation === searchGeneration && Date.now() - cached.fetchedAt < 300000
+    ? cached.data
+    : undefined;
+}
+
 export async function fetchRegionCounts(
   filters: { state?: string; district?: string; type?: PropertyType },
   signal?: AbortSignal
 ): Promise<RegionCounts> {
-  return (await api.get("/properties/regions", { params: filters, signal })).data;
+  const key = searchKey(filters);
+  const cached = regionResults.get(key);
+  if (cached && cached.generation === searchGeneration && Date.now() - cached.fetchedAt < 15000) {
+    return cached.data;
+  }
+  const generation = searchGeneration;
+  const data: RegionCounts = (await api.get("/properties/regions", { params: filters, signal })).data;
+  if (generation === searchGeneration && !signal?.aborted) {
+    regionResults.delete(key);
+    regionResults.set(key, { data, fetchedAt: Date.now(), generation });
+    if (regionResults.size > 20) regionResults.delete(regionResults.keys().next().value!);
+  }
+  return data;
 }
 
 export async function fetchLocationSuggestions(
   q: string,
   type?: PropertyType,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  includeGooglePlaces = true
 ): Promise<LocationSuggestion[]> {
   const term = q.trim().toLowerCase();
   if (!term || term.length < 2) return [];
@@ -56,8 +81,8 @@ export async function fetchLocationSuggestions(
     .catch(() => [] as LocationSuggestion[]);
 
   // 3. Query Google Places API for real-world landmark & place predictions
-  const googlePromise = fetchGooglePlaceSuggestions(q)
-    .then((places) =>
+  const googlePromise = (includeGooglePlaces ? fetchGooglePlaceSuggestions(q) : Promise.resolve([]))
+    .then((places): LocationSuggestion[] =>
       places.slice(0, 5).map((p) => ({
         kind: "address" as const,
         label: p.description,
@@ -74,12 +99,20 @@ export async function fetchLocationSuggestions(
   // Combine and deduplicate
   const seen = new Set<string>();
   const results: LocationSuggestion[] = [];
+  const norm = (v?: string) => String(v || "").replace(/\s*,\s*/g, ", ").replace(/\s+/g, " ").trim();
 
   for (const item of [...districtMatches, ...backendList, ...googleList]) {
-    const key = item.label.toLowerCase().trim();
+    const cleanLabel = norm(item.label);
+    const key = `${item.kind}:${cleanLabel.toLowerCase()}`;
     if (!seen.has(key)) {
       seen.add(key);
-      results.push(item);
+      results.push({
+        ...item,
+        label: cleanLabel,
+        state: norm(item.state),
+        district: item.district ? norm(item.district) : undefined,
+        pincode: item.pincode ? norm(item.pincode) : undefined,
+      });
     }
     if (results.length >= 8) break;
   }
