@@ -520,7 +520,7 @@ export default function ListingEditorScreen() {
   if (!hydrated) return <ActivityIndicator />;
   if (!user || authState !== "AUTHENTICATED") return <Redirect href="/login" />;
   if (user.role !== "user") return <Redirect href={dashboardRoutes[user.role]} />;
-  if (!(user.isVerifiedIdentity || user.demoKycComplete)) return <Redirect href="/kyc" />;
+  if (!user.isVerifiedIdentity) return <Redirect href="/kyc" />;
 
   const field = (
     key: keyof typeof initialForm,

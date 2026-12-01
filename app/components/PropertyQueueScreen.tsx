@@ -271,7 +271,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
       <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
         <Action title={tx("My dashboard", "मेरा डैशबोर्ड")} secondary onPress={() => router.push(dashboardRoutes[role])} />
         <Action title={tx("Refresh", "रीफ्रेश")} secondary onPress={() => setRevision(value => value + 1)} />
-        {role === "user" && <Action title={tx("List a property", "प्रॉपर्टी जोड़ें")} onPress={() => router.push((user.isVerifiedIdentity || user.demoKycComplete) ? "/listing/create" : "/kyc")} />}
+        {role === "user" && <Action title={tx("List a property", "प्रॉपर्टी जोड़ें")} onPress={() => router.push(user.isVerifiedIdentity ? "/listing/create" : "/kyc")} />}
       </View>
       
       <View style={{ position: "relative", zIndex: 20 }}>

@@ -71,7 +71,7 @@ export default function RoleDashboard({
   const isDesktop = width >= 1024;
   const isStaff = role !== "user";
 
-  const isKycDone = Boolean(user?.isVerifiedIdentity || user?.demoKycComplete);
+  const isKycDone = Boolean(user?.isVerifiedIdentity);
 
   const [listings, setListings] = useState<any[]>([]);
   const [wishlist, setWishlist] = useState<any[]>([]);

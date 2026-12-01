@@ -17,7 +17,7 @@ export const tokenDigest = (token: string) => createHash("sha256").update(token)
 export const accountEnabled = (user: { isSuspended?: boolean; isActive?: boolean }) => !user.isSuspended && user.isActive !== false;
 export const kycDemoMode = () => process.env.KYC_DEMO_MODE === "true";
 export const identityApproved = (user: { isVerifiedIdentity?: boolean; demoKycComplete?: boolean }) =>
-  user.isVerifiedIdentity === true || ((process.env.NODE_ENV !== "production" || kycDemoMode()) && user.demoKycComplete === true);
+  user.isVerifiedIdentity === true || (kycDemoMode() && user.demoKycComplete === true);
 export const refreshExpiry = (token: string) => {
   const payload = jwt.decode(token) as jwt.JwtPayload;
   if (!payload || typeof payload.exp !== "number") throw new Error("Refresh token expiry is required");
@@ -33,8 +33,9 @@ export const publicUser = (user: any) => {
   return {
     id: user._id.toString(), role: user.role, name: user.name, mobile: user.mobile,
     email: user.email, isVerifiedIdentity: user.isVerifiedIdentity || (kycDemoMode() && user.demoKycComplete === true),
-    demoKycComplete: (process.env.NODE_ENV !== "production" || kycDemoMode()) && user.demoKycComplete,
-    identityVerificationMode: kycDemoMode() || process.env.NODE_ENV !== "production" ? "demo" : "staff", createdAt: user.createdAt,
+    demoKycComplete: Boolean(kycDemoMode() && user.demoKycComplete),
+    kycStatus: user.kycStatus || (user.isVerifiedIdentity ? "approved" : "not_submitted"),
+    identityVerificationMode: kycDemoMode() ? "demo" : "staff", createdAt: user.createdAt,
     hasPassword: hasRealPassword,
     isGoogleUser: Boolean(user.googleId),
     advisorCode: user.advisorCode,

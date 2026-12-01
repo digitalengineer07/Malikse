@@ -56,6 +56,13 @@ import {
   type AddressCandidate,
 } from "../src/services/addressSearch";
 import api, { authService } from "../src/services/authService";
+import {
+  appendKycDetailsToFormData,
+  KYC_DOCUMENT_OPTIONS,
+  kycDocumentLabel,
+  validateKycDetailsInput,
+  type KycDocumentType,
+} from "../src/services/kycService";
 import { currentMapLocation, LocationPermissionBlocked } from "../src/services/currentMapLocation";
 import { homeFeedBusyMessage, loadHomeRecommendations } from "../src/services/homeRecommendations";
 import { prepareUpload } from "../src/services/prepareUpload";
@@ -103,7 +110,7 @@ const errorText = (e: any) =>
   e?.message ||
   (useLanguageStore.getState().language === "hi" ? "कृपया फिर कोशिश करें।" : "Please retry.");
 const identity = (v: any) => (typeof v === "string" ? v : v?._id);
-const approved = (u: any) => u?.isVerifiedIdentity || u?.demoKycComplete;
+const approved = (u: any) => Boolean(u?.isVerifiedIdentity);
 const types = [
   ["", "All", "सभी", "domain"],
   ["flat", "Apartment", "फ्लैट", "apartment"],
@@ -2118,80 +2125,373 @@ export function ListingsScreen() {
 }
 export function KycScreen() {
   const { language, tx } = useL();
+  const hi = language === "hi";
   const user = useAuthStore((x) => x.user),
     router = useRouter(),
     params = useLocalSearchParams(),
     feed = useData(user ? "/users/kyc" : null, [user?.id]),
     [files, setFiles] = useState<DocumentPicker.DocumentPickerAsset[]>([]),
+    [fullName, setFullName] = useState(""),
+    [documentType, setDocumentType] = useState<KycDocumentType>("aadhaar"),
+    [documentNumber, setDocumentNumber] = useState(""),
+    [dateOfBirth, setDateOfBirth] = useState(""),
+    [fatherOrSpouseName, setFatherOrSpouseName] = useState(""),
+    [district, setDistrict] = useState(""),
+    [pincode, setPincode] = useState(""),
+    [address, setAddress] = useState(""),
+    [declarationAccepted, setDeclarationAccepted] = useState(false),
+    [formError, setFormError] = useState(""),
+    hydrated = useRef(false),
     action = useAction();
+
+  useEffect(() => {
+    if (hydrated.current) return;
+    const d = feed.data?.kycDetails;
+    if (d) {
+      setFullName(d.fullName || user?.name || "");
+      if (d.documentType) setDocumentType(d.documentType);
+      if (d.dateOfBirth) setDateOfBirth(d.dateOfBirth);
+      if (d.fatherOrSpouseName) setFatherOrSpouseName(d.fatherOrSpouseName);
+      if (d.district) setDistrict(d.district);
+      if (d.pincode) setPincode(d.pincode);
+      if (d.address) setAddress(d.address);
+      hydrated.current = true;
+    } else if (feed.data && user?.name && !fullName) {
+      setFullName(user.name);
+      hydrated.current = true;
+    }
+  }, [feed.data, user?.name, fullName]);
+
+  const kycStatus = feed.data?.kycStatus || (feed.data?.isVerifiedIdentity ? "approved" : "not_submitted");
+  const isApproved = Boolean(feed.data?.isVerifiedIdentity || kycStatus === "approved");
+  const isPending = !isApproved && kycStatus === "pending";
+  const needsCorrection = !isApproved && kycStatus === "correction_required";
+  const isRejected = !isApproved && kycStatus === "rejected";
+  const canEdit = Boolean(user && feed.data && !isApproved && !isPending);
+  const selectedDocOption =
+    KYC_DOCUMENT_OPTIONS.find((item) => item.id === documentType) || KYC_DOCUMENT_OPTIONS[0];
+
+  const handleSubmitKyc = () => {
+    setFormError("");
+    const payload = {
+      fullName,
+      documentType,
+      documentNumber,
+      dateOfBirth,
+      fatherOrSpouseName,
+      district,
+      pincode,
+      address,
+      declarationAccepted,
+    };
+    const validationError = validateKycDetailsInput(payload, hi);
+    if (validationError) {
+      setFormError(validationError);
+      return;
+    }
+    if (!files.length) {
+      setFormError(
+        tx(
+          "Please attach at least 1 clear identity document image or PDF.",
+          "कृपया कम से कम 1 साफ़ पहचान पत्र फोटो या PDF अपलोड करें।"
+        )
+      );
+      return;
+    }
+    action.run(async () => {
+      const form = new FormData();
+      appendKycDetailsToFormData(form, payload);
+      for (const asset of files) {
+        const prepared = await prepareUpload(asset, true);
+        if (Platform.OS === "web") {
+          form.append("files", prepared.file, prepared.name);
+        } else {
+          form.append("files", prepared.file as any);
+        }
+      }
+      await api.post("/users/kyc", form, {
+        headers: { "Content-Type": "multipart/form-data" },
+        timeout: 120000,
+      });
+      setFiles([]);
+      setDocumentNumber("");
+      setDeclarationAccepted(false);
+      await feed.refresh();
+      void authService.getMe().catch(() => {});
+    });
+  };
+
   return (
     <MarketplaceShell
       title={tx("KYC verification", "KYC सत्यापन")}
-      subtitle={tx("Verify your identity to sell, make offers and contact staff.", "प्रॉपर्टी बेचने, ऑफ़र देने और स्टाफ से बात करने के लिए पहचान सत्यापित करें।")}
+      subtitle={tx(
+        "Submit your identity details & documents. Every record is reviewed by a MalikSe Verifier before approval.",
+        "अपनी पहचान के विवरण और कागज़ात जमा करें। स्वीकृति से पहले हर रिकॉर्ड की जांच MalikSe वेरिफायर द्वारा की जाती है।"
+      )}
       back
       showDock={false}
-      footer={user && feed.data && !feed.data.isVerifiedIdentity && feed.data.kycStatus !== "pending" ? (
-        <Button
-          title={tx("Submit KYC for review", "जांच के लिए KYC जमा करें")}
-          disabled={action.busy || !files.length}
-          onPress={() =>
-            action.run(async () => {
-              const form = new FormData();
-              for (const asset of files) {
-                const prepared = await prepareUpload(asset, true);
-                if (Platform.OS === "web")
-                  form.append("files", prepared.file, prepared.name);
-                else form.append("files", prepared.file as any);
-              }
-              await api.post("/users/kyc", form, {
-                headers: { "Content-Type": "multipart/form-data" },
-                timeout: 120000,
-              });
-              setFiles([]);
-              await feed.refresh();
-            })
-          }
-        />
-      ) : undefined}
+      footer={
+        canEdit ? (
+          <Button
+            title={
+              action.busy
+                ? tx("Submitting to verifier…", "वेरिफायर को भेजा जा रहा है…")
+                : tx("Submit KYC for verifier review", "वेरिफायर जांच के लिए KYC जमा करें")
+            }
+            disabled={action.busy}
+            onPress={handleSubmitKyc}
+          />
+        ) : undefined
+      }
     >
       <Protected>
         <View style={[s.panel, s.kycSummary]}>
           <View style={s.row}>
             <View style={s.featureIcon}><Icon name="verified-user" size={26} /></View>
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, gap: 4 }}>
               <Text style={s.h2}>{tx("Verification status", "सत्यापन स्थिति")}</Text>
-              <Tag green={feed.data?.isVerifiedIdentity}>
-                {feed.data?.isVerifiedIdentity
-                  ? tx("Approved", "मंज़ूर")
-                  : localizeKycStatus(feed.data?.kycStatus || "not_submitted", language)}
+              <Tag green={isApproved}>
+                {isApproved
+                  ? tx("Verified by Verifier", "वेरिफायर द्वारा सत्यापित")
+                  : isPending && feed.data?.isClaimedByVerifier
+                    ? tx("Under Active Verifier Review", "वेरिफायर द्वारा जांच जारी")
+                    : localizeKycStatus(kycStatus, language)}
               </Tag>
             </View>
           </View>
           <Text style={s.body}>
-            {tx(
-              "Your documents are encrypted in transit (HTTPS/TLS), reviewed only by authorized MalikSe staff to prevent fraud, never sold or shared for ads, and can be removed anytime via Profile → Delete account. MalikSe is a private platform and does not represent any government entity.",
-              "आपके कागज़ात HTTPS/TLS से सुरक्षित भेजे जाते हैं, धोखाधड़ी रोकने के लिए केवल अधिकृत MalikSe स्टाफ द्वारा देखे जाते हैं, विज्ञापन या बिक्री के लिए साझा नहीं किए जाते, और प्रोफ़ाइल → खाता हटाएं से कभी भी हटाए जा सकते हैं। MalikSe एक निजी प्लेटफ़ॉर्म है और किसी भी सरकारी संस्था का प्रतिनिधित्व नहीं करता।"
-            )}
+            {isApproved
+              ? tx(
+                  "Your identity details and documents were checked and approved by an authorized MalikSe verifier.",
+                  "आपकी पहचान के विवरण और कागज़ात अधिकृत MalikSe वेरिफायर द्वारा जांच और स्वीकृत किए गए हैं।"
+                )
+              : isPending
+                ? feed.data?.isClaimedByVerifier
+                  ? tx(
+                      "A MalikSe verifier has claimed your file and is verifying your submitted details against your documents.",
+                      "एक MalikSe वेरिफायर ने आपकी फ़ाइल ली है और आपके कागज़ात की जांच कर रहे हैं।"
+                    )
+                  : tx(
+                      "Your KYC record is in the verifier review queue. Selling, posting properties, and making offers will unlock once approved.",
+                      "आपका KYC रिकॉर्ड वेरिफायर समीक्षा कतार में है। स्वीकृति के बाद ही प्रॉपर्टी पोस्ट करना और ऑफ़र भेजना अनलॉक होगा।"
+                    )
+                : tx(
+                    "Your details and documents are encrypted in transit (HTTPS/TLS), inspected strictly by authorized MalikSe verifiers to prevent fraud, never shared for ads, and can be deleted anytime via Profile.",
+                    "आपके विवरण और कागज़ात HTTPS/TLS से सुरक्षित भेजे जाते हैं, धोखाधड़ी रोकने के लिए केवल अधिकृत MalikSe वेरिफायर द्वारा देखे जाते हैं, और प्रोफ़ाइल से कभी भी हटाए जा सकते हैं।"
+                  )}
           </Text>
-          {Boolean(feed.data?.identityReview?.notes) && (
+          {(needsCorrection || isRejected) && (
+            <View style={{ padding: 12, borderRadius: 14, backgroundColor: "#FFF5F5", borderWidth: 1, borderColor: "#EAC3CA", gap: 4 }}>
+              <Text style={[s.cardTitle, { color: "#A52239" }]}>
+                {needsCorrection
+                  ? tx("Correction requested by verifier", "वेरिफायर ने सुधार मांगा है")
+                  : tx("Submission declined by verifier", "वेरिफायर द्वारा अस्वीकृत")}
+              </Text>
+              <Text style={[s.body, { color: "#7F1D1D" }]}>
+                {feed.data?.identityReview?.notes ||
+                  tx("Please update your details and upload clear documents.", "कृपया विवरण सुधारें और साफ़ कागज़ात दोबारा अपलोड करें।")}
+              </Text>
+            </View>
+          )}
+          {Boolean(feed.data?.identityReview?.notes) && !needsCorrection && !isRejected && (
             <Text style={s.muted}>{feed.data.identityReview.notes}</Text>
           )}
+          {(user?.role === "verifier" || user?.role === "admin") && (
+            <Button
+              title={tx("Open Verifier KYC Desk", "वेरिफायर KYC डेस्क खोलें")}
+              secondary
+              onPress={() => router.push("/verifier/kyc" as any)}
+            />
+          )}
         </View>
+
         <GovernmentDisclaimerCard compact />
-        <ErrorBox text={feed.error || action.error} />
+        <ErrorBox text={formError || feed.error || action.error} />
         {feed.loading && <ActivityIndicator color={C.ink} />}
-        {feed.data && !feed.data.isVerifiedIdentity &&
-          feed.data.kycStatus !== "pending" && (
+
+        {(isPending || isApproved) && feed.data?.kycDetails && (
+          <View style={s.panel}>
+            <Text style={s.h2}>{tx("Submitted KYC record", "जमा किया गया KYC रिकॉर्ड")}</Text>
+            <View style={{ gap: 6 }}>
+              <Text style={s.body}>
+                <Text style={{ fontFamily: "ManropeExtraBold" }}>{tx("Full name:", "पूरा नाम:")} </Text>
+                {feed.data.kycDetails.fullName}
+              </Text>
+              <Text style={s.body}>
+                <Text style={{ fontFamily: "ManropeExtraBold" }}>{tx("Document:", "दस्तावेज़:")} </Text>
+                {kycDocumentLabel(feed.data.kycDetails.documentType, hi)}
+                {feed.data.kycDetails.documentNumberMasked ? ` (${feed.data.kycDetails.documentNumberMasked})` : ""}
+              </Text>
+              <Text style={s.body}>
+                <Text style={{ fontFamily: "ManropeExtraBold" }}>{tx("Date of birth:", "जन्म तिथि:")} </Text>
+                {feed.data.kycDetails.dateOfBirth}
+              </Text>
+              {Boolean(feed.data.kycDetails.fatherOrSpouseName) && (
+                <Text style={s.body}>
+                  <Text style={{ fontFamily: "ManropeExtraBold" }}>{tx("Father/Spouse:", "पिता/पति-पत्नी:")} </Text>
+                  {feed.data.kycDetails.fatherOrSpouseName}
+                </Text>
+              )}
+              <Text style={s.body}>
+                <Text style={{ fontFamily: "ManropeExtraBold" }}>{tx("Location:", "स्थान:")} </Text>
+                {feed.data.kycDetails.district} - {feed.data.kycDetails.pincode}
+              </Text>
+              <Text style={s.body}>
+                <Text style={{ fontFamily: "ManropeExtraBold" }}>{tx("Address:", "पता:")} </Text>
+                {feed.data.kycDetails.address}
+              </Text>
+            </View>
+            {isPending && (
+              <Button
+                title={tx("Refresh status", "स्थिति ताज़ा करें")}
+                secondary
+                onPress={() => {
+                  void feed.refresh();
+                  void authService.getMe().catch(() => {});
+                }}
+              />
+            )}
+          </View>
+        )}
+
+        {canEdit && (
+          <>
+            <View style={s.panel}>
+              <Text style={s.h2}>{tx("Identity details", "पहचान के विवरण")}</Text>
+              <Text style={s.muted}>
+                {tx(
+                  "Enter details exactly as printed on your official ID card. A verifier will match these fields with your uploaded document.",
+                  "अपने पहचान पत्र में छपे विवरण बिल्कुल सही दर्ज करें। वेरिफायर इन जानकारियों का आपके कागज़ात से मिलान करेगा।"
+                )}
+              </Text>
+
+              <View style={{ gap: 6 }}>
+                <Text style={s.fieldLabel}>{tx("Full legal name", "पूरा नाम (ID के अनुसार)")} *</Text>
+                <TextInput
+                  style={s.input}
+                  value={fullName}
+                  onChangeText={setFullName}
+                  placeholder={tx("Full name on ID", "पहचान पत्र पर नाम")}
+                  placeholderTextColor="#6f82a8"
+                />
+              </View>
+
+              <View style={{ gap: 8 }}>
+                <Text style={s.fieldLabel}>{tx("Identity document type", "पहचान पत्र का प्रकार")} *</Text>
+                <View style={[s.row, { flexWrap: "wrap", gap: 8 }]}>
+                  {KYC_DOCUMENT_OPTIONS.map((opt) => {
+                    const active = opt.id === documentType;
+                    return (
+                      <Pressable
+                        key={opt.id}
+                        accessibilityRole="button"
+                        onPress={() => setDocumentType(opt.id)}
+                        style={[
+                          s.typeChip,
+                          active && { backgroundColor: C.ink, borderColor: C.ink },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            s.cardTitle,
+                            { fontSize: 13 },
+                            active && { color: "#fff" },
+                          ]}
+                        >
+                          {hi ? opt.labelHi : opt.labelEn}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              <View style={{ gap: 6 }}>
+                <Text style={s.fieldLabel}>{tx("Document number", "दस्तावेज़ संख्या")} *</Text>
+                <TextInput
+                  style={s.input}
+                  value={documentNumber}
+                  onChangeText={setDocumentNumber}
+                  placeholder={selectedDocOption.placeholder}
+                  placeholderTextColor="#6f82a8"
+                  autoCapitalize="characters"
+                />
+              </View>
+
+              <View style={{ gap: 6 }}>
+                <Text style={s.fieldLabel}>{tx("Date of birth (YYYY-MM-DD)", "जन्म तिथि (YYYY-MM-DD)")} *</Text>
+                <TextInput
+                  style={s.input}
+                  value={dateOfBirth}
+                  onChangeText={setDateOfBirth}
+                  placeholder="1994-05-18"
+                  placeholderTextColor="#6f82a8"
+                  keyboardType="numbers-and-punctuation"
+                />
+              </View>
+
+              <View style={{ gap: 6 }}>
+                <Text style={s.fieldLabel}>{tx("Father's / Spouse's name (optional)", "पिता / जीवनसाथी का नाम (वैकल्पिक)")}</Text>
+                <TextInput
+                  style={s.input}
+                  value={fatherOrSpouseName}
+                  onChangeText={setFatherOrSpouseName}
+                  placeholder={tx("As shown on ID", "ID के अनुसार")}
+                  placeholderTextColor="#6f82a8"
+                />
+              </View>
+
+              <View style={[s.row, { gap: 10 }]}>
+                <View style={{ flex: 1, gap: 6 }}>
+                  <Text style={s.fieldLabel}>{tx("District", "ज़िला")} *</Text>
+                  <TextInput
+                    style={s.input}
+                    value={district}
+                    onChangeText={setDistrict}
+                    placeholder={tx("e.g. Patna", "जैसे पटना")}
+                    placeholderTextColor="#6f82a8"
+                  />
+                </View>
+                <View style={{ width: 130, gap: 6 }}>
+                  <Text style={s.fieldLabel}>{tx("Pincode", "पिनकोड")} *</Text>
+                  <TextInput
+                    style={s.input}
+                    value={pincode}
+                    onChangeText={setPincode}
+                    placeholder="800001"
+                    placeholderTextColor="#6f82a8"
+                    keyboardType="number-pad"
+                    maxLength={6}
+                  />
+                </View>
+              </View>
+
+              <View style={{ gap: 6 }}>
+                <Text style={s.fieldLabel}>{tx("Residential address", "स्थायी / आवासीय पता")} *</Text>
+                <TextInput
+                  style={[s.input, { minHeight: 82, textAlignVertical: "top", paddingTop: 12 }]}
+                  value={address}
+                  onChangeText={setAddress}
+                  multiline
+                  placeholder={tx("House/flat, street, locality, city/district", "मकान नंबर, गली, मोहल्ला, शहर/ज़िला")}
+                  placeholderTextColor="#6f82a8"
+                />
+              </View>
+            </View>
+
             <View style={s.panel}>
               <Text style={s.h2}>{tx("Identity documents", "पहचान के कागज़ात")}</Text>
               <Text style={s.muted}>
                 {tx(
-                  "Upload clear identity documents. JPG, PNG or PDF, up to 5 MB each; maximum 3 files.",
-                  "साफ़ पहचान पत्र अपलोड करें। JPG, PNG या PDF (हर फ़ाइल 5 MB तक, अधिकतम 3 फ़ाइलें)।"
+                  "Upload clear front & back photos or PDF of your chosen ID. JPG, PNG or PDF, up to 5 MB each; max 3 files.",
+                  "चुने गए पहचान पत्र की साफ़ आगे-पीछे की फोटो या PDF अपलोड करें (5 MB तक, अधिकतम 3 फ़ाइलें)।"
                 )}
               </Text>
-              <Pressable accessibilityRole="button" accessibilityLabel={tx("Choose identity documents", "पहचान पत्र चुनें")}
-                disabled={action.busy} style={s.uploadTarget}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={tx("Choose identity documents", "पहचान पत्र चुनें")}
+                disabled={action.busy}
+                style={s.uploadTarget}
                 onPress={() =>
                   action.run(async () => {
                     const result = await DocumentPicker.getDocumentAsync({
@@ -2204,25 +2504,69 @@ export function KycScreen() {
                 }
               >
                 <View style={s.featureIcon}><Icon name="cloud-upload" size={24} /></View>
-                <Text style={s.cardTitle}>{files.length ? tx("Replace documents", "कागज़ात बदलें") : tx("Tap to upload documents", "कागज़ात अपलोड करने के लिए टैप करें")}</Text>
+                <Text style={s.cardTitle}>
+                  {files.length
+                    ? tx("Replace selected documents", "चुने गए कागज़ात बदलें")
+                    : tx("Tap to upload documents", "कागज़ात अपलोड करने के लिए टैप करें")}
+                </Text>
                 <Text style={s.muted}>JPG, PNG {tx("or", "या")} PDF</Text>
               </Pressable>
-              {files.map((f) => (
-                <View key={f.uri} style={s.documentRow}><Icon name="description" size={18} /><Text style={[s.body, { flex: 1 }]}>{f.name}</Text></View>
+              {files.map((f, index) => (
+                <View key={`${f.uri}-${index}`} style={s.documentRow}>
+                  <Icon name="description" size={18} />
+                  <Text style={[s.body, { flex: 1 }]} numberOfLines={1}>{f.name}</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setFiles((prev) => prev.filter((_, idx) => idx !== index))}
+                    style={{ padding: 6 }}
+                  >
+                    <Icon name="close" size={18} color="#A52239" />
+                  </Pressable>
+                </View>
               ))}
+
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: declarationAccepted }}
+                onPress={() => setDeclarationAccepted((prev) => !prev)}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "flex-start",
+                  gap: 10,
+                  padding: 12,
+                  borderRadius: 14,
+                  backgroundColor: declarationAccepted ? "#FFFBEB" : "#F8FAFC",
+                  borderWidth: 1,
+                  borderColor: declarationAccepted ? C.sun : C.line,
+                }}
+              >
+                <Icon
+                  name={declarationAccepted ? "check-box" : "check-box-outline-blank"}
+                  size={22}
+                  color={C.ink}
+                />
+                <Text style={[s.body, { flex: 1, fontSize: 13, lineHeight: 19 }]}>
+                  {tx(
+                    "I confirm that the identity details and documents uploaded belong to me and are accurate for MalikSe Verifier inspection.",
+                    "मैं पुष्टि करता/करती हूं कि दर्ज पहचान विवरण और अपलोड किए गए कागज़ात मेरे स्वयं के और सही हैं।"
+                  )}
+                </Text>
+              </Pressable>
             </View>
-          )}
-        {feed.data?.isVerifiedIdentity && (
+          </>
+        )}
+
+        {isApproved && (
           <Button
             title={tx("Continue", "आगे बढ़ें")}
             onPress={() => {
-              void authService.getMe();
+              void authService.getMe().catch(() => {});
               router.replace(
                 (typeof params.returnTo === "string" &&
                   params.returnTo.startsWith("/") &&
                   !params.returnTo.startsWith("//")
                   ? params.returnTo
-                  : "/profile") as any,
+                  : "/profile") as any
               );
             }}
           />

@@ -10,6 +10,7 @@ import dealRoutes from "./routes/deal.routes";
 import documentRoutes from "./routes/document.routes";
 import inquiryRoutes from "./routes/inquiry.routes";
 import kycRoutes from "./routes/kyc.routes";
+import kycVerificationRoutes from "./routes/kycVerification.routes";
 import parcelPlacesRoutes from "./routes/parcelPlaces.routes";
 import photoRoutes from "./routes/photo.routes";
 import propertyRoutes from "./routes/property.routes";
@@ -39,6 +40,7 @@ export function createApp(isReady = () => mongoose.connection.readyState === 1) 
   app.use("/parcel-places", parcelPlacesRoutes);
   app.use("/documents", documentRoutes);
   app.use("/deals", dealRoutes);
+  app.use("/verification/kyc", kycVerificationRoutes);
   app.use("/verification", advisorRoutes);
   app.use("/admin", adminRoutes);
   app.use("/users/kyc", kycRoutes);

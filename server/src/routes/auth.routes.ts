@@ -11,7 +11,7 @@ import jwt from "jsonwebtoken";
 import { authGuard } from "../middleware/auth.middleware";
 import { User } from "../models/User.model";
 
-import { REFRESH_SECRET, accountEnabled, generateTokens, publicUser, tokenDigest, refreshExpiry } from "../services/security";
+import { REFRESH_SECRET, accountEnabled, generateTokens, kycDemoMode, publicUser, tokenDigest, refreshExpiry } from "../services/security";
 import { sendEmailOtp, sendPasswordChangeConfirmationEmail } from "../services/mailer";
 import { generateUniqueAdvisorCode } from "../services/advisorCodeService";
 
@@ -570,9 +570,9 @@ router.post("/google", async (req, res) => {
   }
 });
 
-// POST /auth/kyc/demo — a UI prototype toggle, not identity verification.
+// POST /auth/kyc/demo — disabled unless KYC_DEMO_MODE=true is explicitly configured.
 router.post("/kyc/demo", authGuard, async (req: any, res) => {
-  if (process.env.NODE_ENV === "production") return res.status(403).json({ message: "Identity verification requires staff review" });
+  if (!kycDemoMode()) return res.status(403).json({ message: "Identity verification requires Verifier review" });
   try {
   if (req.user.role !== "user") return res.status(403).json({ message: "User role required" });
   const user = await User.findById(req.user.id);

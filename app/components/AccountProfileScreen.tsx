@@ -61,8 +61,8 @@ export default function AccountProfileScreen() {
   if (!user || authState !== "AUTHENTICATED") return <Redirect href="/login" />;
 
   const joined = new Date(user.createdAt);
-  const staffReview = user.identityVerificationMode === "staff";
-  const identityComplete = Boolean(user.isVerifiedIdentity || (!staffReview && user.demoKycComplete));
+  const identityComplete = Boolean(user.isVerifiedIdentity);
+  const kycStatus = user.kycStatus || (identityComplete ? "approved" : "not_submitted");
   const details = [
     [label("Full name", "पूरा नाम"), user.name],
     [label("Mobile number", "मोबाइल नंबर"), `+91 ${user.mobile}`],
@@ -125,11 +125,35 @@ export default function AccountProfileScreen() {
         {user.role === "user" && !isEditing && <Text style={styles.note}>{label("Your account can buy and sell property.", "आपका खाता संपत्ति खरीद और बेच सकता है।")}</Text>}
       </View>
       {user.role === "user" && <View style={styles.card}>
-        <Text style={styles.sectionTitle}>{staffReview || user.isVerifiedIdentity ? label("Identity verification", "पहचान सत्यापन") : label("KYC (demo)", "केवाईसी (डेमो)")}</Text>
-        <Text style={styles.note}>{user.isVerifiedIdentity ? label("Identity verified", "पहचान सत्यापित") : staffReview ? label("Staff review required", "कर्मचारी समीक्षा आवश्यक") : user.demoKycComplete ? label("Demo step complete", "डेमो चरण पूरा हुआ") : label("Demo step not completed", "डेमो चरण पूरा नहीं हुआ")}</Text>
-        <Text style={styles.muted}>{user.isVerifiedIdentity ? label("Your identity review has been approved by staff.", "कर्मचारियों ने आपकी पहचान समीक्षा स्वीकृत कर दी है।") : staffReview ? label("Staff must review your identity before you can submit a listing.", "लिस्टिंग जमा करने से पहले कर्मचारी आपकी पहचान की समीक्षा करेंगे।") : label("This is a placeholder. Identity verification has not been performed.", "यह एक डेमो है। पहचान सत्यापन नहीं किया गया है।")}</Text>
+        <Text style={styles.sectionTitle}>{label("Identity verification (KYC)", "पहचान सत्यापन (KYC)")}</Text>
+        <Text style={styles.note}>
+          {identityComplete
+            ? label("Identity verified by MalikSe Verifier", "MalikSe वेरिफायर द्वारा पहचान सत्यापित")
+            : kycStatus === "pending"
+              ? label("Pending verifier review", "वेरिफायर समीक्षा लंबित")
+              : kycStatus === "correction_required"
+                ? label("Correction requested", "सुधार आवश्यक है")
+                : kycStatus === "rejected"
+                  ? label("Verification declined", "सत्यापन अस्वीकृत")
+                  : label("KYC verification required", "KYC सत्यापन आवश्यक")}
+        </Text>
+        <Text style={styles.muted}>
+          {identityComplete
+            ? label("Your identity details and documents were verified by an authorized verifier.", "आपकी पहचान के विवरण और कागज़ात एक अधिकृत वेरिफायर द्वारा सत्यापित कर दिए गए हैं।")
+            : kycStatus === "pending"
+              ? label("Your KYC details are in the verifier queue. Posting properties and sending offers unlock once approved.", "आपका KYC विवरण वेरिफायर कतार में है। स्वीकृति के बाद प्रॉपर्टी पोस्ट करना और ऑफ़र भेजना अनलॉक होगा।")
+              : kycStatus === "correction_required"
+                ? label("A verifier requested corrections to your KYC submission. Review notes and resubmit.", "वेरिफायर ने आपके KYC में सुधार मांगा है। नोट्स देखें और दोबारा जमा करें।")
+                : kycStatus === "rejected"
+                  ? label("Your previous KYC submission was declined. Open the KYC page to view notes and submit updated documents.", "आपका पिछला KYC अस्वीकृत हुआ था। नोट्स देखने और नए कागज़ात जमा करने के लिए KYC पेज खोलें।")
+                  : label("Submit your identity details and documents for verifier approval before posting a property or sending offers.", "प्रॉपर्टी पोस्ट करने या ऑफ़र भेजने से पहले वेरिफायर स्वीकृति के लिए अपने पहचान विवरण और कागज़ात जमा करें।")}
+        </Text>
         {!identityComplete && <TouchableOpacity accessibilityRole="button" style={styles.linkButton} onPress={() => router.push("/kyc")}>
-          <Text style={styles.link}>{staffReview ? label("View verification status →", "सत्यापन स्थिति देखें →") : label("Complete demo KYC →", "डेमो केवाईसी पूरा करें →")}</Text>
+          <Text style={styles.link}>
+            {kycStatus === "pending"
+              ? label("View verification status →", "सत्यापन स्थिति देखें →")
+              : label("Complete KYC verification →", "KYC सत्यापन पूरा करें →")}
+          </Text>
         </TouchableOpacity>}
       </View>}
       <TouchableOpacity accessibilityRole="button" style={styles.button} onPress={() => router.push(dashboardRoutes[user.role])}>

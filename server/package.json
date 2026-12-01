@@ -38,6 +38,7 @@
     "worker:notifications": "node dist/scripts/notificationWorker.js",
     "test:notifications": "npm run build && node --test load/test-notification-events.cjs",
     "test:notification-transactions": "npm run build && node --test load/test-notification-transactions.cjs",
+    "test:verifier-kyc": "npm run build && node load/test-verifier-kyc.cjs",
     "notifications:status": "node dist/scripts/notificationStatus.js"
   },
   "dependencies": {

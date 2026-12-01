@@ -787,6 +787,24 @@ export default function ManageUsersScreen() {
                           </View>
                         )}
 
+                        {/* Submitted Structured KYC Details */}
+                        {usr.kycDetails?.fullName ? (
+                          <View style={[styles.prevReviewBox, { backgroundColor: "#FCF9F1", borderWidth: 1, borderColor: "rgba(20, 38, 62, 0.08)" }]}>
+                            <Text style={styles.prevReviewHeader}>Submitted KYC Details</Text>
+                            <Text style={{ fontSize: 12.5, color: "#14263E", fontWeight: "600" }}>
+                              {usr.kycDetails.fullName} · {String(usr.kycDetails.documentType || "").toUpperCase()} ({usr.kycDetails.documentNumberMasked || usr.kycDetails.documentLast4 || "—"})
+                            </Text>
+                            <Text style={{ fontSize: 12, color: "rgba(20, 38, 62, 0.72)" }}>
+                              DOB: {usr.kycDetails.dateOfBirth || "—"} · {usr.kycDetails.district || "—"} ({usr.kycDetails.pincode || "—"})
+                            </Text>
+                            {usr.kycDetails.address ? (
+                              <Text style={{ fontSize: 12, color: "rgba(20, 38, 62, 0.72)" }}>
+                                {usr.kycDetails.address}
+                              </Text>
+                            ) : null}
+                          </View>
+                        ) : null}
+
                         {/* Uploaded Documents */}
                         <Text style={styles.subHeading}>Uploaded Documents ({(usr.kycDocuments || []).length})</Text>
                         {(usr.kycDocuments || []).length === 0 ? (

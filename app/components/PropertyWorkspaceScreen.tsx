@@ -361,7 +361,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
         canOffer={!user || user.role === "user"}
         onOffer={() => {
           if (!user || authState !== "AUTHENTICATED") router.push("/login");
-          else if (!(user.isVerifiedIdentity || user.demoKycComplete)) router.push("/kyc");
+          else if (!user.isVerifiedIdentity) router.push("/kyc");
           else setShowOffer(true);
         }}
       >
@@ -666,7 +666,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
                         style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
                         onPress={() => {
                           if (!user || authState !== "AUTHENTICATED") router.push("/login");
-                          else if (!(user.isVerifiedIdentity || user.demoKycComplete)) router.push("/kyc");
+                          else if (!user.isVerifiedIdentity) router.push("/kyc");
                           else setShowOffer(true);
                         }}
                       >

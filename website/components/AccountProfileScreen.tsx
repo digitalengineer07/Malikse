@@ -142,22 +142,20 @@ export default function AccountProfileScreen() {
   const userMobile = maskMobile(user.mobile);
   const userJoinedDate = formatMemberDate(user.createdAt);
 
-  // Dynamic KYC / Verification configuration according to the user's role and state
-  const staffReview = user.identityVerificationMode === "staff";
-  const isKycComplete = !staffReview && Boolean(user.demoKycComplete);
   const isIdentityVerified = Boolean(user.isVerifiedIdentity);
+  const kycStatus = user.kycStatus || "not_submitted";
 
-  let kycBadgeText = label("Demo", "डेमो");
-  let kycBadgeBg = "#FFEDD5";
-  let kycBadgeTextColor = "#C2410C";
-  let kycTitle = label("KYC verification", "केवाईसी सत्यापन");
-  let kycStatusTitle = label("Demo step complete", "डेमो चरण पूरा हुआ");
+  let kycBadgeText = label("Pending KYC", "KYC बाकी");
+  let kycBadgeBg = "#FEF3C7";
+  let kycBadgeTextColor = "#B45309";
+  let kycTitle = label("Identity verification", "पहचान सत्यापन");
+  let kycStatusTitle = label("Verifier review required", "सत्यापनकर्ता समीक्षा आवश्यक");
   let kycStatusSub = label(
-    "Identity verification has not been performed.",
-    "पहचान सत्यापन नहीं किया गया है।"
+    "Submit your KYC details and documents for review by a MalikSe verifier.",
+    "लिस्टिंग और ऑफ़र के लिए अपना KYC विवरण और दस्तावेज़ सत्यापन हेतु जमा करें।"
   );
-  let kycIconName: keyof typeof MaterialIcons.glyphMap = "check-circle";
-  let kycIconColor = "#0284C7";
+  let kycIconName: keyof typeof MaterialIcons.glyphMap = "info";
+  let kycIconColor = "#D97706";
 
   if (userRole === "admin") {
     kycTitle = label("Admin clearance", "व्यवस्थापक स्थिति");
@@ -178,20 +176,20 @@ export default function AccountProfileScreen() {
     kycBadgeTextColor = "#15803D";
     kycStatusTitle = label("Authorized Field Verifier", "अधिकृत फील्ड सत्यापनकर्ता");
     kycStatusSub = label(
-      "Authorized to inspect land parcels and sign cadastral reports.",
-      "प्लॉट निरीक्षण और कैडस्ट्राल रिपोर्ट सत्यापित करने के लिए अधिकृत।"
+      "Authorized to inspect user KYC records, land parcels, and verification reports.",
+      "यूज़र KYC, प्लॉट निरीक्षण और रिपोर्ट सत्यापित करने के लिए अधिकृत।"
     );
     kycIconName = "verified";
     kycIconColor = "#16A34A";
   } else if (userRole === "advisor") {
     kycTitle = label("Advisor credential", "सलाहकार साख");
-    kycBadgeText = label("Certified", "प्रमाणित");
+    kycBadgeText = label("Authorized", "अधिकृत");
     kycBadgeBg = "#DCFCE7";
     kycBadgeTextColor = "#15803D";
-    kycStatusTitle = label("Certified Land Advisor", "प्रमाणित भूमि सलाहकार");
+    kycStatusTitle = label("Authorized Land Advisor", "अधिकृत भूमि सलाहकार");
     kycStatusSub = label(
-      "Certified to assist clients with property valuation and paperwork.",
-      "ग्राहकों को संपत्ति मूल्यांकन और दस्तावेजीकरण में सहायता के लिए प्रमाणित।"
+      "Authorized to assist clients with property verification and documentation.",
+      "ग्राहकों को संपत्ति सत्यापन और दस्तावेजीकरण में सहायता के लिए अधिकृत।"
     );
     kycIconName = "verified";
     kycIconColor = "#16A34A";
@@ -201,22 +199,33 @@ export default function AccountProfileScreen() {
     kycBadgeTextColor = "#15803D";
     kycStatusTitle = label("Identity verified", "पहचान सत्यापित");
     kycStatusSub = label(
-      "Your identity review has been approved by staff.",
-      "कर्मचारियों ने आपकी पहचान समीक्षा स्वीकृत कर दी है।"
+      "Your identity review has been approved by a verifier.",
+      "सत्यापनकर्ता ने आपकी पहचान समीक्षा स्वीकृत कर दी है।"
     );
     kycIconName = "verified";
     kycIconColor = "#16A34A";
-  } else if (!isKycComplete) {
-    kycBadgeText = label("Pending", "लंबित");
+  } else if (kycStatus === "pending") {
+    kycBadgeText = label("In Review", "जांच जारी");
     kycBadgeBg = "#FEF3C7";
     kycBadgeTextColor = "#B45309";
-    kycStatusTitle = staffReview ? label("Staff review required", "कर्मचारी समीक्षा आवश्यक") : label("Demo step not completed", "डेमो चरण पूरा नहीं हुआ");
-    kycStatusSub = staffReview ? label("Staff must review your identity before you can submit a listing.", "लिस्टिंग जमा करने से पहले कर्मचारी आपकी पहचान की समीक्षा करेंगे।") : label(
-      "Complete demo identity verification to unlock full property listing features.",
-      "प्रॉपर्टी लिस्टिंग सुविधाएँ अनलॉक करने के लिए डेमो सत्यापन पूरा करें।"
+    kycStatusTitle = label("Awaiting verifier review", "सत्यापनकर्ता जांच जारी");
+    kycStatusSub = label(
+      "Your KYC details were submitted and are queued for verifier inspection.",
+      "आपका KYC विवरण जमा कर दिया गया है और सत्यापनकर्ता की जांच में है।"
     );
-    kycIconName = "info";
+    kycIconName = "schedule";
     kycIconColor = "#D97706";
+  } else if (kycStatus === "correction_required" || kycStatus === "rejected") {
+    kycBadgeText = kycStatus === "rejected" ? label("Declined", "अस्वीकृत") : label("Updates Needed", "सुधार ज़रूरी");
+    kycBadgeBg = "#FEE2E2";
+    kycBadgeTextColor = "#B91C1C";
+    kycStatusTitle = label("Action required on KYC", "KYC में सुधार आवश्यक");
+    kycStatusSub = label(
+      "Review verifier feedback on the KYC page and resubmit updated documents.",
+      "KYC पृष्ठ पर सत्यापनकर्ता की टिप्पणी देखें और सही दस्तावेज़ दोबारा जमा करें।"
+    );
+    kycIconName = "error-outline";
+    kycIconColor = "#DC2626";
   }
 
   // Dynamic Dashboard button text and target route based on user role
@@ -477,7 +486,7 @@ export default function AccountProfileScreen() {
                 <Text style={styles.kycStatusTitle}>{kycStatusTitle}</Text>
                 <Text style={styles.kycStatusSub}>{kycStatusSub}</Text>
 
-                {userRole === "user" && !isKycComplete && !isIdentityVerified && (
+                {userRole === "user" && !isIdentityVerified && (
                   <TouchableOpacity
                     accessibilityRole="button"
                     style={styles.kycActionBtn}
@@ -485,7 +494,9 @@ export default function AccountProfileScreen() {
                     activeOpacity={0.8}
                   >
                     <Text style={styles.kycActionBtnText}>
-                      {staffReview ? label("View verification status →", "सत्यापन स्थिति देखें →") : label("Complete demo KYC →", "डेमो केवाईसी पूरा करें →")}
+                      {kycStatus === "pending"
+                        ? label("View verification status →", "सत्यापन स्थिति देखें →")
+                        : label("Complete KYC verification →", "KYC सत्यापन पूरा करें →")}
                     </Text>
                   </TouchableOpacity>
                 )}

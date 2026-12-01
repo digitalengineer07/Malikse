@@ -86,7 +86,7 @@ const errorText = (e: any) =>
   e?.message ||
   "Please retry.";
 const identity = (v: any) => (typeof v === "string" ? v : v?._id);
-const approved = (u: any) => u?.isVerifiedIdentity || u?.demoKycComplete;
+const approved = (u: any) => Boolean(u?.isVerifiedIdentity);
 const types = [
   ["", "All", "domain"],
   ["flat", "Apartment", "apartment"],
@@ -7363,32 +7363,6 @@ export function KycScreen() {
           )}
         </View>
         <ErrorBox text={feed.error || action.error} />
-        {!approved(user) && (
-          <View style={[s.panel, { backgroundColor: "#F0F7FF", borderColor: "#C6DBFC" }]}>
-            <View style={s.row}>
-              <Icon name="bolt" size={28} color={C.blue} />
-              <View style={{ flex: 1 }}>
-                <Text style={[s.h2, { fontSize: 16 }]}>Quick Demo Verification</Text>
-                <Text style={s.muted}>
-                  In demo mode, you can instantly verify your seller account without waiting for manual document review.
-                </Text>
-              </View>
-            </View>
-            <Button
-              title="Activate Instant Demo Verification"
-              icon="verified"
-              onPress={() =>
-                action.run(async () => {
-                  await authService.completeDemoKyc();
-                  await feed.refresh();
-                  if (params.returnTo) {
-                    router.replace(params.returnTo as any);
-                  }
-                })
-              }
-            />
-          </View>
-        )}
         {!feed.data?.isVerifiedIdentity &&
           feed.data?.kycStatus !== "pending" && (
             <View style={s.panel}>
@@ -10321,13 +10295,12 @@ export function PostScreen() {
       if (!photos.length && (!form.media?.photos || !form.media.photos.length))
         throw new Error("Please add at least one property photo before submitting.");
 
-      // Ensure demo KYC is completed in non-production if not already verified
       if (!approved(user)) {
-        try {
-          await authService.completeDemoKyc();
-        } catch {
-          // Continue and let server validate
-        }
+        throw new Error(
+          user?.kycStatus === "pending"
+            ? "Your KYC is awaiting verifier review. You can submit properties once approved."
+            : "Complete KYC verification before submitting a property."
+        );
       }
 
       const payload = {
@@ -11329,7 +11302,9 @@ export function PostScreen() {
                     >
                       {approved(user)
                         ? "Identity Verified Seller"
-                        : "Demo Mode: Verification Auto-Completes on Submit"}
+                        : user?.kycStatus === "pending"
+                          ? "KYC Awaiting Verifier Review"
+                          : "Verifier KYC Approval Required"}
                     </Text>
                     <Text
                       style={[
@@ -11338,21 +11313,21 @@ export function PostScreen() {
                       ]}
                     >
                       {approved(user)
-                        ? "Your account has full verified seller privileges."
-                        : "You can click Submit directly, or click Verify Now beforehand."}
+                        ? "Your account has verified seller privileges."
+                        : user?.kycStatus === "pending"
+                          ? "Your KYC details are waiting in the verifier queue before final submission."
+                          : "Submit your KYC details and ID documents for verifier review before posting."}
                     </Text>
                   </View>
                   {!approved(user) && (
                     <TouchableOpacity
-                      onPress={() =>
-                        action.run(async () => {
-                          await authService.completeDemoKyc();
-                        })
-                      }
+                      onPress={() => router.push("/kyc" as any)}
                       style={postStyles.verifyNowPill}
                       activeOpacity={0.8}
                     >
-                      <Text style={postStyles.verifyNowPillText}>Verify Now</Text>
+                      <Text style={postStyles.verifyNowPillText}>
+                        {user?.kycStatus === "pending" ? "View Status" : "Complete KYC"}
+                      </Text>
                     </TouchableOpacity>
                   )}
                 </View>
