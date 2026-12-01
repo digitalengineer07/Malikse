@@ -655,19 +655,35 @@ export default function ManageUsersScreen() {
                 {/* Column 2: Contact Information */}
                 <View style={[styles.contactCol, isDesktop ? { flex: 2.2 } : styles.contactColMobile]}>
                   {usr.email ? (
-                    <View style={styles.contactItem}>
-                      <MaterialIcons name="mail-outline" size={14} color="#64748B" />
-                      <Text style={styles.contactEmailText} numberOfLines={1}>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={`Email ${usr.name || "user"}`}
+                      style={styles.contactItem}
+                      onPress={(e: any) => {
+                        e?.stopPropagation?.();
+                        void Linking.openURL(`mailto:${usr.email}`).catch(() => {});
+                      }}
+                    >
+                      <MaterialIcons name="mail-outline" size={14} color="#0A45B5" />
+                      <Text selectable style={styles.contactEmailText} numberOfLines={1}>
                         {usr.email}
                       </Text>
-                    </View>
+                    </TouchableOpacity>
                   ) : null}
 
                   {usr.mobile ? (
-                    <View style={styles.contactItem}>
-                      <MaterialIcons name="phone" size={14} color="#64748B" />
-                      <Text style={styles.contactPhoneText}>{usr.mobile}</Text>
-                    </View>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel={`Call ${usr.name || "user"}`}
+                      style={styles.contactItem}
+                      onPress={(e: any) => {
+                        e?.stopPropagation?.();
+                        void Linking.openURL(`tel:${usr.mobile}`).catch(() => {});
+                      }}
+                    >
+                      <MaterialIcons name="phone" size={14} color="#0A45B5" />
+                      <Text selectable style={styles.contactPhoneText}>{usr.mobile}</Text>
+                    </TouchableOpacity>
                   ) : null}
 
                   {!usr.email && !usr.mobile && (

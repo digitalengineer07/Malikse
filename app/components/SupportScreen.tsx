@@ -14,6 +14,7 @@ import { useAuthStore } from "../src/store/authStore";
 import { WorkflowScreen } from "./WorkflowUI";
 import { formatAppDate, localizeRole, tx as localizeTx, useL, type Language } from "../src/i18n/localize";
 import { useLanguageStore } from "../src/store/languageStore";
+import { UserProfileModal } from "./UserProfileModal";
 
 const categories = {
   account: ["Account access", "खाता लॉगिन / पहुंच"],
@@ -46,7 +47,7 @@ const inboxFilters = [
   { id: "resolved", icon: "check-circle-outline", hint: ["Closed requests", "बंद हो चुके अनुरोध"] },
 ] as const;
 
-type TicketSummary = { _id: string; subject: string; category: Category; status: Status; updatedAt: string; requester?: { name: string; role: string } };
+type TicketSummary = { _id: string; subject: string; category: Category; status: Status; updatedAt: string; requester?: { _id?: string; name: string; role: string } };
 type Ticket = TicketSummary & {
   referenceKind?: "property" | "conversation";
   referenceId?: string;
@@ -203,6 +204,7 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
+  const [profileUser, setProfileUser] = useState<{ _id: string; name?: string; role?: string } | null>(null);
   const activeMutation = useRef(false);
   const requestKey = useRef<{ payload: string; id: string } | undefined>(undefined);
   const listRequest = useRef(0);
@@ -380,8 +382,22 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
             <TicketStatus status={currentTicket.status} admin={admin} language={language} />
           </View>
           {currentTicket.requester && <Text style={styles.meta}>{tx("Requester:", "भेजने वाले:")} {currentTicket.requester.name} · {localizeRole(currentTicket.requester.role, language)}</Text>}
-          {currentTicket.referenceId && <Text selectable style={styles.meta}>{tx("Linked", "लिंक्ड")} {currentTicket.referenceKind === "conversation" ? tx("conversation", "बातचीत") : tx("property", "प्रॉपर्टी")} · {currentTicket.referenceId}</Text>}
-          {admin && currentTicket.referenceKind === "property" && currentTicket.referenceId && (
+          {Boolean(admin && currentTicket.requester?._id) && (
+            <SupportAction
+              title={tx("View user profile & contacts", "यूज़र प्रोफ़ाइल और संपर्क देखें")}
+              icon="person-outline"
+              secondary
+              onPress={() =>
+                setProfileUser({
+                  _id: currentTicket.requester!._id!,
+                  name: currentTicket.requester!.name,
+                  role: currentTicket.requester!.role,
+                })
+              }
+            />
+          )}
+          {Boolean(currentTicket.referenceId) && <Text selectable style={styles.meta}>{tx("Linked", "लिंक्ड")} {currentTicket.referenceKind === "conversation" ? tx("conversation", "बातचीत") : tx("property", "प्रॉपर्टी")} · {currentTicket.referenceId}</Text>}
+          {Boolean(admin && currentTicket.referenceKind === "property" && currentTicket.referenceId) && (
             <SupportAction title={tx("Open linked property", "जुड़ी प्रॉपर्टी खोलें")} secondary onPress={() => router.push({
               pathname: "/verification/[id]", params: { id: currentTicket.referenceId! },
             })} />
@@ -535,6 +551,18 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
       </>}
       </WorkflowScreen>
       <View pointerEvents="none"><AccountArtworkFooter wavesOnly hideWhileTyping={creating || Boolean(ticketId)} /></View>
+      {admin && (
+        <UserProfileModal
+          visible={Boolean(profileUser)}
+          userId={profileUser?._id || null}
+          initialUser={profileUser as any}
+          onClose={() => setProfileUser(null)}
+          onBrowseAll={() => {
+            setProfileUser(null);
+            router.push("/staff-users" as any);
+          }}
+        />
+      )}
     </View>
   );
 }

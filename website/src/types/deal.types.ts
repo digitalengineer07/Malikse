@@ -11,14 +11,27 @@ export type DealStatus =
   | "completed"
   | "cancelled";
 
+export interface DealHistoryEntry {
+  actorId?: string;
+  status: DealStatus | string;
+  amount?: number;
+  reason?: string;
+  terms?: string;
+  at?: string;
+}
+
 export interface Deal {
-  id: string;
-  propertyId: string;
-  buyerId: string;
-  ownerId: string;
+  _id?: string;
+  id?: string;
+  propertyId: string | { _id: string; title?: string; status?: string };
+  buyerId: string | { _id: string; name?: string };
+  ownerId?: string;
+  staffId?: string | { _id: string; name?: string; role?: string };
   offerAmount: number;
+  counterAmount?: number;
   status: DealStatus;
   commissionAmount: number;     // 1% + tax, per side
+  history?: DealHistoryEntry[];
   tokenPaymentRef?: string;
   registryDateEstimate?: string;
   createdAt: string;

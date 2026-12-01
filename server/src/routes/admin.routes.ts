@@ -16,7 +16,7 @@ import { generateUniqueAdvisorCode } from "../services/advisorCodeService";
 
 const router = Router();
 router.get("/notification-failures", authGuard, roleGuard("admin"), async (req, res) => {
-  try { res.json(await readPage(Notification.find({ failedAt: { $exists: true } }).select("recipient title attempts failedAt lastError"), req, res)); }
+  try { res.json(await readPage(Notification.find({ $or: [{ failedAt: { $exists: true } }, { realtimeFailedAt: { $exists: true } }] }).select("recipient title attempts failedAt realtimeFailedAt lastError"), req, res)); }
   catch { res.status(503).json({ message: "Failure queue unavailable" }); }
 });
 router.get("/account-deletions", authGuard, roleGuard("admin"), async (_req, res) => {

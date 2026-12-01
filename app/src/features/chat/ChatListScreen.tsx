@@ -1,3 +1,4 @@
+import { onLiveEvent } from "../../services/realtime";
 import React, { useEffect, useState, useSyncExternalStore } from "react";
 import {
   ActivityIndicator,
@@ -15,6 +16,7 @@ import { useAuthStore } from "../../store/authStore";
 import { chatApi } from "./chatApi";
 import { InboxFeed } from "./inboxFeed";
 import { chatRetryDelay } from "./chatWire";
+import type { ChatConversation } from "./chatTypes";
 import { useL } from "../../i18n/localize";
 
 let inbox: { owner: string; feed: InboxFeed } | undefined;
@@ -75,29 +77,53 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({ onSelectConversa
   const focused = useIsFocused();
   const loading = !rows && !failures;
   const [refreshing, setRefreshing] = useState<boolean>(false);
-  const [filterUnread, setFilterUnread] = useState<boolean>(false);
+  const isAdvisorInbox = user?.role === "advisor" || user?.role === "verifier";
+  const [filterTab, setFilterTab] = useState<"open" | "all" | "unread" | "closed">(() =>
+    user?.role === "advisor" || user?.role === "verifier" ? "open" : "all"
+  );
+  const dealStatusOf = (c: ChatConversation) =>
+    typeof c.dealId === "object" ? c.dealId?.status : undefined;
+  const isClosedThread = (c: ChatConversation) => {
+    const dealStatus = dealStatusOf(c);
+    return (
+      c.propertyId?.status === "sold" ||
+      c.status === "rejected" ||
+      (dealStatus !== undefined && ["completed", "cancelled", "rejected"].includes(dealStatus))
+    );
+  };
 
   useEffect(() => {
     if (!focused || !currentUserId) return;
     let alive = true;
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     let eligibleAt = 0;
+    let running = false;
+    let dirty = false;
     const active = () => alive && (AppState.currentState == null || AppState.currentState === "active");
     const schedule = (delay: number) => {
-      clearTimeout(timer);
-      if (active()) timer = setTimeout(refresh, Math.max(delay, eligibleAt - Date.now()));
+      dirty = true;
+      if (!timer && !running && active()) timer = setTimeout(refresh, Math.max(delay, eligibleAt - Date.now()));
     };
     async function refresh() {
+      timer = undefined;
       if (!active()) return;
-      await feed.refresh();
-      const state = feed.snapshot();
-      const delay = state.failures ? chatRetryDelay(state.failures - 1, state.status, state.retryAfter) : 30000 + Math.random() * 4000;
-      eligibleAt = state.failures ? Date.now() + delay : 0;
-      schedule(delay);
+      running = true; dirty = false;
+      try { await feed.refresh(); }
+      finally {
+        running = false;
+        const state = feed.snapshot();
+        const delay = state.failures ? chatRetryDelay(state.failures - 1, state.status, state.retryAfter) : 500;
+        eligibleAt = state.failures ? Date.now() + delay : 0;
+        if (state.failures || dirty) schedule(delay);
+      }
     }
+    const stop = onLiveEvent(() => schedule(500));
     schedule(0);
-    const app = AppState.addEventListener("change", () => schedule(0));
-    return () => { alive = false; clearTimeout(timer); app.remove(); };
+    const app = AppState.addEventListener("change", state => {
+      if (state === "active") schedule(0);
+      else { clearTimeout(timer); timer = undefined; }
+    });
+    return () => { alive = false; stop(); clearTimeout(timer); app.remove(); };
   }, [currentUserId, feed, focused]);
 
   const handleRefresh = () => {
@@ -107,7 +133,9 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({ onSelectConversa
 
   // Filter threads
   const filtered = (rows ?? []).filter((c) => {
-    if (filterUnread && !c.unread && (!c.unreadCount || c.unreadCount <= 0)) return false;
+    if (filterTab === "open" && isClosedThread(c)) return false;
+    if (filterTab === "unread" && !c.unread && (!c.unreadCount || c.unreadCount <= 0)) return false;
+    if (filterTab === "closed" && !isClosedThread(c)) return false;
 
     if (!searchQuery.trim()) return true;
     const query = searchQuery.trim().toLowerCase();
@@ -125,31 +153,41 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({ onSelectConversa
     );
   });
 
-  const showEmptyArtwork = rows?.length === 0 && !searchQuery.trim() && !filterUnread;
+  const tabs: { id: "open" | "all" | "unread" | "closed"; label: string }[] = isAdvisorInbox
+    ? [
+        { id: "open", label: tx("Open chat", "खुली चैट") },
+        { id: "all", label: tx("All", "सभी") },
+        { id: "closed", label: tx("Deal closed", "डील बंद") },
+      ]
+    : [
+        { id: "all", label: tx("All", "सभी") },
+        { id: "unread", label: tx("Unread", "अनपढ़ी") },
+        { id: "closed", label: tx("Closed", "बंद") },
+      ];
+
+  const defaultTab = isAdvisorInbox ? "open" : "all";
+  const showEmptyArtwork = rows?.length === 0 && !searchQuery.trim() && filterTab === defaultTab;
 
   return (
     <View style={styles.screen}>
-      {/* Filter Tabs: All vs Unread */}
+      {/* Filter Tabs */}
       <View style={styles.filterWrap}>
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setFilterUnread(false)}
-          style={[styles.filterButton, !filterUnread && styles.filterButtonActive]}
-        >
-          <Text style={[styles.filterButtonText, !filterUnread && styles.filterButtonTextActive]}>
-            {tx("All", "सभी")}
-          </Text>
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => setFilterUnread(true)}
-          style={[styles.filterButton, filterUnread && styles.filterButtonActive]}
-        >
-          <Text style={[styles.filterButtonText, filterUnread && styles.filterButtonTextActive]}>
-            {tx("Unread", "अनपढ़ी")}
-          </Text>
-        </Pressable>
+        {tabs.map((tab) => {
+          const active = filterTab === tab.id;
+          return (
+            <Pressable
+              key={tab.id}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              onPress={() => setFilterTab(tab.id)}
+              style={[styles.filterButton, active && styles.filterButtonActive]}
+            >
+              <Text style={[styles.filterButtonText, active && styles.filterButtonTextActive]}>
+                {tab.label}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
 
       {/* Conversation Thread Feed */}
@@ -192,6 +230,11 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({ onSelectConversa
               .join(" · ");
 
             const unreadCount = item.unreadCount || (item.unread ? 1 : 0);
+            const closed = isClosedThread(item);
+            const dealStatus = dealStatusOf(item);
+            const isSoldToBuyer =
+              dealStatus === "completed" ||
+              (item.propertyId?.status === "sold" && item.status === "accepted");
 
             return (
               <Pressable
@@ -219,6 +262,15 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({ onSelectConversa
                     <View style={styles.threadRole}>
                       <Text style={styles.threadRoleText}>{role}</Text>
                     </View>
+                    {closed && (
+                      <View style={[styles.closedBadge, isSoldToBuyer && styles.soldBadge]}>
+                        <Text style={[styles.closedBadgeText, isSoldToBuyer && styles.soldBadgeText]}>
+                          {isSoldToBuyer
+                            ? tx("Sold", "बिक चुकी")
+                            : tx("Chat closed", "चैट बंद")}
+                        </Text>
+                      </View>
+                    )}
                   </View>
 
                   {listing ? (
@@ -265,8 +317,12 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({ onSelectConversa
                   ? tx("Reconnecting to your chats", "चैट से फिर जुड़ रहे हैं")
                   : searchQuery
                     ? tx("No matching conversations", "कोई मिलती-जुलती चैट नहीं मिली")
-                    : filterUnread
+                    : filterTab === "open"
+                      ? tx("No open chats", "कोई खुली चैट नहीं है")
+                    : filterTab === "unread"
                       ? tx("No unread conversations", "कोई अनपढ़ी चैट नहीं है")
+                      : filterTab === "closed"
+                        ? tx("No closed deals yet", "अभी कोई बंद डील नहीं है")
                       : user?.role === "admin"
                         ? tx("No conversations yet", "अभी कोई बातचीत नहीं है")
                         : tx("Start a conversation", "बातचीत शुरू करें")}
@@ -274,8 +330,14 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({ onSelectConversa
               <Text style={styles.emptySubtitle}>
                 {!rows
                   ? tx("Your inbox will refresh automatically.", "आपका इनबॉक्स अपने आप ताज़ा होगा।")
-                  : searchQuery || filterUnread
+                  : searchQuery
                     ? tx("Try another search or filter.", "दूसरा शब्द या फ़िल्टर आज़माएं।")
+                    : filterTab === "open"
+                      ? tx("Ongoing enquiries and active deals will appear here.", "चल रही पूछताछ और सक्रिय डील यहाँ दिखाई देंगी।")
+                      : filterTab === "closed"
+                        ? tx("Completed sales and closed deals will appear here.", "पूरी हो चुकी बिक्री और बंद डील यहाँ दिखाई देंगी।")
+                        : filterTab !== "all"
+                          ? tx("Try another search or filter.", "दूसरा शब्द या फ़िल्टर आज़माएं।")
                     : user?.role === "admin"
                       ? tx("Property enquiries you can access will appear in this inbox.", "प्रॉपर्टी से जुड़ी पूछताछ यहाँ दिखाई देंगी।")
                       : tx("Open a verified property and contact its assigned team.", "कोई सत्यापित प्रॉपर्टी खोलें और उसकी टीम से बात करें।")}
@@ -403,6 +465,24 @@ const styles = StyleSheet.create({
     fontFamily: "ManropeBold",
     fontSize: 10,
     fontWeight: "700",
+  },
+  closedBadge: {
+    borderRadius: 12,
+    backgroundColor: "#E7EDF8",
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  closedBadgeText: {
+    color: "#304F7D",
+    fontFamily: "ManropeBold",
+    fontSize: 10,
+    fontWeight: "700",
+  },
+  soldBadge: {
+    backgroundColor: C.sunSoft,
+  },
+  soldBadgeText: {
+    color: "#705213",
   },
   threadListing: {
     flexDirection: "row",

@@ -2,6 +2,7 @@ import { isAxiosError } from "axios";
 import api from "../../services/authService";
 import { useAuthStore } from "../../store/authStore";
 import type { ChatConversation, MessagePageResponse } from "./chatTypes";
+import type { Deal } from "../../types/deal.types";
 import { chatRetryDelay, confirmedMessage, InvalidChatResponse, parseInbox } from "./chatWire";
 
 const cooldown = new Map<string, { until: number; failures: number }>();
@@ -32,11 +33,29 @@ export const chatApi = {
     }
   },
   /**
-   * Fetch all conversations for current user.
+   * Fetch all conversations for current user (including closed/sold chats).
    */
   async getConversations(sort: "activity" | "created" = "activity"): Promise<ChatConversation[]> {
-    const res = await api.get("/inquiries", { params: { sort }, timeout: 10000 });
-    return parseInbox(res.data);
+    const all: ChatConversation[] = [];
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    for (let page = 0; page < 5; page++) {
+      const res = await api.get("/inquiries", {
+        params: { sort, limit: 100, ...(cursor ? { cursor } : {}) },
+        timeout: 10000,
+      });
+      const rows = parseInbox(res.data);
+      for (const row of rows) {
+        if (!seen.has(row._id)) {
+          seen.add(row._id);
+          all.push(row);
+        }
+      }
+      const next = typeof res.headers?.["x-next-cursor"] === "string" ? res.headers["x-next-cursor"].trim() : "";
+      if (!next || rows.length === 0) break;
+      cursor = next;
+    }
+    return all;
   },
 
   /**
@@ -55,24 +74,25 @@ export const chatApi = {
 
   /**
    * Fetch messages for a conversation.
-   * If before is omitted, returns latest 6 messages + read timestamps + nextBefore cursor.
+   * If before is omitted, returns latest 6 messages + private unread watermark + nextBefore cursor.
    */
-  async getMessages(inquiryId: string, before?: number, sync?: { since?: number; watch?: string; signal: AbortSignal }): Promise<MessagePageResponse> {
+  async getMessages(inquiryId: string, before?: number, sync?: { since?: number; signal: AbortSignal }): Promise<MessagePageResponse> {
     if (Date.now() < transcriptRetryAt(inquiryId)) throw new Error("Transcript refresh deferred");
     const actor = useAuthStore.getState().user?.id;
     try {
       const res = await api.get(`/inquiries/${inquiryId}/messages`, {
-        params: before !== undefined ? { before } : sync ? { live: 1, since: sync.since, watch: sync.watch } : undefined,
+        params: before !== undefined ? { before } : sync ? { live: 1, since: sync.since } : undefined,
         signal: sync?.signal,
-        timeout: sync?.watch ? 30000 : 10000,
+        timeout: 10000,
       });
       if (!Array.isArray(res.data?.messages)) throw new InvalidChatResponse("Invalid transcript response");
       if (actor === useAuthStore.getState().user?.id && Date.now() >= transcriptRetryAt(inquiryId)) cooldown.delete(inquiryId);
       return {
         messages: res.data.messages,
         nextBefore: typeof res.data?.nextBefore === "number" ? res.data.nextBefore : null,
-        recipientReadAt: res.data?.recipientReadAt ?? null,
         ownReadAt: res.data?.ownReadAt ?? null,
+        propertyStatus: typeof res.data?.propertyStatus === "string" ? res.data.propertyStatus : undefined,
+        inquiryStatus: typeof res.data?.inquiryStatus === "string" ? res.data.inquiryStatus : undefined,
         live: typeof res.data.liveCursor === "string" && Number.isSafeInteger(res.data.messageCount)
           ? { cursor: res.data.liveCursor, count: res.data.messageCount, more: res.data.more === true, canWait: res.data.canWait === true } : undefined,
       };
@@ -110,7 +130,7 @@ export const chatApi = {
     try {
       await api.post(`/inquiries/${inquiryId}/read`, { through: throughIsoString }, { timeout: 8000 });
     } catch (err: any) {
-      // Let the conversation retry an unacknowledged receipt.
+      // Let the conversation retry an unacknowledged unread update.
       console.warn(`[chatApi] markRead(${inquiryId}) non-fatal error:`, err?.message);
       throw err;
     }
@@ -127,5 +147,17 @@ export const chatApi = {
       console.error("[chatApi] submitInquiry error:", err?.response?.data || err.message);
       throw err;
     }
+  },
+
+  /**
+   * Close/accept the deal from an enquiry or offer conversation (assigned staff/admin).
+   */
+  async closeDeal(inquiryId: string, amount?: number): Promise<{ deal: Deal; inquiry: ChatConversation | null }> {
+    const res = await api.post(
+      `/inquiries/${inquiryId}/close-deal`,
+      amount !== undefined ? { amount } : {},
+      { timeout: 12000 },
+    );
+    return res.data;
   },
 };
