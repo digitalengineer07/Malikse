@@ -28,7 +28,7 @@ function resolveApiConnectOrigins() {
   return Array.from(resolved).join(" ");
 }
 
-const connectSrc = `'self' ${resolveApiConnectOrigins()} https://maps.googleapis.com https://maps.gstatic.com https://places.googleapis.com https://indianopenmaps.com https://photon.komoot.io https://nominatim.openstreetmap.org`;
+const connectSrc = `'self' ${resolveApiConnectOrigins()} https://accounts.google.com https://oauth2.googleapis.com https://maps.googleapis.com https://maps.gstatic.com https://places.googleapis.com https://indianopenmaps.com https://photon.komoot.io https://nominatim.openstreetmap.org`;
 
 app.use((req, res, next) => {
   const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim().toLowerCase();
@@ -38,9 +38,10 @@ app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
   res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(self)");
   res.setHeader("Strict-Transport-Security", "max-age=31536000");
-  res.setHeader("Content-Security-Policy", `default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://maps.googleapis.com https://maps.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src ${connectSrc}; worker-src 'self' blob:; frame-src https://www.google.com`);
+  res.setHeader("Content-Security-Policy", `default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://accounts.google.com https://maps.googleapis.com https://maps.gstatic.com; style-src 'self' 'unsafe-inline' https://accounts.google.com https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src ${connectSrc}; worker-src 'self' blob:; frame-src https://accounts.google.com https://www.google.com`);
   next();
 });
 const PORT = process.env.PORT || 8082;

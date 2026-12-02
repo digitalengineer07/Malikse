@@ -527,17 +527,44 @@ router.post("/login", async (req, res) => {
 });
 
 const googleVerifier = new OAuth2Client();
+
+function googleClientAudiences(): string[] {
+  const raw = [
+    process.env.GOOGLE_SIGN_IN_CLIENT_ID,
+    process.env.GOOGLE_CLIENT_ID,
+  ]
+    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+    .join(",");
+  return Array.from(
+    new Set(
+      raw
+        .split(",")
+        .map((item) => item.trim())
+        .filter((item) => item.length > 5 && !item.includes("your-client-id"))
+    )
+  );
+}
+
+router.get("/google/config", (_req, res) => {
+  const audiences = googleClientAudiences();
+  res.setHeader("Cache-Control", "no-store");
+  res.json({
+    enabled: audiences.length > 0,
+    clientId: audiences[0] || null,
+  });
+});
+
 router.post("/google", async (req, res) => {
   const token = req.body?.credential ?? req.body?.idToken;
   if (typeof token !== "string" || !token || token.length > 8192) {
     return res.status(400).json({ message: "A Google ID token is required." });
   }
-  const audience = process.env.GOOGLE_SIGN_IN_CLIENT_ID?.trim();
-  if (!audience) return res.status(503).json({ message: "Google sign-in is not configured." });
+  const audiences = googleClientAudiences();
+  if (!audiences.length) return res.status(503).json({ message: "Google sign-in is not configured." });
 
   let profile;
   try {
-    profile = (await googleVerifier.verifyIdToken({ idToken: token, audience })).getPayload();
+    profile = (await googleVerifier.verifyIdToken({ idToken: token, audience: audiences })).getPayload();
   } catch {
     return res.status(401).json({ message: "Google sign-in could not be verified." });
   }

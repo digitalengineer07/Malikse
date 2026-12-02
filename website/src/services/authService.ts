@@ -246,6 +246,11 @@ export const authService = {
     return user;
   },
 
+  async getGoogleConfig(): Promise<{ enabled: boolean; clientId: string | null }> {
+    const res = await api.get("/auth/google/config");
+    return res.data;
+  },
+
   async loginWithGoogle(credential: string): Promise<UserProfile> {
     const res = await api.post("/auth/google", { credential });
     const { accessToken, refreshToken, user } = res.data;
