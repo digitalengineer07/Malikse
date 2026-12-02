@@ -128,7 +128,7 @@ export async function startNotificationJobs() {
         if (change.operationType === "insert") await enqueue(String(change.fullDocument._id), Boolean(change.fullDocument.listingBroadcast));
         else if (change.operationType === "update") await enqueue(String(change.documentKey._id));
       }
-    } catch { if (!stopping) console.error("[Notifications] Change stream reconnecting; outbox retained"); }
+    } catch (error) { if (!stopping) console.error("[Notifications] Change stream reconnecting; outbox retained", error); }
     finally { await stream.close().catch(() => {}); if (!stopping) restart = setTimeout(() => void watch(), 5000); }
   };
   void watch();
@@ -146,9 +146,9 @@ export async function startNotificationJobs() {
         }
         if ("documentKey" in change) await publishLive({ type: "session.revoked", userId: String(change.documentKey._id) });
       }
-    } catch {
+    } catch (error) {
       if (!stopping) {
-        console.error("[Notifications] Account stream reconnecting");
+        console.error("[Notifications] Account stream reconnecting", error);
         await publishLive({ type: "transport.reset", userId: "*" }).catch(() => {});
       }
     } finally {
