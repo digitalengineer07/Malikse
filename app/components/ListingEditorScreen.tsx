@@ -133,7 +133,7 @@ export default function ListingEditorScreen() {
   if (!hydrated) return <ActivityIndicator />;
   if (!user || authState !== "AUTHENTICATED") return <Redirect href="/login" />;
   if (user.role !== "user") return <Redirect href={dashboardRoutes[user.role]} />;
-  if (!(user.isVerifiedIdentity || user.demoKycComplete)) return <Redirect href="/kyc" />;
+  if (!user.isVerifiedIdentity) return <Redirect href="/kyc" />;
   const field = (key: keyof typeof initialForm, label: string, numeric = false, multiline = false) => <Field key={key} label={label} value={form[key]} onChangeText={value => change(key, value)} numeric={numeric} multiline={multiline} />;
   return <WorkflowScreen title={initialId ? "Update property listing" : "List a property"}>
     <Text style={ui.text}>Step {step} of 3 · {step === 1 ? "Property details" : step === 2 ? "Location and boundaries" : "Documents and submission"}</Text>
@@ -154,7 +154,7 @@ export default function ListingEditorScreen() {
         {field("possessionStatus", "Possession details")}
       </View>}
       {step === 2 && <View style={ui.card}>
-        <Text style={ui.muted}>Draw the boundary on the map, or enter the property GPS coordinates. Use current location only while at the property.</Text>
+        <Text style={ui.muted}>Draw the boundary on the map, or enter the property GPS coordinates. Optional foreground location is used once when tapped (never in the background).</Text>
         <View style={{ minHeight: Platform.OS === "web" ? 550 : 460 }}><MapParcelPicker initialPoints={points} onParcelChange={onParcelChange} areaSqFt={form.totalArea} /></View>
         <Action title="Use current GPS location" secondary disabled={busy} onPress={locate} />
         {field("lat", "Latitude *", true)}{field("lng", "Longitude *", true)}

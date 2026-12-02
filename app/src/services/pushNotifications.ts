@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { isRunningInExpoGo } from "expo";
 import Constants from "expo-constants";
 import { Platform } from "react-native";
@@ -28,6 +29,7 @@ export async function registerPushDevice(userId: string) {
     const Notifications = await notificationsModule();
     if (!Notifications) return;
     if (Platform.OS === "android") {
+      await Notifications.setNotificationChannelAsync("chat", { name: "Chat messages", importance: Notifications.AndroidImportance.HIGH });
       await Notifications.setNotificationChannelAsync("updates", {
         name: "Inquiry and deal updates",
         importance: Notifications.AndroidImportance.DEFAULT,
@@ -36,19 +38,24 @@ export async function registerPushDevice(userId: string) {
     let permission = await Notifications.getPermissionsAsync();
     if (!permission.granted && permission.canAskAgain) permission = await Notifications.requestPermissionsAsync();
     if (!permission.granted) return;
-    const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
-    if (!projectId) throw new Error("Expo project ID is missing");
-    const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+    const token = String((await Notifications.getDevicePushTokenAsync()).data);
+    let replacesToken = await AsyncStorage.getItem("push-device-token");
+    if (!replacesToken) {
+      const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
+      if (projectId) replacesToken = await Notifications.getExpoPushTokenAsync({ projectId })
+        .then(result => result.data).catch(() => null);
+    }
     const { useAuthStore } = await import("../store/authStore");
     const session = useAuthStore.getState();
     if (session.user?.id !== userId || !session.accessToken) return;
     const authorization = { Authorization: `Bearer ${session.accessToken}` };
     const { default: api } = await import("./authService");
-    await api.post("/push/devices", { token, platform: Platform.OS }, { headers: authorization, timeout: 5000 });
+    await api.post("/push/devices", { token, platform: Platform.OS, provider: "fcm", replacesToken }, { headers: authorization, timeout: 5000 });
     if (useAuthStore.getState().user?.id !== userId) {
       await api.delete("/push/devices", { data: { token }, headers: authorization, timeout: 3000 });
       return;
     }
+    await AsyncStorage.setItem("push-device-token", token);
     registration = { userId, token };
   } catch {
     console.warn("[Device alerts] Registration deferred");
@@ -73,6 +80,9 @@ export async function observePushOpens(onOpen: (kind: "inquiry" | "deal" | "prop
     if ((kind === "inquiry" || kind === "deal" || kind === "property" || kind === "listings")
       && typeof id === "string" && /^[0-9a-f]{24}$/i.test(id)) onOpen(kind, id);
   };
+  const rotation = Notifications.addPushTokenListener(() => {
+    if (registration) void registerPushDevice(registration.userId);
+  });
   const subscription = Notifications.addNotificationResponseReceivedListener(open);
   const receipts = Notifications.addNotificationReceivedListener(notification => onReceipt(notification.request.content.data?.kind));
   const last = Notifications.getLastNotificationResponse();
@@ -80,5 +90,5 @@ export async function observePushOpens(onOpen: (kind: "inquiry" | "deal" | "prop
     open(last);
     void Notifications.clearLastNotificationResponseAsync().catch(() => {});
   }
-  return () => { subscription.remove(); receipts.remove(); };
+  return () => { rotation.remove(); subscription.remove(); receipts.remove(); };
 }

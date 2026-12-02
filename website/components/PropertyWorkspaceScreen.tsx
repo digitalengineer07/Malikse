@@ -93,7 +93,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
     } catch { setIsSaved(previous); }
   }} canOffer={!user || user.role === "user"} onOffer={() => {
     if (!user || authState !== "AUTHENTICATED") router.push("/login");
-    else if (!(user.isVerifiedIdentity || user.demoKycComplete)) router.push("/kyc");
+    else if (!user.isVerifiedIdentity) router.push("/kyc");
     else setShowOffer(true);
   }}>
     {!!error && <Text accessibilityRole="alert" style={ui.error}>{error}</Text>}
@@ -126,7 +126,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
         {publicView && <Text style={ui.muted}>Approved by the assigned Advisor or Verifier. This is not a guarantee of legal title.</Text>}
         {publicView && (!user || user.role === "user") && <Action title="Make an offer" onPress={() => {
           if (!user || authState !== "AUTHENTICATED") router.push("/login");
-          else if (!(user.isVerifiedIdentity || user.demoKycComplete)) router.push("/kyc");
+          else if (!user.isVerifiedIdentity) router.push("/kyc");
           else setShowOffer(true);
         }} />}
         {publicView && showOffer && <OfferSheet propertyId={id} askingPrice={property.price} onCancel={() => setShowOffer(false)} onSubmit={async amount => {

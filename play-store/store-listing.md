@@ -31,9 +31,19 @@ Browsing is available without signing in. Saving properties and other account fe
 
 Property verification describes MalikSe's listing review process. It does not replace independent legal checks or guarantee title, price, availability or investment returns.
 
-## Initial release notes
+DISCLAIMER (NON-GOVERNMENT PLATFORM)
+MalikSe (operated by AgHomesIndia) is an independent private real estate marketplace and does not represent a government entity. MalikSe is not affiliated with, endorsed, authorized, or sponsored by the Government of Bihar, the Government of India, or any government department or agency. Any Circle Rate (Minimum Value Register / MVR) reference, indicative stamp duty calculation, or land-record terminology shown in the app is provided solely for general informational purposes and convenience.
 
-Explore verified property listings, discover trending and newly added properties, save favourites, submit properties for review, and manage offers and conversations with your assigned Advisor or Verifier.
+OFFICIAL GOVERNMENT INFORMATION SOURCES
+Users should verify all official land records, circle rates (MVR), stamp duty, registration details, RERA project status, and map boundaries directly on official government websites:
+- Bihar Land Records, Jamabandi, Mutation, LPC & Bhu-Naksha (Dept. of Revenue & Land Reforms, Govt. of Bihar): https://biharbhumi.bihar.gov.in/
+- Bihar Property Registration, Stamp Duty & MVR Guidelines (Dept. of Registration, Govt. of Bihar — e-Nibandhan): https://enibandhan.bihar.gov.in/
+- Bihar Real Estate Regulatory Authority (Bihar RERA): https://rera.bihar.gov.in/
+- Map Boundary Reference (Survey of India): https://surveyofindia.gov.in/
+
+## Release notes (v3.1.4 / Next Update)
+
+Added clear in-app non-government entity disclaimer and direct official .gov.in source links across Sign-In, Insights, About, KYC, and Property screens; added in-app Privacy Policy and Terms links across registration, About, and profile views; updated About screen and UGC moderation links; updated store metadata and map attribution transparency; and improved stability and chat updates.
 
 ## Console setup notes
 

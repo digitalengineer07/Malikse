@@ -1,0 +1,131 @@
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const { createServer } = require('node:http');
+const { randomBytes } = require('node:crypto');
+process.env.NODE_ENV = 'test';
+process.env.JWT_ACCESS_SECRET = randomBytes(32).toString('hex');
+process.env.JWT_REFRESH_SECRET = randomBytes(32).toString('hex');
+delete process.env.REALTIME_REDIS_URL;
+const mongoose = require('mongoose');
+const express = require('express');
+const { MongoMemoryReplSet } = require('mongodb-memory-server-core');
+const { WebSocket } = require('ws');
+const { Notification } = require('../dist/models/Notification.model');
+const { Inquiry } = require('../dist/models/Inquiry.model');
+const { User } = require('../dist/models/User.model');
+const { Property } = require('../dist/models/Property.model');
+const live = require('../dist/services/realtime');
+const published = [];
+live.publishLive = async event => { published.push(event); };
+// Exercise the actual socket server with a deterministic transport in place of Redis.
+let broadcast;
+live.subscribeLive = async (receive, disconnected, connected) => {
+  broadcast = receive; connected(); return () => {};
+};
+const { startRealtimeSocket, realtimeTicket } = require('../dist/services/realtimeSocket');
+const { messaging } = require('../dist/routes/messaging.routes');
+let database, server, base, stopSocket;
+let buyer, staff, property, inquiry;
+before(async () => {
+  database = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } });
+  await mongoose.connect(database.getUri(), { maxPoolSize: 5, autoIndex: false });
+  await Promise.all([Notification.createCollection(), Inquiry.createCollection(), User.createCollection(), Property.createCollection()]);
+  buyer = new mongoose.Types.ObjectId(); staff = new mongoose.Types.ObjectId(); property = new mongoose.Types.ObjectId();
+  await User.collection.insertMany([{ _id: buyer, name: 'Buyer', role: 'user', isVerifiedIdentity: true },
+    { _id: staff, name: 'Staff', role: 'advisor', isActive: true }]);
+  await Property.collection.insertOne({ _id: property, ownerId: new mongoose.Types.ObjectId(), status: 'verified', assignedAdvisorId: staff });
+  inquiry = await Inquiry.create({ propertyId: property, buyerId: buyer, staffId: staff, message: 'Initial inquiry' });
+  const app = express(); app.use(express.json());
+  app.use((req, res, next) => {
+    const isStaff = req.headers['x-test-actor'] === 'staff';
+    req.user = { id: String(isStaff ? staff : buyer), role: isStaff ? 'advisor' : 'user' };
+    req.account = { name: 'Test user', isVerifiedIdentity: true };
+    res.locals.inquiryBuyer = !isStaff; res.locals.propertyStatus = 'verified'; next();
+  });
+  app.use('/chat', messaging);
+  server = createServer(app); stopSocket = await startRealtimeSocket(server);
+  server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  base = `http://127.0.0.1:${server.address().port}`;
+}, { timeout: 300000 });
+after(async () => {
+  await stopSocket?.(); if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+  await mongoose.disconnect(); await database?.stop(); live.closeLiveRedis();
+});
+async function send(key, text = 'Hello') {
+  return fetch(`${base}/chat/${inquiry._id}/message`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, clientMessageId: key }) });
+}
+test('message replay creates one message and one durable notification', async () => {
+  const key = 'replay-message-00000001';
+  assert.equal((await send(key)).status, 200);
+  assert.equal((await send(key)).status, 200);
+  assert.equal((await Inquiry.findById(inquiry._id)).messages.length, 1);
+  assert.equal(await Notification.countDocuments({ 'data.id': String(inquiry._id) }), 1);
+  const item = await Notification.findOne({ 'data.id': String(inquiry._id) });
+  assert.equal(item.eventVersion, 1); assert.ok(item.messageCreatedAt);
+  assert.equal((await send(key, 'Different payload')).status, 409);
+});
+test('notification failure rolls back the message transaction', async () => {
+  const original = Notification.insertMany;
+  Notification.insertMany = async () => { throw Error('Injected outbox failure'); };
+  try { assert.equal((await send('rollback-message-00001')).status, 500); }
+  finally { Notification.insertMany = original; }
+  assert.equal((await Inquiry.findById(inquiry._id)).messages.length, 1);
+});
+test('concurrent duplicate sends remain idempotent', async () => {
+  const results = await Promise.all(Array.from({ length: 5 }, () => send('parallel-message-00001')));
+  assert.ok(results.every(result => result.status === 200));
+  assert.equal((await Inquiry.findById(inquiry._id)).messages.length, 2);
+  assert.equal(await Notification.countDocuments({ 'data.id': String(inquiry._id) }), 2);
+});
+test('reading through a watermark never clears newer notifications or another recipient', async () => {
+  await Notification.deleteMany({});
+  const through = new Date(Date.now() - 2000), newer = new Date(Date.now() - 1000);
+  const [old, recent, other] = await Notification.create([
+    { recipient: buyer, messageCreatedAt: through, data: { kind: 'inquiry', id: String(inquiry._id) } },
+    { recipient: buyer, messageCreatedAt: newer, data: { kind: 'inquiry', id: String(inquiry._id) } },
+    { recipient: staff, messageCreatedAt: through, data: { kind: 'inquiry', id: String(inquiry._id) } },
+  ]);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await fetch(`${base}/chat/${inquiry._id}/read`, { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ through: through.toISOString() }) });
+    assert.equal(response.status, 200);
+  }
+  assert.ok((await Notification.findById(old._id)).readAt);
+  assert.equal((await Notification.findById(recent._id)).readAt, undefined);
+  assert.equal((await Notification.findById(other._id)).readAt, undefined);
+  assert.equal(await live.unreadCount(String(buyer)), 1);
+  assert.ok(published.every(event => event.type !== 'receipt'));
+});
+test('transcript response does not expose peer read receipts', async () => {
+  const response = await fetch(`${base}/chat/${inquiry._id}/messages?live=1`);
+  assert.equal(response.status, 200);
+  assert.equal('recipientReadAt' in await response.json(), false);
+});
+async function connect(userId) {
+  const socket = new WebSocket(base.replace('http', 'ws') + '/live');
+  await once(socket, 'open');
+  const ready = once(socket, 'message'); socket.send(JSON.stringify({ ticket: realtimeTicket(userId) }));
+  assert.equal(JSON.parse(String((await ready)[0])).type, 'sync');
+  return socket;
+}
+test('socket authentication isolates recipients and supports account revocation', async () => {
+  const socket = await connect(String(buyer));
+  const frames = []; socket.on('message', value => frames.push(JSON.parse(String(value))));
+  broadcast({ type: 'inbox.changed', userId: String(staff), eventId: 'wrong-user' });
+  const next = once(socket, 'message');
+  broadcast({ type: 'inbox.changed', userId: String(buyer), eventId: 'correct-user' });
+  assert.equal(JSON.parse(String((await next)[0])).eventId, 'correct-user');
+  assert.equal(frames.length, 1);
+  const closed = once(socket, 'close'); broadcast({ type: 'session.revoked', userId: String(buyer) });
+  assert.equal((await closed)[0], 4001);
+});
+test('socket rejects invalid tickets and client-side room selection', async () => {
+  const invalid = new WebSocket(base.replace('http', 'ws') + '/live'); await once(invalid, 'open');
+  const closed = once(invalid, 'close'); invalid.send(JSON.stringify({ ticket: 'invalid' }));
+  assert.equal((await closed)[0], 4001);
+  const authenticated = await connect(String(buyer));
+  const forbidden = once(authenticated, 'close'); authenticated.send(JSON.stringify({ subscribe: String(staff) }));
+  assert.equal((await forbidden)[0], 1008);
+});

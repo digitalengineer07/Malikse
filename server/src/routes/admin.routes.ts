@@ -16,7 +16,7 @@ import { generateUniqueAdvisorCode } from "../services/advisorCodeService";
 
 const router = Router();
 router.get("/notification-failures", authGuard, roleGuard("admin"), async (req, res) => {
-  try { res.json(await readPage(Notification.find({ failedAt: { $exists: true } }).select("recipient title attempts failedAt lastError"), req, res)); }
+  try { res.json(await readPage(Notification.find({ $or: [{ failedAt: { $exists: true } }, { realtimeFailedAt: { $exists: true } }] }).select("recipient title attempts failedAt realtimeFailedAt lastError"), req, res)); }
   catch { res.status(503).json({ message: "Failure queue unavailable" }); }
 });
 router.get("/account-deletions", authGuard, roleGuard("admin"), async (_req, res) => {
@@ -234,7 +234,7 @@ router.get("/properties", authGuard, roleGuard("admin"), async (req, res) => {
 router.get("/users", authGuard, roleGuard("admin"), async (req, res) => {
   try {
     const users = await readPage(User.find({ role: "user" })
-      .select("name mobile email role createdAt isVerifiedIdentity demoKycComplete isSuspended kycStatus kycDocuments identityReview deletionRequestedAt")
+      .select("name mobile email role createdAt isVerifiedIdentity demoKycComplete isSuspended kycStatus kycSubmittedAt kycDetails kycDocuments kycAssignedVerifierId kycDecision identityReview deletionRequestedAt")
       .sort({ createdAt: -1 }), req, res);
     res.json(users);
   } catch (error: any) {
@@ -252,17 +252,34 @@ router.get("/users/:userId/properties", authGuard, roleGuard("admin"), async (re
   }
 });
 
-// Toggle user suspension
+// Admin identity decision (direct override or verification review)
 router.put("/users/:userId/identity", authGuard, roleGuard("admin"), async (req: any, res) => {
   const { approved, notes } = req.body;
   if (typeof approved !== "boolean" || typeof notes !== "string" || notes.trim().length < 10 || notes.length > 2000) {
     return res.status(400).json({ message: "Provide an approval decision and review notes (10–2000 characters)" });
   }
   try {
-    const user = await User.findOneAndUpdate({ _id: req.params.userId, role: "user", ...(approved ? { isSuspended: { $ne: true }, isActive: { $ne: false } } : {}) }, {
-      $push: { administrativeHistory: { actorId: req.user.id, action: "identity_review", reason: notes.trim(), at: new Date(), value: approved } },
-      $set: { isVerifiedIdentity: approved, kycStatus: approved ? "approved" : req.body.correctionRequired === true ? "correction_required" : "rejected", identityReview: { reviewerId: req.user.id, reviewedAt: new Date(), notes: notes.trim() } },
-    }, { new: true, runValidators: true });
+    const nextStatus = approved ? "approved" : req.body.correctionRequired === true ? "correction_required" : "rejected";
+    const now = new Date();
+    const user = await User.findOneAndUpdate(
+      { _id: req.params.userId, role: "user", ...(approved ? { isSuspended: { $ne: true }, isActive: { $ne: false } } : {}) },
+      {
+        $push: {
+          administrativeHistory: { actorId: req.user.id, action: "identity_review", reason: notes.trim(), at: now, value: approved },
+          kycHistory: { actorId: String(req.user.id), actorRole: "admin", action: nextStatus, notes: notes.trim(), at: now },
+        },
+        $set: {
+          isVerifiedIdentity: approved,
+          demoKycComplete: false,
+          kycStatus: nextStatus,
+          kycDecision: nextStatus,
+          ...(approved ? {} : { kycAssignedVerifierId: null, kycAssignedAt: null }),
+          identityReview: { reviewerId: req.user.id, reviewedAt: now, notes: notes.trim() },
+        },
+        $inc: { kycRevision: 1 },
+      },
+      { new: true, runValidators: true }
+    );
     if (!user) return res.status(404).json({ message: "Active user not found" });
     return res.json({ id: user._id, isVerifiedIdentity: user.isVerifiedIdentity });
   } catch { return res.status(503).json({ message: "Could not save identity review" }); }

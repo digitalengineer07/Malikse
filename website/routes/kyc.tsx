@@ -2,51 +2,95 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Platform,
+  Pressable,
   ScrollView,
-  StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   useWindowDimensions,
   View,
 } from "react-native";
 import AppHeader from "../components/AppHeader";
+import GovernmentDisclaimerCard from "../components/GovernmentDisclaimerCard";
 import WebFooter from "../components/WebFooter";
 import { MaterialIcons } from "@/web/icons";
-import { useRouter, useLocalSearchParams } from "@/web/navigation";
+import { useRouter } from "@/web/navigation";
 import { useAuthStore } from "../src/store/authStore";
-import api, { authService } from "../src/services/authService";
+import { authService } from "../src/services/authService";
+import {
+  KYC_DOCUMENT_OPTIONS,
+  appendKycDetailsToFormData,
+  kycDocumentLabel,
+  kycService,
+  validateKycDetailsInput,
+  type KycDocumentType,
+} from "../src/services/kycService";
 import * as DocumentPicker from "@/web/files";
 import { prepareUpload } from "../src/services/prepareUpload";
-import { premiumStyles } from "../constants/typography";
+import { FONT_BODY, FONT_DISPLAY, premiumStyles } from "../constants/typography";
+
+const C = {
+  bg: "#F7F4EC",
+  bgSoft: "#FCF9F1",
+  navy: "#14263E",
+  gold: "#FCC61C",
+  goldBg: "#FFF4CC",
+  goldBorder: "rgba(232, 174, 0, 0.35)",
+  white: "#FFFFFF",
+  border: "rgba(20, 38, 62, 0.09)",
+  muted: "rgba(20, 38, 62, 0.65)",
+  green: "#0B8A3E",
+  greenBg: "#EBF9F1",
+  amber: "#B45309",
+  amberBg: "#FEF3C7",
+  danger: "#B91C1C",
+  dangerBg: "#FEF2F2",
+};
 
 export default function KycScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams();
   const { user, authState } = useAuthStore();
   const { width } = useWindowDimensions();
-  const compact = width < 640;
+  const isMobile = width < 640;
+  const isTablet = width >= 640 && width < 1024;
   const isWide = width >= 992;
 
   const [kycData, setKycData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [demoSubmitting, setDemoSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
   const [files, setFiles] = useState<DocumentPicker.DocumentPickerAsset[]>([]);
   const [isDragging, setIsDragging] = useState(false);
+
+  // Structured KYC form state
+  const [fullName, setFullName] = useState("");
+  const [documentType, setDocumentType] = useState<KycDocumentType>("aadhaar");
+  const [documentNumber, setDocumentNumber] = useState("");
+  const [dateOfBirth, setDateOfBirth] = useState("");
+  const [fatherOrSpouseName, setFatherOrSpouseName] = useState("");
+  const [district, setDistrict] = useState("");
+  const [pincode, setPincode] = useState("");
+  const [address, setAddress] = useState("");
+  const [declarationAccepted, setDeclarationAccepted] = useState(false);
 
   const fetchStatus = useCallback(async () => {
     if (!user) return;
     try {
       setLoading(true);
       setError("");
-      const res = await api.get("/users/kyc");
-      setKycData(res.data);
+      const data = await kycService.getMyKyc();
+      setKycData(data);
+      const prev = data?.kycDetails;
+      setFullName((cur) => cur || prev?.fullName || user.name || "");
+      if (prev?.documentType) setDocumentType(prev.documentType);
+      if (prev?.dateOfBirth) setDateOfBirth((cur) => cur || prev.dateOfBirth);
+      if (prev?.fatherOrSpouseName) setFatherOrSpouseName((cur) => cur || prev.fatherOrSpouseName);
+      if (prev?.district) setDistrict((cur) => cur || prev.district);
+      if (prev?.pincode) setPincode((cur) => cur || prev.pincode);
+      if (prev?.address) setAddress((cur) => cur || prev.address);
     } catch (err: any) {
-      setError(
-        err?.response?.data?.message || err?.message || "Failed to load verification status",
-      );
+      setError(err?.response?.data?.message || err?.message || "Failed to load verification status");
     } finally {
       setLoading(false);
     }
@@ -62,20 +106,34 @@ export default function KycScreen() {
 
   const isVerified = Boolean(
     user?.isVerifiedIdentity ||
-      user?.demoKycComplete ||
       kycData?.isVerifiedIdentity ||
-      kycData?.kycStatus === "approved",
+      kycData?.kycStatus === "approved"
   );
   const isPending = !isVerified && kycData?.kycStatus === "pending";
   const isCorrection =
     !isVerified &&
     (kycData?.kycStatus === "correction_required" || kycData?.kycStatus === "rejected");
 
+  const activeDocOption =
+    KYC_DOCUMENT_OPTIONS.find((opt) => opt.id === documentType) || KYC_DOCUMENT_OPTIONS[0];
+
   const formatFileSize = (bytes?: number) => {
     if (!bytes) return "";
     if (bytes < 1024) return `${bytes} B`;
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
+  const formatDate = (value?: string) => {
+    if (!value) return "—";
+    try {
+      const d = new Date(value);
+      return Number.isNaN(d.getTime())
+        ? value
+        : d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+    } catch {
+      return value;
+    }
   };
 
   const handlePickFiles = async () => {
@@ -156,8 +214,24 @@ export default function KycScreen() {
   };
 
   const handleSubmitKyc = async () => {
+    const detailsInput = {
+      fullName,
+      documentType,
+      documentNumber,
+      dateOfBirth,
+      fatherOrSpouseName,
+      district,
+      pincode,
+      address,
+      declarationAccepted,
+    };
+    const validationErr = validateKycDetailsInput(detailsInput);
+    if (validationErr) {
+      setError(validationErr);
+      return;
+    }
     if (!files.length) {
-      setError("Please choose at least 1 document to upload.");
+      setError("Upload at least 1 clear identity document image or PDF.");
       return;
     }
 
@@ -167,6 +241,7 @@ export default function KycScreen() {
 
     try {
       const form = new FormData();
+      appendKycDetailsToFormData(form, detailsInput);
       for (const asset of files) {
         const prepared = await prepareUpload(asset, true);
         if (Platform.OS === "web") {
@@ -176,45 +251,20 @@ export default function KycScreen() {
         }
       }
 
-      await api.post("/users/kyc", form, {
-        headers: { "Content-Type": "multipart/form-data" },
-        timeout: 120000,
-      });
-
+      await kycService.submitMyKyc(form);
       setFiles([]);
-      setSuccessMsg("Documents submitted! Verification is now in review.");
+      setDocumentNumber("");
+      setSuccessMsg("KYC details and documents submitted. A verifier will review your record shortly.");
       await fetchStatus();
       await authService.getMe();
     } catch (err: any) {
       setError(
         err?.response?.data?.message ||
           err?.message ||
-          "Upload failed. Ensure files are under 5 MB.",
+          "Submission failed. Check your details and upload files under 5 MB."
       );
     } finally {
       setSubmitting(false);
-    }
-  };
-
-  const handleDemoVerify = async () => {
-    setDemoSubmitting(true);
-    setError("");
-    setSuccessMsg("");
-
-    try {
-      await authService.completeDemoKyc();
-      await authService.getMe();
-      await fetchStatus();
-      setSuccessMsg("Account verified successfully!");
-      if (params.returnTo) {
-        setTimeout(() => {
-          router.replace(params.returnTo as any);
-        }, 1000);
-      }
-    } catch (err: any) {
-      setError(err?.response?.data?.message || err?.message || "Verification failed");
-    } finally {
-      setDemoSubmitting(false);
     }
   };
 
@@ -222,254 +272,389 @@ export default function KycScreen() {
     return (
       <View style={styles.screen}>
         <AppHeader showNavLinks={false} showPostPropertyBtn={false} showHomeButton showBack={false} />
-        <View style={styles.accessPanel}>
-          <View style={styles.accessIcon}>
-            <MaterialIcons name="lock" size={26} color="#0A45B5" />
+        <View style={styles.accessWrap}>
+          <View style={styles.accessPanel}>
+            <View style={styles.goldIconTile}>
+              <MaterialIcons name="lock" size={24} color={C.navy} />
+            </View>
+            <Text style={styles.accessTitle}>Sign in to submit KYC</Text>
+            <Text style={styles.accessSubtitle}>
+              Please sign in to submit your identity details and documents for verifier review.
+            </Text>
+            <TouchableOpacity
+              style={styles.navyBtn}
+              onPress={() => router.replace("/login")}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.navyBtnText}>Go to sign in</Text>
+              <MaterialIcons name="arrow-forward" size={16} color={C.white} />
+            </TouchableOpacity>
           </View>
-          <Text style={styles.accessTitle}>Sign in to verify identity</Text>
-          <Text style={styles.accessSubtitle}>
-            Please sign in to access identity verification and manage your listings.
-          </Text>
-          <TouchableOpacity
-            style={styles.primaryBtn}
-            onPress={() => router.replace("/login")}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.primaryBtnText}>Go to sign in</Text>
-            <MaterialIcons name="arrow-forward" size={16} color="#FFFFFF" />
-          </TouchableOpacity>
         </View>
         <WebFooter />
       </View>
     );
   }
 
+  const submittedDetails = kycData?.kycDetails;
+
   return (
     <View style={styles.screen}>
       <AppHeader showBack={false} showNavLinks={true} showPostPropertyBtn={true} />
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        <View style={[styles.mainWrapper, compact && styles.mainWrapperCompact]}>
-          {/* Top Breadcrumb & Status Pill */}
-          <View style={styles.topRow}>
+      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+        {/* Deep Navy Hero Header matching MalikSe Theme */}
+        <View
+          style={[
+            styles.heroBand,
+            {
+              paddingTop: isMobile ? 20 : 28,
+              paddingBottom: isMobile ? 28 : 38,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.container,
+              { paddingHorizontal: isMobile ? 16 : isTablet ? 20 : 28 },
+            ]}
+          >
             <TouchableOpacity
-              style={styles.backButton}
+              style={styles.backPill}
               onPress={() => router.push("/dashboard")}
               activeOpacity={0.75}
             >
-              <MaterialIcons name="arrow-back" size={15} color="#0A45B5" />
-              <Text style={styles.backButtonText}>Dashboard</Text>
+              <MaterialIcons name="arrow-back" size={15} color={C.white} />
+              <Text style={styles.backPillText}>Dashboard</Text>
             </TouchableOpacity>
 
-            <View style={styles.badgeTop}>
-              <View style={styles.badgeLiveDot} />
-              <MaterialIcons name="verified-user" size={13} color="#0A45B5" />
-              <Text style={styles.badgeTopText}>MALIKSE VERIFY</Text>
-            </View>
-          </View>
-
-          {/* Institutional Hero Header */}
-          <View style={styles.heroBlock}>
-            <View style={styles.complianceChip}>
-              <MaterialIcons name="shield" size={12} color="#059669" />
-              <Text style={styles.complianceChipText}>
-                Bihar Revenue & Land Integrity Compliant
-              </Text>
-            </View>
-            <Text accessibilityRole="header" style={styles.heroTitle}>
-              Identity Verification
+            <Text accessibilityRole="header" style={[styles.heroTitle, isMobile && { fontSize: 26, lineHeight: 32 }]}>
+              Identity & KYC Verification
             </Text>
             <Text style={styles.heroSubtitle}>
-              Verify your identity to list properties, contact owners, and make certified offers.
+              Submit your government ID details and supporting document for review by a MalikSe verifier before posting listings or making property offers.
             </Text>
           </View>
+        </View>
 
-          {/* Feedback Alerts */}
+        <View
+          style={[
+            styles.container,
+            {
+              paddingHorizontal: isMobile ? 16 : isTablet ? 20 : 28,
+              paddingVertical: isMobile ? 20 : 28,
+            },
+          ]}
+        >
+          <View style={{ marginBottom: 18 }}>
+            <GovernmentDisclaimerCard compact />
+          </View>
+
           {error ? (
             <View style={styles.errorAlert}>
-              <MaterialIcons name="error-outline" size={18} color="#DC2626" />
+              <MaterialIcons name="error-outline" size={18} color={C.danger} />
               <Text style={styles.errorAlertText}>{error}</Text>
             </View>
           ) : null}
 
           {successMsg ? (
             <View style={styles.successAlert}>
-              <MaterialIcons name="check-circle" size={18} color="#059669" />
+              <MaterialIcons name="check-circle" size={18} color={C.green} />
               <Text style={styles.successAlertText}>{successMsg}</Text>
             </View>
           ) : null}
 
-          {/* Two-Column Symmetrical Grid (Equal Width 50/50 & Equal Height) */}
           <View style={[styles.contentGrid, isWide && styles.contentGridRow]}>
-            {/* Left Column: Interactive KYC Card */}
+            {/* Left Column: Status / Submission Form */}
             <View style={[styles.columnWrapper, isWide && styles.columnWrapperWide]}>
               {loading ? (
-                <View style={[styles.glassCard, styles.loadingCard]}>
-                  <ActivityIndicator size="large" color="#0A45B5" />
-                  <Text style={styles.loadingText}>Loading verification status...</Text>
+                <View style={[styles.card, styles.loadingCard]}>
+                  <ActivityIndicator size="large" color={C.navy} />
+                  <Text style={styles.loadingText}>Loading KYC status…</Text>
                 </View>
               ) : isVerified ? (
                 /* STATE 1: VERIFIED */
-                <View style={styles.glassCard}>
+                <View style={styles.card}>
                   <View>
-                    <View style={styles.verifiedHero}>
-                      <View style={styles.verifiedIconBadge}>
-                        <MaterialIcons name="verified" size={40} color="#059669" />
+                    <View style={styles.statusHero}>
+                      <View style={[styles.statusBadgeCircle, { backgroundColor: C.greenBg, borderColor: "rgba(11,138,62,0.25)" }]}>
+                        <MaterialIcons name="verified" size={38} color={C.green} />
                       </View>
-                      <Text style={styles.verifiedMainTitle}>Identity Verified</Text>
-                      <Text style={styles.verifiedMainSubtitle}>
-                        Your account is fully certified. You have complete direct access to list properties, contact verified owners, and submit legally binding offers.
+                      <Text style={styles.statusMainTitle}>KYC Verified</Text>
+                      <Text style={styles.statusMainSubtitle}>
+                        Your identity record has been reviewed and verified. You can post property listings and submit offers.
                       </Text>
                     </View>
 
-                    <View style={styles.verifiedInfoStrip}>
-                      <View style={styles.verifiedInfoCol}>
-                        <Text style={styles.verifiedInfoLabel}>MEMBER NAME</Text>
-                        <Text style={styles.verifiedInfoValue}>{user.name || "Member"}</Text>
+                    <View style={styles.summaryBox}>
+                      <View style={styles.summaryRow}>
+                        <Text style={styles.summaryLabel}>Legal Name</Text>
+                        <Text style={styles.summaryValue}>{submittedDetails?.fullName || user.name || "Member"}</Text>
                       </View>
-                      <View style={styles.verifiedInfoDivider} />
-                      <View style={styles.verifiedInfoCol}>
-                        <Text style={styles.verifiedInfoLabel}>VERIFICATION STATUS</Text>
-                        <View style={styles.verifiedStatusInline}>
-                          <MaterialIcons name="check-circle" size={14} color="#059669" />
-                          <Text style={[styles.verifiedInfoValue, { color: "#059669", marginLeft: 4 }]}>Certified ✓</Text>
+                      {submittedDetails?.documentType ? (
+                        <View style={styles.summaryRow}>
+                          <Text style={styles.summaryLabel}>Document Checked</Text>
+                          <Text style={styles.summaryValue}>
+                            {kycDocumentLabel(submittedDetails.documentType)}{" "}
+                            {submittedDetails.documentNumberMasked ? `(${submittedDetails.documentNumberMasked})` : ""}
+                          </Text>
                         </View>
-                      </View>
+                      ) : null}
+                      {kycData?.identityReview?.reviewedAt ? (
+                        <View style={styles.summaryRow}>
+                          <Text style={styles.summaryLabel}>Verified On</Text>
+                          <Text style={styles.summaryValue}>{formatDate(kycData.identityReview.reviewedAt)}</Text>
+                        </View>
+                      ) : null}
                     </View>
 
-                    <View style={styles.ctaRow}>
+                    <View style={[styles.ctaRow, isMobile && { flexDirection: "column" }]}>
                       <TouchableOpacity
-                        style={[styles.primaryBtn, { flex: 1 }]}
-                        onPress={() => router.push("/dashboard")}
-                        activeOpacity={0.85}
-                      >
-                        <Text style={styles.primaryBtnText}>Go to Dashboard</Text>
-                        <MaterialIcons name="arrow-forward" size={16} color="#FFFFFF" />
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        style={[styles.secondaryBtn, { flex: 1 }]}
+                        style={[styles.goldBtn, !isMobile && { flex: 1 }]}
                         onPress={() => router.push("/post")}
                         activeOpacity={0.85}
                       >
-                        <MaterialIcons name="add" size={16} color="#0A45B5" />
-                        <Text style={styles.secondaryBtnText}>Post a Property</Text>
+                        <MaterialIcons name="add" size={18} color={C.navy} />
+                        <Text style={styles.goldBtnText}>Post a Property</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.outlineBtn, !isMobile && { flex: 1 }]}
+                        onPress={() => router.push("/dashboard")}
+                        activeOpacity={0.85}
+                      >
+                        <Text style={styles.outlineBtnText}>Go to Dashboard</Text>
                       </TouchableOpacity>
                     </View>
                   </View>
 
                   <View style={styles.securityFootnote}>
-                    <MaterialIcons name="verified" size={13} color="#059669" />
+                    <MaterialIcons name="verified-user" size={14} color={C.green} />
                     <Text style={styles.securityFootnoteText}>
-                      Member certified under MalikSe verified owner protocols.
+                      Verified after staff review of submitted KYC details and documents.
                     </Text>
                   </View>
                 </View>
               ) : isPending ? (
-                /* STATE 2: PENDING REVIEW */
-                <View style={styles.glassCard}>
+                /* STATE 2: PENDING VERIFIER REVIEW */
+                <View style={styles.card}>
                   <View>
-                    <View style={styles.pendingHero}>
-                      <View style={styles.pendingIconBadge}>
-                        <MaterialIcons name="schedule" size={36} color="#D97706" />
+                    <View style={styles.statusHero}>
+                      <View style={[styles.statusBadgeCircle, { backgroundColor: C.amberBg, borderColor: "rgba(180,83,9,0.28)" }]}>
+                        <MaterialIcons name="schedule" size={36} color={C.amber} />
                       </View>
-                      <Text style={styles.pendingMainTitle}>Review in Progress</Text>
-                      <Text style={styles.pendingMainSubtitle}>
-                        Your documents were received and are currently being reviewed by our verification desk. Review typically completes within 2–4 business hours.
+                      <Text style={styles.statusMainTitle}>
+                        {kycData?.isClaimedByVerifier ? "Verifier Checking Your Record" : "Waiting for Verifier Review"}
+                      </Text>
+                      <Text style={styles.statusMainSubtitle}>
+                        Your KYC details and documents have been routed to our verification team. You will be unlocked automatically once the verifier records their decision.
                       </Text>
                     </View>
 
-                    <View style={styles.pendingInfoStrip}>
-                      <MaterialIcons name="info-outline" size={16} color="#D97706" />
-                      <Text style={styles.pendingInfoText}>
-                        You will receive an instant notification once your Jamabandi & identity credentials are confirmed.
-                      </Text>
-                    </View>
+                    {submittedDetails ? (
+                      <View style={styles.summaryBox}>
+                        <View style={styles.summaryRow}>
+                          <Text style={styles.summaryLabel}>Full Name</Text>
+                          <Text style={styles.summaryValue}>{submittedDetails.fullName}</Text>
+                        </View>
+                        <View style={styles.summaryRow}>
+                          <Text style={styles.summaryLabel}>Document Type</Text>
+                          <Text style={styles.summaryValue}>
+                            {kycDocumentLabel(submittedDetails.documentType)}
+                            {submittedDetails.documentNumberMasked ? ` · ${submittedDetails.documentNumberMasked}` : ""}
+                          </Text>
+                        </View>
+                        <View style={styles.summaryRow}>
+                          <Text style={styles.summaryLabel}>Date of Birth</Text>
+                          <Text style={styles.summaryValue}>{submittedDetails.dateOfBirth}</Text>
+                        </View>
+                        <View style={styles.summaryRow}>
+                          <Text style={styles.summaryLabel}>District / Pincode</Text>
+                          <Text style={styles.summaryValue}>
+                            {submittedDetails.district} — {submittedDetails.pincode}
+                          </Text>
+                        </View>
+                        <View style={styles.summaryRow}>
+                          <Text style={styles.summaryLabel}>Submitted</Text>
+                          <Text style={styles.summaryValue}>{formatDate(kycData?.kycSubmittedAt)}</Text>
+                        </View>
+                      </View>
+                    ) : null}
 
-                    <View style={styles.ctaRow}>
+                    <View style={[styles.ctaRow, isMobile && { flexDirection: "column" }]}>
                       <TouchableOpacity
-                        style={[styles.primaryBtn, { flex: 1 }]}
+                        style={[styles.navyBtn, !isMobile && { flex: 1 }]}
                         onPress={fetchStatus}
                         activeOpacity={0.85}
                       >
-                        <MaterialIcons name="refresh" size={16} color="#FFFFFF" />
-                        <Text style={styles.primaryBtnText}>Refresh Status</Text>
+                        <MaterialIcons name="refresh" size={16} color={C.white} />
+                        <Text style={styles.navyBtnText}>Refresh Status</Text>
                       </TouchableOpacity>
-
                       <TouchableOpacity
-                        style={[styles.secondaryBtn, { flex: 1 }]}
+                        style={[styles.outlineBtn, !isMobile && { flex: 1 }]}
                         onPress={() => router.push("/dashboard")}
                         activeOpacity={0.85}
                       >
-                        <Text style={styles.secondaryBtnText}>Dashboard</Text>
+                        <Text style={styles.outlineBtnText}>Dashboard</Text>
                       </TouchableOpacity>
                     </View>
                   </View>
 
                   <View style={styles.securityFootnote}>
-                    <MaterialIcons name="schedule" size={13} color="#D97706" />
+                    <MaterialIcons name="hourglass-top" size={14} color={C.amber} />
                     <Text style={styles.securityFootnoteText}>
-                      Queued for document auditor verification.
+                      Submissions cannot be auto-approved; verifier review is required.
                     </Text>
                   </View>
                 </View>
               ) : (
-                /* STATE 3: UPLOAD DOCUMENTS */
-                <View style={styles.glassCard}>
+                /* STATE 3: STRUCTURED FORM + UPLOAD */
+                <View style={styles.card}>
                   <View>
                     {isCorrection && kycData?.identityReview?.notes ? (
                       <View style={styles.notesBox}>
-                        <MaterialIcons name="error-outline" size={18} color="#D97706" />
+                        <MaterialIcons name="error-outline" size={18} color={C.amber} />
                         <View style={{ flex: 1 }}>
-                          <Text style={styles.notesTitle}>Verification Reviewer Feedback:</Text>
+                          <Text style={styles.notesTitle}>
+                            {kycData?.kycStatus === "rejected"
+                              ? "Previous KYC Declined:"
+                              : "Verifier Correction Feedback:"}
+                          </Text>
                           <Text style={styles.notesText}>{kycData.identityReview.notes}</Text>
                         </View>
                       </View>
                     ) : null}
 
-                    {/* Upload Card Header */}
                     <View style={styles.cardHeaderRow}>
                       <View style={styles.headerLeft}>
-                        <View style={styles.idIconCircle}>
-                          <MaterialIcons name="badge" size={24} color="#0A45B5" />
+                        <View style={styles.goldIconTile}>
+                          <MaterialIcons name="badge" size={22} color={C.navy} />
                         </View>
                         <View>
-                          <Text style={styles.cardHeaderTitle}>Upload Government ID</Text>
-                          <Text style={styles.cardHeaderSub}>Aadhaar, PAN, Voter ID, or Passport</Text>
+                          <Text style={styles.cardHeaderTitle}>Applicant KYC Details</Text>
+                          <Text style={styles.cardHeaderSub}>Fill details matching your ID document</Text>
                         </View>
                       </View>
-                      <View style={styles.statusPillUnverified}>
-                        <MaterialIcons name="lock" size={11} color="#0A45B5" />
-                        <Text style={styles.statusPillUnverifiedText}>Required</Text>
+                    </View>
+
+                    {/* Structured Form Fields */}
+                    <View style={styles.formGroup}>
+                      <Text style={styles.fieldLabel}>Full Legal Name (as on ID) *</Text>
+                      <TextInput
+                        style={styles.textInput}
+                        value={fullName}
+                        onChangeText={setFullName}
+                        placeholder="Enter full name exactly as on ID"
+                        placeholderTextColor="rgba(20,38,62,0.4)"
+                      />
+                    </View>
+
+                    <View style={styles.formGroup}>
+                      <Text style={styles.fieldLabel}>Government ID Type *</Text>
+                      <View style={styles.docTypeChips}>
+                        {KYC_DOCUMENT_OPTIONS.map((opt) => {
+                          const active = documentType === opt.id;
+                          return (
+                            <Pressable
+                              key={opt.id}
+                              onPress={() => setDocumentType(opt.id)}
+                              style={[styles.docTypeChip, active && styles.docTypeChipActive]}
+                            >
+                              <Text
+                                style={[
+                                  styles.docTypeChipText,
+                                  active && styles.docTypeChipTextActive,
+                                ]}
+                              >
+                                {opt.label}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
                       </View>
                     </View>
 
-                    {/* Accepted Document Chips Strip */}
-                    <View style={styles.docTagsRow}>
-                      <View style={styles.docTag}>
-                        <MaterialIcons name="credit-card" size={13} color="#0A45B5" />
-                        <Text style={styles.docTagText}>Aadhaar Card</Text>
+                    <View style={[styles.twoColRow, isMobile && { flexDirection: "column" }]}>
+                      <View style={[styles.formGroup, !isMobile && { flex: 1.25 }]}>
+                        <Text style={styles.fieldLabel}>{activeDocOption.label} Number *</Text>
+                        <TextInput
+                          style={styles.textInput}
+                          value={documentNumber}
+                          onChangeText={setDocumentNumber}
+                          placeholder={activeDocOption.placeholder}
+                          placeholderTextColor="rgba(20,38,62,0.4)"
+                          autoCapitalize="characters"
+                        />
+                        <Text style={styles.fieldHint}>{activeDocOption.hint}</Text>
                       </View>
-                      <View style={styles.docTag}>
-                        <MaterialIcons name="assignment-ind" size={13} color="#0A45B5" />
-                        <Text style={styles.docTagText}>PAN Card</Text>
-                      </View>
-                      <View style={styles.docTag}>
-                        <MaterialIcons name="how-to-vote" size={13} color="#0A45B5" />
-                        <Text style={styles.docTagText}>Voter ID</Text>
-                      </View>
-                      <View style={styles.docTag}>
-                        <MaterialIcons name="flight-takeoff" size={13} color="#0A45B5" />
-                        <Text style={styles.docTagText}>Passport</Text>
+
+                      <View style={[styles.formGroup, !isMobile && { flex: 0.75 }]}>
+                        <Text style={styles.fieldLabel}>Date of Birth *</Text>
+                        <TextInput
+                          style={styles.textInput}
+                          value={dateOfBirth}
+                          onChangeText={setDateOfBirth}
+                          placeholder="YYYY-MM-DD"
+                          placeholderTextColor="rgba(20,38,62,0.4)"
+                        />
+                        <Text style={styles.fieldHint}>Format: YYYY-MM-DD (18+)</Text>
                       </View>
                     </View>
 
-                    {/* Interactive Drop Zone */}
+                    <View style={styles.formGroup}>
+                      <Text style={styles.fieldLabel}>Father / Spouse Name</Text>
+                      <TextInput
+                        style={styles.textInput}
+                        value={fatherOrSpouseName}
+                        onChangeText={setFatherOrSpouseName}
+                        placeholder="Optional if printed on ID"
+                        placeholderTextColor="rgba(20,38,62,0.4)"
+                      />
+                    </View>
+
+                    <View style={[styles.twoColRow, isMobile && { flexDirection: "column" }]}>
+                      <View style={[styles.formGroup, !isMobile && { flex: 1 }]}>
+                        <Text style={styles.fieldLabel}>District *</Text>
+                        <TextInput
+                          style={styles.textInput}
+                          value={district}
+                          onChangeText={setDistrict}
+                          placeholder="e.g. Patna"
+                          placeholderTextColor="rgba(20,38,62,0.4)"
+                        />
+                      </View>
+
+                      <View style={[styles.formGroup, !isMobile && { flex: 0.8 }]}>
+                        <Text style={styles.fieldLabel}>Pincode *</Text>
+                        <TextInput
+                          style={styles.textInput}
+                          value={pincode}
+                          onChangeText={setPincode}
+                          placeholder="6-digit pincode"
+                          placeholderTextColor="rgba(20,38,62,0.4)"
+                          keyboardType="number-pad"
+                          maxLength={6}
+                        />
+                      </View>
+                    </View>
+
+                    <View style={styles.formGroup}>
+                      <Text style={styles.fieldLabel}>Residential Address *</Text>
+                      <TextInput
+                        style={[styles.textInput, { minHeight: 72, textAlignVertical: "top" }]}
+                        value={address}
+                        onChangeText={setAddress}
+                        placeholder="House no., street/locality, village/town"
+                        placeholderTextColor="rgba(20,38,62,0.4)"
+                        multiline
+                      />
+                    </View>
+
+                    {/* Document Drop Zone */}
+                    <Text style={[styles.fieldLabel, { marginBottom: 8 }]}>
+                      Upload {activeDocOption.label} Image or PDF *
+                    </Text>
                     <TouchableOpacity
-                      style={[
-                        styles.dropZone,
-                        isDragging && styles.dropZoneActive,
-                      ]}
+                      style={[styles.dropZone, isDragging && styles.dropZoneActive]}
                       onPress={handlePickFiles}
                       activeOpacity={0.88}
                       // @ts-ignore Web drag and drop events
@@ -482,21 +667,15 @@ export default function KycScreen() {
                       onDragLeave={() => setIsDragging(false)}
                       onDrop={handleDrop}
                     >
-                      <View style={styles.dropZoneIconCircle}>
-                        <MaterialIcons name="cloud-upload" size={26} color="#0A45B5" />
+                      <View style={styles.goldIconTile}>
+                        <MaterialIcons name="cloud-upload" size={22} color={C.navy} />
                       </View>
                       <Text style={styles.dropZoneTitle}>
-                        {files.length > 0 ? "Add more identity documents" : "Choose identity documents"}
+                        {files.length > 0 ? "Add another document page" : "Select or drag & drop ID document"}
                       </Text>
-                      <Text style={styles.dropZoneSub}>
-                        Click to browse or drag & drop files here
-                      </Text>
-                      <View style={styles.dropZoneSpecsBadge}>
-                        <Text style={styles.dropZoneSpecsText}>JPG, PNG or PDF (up to 5 MB · max 3 files)</Text>
-                      </View>
+                      <Text style={styles.dropZoneSub}>JPG, PNG or PDF · up to 5 MB each · max 3 files</Text>
                     </TouchableOpacity>
 
-                    {/* Selected Files List */}
                     {files.length > 0 ? (
                       <View style={styles.filesList}>
                         {files.map((file, idx) => {
@@ -505,32 +684,19 @@ export default function KycScreen() {
                             file.mimeType?.includes("pdf");
                           return (
                             <View key={file.uri + idx} style={styles.fileRow}>
-                              <View style={styles.fileIconWrap}>
-                                <MaterialIcons
-                                  name={isPdf ? "picture-as-pdf" : "image"}
-                                  size={18}
-                                  color="#0A45B5"
-                                />
-                              </View>
-                              <View style={styles.fileNameCol}>
+                              <MaterialIcons
+                                name={isPdf ? "picture-as-pdf" : "image"}
+                                size={18}
+                                color={C.navy}
+                              />
+                              <View style={{ flex: 1, minWidth: 0 }}>
                                 <Text style={styles.fileNameText} numberOfLines={1}>
                                   {file.name}
                                 </Text>
-                                <View style={styles.fileMetaRow}>
-                                  <Text style={styles.fileSizeText}>{formatFileSize(file.size)}</Text>
-                                  <Text style={styles.fileMetaDot}>•</Text>
-                                  <View style={styles.fileReadyPill}>
-                                    <MaterialIcons name="check" size={11} color="#059669" />
-                                    <Text style={styles.fileReadyPillText}>Ready</Text>
-                                  </View>
-                                </View>
+                                <Text style={styles.fileSizeText}>{formatFileSize(file.size)}</Text>
                               </View>
-                              <TouchableOpacity
-                                style={styles.removeBtn}
-                                onPress={() => removeFile(idx)}
-                                activeOpacity={0.7}
-                              >
-                                <MaterialIcons name="delete-outline" size={18} color="#EF4444" />
+                              <TouchableOpacity onPress={() => removeFile(idx)} style={{ padding: 4 }}>
+                                <MaterialIcons name="delete-outline" size={18} color={C.danger} />
                               </TouchableOpacity>
                             </View>
                           );
@@ -538,234 +704,120 @@ export default function KycScreen() {
                       </View>
                     ) : null}
 
-                    {/* Submit Button */}
+                    {/* Declaration */}
+                    <Pressable
+                      style={styles.declarationRow}
+                      onPress={() => setDeclarationAccepted((prev) => !prev)}
+                    >
+                      <MaterialIcons
+                        name={declarationAccepted ? "check-box" : "check-box-outline-blank"}
+                        size={22}
+                        color={declarationAccepted ? C.navy : C.muted}
+                      />
+                      <Text style={styles.declarationText}>
+                        I confirm that the personal details and attached document belong to me and consent to verification review by a MalikSe verifier.
+                      </Text>
+                    </Pressable>
+
+                    {/* Submit */}
                     <TouchableOpacity
                       style={[
-                        styles.primaryBtn,
+                        styles.goldBtn,
                         styles.fullBtn,
-                        (!files.length || submitting) && styles.disabledBtn,
+                        (submitting || !files.length) && styles.disabledBtn,
                       ]}
-                      disabled={!files.length || submitting}
+                      disabled={submitting || !files.length}
                       onPress={handleSubmitKyc}
                       activeOpacity={0.85}
                     >
                       {submitting ? (
                         <>
-                          <ActivityIndicator size="small" color="#FFFFFF" />
-                          <Text style={styles.primaryBtnText}>Submitting Documents...</Text>
+                          <ActivityIndicator size="small" color={C.navy} />
+                          <Text style={styles.goldBtnText}>Submitting for Verifier Review…</Text>
                         </>
                       ) : (
                         <>
-                          <MaterialIcons name="check-circle" size={18} color="#FFFFFF" />
-                          <Text style={styles.primaryBtnText}>Submit Documents</Text>
+                          <MaterialIcons name="verified-user" size={18} color={C.navy} />
+                          <Text style={styles.goldBtnText}>Submit KYC to Verifier</Text>
                         </>
-                      )}
-                    </TouchableOpacity>
-
-                    {/* Clean Fast Demo Divider */}
-                    <View style={styles.orDivider}>
-                      <View style={styles.orLine} />
-                      <Text style={styles.orText}>OR INSTANT VERIFICATION</Text>
-                      <View style={styles.orLine} />
-                    </View>
-
-                    {/* Demo Mode Action Card */}
-                    <TouchableOpacity
-                      style={styles.demoActionCard}
-                      onPress={handleDemoVerify}
-                      disabled={demoSubmitting}
-                      activeOpacity={0.85}
-                    >
-                      <View style={styles.demoIconWrap}>
-                        <MaterialIcons name="bolt" size={18} color="#0A45B5" />
-                      </View>
-                      <View style={styles.demoTextWrap}>
-                        <Text style={styles.demoActionTitle}>Activate Instant Demo Verification</Text>
-                        <Text style={styles.demoActionSub}>
-                          1-click test verification for immediate testing without uploading real files
-                        </Text>
-                      </View>
-                      {demoSubmitting ? (
-                        <ActivityIndicator size="small" color="#0A45B5" />
-                      ) : (
-                        <MaterialIcons name="arrow-forward" size={16} color="#0A45B5" />
                       )}
                     </TouchableOpacity>
                   </View>
 
-                  {/* Security Footnote */}
                   <View style={styles.securityFootnote}>
-                    <MaterialIcons name="lock" size={13} color="#059669" />
+                    <MaterialIcons name="lock" size={13} color={C.green} />
                     <Text style={styles.securityFootnoteText}>
-                      Bank-grade 256-bit encrypted transmission · Strict zero-leakage security.
+                      Sent over HTTPS/TLS directly to authorized MalikSe verifiers. Never auto-approved.
                     </Text>
                   </View>
                 </View>
               )}
             </View>
 
-            {/* Right Column: Data Privacy, Protection & Guidelines (Exact Same Size & Shape) */}
+            {/* Right Column: Review Process & Privacy */}
             <View style={[styles.columnWrapper, isWide && styles.columnWrapperWide]}>
-              <View style={styles.glassCard}>
+              <View style={styles.card}>
                 <View>
-                  {/* Mirrored Header */}
                   <View style={styles.cardHeaderRow}>
                     <View style={styles.headerLeft}>
-                      <View style={[styles.idIconCircle, { backgroundColor: "#ECFDF5", borderColor: "#A7F3D0" }]}>
-                        <MaterialIcons name="security" size={24} color="#059669" />
+                      <View style={[styles.goldIconTile, { backgroundColor: C.greenBg, borderColor: "rgba(11,138,62,0.22)" }]}>
+                        <MaterialIcons name="security" size={22} color={C.green} />
                       </View>
                       <View>
-                        <Text style={styles.cardHeaderTitle}>Data Privacy & Protection</Text>
-                        <Text style={styles.cardHeaderSub}>Your documents are shielded & encrypted</Text>
+                        <Text style={styles.cardHeaderTitle}>How Verification Works</Text>
+                        <Text style={styles.cardHeaderSub}>Human verifier inspection & data protection</Text>
                       </View>
                     </View>
-                    <View style={[styles.statusPillUnverified, { backgroundColor: "#ECFDF5", borderColor: "#A7F3D0" }]}>
-                      <MaterialIcons name="verified-user" size={11} color="#059669" />
-                      <Text style={[styles.statusPillUnverifiedText, { color: "#059669" }]}>Protected</Text>
-                    </View>
                   </View>
 
-                  {/* Mirrored Feature Chips Strip */}
-                  <View style={styles.docTagsRow}>
-                    <View style={styles.docTag}>
-                      <MaterialIcons name="lock" size={12} color="#059669" />
-                      <Text style={styles.docTagText}>AES-256 Vault</Text>
-                    </View>
-                    <View style={styles.docTag}>
-                      <MaterialIcons name="block" size={12} color="#059669" />
-                      <Text style={styles.docTagText}>Zero Sharing</Text>
-                    </View>
-                    <View style={styles.docTag}>
-                      <MaterialIcons name="verified" size={12} color="#059669" />
-                      <Text style={styles.docTagText}>Bihar RERA</Text>
-                    </View>
-                    <View style={styles.docTag}>
-                      <MaterialIcons name="delete-forever" size={12} color="#059669" />
-                      <Text style={styles.docTagText}>Data Purge Right</Text>
-                    </View>
-                  </View>
-
-                  {/* Privacy Guarantees Box (Mirrors Dropzone Size) */}
                   <View style={styles.privacyFeatureBox}>
-                    <View style={styles.privacyFeatureItem}>
-                      <MaterialIcons name="check-circle" size={15} color="#059669" style={styles.privacyCheckIcon} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.featureItemBold}>Bank-Grade 256-Bit Vault Storage</Text>
-                        <Text style={styles.featureItemText}>
-                          Identity documents are stored in encrypted vaults with restricted, staff-only audit access.
-                        </Text>
+                    {[
+                      {
+                        title: "1. Submit Details & ID",
+                        body: "Enter your legal name, ID reference, address, and upload a legible JPG, PNG, or PDF scan.",
+                      },
+                      {
+                        title: "2. Verifier Cross-Check",
+                        body: "A MalikSe verifier claims your record and checks your entered details against your uploaded ID.",
+                      },
+                      {
+                        title: "3. Approval or Feedback",
+                        body: "Once approved, seller posting and direct offers unlock. If blurry or mismatched, you receive exact notes to resubmit.",
+                      },
+                      {
+                        title: "Strict Data Privacy",
+                        body: "Documents are never shared with brokers or ad networks, and are removed upon account deletion (/delete-account).",
+                      },
+                    ].map((step) => (
+                      <View key={step.title} style={styles.privacyFeatureItem}>
+                        <MaterialIcons name="check-circle" size={16} color={C.green} style={{ marginTop: 2 }} />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.featureItemBold}>{step.title}</Text>
+                          <Text style={styles.featureItemText}>{step.body}</Text>
+                        </View>
                       </View>
-                    </View>
-
-                    <View style={styles.privacyFeatureItem}>
-                      <MaterialIcons name="check-circle" size={15} color="#059669" style={styles.privacyCheckIcon} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.featureItemBold}>Zero Third-Party Commercial Sharing</Text>
-                        <Text style={styles.featureItemText}>
-                          We never sell, rent, or distribute your identity papers to brokers or marketing agencies.
-                        </Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.privacyFeatureItem}>
-                      <MaterialIcons name="check-circle" size={15} color="#059669" style={styles.privacyCheckIcon} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.featureItemBold}>Purpose-Limited Verification</Text>
-                        <Text style={styles.featureItemText}>
-                          Used solely for Bihar Bhumi Jamabandi matching and authentic owner verification.
-                        </Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.privacyFeatureItem}>
-                      <MaterialIcons name="check-circle" size={15} color="#059669" style={styles.privacyCheckIcon} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.featureItemBold}>Right to Permanent Data Erasure</Text>
-                        <Text style={styles.featureItemText}>
-                          You can request complete document deletion at any time via Account Privacy settings.
-                        </Text>
-                      </View>
-                    </View>
+                    ))}
                   </View>
 
-                  {/* Document Guidelines Card (Mirrors Demo Card) */}
                   <View style={styles.guidelinesBox}>
-                    <View style={styles.guidelineHeaderRow}>
-                      <MaterialIcons name="assignment" size={16} color="#0A45B5" />
-                      <Text style={styles.guidelineHeaderTitle}>Guidelines for Instant Approval</Text>
-                    </View>
-                    <View style={styles.guidelinesList}>
-                      <View style={styles.guidelineRow}>
-                        <View style={styles.guidelineDot} />
-                        <Text style={styles.guidelineText}>
-                          <Text style={{ fontWeight: "700", color: "#0B1B3F" }}>Full Document: </Text>
-                          Ensure all 4 corners and government stamp are clearly visible.
-                        </Text>
-                      </View>
-                      <View style={styles.guidelineRow}>
-                        <View style={styles.guidelineDot} />
-                        <Text style={styles.guidelineText}>
-                          <Text style={{ fontWeight: "700", color: "#0B1B3F" }}>High Clarity: </Text>
-                          Name, photo, and ID number must be legible with zero blur or glare.
-                        </Text>
-                      </View>
-                      <View style={styles.guidelineRow}>
-                        <View style={styles.guidelineDot} />
-                        <Text style={styles.guidelineText}>
-                          <Text style={{ fontWeight: "700", color: "#0B1B3F" }}>Both Sides: </Text>
-                          For Aadhaar Card or Voter ID, upload both front and back sides.
-                        </Text>
-                      </View>
-                    </View>
+                    <Text style={styles.guidelineHeaderTitle}>Submission Checklist</Text>
+                    <Text style={styles.guidelineText}>• Ensure all 4 corners of the document are visible with clear text.</Text>
+                    <Text style={styles.guidelineText}>• Legal name, DOB, and ID reference must match the attached ID.</Text>
+                    <Text style={styles.guidelineText}>• Upload front & back sides if using Aadhaar Card or Voter ID.</Text>
                   </View>
                 </View>
 
-                {/* Mirrored Footnote */}
                 <View style={styles.securityFootnote}>
-                  <MaterialIcons name="verified" size={13} color="#059669" />
+                  <MaterialIcons name="verified" size={13} color={C.green} />
                   <Text style={styles.securityFootnoteText}>
-                    100% Direct Owner Transparency across all 38 districts of Bihar.
+                    Private platform screening. Verify official land records at biharbhumi.bihar.gov.in.
                   </Text>
                 </View>
               </View>
             </View>
           </View>
-
-          {/* Three Visual Benefit Cards across the full width */}
-          <View style={[styles.benefitsRow, compact && styles.benefitsRowCompact]}>
-            <View style={styles.benefitItem}>
-              <View style={[styles.benefitIconWrap, { backgroundColor: "#ECFDF5" }]}>
-                <MaterialIcons name="verified" size={20} color="#059669" />
-              </View>
-              <Text style={styles.benefitTitle}>Certified Badge</Text>
-              <Text style={styles.benefitDesc}>
-                Builds instant buyer trust with a verified owner mark on all your properties
-              </Text>
-            </View>
-
-            <View style={styles.benefitItem}>
-              <View style={[styles.benefitIconWrap, { backgroundColor: "#EFF6FF" }]}>
-                <MaterialIcons name="chat" size={20} color="#0A45B5" />
-              </View>
-              <Text style={styles.benefitTitle}>Direct Deals</Text>
-              <Text style={styles.benefitDesc}>
-                Connect directly with property owners and buyers with zero middleman interference
-              </Text>
-            </View>
-
-            <View style={styles.benefitItem}>
-              <View style={[styles.benefitIconWrap, { backgroundColor: "#EEF2FF" }]}>
-                <MaterialIcons name="security" size={20} color="#4F46E5" />
-              </View>
-              <Text style={styles.benefitTitle}>Private & Safe</Text>
-              <Text style={styles.benefitDesc}>
-                Bank-grade encrypted review. Your documents are strictly shielded and deleted post-audit
-              </Text>
-            </View>
-          </View>
         </View>
 
-        {/* Real Institutional Web Footer */}
         <WebFooter />
       </ScrollView>
     </View>
@@ -775,136 +827,75 @@ export default function KycScreen() {
 const styles = premiumStyles({
   screen: {
     flex: 1,
-    backgroundColor: "#F8FAFC",
+    backgroundColor: C.bg,
   },
   scrollContent: {
     flexGrow: 1,
-  },
-  mainWrapper: {
-    width: "100%",
-    maxWidth: 1240, // Perfectly aligned with AppHeader and WebFooter
-    alignSelf: "center",
-    paddingHorizontal: 20, // Matches AppHeader paddingHorizontal
-    paddingTop: 24,
-    paddingBottom: 48,
-  },
-  mainWrapperCompact: {
-    paddingHorizontal: 16,
-    paddingTop: 18,
-    paddingBottom: 36,
-  },
-
-  // Top Nav Row
-  topRow: {
-    flexDirection: "row",
-    alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 20,
   },
-  backButton: {
+  heroBand: {
+    backgroundColor: C.navy,
+  },
+  container: {
+    width: "100%",
+    maxWidth: 1180,
+    alignSelf: "center",
+  },
+  backPill: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#FFFFFF",
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    shadowColor: "#0B1B3F",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    elevation: 1,
-    cursor: "pointer",
-  },
-  backButtonText: {
-    color: "#0A45B5",
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  badgeTop: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "#EFF6FF",
-    borderWidth: 1,
-    borderColor: "#DBEAFE",
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
-  },
-  badgeLiveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: "#10B981",
-  },
-  badgeTopText: {
-    color: "#0A45B5",
-    fontSize: 11,
-    fontWeight: "800",
-    letterSpacing: 0.8,
-  },
-
-  // Hero Header
-  heroBlock: {
-    marginBottom: 24,
-  },
-  complianceChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    backgroundColor: "#ECFDF5",
-    borderWidth: 1,
-    borderColor: "#A7F3D0",
     alignSelf: "flex-start",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 14,
-    marginBottom: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    backgroundColor: "rgba(255, 255, 255, 0.12)",
+    marginBottom: 12,
   },
-  complianceChipText: {
-    color: "#059669",
-    fontSize: 11.5,
+  backPillText: {
+    fontFamily: FONT_BODY,
+    color: C.white,
+    fontSize: 12.5,
     fontWeight: "700",
   },
   heroTitle: {
-    color: "#0B1B3F",
-    fontSize: 30,
-    fontWeight: "800",
-    letterSpacing: -0.6,
+    fontFamily: FONT_DISPLAY,
+    color: C.white,
+    fontSize: 34,
+    lineHeight: 40,
+    fontWeight: "600",
+    letterSpacing: -0.7,
   },
   heroSubtitle: {
-    color: "#64748B",
+    fontFamily: FONT_BODY,
+    color: "rgba(255, 255, 255, 0.78)",
     fontSize: 14.5,
     lineHeight: 22,
     marginTop: 6,
+    maxWidth: 720,
   },
-
-  // Alerts
   errorAlert: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    backgroundColor: "#FEF2F2",
+    backgroundColor: C.dangerBg,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "#FECDD3",
+    borderColor: "#FECACA",
     padding: 12,
     marginBottom: 16,
   },
   errorAlertText: {
     flex: 1,
-    color: "#DC2626",
+    color: C.danger,
     fontSize: 13,
-    fontWeight: "500",
+    fontWeight: "600",
   },
   successAlert: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    backgroundColor: "#ECFDF5",
+    backgroundColor: C.greenBg,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: "#A7F3D0",
@@ -913,172 +904,107 @@ const styles = premiumStyles({
   },
   successAlertText: {
     flex: 1,
-    color: "#059669",
+    color: C.green,
     fontSize: 13,
     fontWeight: "600",
   },
-
-  // Content Grid (Two equal columns, stretching to the exact same height)
   contentGrid: {
     width: "100%",
-    marginBottom: 24,
+    gap: 20,
   },
   contentGridRow: {
     flexDirection: "row",
     alignItems: "stretch",
-    gap: 24,
+    gap: 22,
   },
   columnWrapper: {
     width: "100%",
   },
   columnWrapperWide: {
-    flex: 1, // Exactly 50% width on left and right
-    display: "flex",
-  },
-
-  // Glass Card (Unified style, full height flex stretch)
-  glassCard: {
     flex: 1,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 24,
+  },
+  card: {
+    flex: 1,
+    backgroundColor: C.white,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    padding: 26,
-    shadowColor: "#0B1B3F",
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.05,
-    shadowRadius: 20,
-    elevation: 2,
+    borderColor: C.border,
+    padding: 22,
     justifyContent: "space-between",
+    gap: 18,
   },
   loadingCard: {
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 460,
+    minHeight: 360,
     gap: 12,
   },
   loadingText: {
-    color: "#64748B",
+    color: C.muted,
     fontSize: 13.5,
   },
-
-  // Verified Hero
-  verifiedHero: {
+  statusHero: {
     alignItems: "center",
-    paddingVertical: 14,
-    marginBottom: 18,
+    paddingVertical: 10,
+    marginBottom: 16,
   },
-  verifiedIconBadge: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: "#ECFDF5",
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: "#A7F3D0",
-  },
-  verifiedMainTitle: {
-    fontSize: 24,
-    fontWeight: "800",
-    color: "#0B1B3F",
-    letterSpacing: -0.4,
-  },
-  verifiedMainSubtitle: {
-    fontSize: 13.5,
-    color: "#64748B",
-    textAlign: "center",
-    marginTop: 8,
-    maxWidth: 460,
-    lineHeight: 21,
-  },
-  verifiedInfoStrip: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#F8FAFC",
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    padding: 16,
-    marginBottom: 20,
-  },
-  verifiedInfoCol: {
-    flex: 1,
-    alignItems: "center",
-  },
-  verifiedInfoDivider: {
-    width: 1,
-    height: 32,
-    backgroundColor: "#E2E8F0",
-  },
-  verifiedInfoLabel: {
-    fontSize: 11,
-    color: "#64748B",
-    fontWeight: "700",
-    letterSpacing: 0.5,
-  },
-  verifiedInfoValue: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#0B1B3F",
-    marginTop: 4,
-  },
-  verifiedStatusInline: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginTop: 4,
-  },
-
-  // Pending Hero
-  pendingHero: {
-    alignItems: "center",
-    paddingVertical: 14,
-    marginBottom: 18,
-  },
-  pendingIconBadge: {
+  statusBadgeCircle: {
     width: 68,
     height: 68,
     borderRadius: 34,
-    backgroundColor: "#FFFBEB",
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: "#FDE68A",
+    marginBottom: 12,
   },
-  pendingMainTitle: {
+  statusMainTitle: {
+    fontFamily: FONT_DISPLAY,
     fontSize: 22,
-    fontWeight: "800",
-    color: "#0B1B3F",
-  },
-  pendingMainSubtitle: {
-    fontSize: 13.5,
-    color: "#64748B",
+    fontWeight: "600",
+    color: C.navy,
     textAlign: "center",
-    marginTop: 8,
-    maxWidth: 460,
-    lineHeight: 21,
   },
-  pendingInfoStrip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: "#FFFBEB",
+  statusMainSubtitle: {
+    fontFamily: FONT_BODY,
+    fontSize: 13.5,
+    color: C.muted,
+    textAlign: "center",
+    marginTop: 6,
+    maxWidth: 460,
+    lineHeight: 20,
+  },
+  summaryBox: {
+    backgroundColor: C.bgSoft,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#FDE68A",
-    padding: 12,
-    marginBottom: 20,
+    borderColor: C.border,
+    padding: 14,
+    gap: 10,
+    marginBottom: 18,
   },
-  pendingInfoText: {
-    flex: 1,
-    color: "#92400E",
+  summaryRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 12,
+    flexWrap: "wrap",
+  },
+  summaryLabel: {
+    fontFamily: FONT_BODY,
     fontSize: 12.5,
-    lineHeight: 18,
+    fontWeight: "600",
+    color: C.muted,
   },
-
-  // Card Header Row (Upload state)
+  summaryValue: {
+    fontFamily: FONT_BODY,
+    fontSize: 13,
+    fontWeight: "700",
+    color: C.navy,
+  },
+  ctaRow: {
+    flexDirection: "row",
+    gap: 10,
+  },
   cardHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -1090,490 +1016,307 @@ const styles = premiumStyles({
     alignItems: "center",
     gap: 12,
   },
-  idIconCircle: {
-    width: 46,
-    height: 46,
-    borderRadius: 14,
-    backgroundColor: "#EFF6FF",
+  goldIconTile: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: C.goldBg,
     borderWidth: 1,
-    borderColor: "#DBEAFE",
+    borderColor: C.goldBorder,
     alignItems: "center",
     justifyContent: "center",
   },
   cardHeaderTitle: {
-    fontSize: 17,
-    fontWeight: "800",
-    color: "#0B1B3F",
+    fontFamily: FONT_DISPLAY,
+    fontSize: 19,
+    fontWeight: "600",
+    color: C.navy,
   },
   cardHeaderSub: {
+    fontFamily: FONT_BODY,
     fontSize: 12.5,
-    color: "#64748B",
+    color: C.muted,
     marginTop: 2,
   },
-  statusPillUnverified: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: "#EFF6FF",
-    borderWidth: 1,
-    borderColor: "#BFDBFE",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-  statusPillUnverifiedText: {
-    color: "#0A45B5",
-    fontSize: 11.5,
-    fontWeight: "700",
-  },
-
-  // Document Tags Row
-  docTagsRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginBottom: 16,
-  },
-  docTag: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    backgroundColor: "#F8FAFC",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-  },
-  docTagText: {
-    color: "#334155",
-    fontSize: 11.5,
-    fontWeight: "600",
-  },
-
-  // Dropzone
-  dropZone: {
-    borderWidth: 2,
-    borderColor: "#BFDBFE",
-    borderStyle: "dashed",
-    backgroundColor: "#F8FAFF",
-    borderRadius: 18,
-    paddingVertical: 22,
-    paddingHorizontal: 16,
-    alignItems: "center",
-    justifyContent: "center",
-    cursor: "pointer",
-    marginBottom: 16,
-  },
-  dropZoneActive: {
-    borderColor: "#0A45B5",
-    backgroundColor: "#EFF6FF",
-  },
-  dropZoneIconCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: "#EFF6FF",
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: "#DBEAFE",
-  },
-  dropZoneTitle: {
-    fontSize: 14.5,
-    fontWeight: "700",
-    color: "#0A45B5",
-  },
-  dropZoneSub: {
-    fontSize: 12,
-    color: "#64748B",
-    marginTop: 3,
-    textAlign: "center",
-  },
-  dropZoneSpecsBadge: {
-    marginTop: 8,
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 12,
-  },
-  dropZoneSpecsText: {
-    color: "#64748B",
-    fontSize: 11,
-    fontWeight: "600",
-  },
-
-  // Files List
-  filesList: {
-    gap: 8,
-    marginBottom: 16,
-  },
-  fileRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#F8FAFC",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    borderRadius: 14,
-    padding: 10,
-    gap: 10,
-  },
-  fileIconWrap: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: "#EFF6FF",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  fileNameCol: {
-    flex: 1,
-  },
-  fileNameText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#0B1B3F",
-  },
-  fileMetaRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginTop: 2,
-  },
-  fileSizeText: {
-    fontSize: 11,
-    color: "#64748B",
-  },
-  fileMetaDot: {
-    fontSize: 11,
-    color: "#94A3B8",
-  },
-  fileReadyPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 3,
-    backgroundColor: "#ECFDF5",
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 6,
-  },
-  fileReadyPillText: {
-    color: "#059669",
-    fontSize: 10,
-    fontWeight: "700",
-  },
-  removeBtn: {
-    padding: 6,
-    borderRadius: 8,
-    backgroundColor: "#FEE2E2",
-    cursor: "pointer",
-  },
-
-  // Notes Box
   notesBox: {
     flexDirection: "row",
-    alignItems: "flex-start",
     gap: 10,
-    backgroundColor: "#FFFBEB",
+    backgroundColor: C.amberBg,
     borderWidth: 1,
-    borderColor: "#FDE68A",
-    borderRadius: 14,
-    padding: 14,
+    borderColor: "rgba(180,83,9,0.28)",
+    borderRadius: 12,
+    padding: 12,
     marginBottom: 16,
   },
   notesTitle: {
     fontSize: 12.5,
-    fontWeight: "700",
-    color: "#B45309",
-    marginBottom: 2,
+    fontWeight: "800",
+    color: C.navy,
   },
   notesText: {
-    fontSize: 12.5,
-    color: "#92400E",
-    lineHeight: 18,
+    fontSize: 13,
+    color: C.navy,
+    marginTop: 2,
+    lineHeight: 19,
   },
-
-  // Buttons
-  primaryBtn: {
+  formGroup: {
+    marginBottom: 12,
+  },
+  twoColRow: {
+    flexDirection: "row",
+    gap: 12,
+  },
+  fieldLabel: {
+    fontFamily: FONT_BODY,
+    fontSize: 12.5,
+    fontWeight: "700",
+    color: C.navy,
+    marginBottom: 6,
+  },
+  fieldHint: {
+    fontSize: 11.5,
+    color: C.muted,
+    marginTop: 4,
+  },
+  textInput: {
+    borderWidth: 1,
+    borderColor: C.border,
+    backgroundColor: C.bgSoft,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    color: C.navy,
+    fontFamily: FONT_BODY,
+  },
+  docTypeChips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 7,
+  },
+  docTypeChip: {
+    paddingVertical: 6,
+    paddingHorizontal: 11,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: C.border,
+    backgroundColor: C.bgSoft,
+    cursor: "pointer",
+  },
+  docTypeChipActive: {
+    backgroundColor: C.navy,
+    borderColor: C.navy,
+  },
+  docTypeChipText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: C.navy,
+  },
+  docTypeChipTextActive: {
+    color: C.gold,
+    fontWeight: "700",
+  },
+  dropZone: {
+    borderWidth: 1.5,
+    borderColor: "rgba(20, 38, 62, 0.22)",
+    borderStyle: "dashed",
+    backgroundColor: C.bgSoft,
+    borderRadius: 14,
+    paddingVertical: 18,
+    paddingHorizontal: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    marginBottom: 12,
+    cursor: "pointer",
+  },
+  dropZoneActive: {
+    borderColor: C.gold,
+    backgroundColor: C.goldBg,
+  },
+  dropZoneTitle: {
+    fontSize: 13.5,
+    fontWeight: "700",
+    color: C.navy,
+  },
+  dropZoneSub: {
+    fontSize: 12,
+    color: C.muted,
+    textAlign: "center",
+  },
+  filesList: {
+    gap: 8,
+    marginBottom: 14,
+  },
+  fileRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: C.bgSoft,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: 10,
+    padding: 10,
+  },
+  fileNameText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: C.navy,
+  },
+  fileSizeText: {
+    fontSize: 11.5,
+    color: C.muted,
+  },
+  declarationRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    marginBottom: 16,
+    cursor: "pointer",
+  },
+  declarationText: {
+    flex: 1,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: C.muted,
+    fontWeight: "500",
+  },
+  goldBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    backgroundColor: "#0A45B5",
-    borderRadius: 14,
-    shadowColor: "#0A45B5",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.18,
-    shadowRadius: 8,
-    elevation: 2,
+    gap: 7,
+    backgroundColor: C.gold,
+    borderRadius: 12,
+    paddingVertical: 13,
+    paddingHorizontal: 18,
     cursor: "pointer",
+  },
+  goldBtnText: {
+    fontFamily: FONT_BODY,
+    color: C.navy,
+    fontSize: 14,
+    fontWeight: "800",
+  },
+  navyBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    backgroundColor: C.navy,
+    borderRadius: 12,
+    paddingVertical: 13,
+    paddingHorizontal: 18,
+    cursor: "pointer",
+  },
+  navyBtnText: {
+    fontFamily: FONT_BODY,
+    color: C.white,
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  outlineBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: C.bgSoft,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    cursor: "pointer",
+  },
+  outlineBtnText: {
+    fontFamily: FONT_BODY,
+    color: C.navy,
+    fontSize: 13.5,
+    fontWeight: "700",
   },
   fullBtn: {
     width: "100%",
   },
   disabledBtn: {
-    backgroundColor: "#93C5FD",
-    shadowOpacity: 0,
+    opacity: 0.55,
   },
-  primaryBtnText: {
-    color: "#FFFFFF",
-    fontSize: 13.5,
-    fontWeight: "700",
-  },
-  secondaryBtn: {
+  securityFootnote: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 18,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: "#E2E8F0",
-    cursor: "pointer",
+    gap: 6,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: C.border,
   },
-  secondaryBtnText: {
-    color: "#0A45B5",
-    fontSize: 13.5,
-    fontWeight: "700",
-  },
-  ctaRow: {
-    flexDirection: "row",
-    gap: 12,
-  },
-
-  // Divider
-  orDivider: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginVertical: 14,
-    gap: 12,
-  },
-  orLine: {
+  securityFootnoteText: {
     flex: 1,
-    height: 1,
-    backgroundColor: "#E2E8F0",
+    fontSize: 12,
+    color: C.muted,
   },
-  orText: {
-    color: "#94A3B8",
-    fontSize: 10.5,
-    fontWeight: "800",
-    letterSpacing: 0.8,
-  },
-
-  // Demo Action Card
-  demoActionCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    backgroundColor: "#F8FAFC",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    borderRadius: 14,
-    padding: 12,
-    cursor: "pointer",
-  },
-  demoIconWrap: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: "#EFF6FF",
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "#DBEAFE",
-  },
-  demoTextWrap: {
-    flex: 1,
-  },
-  demoActionTitle: {
-    color: "#0A45B5",
-    fontSize: 12.5,
-    fontWeight: "700",
-  },
-  demoActionSub: {
-    color: "#64748B",
-    fontSize: 11,
-    marginTop: 2,
-    lineHeight: 15,
-  },
-
-  // Right Side Privacy Box (Mirrors Dropzone shape and size)
   privacyFeatureBox: {
-    backgroundColor: "#F8FAFC",
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    padding: 14,
-    gap: 12,
-    marginBottom: 14,
+    gap: 14,
+    marginBottom: 18,
   },
   privacyFeatureItem: {
     flexDirection: "row",
     alignItems: "flex-start",
-    gap: 9,
-  },
-  privacyCheckIcon: {
-    marginTop: 2,
+    gap: 10,
   },
   featureItemBold: {
-    fontSize: 12.5,
+    fontSize: 13.5,
     fontWeight: "700",
-    color: "#0B1B3F",
+    color: C.navy,
   },
   featureItemText: {
-    fontSize: 11.5,
-    color: "#64748B",
-    marginTop: 1,
-    lineHeight: 16,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: C.muted,
+    marginTop: 2,
   },
-
-  // Right Side Guidelines Box (Mirrors Demo Mode Box)
   guidelinesBox: {
-    backgroundColor: "#EFF6FF",
-    borderRadius: 14,
+    backgroundColor: C.bgSoft,
     borderWidth: 1,
-    borderColor: "#DBEAFE",
-    padding: 12,
-  },
-  guidelineHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
+    borderColor: C.border,
+    borderRadius: 14,
+    padding: 14,
     gap: 6,
-    marginBottom: 8,
   },
   guidelineHeaderTitle: {
-    fontSize: 12.5,
-    fontWeight: "700",
-    color: "#0A45B5",
-  },
-  guidelinesList: {
-    gap: 6,
-  },
-  guidelineRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 8,
-  },
-  guidelineDot: {
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: "#0A45B5",
-    marginTop: 5,
+    fontSize: 13.5,
+    fontWeight: "800",
+    color: C.navy,
+    marginBottom: 2,
   },
   guidelineText: {
-    flex: 1,
-    fontSize: 11.5,
-    color: "#334155",
-    lineHeight: 16,
-  },
-
-  // Security Footnote
-  securityFootnote: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    marginTop: 16,
-    paddingTop: 14,
-    borderTopWidth: 1,
-    borderTopColor: "#F1F5F9",
-  },
-  securityFootnoteText: {
-    color: "#64748B",
-    fontSize: 11.5,
-    lineHeight: 16,
-    textAlign: "center",
-  },
-
-  // Benefits Row (Full Width below grid)
-  benefitsRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    gap: 14,
-    marginTop: 4,
-  },
-  benefitsRowCompact: {
-    flexDirection: "column",
-    gap: 12,
-  },
-  benefitItem: {
-    flex: 1,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    padding: 18,
-    alignItems: "center",
-    shadowColor: "#0B1B3F",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 10,
-    elevation: 1,
-  },
-  benefitIconWrap: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 10,
-  },
-  benefitTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#0B1B3F",
-  },
-  benefitDesc: {
-    fontSize: 12,
-    color: "#64748B",
-    marginTop: 4,
-    textAlign: "center",
+    fontSize: 12.5,
     lineHeight: 18,
+    color: C.muted,
   },
-
-  // Access Panel
+  accessWrap: {
+    flex: 1,
+    justifyContent: "center",
+    paddingHorizontal: 16,
+  },
   accessPanel: {
-    maxWidth: 480,
+    maxWidth: 460,
     width: "100%",
     alignSelf: "center",
-    marginTop: 48,
-    marginBottom: 48,
-    padding: 28,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 24,
+    backgroundColor: C.white,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    shadowColor: "#0B1B3F",
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.05,
-    shadowRadius: 18,
-    elevation: 2,
-    gap: 14,
-  },
-  accessIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: "#EFF6FF",
-    alignItems: "center",
-    justifyContent: "center",
+    borderColor: C.border,
+    padding: 26,
+    gap: 12,
+    alignItems: "flex-start",
   },
   accessTitle: {
-    color: "#0B1B3F",
-    fontSize: 20,
-    fontWeight: "800",
+    fontFamily: FONT_DISPLAY,
+    fontSize: 22,
+    color: C.navy,
   },
   accessSubtitle: {
-    color: "#64748B",
     fontSize: 13.5,
     lineHeight: 20,
+    color: C.muted,
   },
 });

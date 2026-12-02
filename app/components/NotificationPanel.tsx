@@ -1,8 +1,9 @@
+import { onLiveEvent } from "../src/services/realtime";
 import { brandHeader } from "./BrandLockup";
 import { MaterialIcons } from "@expo/vector-icons";
 import { useIsFocused, useRouter, type Href } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppTheme, marketplaceBackground } from "../constants/theme";
@@ -142,6 +143,8 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language }:
   const [loading, setLoading] = useState(false);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState("");
+  const [liveRevision, setLiveRevision] = useState(0);
+  const liveItems = useRef(new Map<string, NotificationItem>());
 
   useEffect(() => {
     void refreshNotificationCount();
@@ -149,17 +152,41 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language }:
 
   useEffect(() => {
     const controller = new AbortController();
+    liveItems.current.clear();
     void api.get<NotificationPage>("/push/notifications", {
       signal: controller.signal, params: { unread: unreadOnly ? "true" : undefined },
     })
       .then(({ data }) => {
         if (controller.signal.aborted) return;
-        setPage(data);
+        const merged = new Map(data.items.map(item => [item.id, item]));
+        for (const item of liveItems.current.values()) merged.set(item.id, item);
+        const items = [...merged.values()].sort((a, b) => b.id.localeCompare(a.id));
+        setPage({ ...data, items: items.slice(0, 100), nextCursor: items.length > 100 ? items[99].id : data.nextCursor });
         setError("");
       })
       .catch(() => { if (!controller.signal.aborted) setError(language === "hi" ? "सूचनाएं लोड नहीं हो सकीं।" : "Couldn’t load notifications."); });
     return () => controller.abort();
-  }, [language, unread, unreadOnly, revision]);
+  }, [language, unreadOnly, revision, liveRevision]);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const stop = onLiveEvent(event => {
+      if (event.type === "notification" && event.item) {
+        const item = event.item;
+        liveItems.current.set(item.id, item);
+        if (liveItems.current.size > 100) liveItems.current.delete(liveItems.current.keys().next().value!);
+        setPage(current => {
+          if (!current) return current;
+          const items = [item, ...current.items.filter(row => row.id !== item.id)].sort((a, b) => b.id.localeCompare(a.id));
+          return { ...current, items: items.slice(0, 100), nextCursor: items.length > 100 ? items[99].id : current.nextCursor };
+        });
+      } else if (event.type === "sync" || event.type === "inbox.changed") {
+        clearTimeout(timer);
+        timer = setTimeout(() => setLiveRevision(value => value + 1), 500);
+      }
+    });
+    return () => { stop(); clearTimeout(timer); };
+  }, []);
 
   async function loadOlder(before: string) {
     setLoading(true);

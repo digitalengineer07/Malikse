@@ -12,10 +12,10 @@ export default function NotificationFailures() {
     return () => { controller.abort(); clearInterval(timer); };
   }, [revision]);
   if (!error && !failures.length) return null;
-  return <View accessibilityRole="alert" style={{ padding: 16, backgroundColor: "#fff3dc", borderRadius: 12, marginVertical: 12, gap: 8 }}>
-    <Text style={{ fontWeight: "700", color: "#713f12" }}>{error ? "Notification delivery monitoring unavailable" : `${failures.length}${failures.length === 20 ? "+" : ""} notifications need attention`}</Text>
-    {failures.map(item => <Text key={item._id} style={{ color: "#713f12" }}>{item.title}: {item.lastError}</Text>)}
-    <Text>Check push provider credentials and failed deliveries. The underlying inquiries and deals remain available in the workspace.</Text>
-    <TouchableOpacity accessibilityRole="button" onPress={() => setRevision(value => value + 1)}><Text style={{ color: "#075e54", fontWeight: "700" }}>Refresh delivery status</Text></TouchableOpacity>
+  return <View accessibilityRole="alert" style={{ padding: 16, backgroundColor: "#FFF4CC", borderWidth: 1, borderColor: "rgba(217, 119, 6, 0.35)", borderRadius: 14, gap: 6 }}>
+    <Text style={{ fontWeight: "700", color: "#14263E", fontSize: 14 }}>{error ? "Notification delivery monitoring unavailable" : `${failures.length}${failures.length === 20 ? "+" : ""} notifications need attention`}</Text>
+    {failures.map(item => <Text key={item._id} style={{ color: "rgba(20, 38, 62, 0.8)", fontSize: 13 }}>{item.title}: {item.lastError}</Text>)}
+    <Text style={{ color: "rgba(20, 38, 62, 0.7)", fontSize: 12.5 }}>Check push provider credentials and failed deliveries. Inquiries and deals remain available.</Text>
+    <TouchableOpacity accessibilityRole="button" onPress={() => setRevision(value => value + 1)} style={{ alignSelf: "flex-start", paddingVertical: 4 }}><Text style={{ color: "#14263E", fontWeight: "700", textDecorationLine: "underline", fontSize: 13 }}>Refresh status</Text></TouchableOpacity>
   </View>;
 }

@@ -28,7 +28,7 @@ function resolveApiConnectOrigins() {
   return Array.from(resolved).join(" ");
 }
 
-const connectSrc = `'self' ${resolveApiConnectOrigins()} https://maps.googleapis.com https://maps.gstatic.com https://indianopenmaps.com https://nominatim.openstreetmap.org`;
+const connectSrc = `'self' ${resolveApiConnectOrigins()} https://maps.googleapis.com https://maps.gstatic.com https://places.googleapis.com https://indianopenmaps.com https://photon.komoot.io https://nominatim.openstreetmap.org`;
 
 app.use((req, res, next) => {
   const host = String(req.headers["x-forwarded-host"] || req.headers.host || "").split(",")[0].trim().toLowerCase();

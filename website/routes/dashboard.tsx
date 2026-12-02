@@ -4,8 +4,30 @@ import { useAuthStore } from "../src/store/authStore";
 
 export default function UserDashboard() {
   const user = useAuthStore((state) => state.user);
-  const isKycDone = Boolean(user?.isVerifiedIdentity || user?.demoKycComplete);
-  const staffReview = user?.identityVerificationMode === "staff";
+  const isKycDone = Boolean(user?.isVerifiedIdentity);
+  const kycStatus = user?.kycStatus || (isKycDone ? "approved" : "not_submitted");
+
+  const kycDescription = isKycDone
+    ? "Your identity was verified by an authorized MalikSe verifier. You can post listings and send offers."
+    : kycStatus === "pending"
+      ? "Your KYC record is in the verifier review queue. Posting and offers unlock once approved."
+      : kycStatus === "correction_required"
+        ? "A verifier requested corrections to your KYC submission. Open KYC to view notes and resubmit."
+        : kycStatus === "rejected"
+          ? "Your previous KYC submission was declined. Open KYC to view details and submit updated documents."
+          : "Submit your identity details & documents for Verifier approval to post properties and send offers.";
+
+  const kycTag = isKycDone
+    ? "Verified ✓"
+    : kycStatus === "pending"
+      ? "Pending Review"
+      : kycStatus === "correction_required"
+        ? "Correction Needed"
+        : kycStatus === "rejected"
+          ? "Declined"
+          : "Required";
+
+  const kycActionLabel = isKycDone || kycStatus === "pending" ? "View status" : "Verify now";
 
   return (
     <RoleDashboard
@@ -33,16 +55,12 @@ export default function UserDashboard() {
         },
         {
           title: "Identity & KYC",
-          description: isKycDone
-            ? "Your identity is verified. You can list properties and make offers."
-            : staffReview
-            ? "Upload your ID to unlock property posting and verified deals."
-            : "Quick verification to list properties and contact owners directly.",
+          description: kycDescription,
           route: "/kyc",
           icon: "verified-user",
-          tag: isKycDone ? "Verified ✓" : "Required",
+          tag: kycTag,
           accentColor: "#059669",
-          actionLabel: isKycDone ? "View status" : "Verify now",
+          actionLabel: kycActionLabel,
         },
         {
           title: "Chats & Inquiries",
@@ -64,7 +82,7 @@ export default function UserDashboard() {
         },
         {
           title: "Circle Rates & Trends",
-          description: "Check government circle rates and locality price trends.",
+          description: "Check indicative circle rate benchmarks and locality price trends.",
           route: "/insights",
           icon: "insights",
           tag: "Price Trends",

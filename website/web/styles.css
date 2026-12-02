@@ -86,3 +86,62 @@ button[disabled],
   filter: none !important;
   cursor: not-allowed !important;
 }
+
+/* ==========================================================================
+   Single-Line Hero Popular Districts Static + Hover-Slide Strip
+   ========================================================================== */
+[data-testid="popular-marquee-viewport"] {
+  overflow: hidden !important;
+  -webkit-mask-image: linear-gradient(
+    to right,
+    #000 0%,
+    #000 calc(100% - 34px),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    #000 0%,
+    #000 calc(100% - 34px),
+    transparent 100%
+  );
+}
+
+[data-testid="popular-marquee-track"] {
+  width: max-content !important;
+  flex-shrink: 0 !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [data-testid="popular-marquee-viewport"]:hover {
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0%,
+      #000 12px,
+      #000 calc(100% - 8px),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent 0%,
+      #000 12px,
+      #000 calc(100% - 8px),
+      transparent 100%
+    );
+  }
+}
+
+@media (hover: none), (prefers-reduced-motion: reduce) {
+  [data-testid="popular-marquee-viewport"] {
+    overflow-x: auto !important;
+    scrollbar-width: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  [data-testid="popular-marquee-viewport"]::-webkit-scrollbar {
+    display: none;
+  }
+  [data-testid="popular-marquee-track"] {
+    transform: none !important;
+    transition: none !important;
+  }
+}

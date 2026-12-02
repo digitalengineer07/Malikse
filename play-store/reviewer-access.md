@@ -28,9 +28,9 @@ To inspect posting, open Post and use sample property information and the suppli
 
 Use the assigned staff account for review decisions and buyer conversations. Use only [DISPOSABLE_REVIEW_DEAL] to test closing a deal and marking a property sold. This must not affect a real customer property. Sold properties stop appearing as available listings.
 
-Account deletion is available at [IMPLEMENTED_IN_APP_DELETION_PATH] and [DELETION_URL]. Provide a disposable review account for this test and a separate reusable account so deletion does not lock reviewers out of all features.
+Account deletion is available inside the app under `Profile → Delete account` (`/delete-account`) and on the web at `https://malikse.com/delete-account`. Provide a disposable review account for deletion testing and a separate reusable approved-KYC review account so deletion does not lock reviewers out of all features.
 
-For review access problems contact [SUPPORT_EMAIL].
+For review access problems contact `support@malikse.com`.
 
 ## Provisioning acceptance checks
 

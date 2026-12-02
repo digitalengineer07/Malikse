@@ -1,15 +1,17 @@
 import { AccountHeaderBackdrop, accountHeaderStyle } from "./AccountHeaderBackdrop";
 import { BrandLockup, brandHeader } from "./BrandLockup";
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import { Redirect, useRouter, useLocalSearchParams, useIsFocused } from "expo-router";
 import AccountArtworkFooter from "./AccountArtworkFooter";
+import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import { StatusBar } from "expo-status-bar";
 import { MaterialIcons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { authService } from "../src/services/authService";
 import { useAuthStore } from "../src/store/authStore";
 import { useLanguageStore } from "../src/store/languageStore";
+import { websiteUrl } from "../src/utils/websiteUrl";
 
 export default function AccountAuthScreen({ mode }: { mode: "login" | "register" }) {
   const [register, setRegister] = useState(mode === "register");
@@ -246,11 +248,31 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
             {loading && <ActivityIndicator color={navy} />}
             <Text style={styles.buttonText}>{loading ? label("Please wait…", "कृपया प्रतीक्षा करें…") : register ? (challenge ? label("Verify & create account", "सत्यापित करें और खाता बनाएं") : registerMethod === "email" ? label("Send email OTP", "ईमेल OTP भेजें") : label("Send OTP", "OTP भेजें")) : label("Sign in", "साइन इन करें")}</Text>
           </TouchableOpacity>
+          <View style={styles.legalNotice}>
+            <Text style={styles.legalNoticeText}>
+              {register
+                ? label("By creating an account, you agree to our ", "खाता बनाकर आप हमारी ")
+                : label("Review our ", "हमारी ")}
+              <Text accessibilityRole="link" style={styles.legalLink} onPress={() => void Linking.openURL(websiteUrl("/terms-and-conditions")).catch(() => {})}>
+                {label("Terms & Conditions", "नियम एवं शर्तें")}
+              </Text>
+              {label(" and ", " और ")}
+              <Text accessibilityRole="link" style={styles.legalLink} onPress={() => void Linking.openURL(websiteUrl("/privacy-policy")).catch(() => {})}>
+                {label("Privacy Policy", "प्राइवेसी पॉलिसी")}
+              </Text>
+              {register ? label(".", " से सहमत होते हैं।") : label(".", " पढ़ें।")}
+            </Text>
+          </View>
           {!register && <TouchableOpacity accessibilityRole="button" style={styles.secondary} disabled={loading} onPress={() => router.push("/(auth)/forgot-password" as any)}><Text style={styles.link}>{label("Forgot password?", "पासवर्ड भूल गए?")}</Text></TouchableOpacity>}
           <TouchableOpacity accessibilityRole="button" style={[styles.secondary, styles.accountSwitch, compactLogin && styles.compactAccountSwitch]} disabled={loading} onPress={() => switchForm(!register)}>
             <Text style={styles.link}>{register ? label("Already have an account? Sign in", "पहले से खाता है? साइन इन करें") : label("New to MalikSe? Create an account", "MalikSe पर नए हैं? खाता बनाएं")}</Text>
           </TouchableOpacity>
         </View>
+        {!(register && challenge) && (
+          <View style={[styles.disclaimerWrap, compactLogin && styles.compactDisclaimerWrap]}>
+            <GovernmentDisclaimerCard variant="showcase" includeSurveySource />
+          </View>
+        )}
         <AccountArtworkFooter wavesOnly={register && !challenge} />
       </ScrollView>
     </KeyboardAvoidingView>
@@ -313,4 +335,9 @@ const styles = StyleSheet.create({
   compactField: { marginBottom: 10 },
   compactAccountSwitch: { marginTop: 0, paddingTop: 8 },
   link: { color: navy, fontFamily: "ManropeBold", lineHeight: 22, textAlign: "center" },
+  legalNotice: { marginTop: 10, paddingHorizontal: 4 },
+  legalNoticeText: { color: "#536174", fontFamily: "Manrope", fontSize: 12, lineHeight: 18, textAlign: "center" },
+  legalLink: { color: navy, fontFamily: "ManropeBold", textDecorationLine: "underline" },
+  disclaimerWrap: { width: "90%", maxWidth: 440, alignSelf: "center", marginTop: 14 },
+  compactDisclaimerWrap: { marginTop: 10 },
 });

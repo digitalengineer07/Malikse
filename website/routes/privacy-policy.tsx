@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import PrivacyLayout, { privacyContact, placeholderContact } from "../components/PrivacyLayout";
+import PrivacyLayout, { placeholderContact, privacyContact } from "../components/PrivacyLayout";
 
 const TOC_ITEMS = [
   { id: "overview", num: "01", label: "App overview & scope", tag: "IDENTITY" },
@@ -38,7 +38,7 @@ export default function PrivacyPolicy() {
       title="Your information. Your choices."
       eyebrow="MALIKSE · PRIVACY POLICY"
       lead="This Privacy Policy explains how MalikSe (mobile apps for Android & iOS and our website) collects, uses, protects, and deletes personal data for verified direct property transactions."
-      meta="Effective & Updated: 25 November 2026 · Operator: AgHomesIndia (MalikSe)"
+      meta="Effective & Updated: 1 December 2026 · Operator: AgHomesIndia (MalikSe)"
     >
       {placeholderContact && (
         <aside className="privacy-notice">
@@ -88,14 +88,14 @@ export default function PrivacyPolicy() {
             <tbody>
               <tr>
                 <td data-label="Data Category"><strong>Contact &amp; Account Info</strong></td>
-                <td data-label="Examples Collected">Name, mobile number, email address, encrypted password hash, role</td>
-                <td data-label="Core App Purpose">Account registration, OTP verification, login &amp; advisor/client assignment</td>
+                <td data-label="Examples Collected">Full name, 10-digit mobile number, email address (per sign-up method), password hash, account role</td>
+                <td data-label="Core App Purpose">OTP registration, password login, recovery, and advisor/verifier workflow access</td>
                 <td data-label="Sold or Used for Ads?">No</td>
               </tr>
               <tr>
                 <td data-label="Data Category"><strong>Voluntary KYC &amp; Ownership Docs</strong></td>
-                <td data-label="Examples Collected">Government ID / selfie (when submitted for KYC), Jamabandi / deed files</td>
-                <td data-label="Core App Purpose">Mandatory identity &amp; title verification to prevent real-estate fraud</td>
+                <td data-label="Examples Collected">KYC form details &amp; masked ID reference, uploaded government ID PDF/image files, Jamabandi / deed files</td>
+                <td data-label="Core App Purpose">Optional identity verification &amp; listing title verification to prevent real-estate fraud</td>
                 <td data-label="Sold or Used for Ads?">No</td>
               </tr>
               <tr>
@@ -106,14 +106,14 @@ export default function PrivacyPolicy() {
               </tr>
               <tr>
                 <td data-label="Data Category"><strong>User-Generated Content</strong></td>
-                <td data-label="Examples Collected">Property listings, photos, offer prices, advisor/buyer messages</td>
-                <td data-label="Core App Purpose">Publishing verified listings, negotiation &amp; transaction tracking</td>
+                <td data-label="Examples Collected">Property listings, photos/videos, offers, deal updates, advisor/buyer messages, support requests</td>
+                <td data-label="Core App Purpose">Publishing verified listings, negotiation, deal tracking &amp; user support</td>
                 <td data-label="Sold or Used for Ads?">No</td>
               </tr>
               <tr>
                 <td data-label="Data Category"><strong>Diagnostics &amp; App Activity</strong></td>
-                <td data-label="Examples Collected">Search filters, saved properties, push token, basic request logs</td>
-                <td data-label="Core App Purpose">Wishlist sync, delivery of enquiry alerts, security &amp; crash diagnostics</td>
+                <td data-label="Examples Collected">Saved properties/parcel notes, search filters, Android push token, basic IP/request logs</td>
+                <td data-label="Core App Purpose">Wishlist &amp; preferences sync, Android alert delivery, rate-limiting &amp; security</td>
                 <td data-label="Sold or Used for Ads?">No</td>
               </tr>
             </tbody>
@@ -154,9 +154,6 @@ export default function PrivacyPolicy() {
               <Link to="/delete-account" className="policy-toc-btn">
                 Delete Account &amp; Data →
               </Link>
-              <a href={`mailto:${privacyContact}`} className="policy-toc-mail">
-                Email {privacyContact}
-              </a>
             </div>
           </div>
         </aside>
@@ -176,9 +173,23 @@ export default function PrivacyPolicy() {
               property owners, field verifiers, and advisors across Bihar, India.
             </p>
             <p>
-              This Privacy Policy applies across the MalikSe Android application, iOS application, and official website,
+              This Privacy Policy applies across the MalikSe Android application, iOS application, and website,
               and explains exactly what data is processed when you browse listings, verify your identity, post properties,
               communicate with assigned staff, or delete your account.
+            </p>
+            <p>
+              <strong>Non-Government Affiliation Disclaimer:</strong> MalikSe (operated by AgHomesIndia) is a private
+              real estate platform and <strong>does not represent a government entity</strong>. It is not affiliated
+              with, endorsed by, or authorized by the Government of Bihar, Government of India, or any government
+              department. Official land and registration records should always be verified directly at{" "}
+              <a href="https://biharbhumi.bihar.gov.in/" target="_blank" rel="noopener noreferrer">
+                biharbhumi.bihar.gov.in
+              </a>{" "}
+              and{" "}
+              <a href="https://enibandhan.bihar.gov.in/" target="_blank" rel="noopener noreferrer">
+                enibandhan.bihar.gov.in
+              </a>
+              .
             </p>
           </section>
 
@@ -191,33 +202,48 @@ export default function PrivacyPolicy() {
               <span className="policy-sec-tag">DATA COLLECTED</span>
             </div>
             <p>
-              <strong>Account &amp; profile details:</strong> your full name, 10-digit mobile number, email address
-              (optional or primary depending on sign-up method), password hash, account role (user, owner, advisor,
-              verifier), and verification status. When you use Google Sign-In, we receive your Google name, email
-              address, and verification token. We also process temporary one-time passcodes (OTP) for account
-              registration and password recovery.
+              <strong>Account &amp; profile details:</strong> your full name, 10-digit mobile number and/or email
+              address (depending on sign-up method and verified contact updates), hashed password, account role
+              (user — shared by buyers and property owners — plus staff roles: advisor, verifier, and admin),
+              email/mobile verification status, and profile contact details visible to assigned advisors, verifiers,
+              and administrators when coordinating enquiries. Sign-up, login, password recovery, and verified email
+              changes use your mobile number or email address with password and temporary one-time passcodes (OTP) sent
+              via SMS or email; the mobile app does not use Google Sign-In or third-party social OAuth.
             </p>
             <p>
               <strong>Voluntary KYC &amp; identity verification documents:</strong> if you choose to verify your identity
-              to list properties or unlock verified features, we collect the identity documents you upload along with
-              staff review outcomes and timestamps. Sensitive KYC files are access-restricted and never displayed
-              publicly.
+              to list properties or unlock verified features, we collect your KYC form details (legal full name,
+              selected ID type — Aadhaar, PAN, Voter ID, Passport, or Driving License — a masked ID reference retaining
+              only the last four characters alongside the masked display format, date of birth, father&apos;s or
+              spouse&apos;s name, residential address, district, pincode, and self-declaration confirmation) together with
+              the 1–3 identity document files (PDF, JPG, or PNG; no selfie or camera capture) you select and upload,
+              plus staff review outcomes, checklists, notes, and timestamps. Sensitive KYC files are stored in
+              access-restricted storage and are never displayed publicly.
             </p>
             <p>
-              <strong>Property listings &amp; supporting records:</strong> listing titles, descriptions, asking prices,
-              land dimensions, district/mouza location, GPS polygon coordinates, uploaded photographs, and supporting
-              revenue/title records (such as Jamabandi, Khatiyan, or LPC documents) submitted for staff review.
+              <strong>Property listings &amp; supporting records:</strong> property type, listing titles, descriptions,
+              asking prices, negotiability, total and sellable area measurements, boundary and road-width details,
+              loan/dispute/possession disclosures, state/district/pincode/block/mouza/police-station location details,
+              map pin and GPS parcel polygon coordinates, uploaded photographs (and videos when attached), requested or
+              assigned advisor details, and supporting revenue/title records (such as Jamabandi, Khatiyan, LPC, sale
+              deed, or tax receipt documents) submitted for staff review.
             </p>
             <p>
-              <strong>Messages, offers &amp; advisor interactions:</strong> enquiries, price offers, counter-offers,
-              deal stage milestones, advisor assignment IDs, and chat messages exchanged inside property threads.
+              <strong>Messages, offers, deal tracking &amp; support requests:</strong> enquiries, price offers,
+              counter-offers, deal stage milestones (including deal-closed and sold status updates), advisor and
+              verifier assignment IDs, chat messages exchanged inside property threads (including automated
+              deal-closure notices), and support or verifier-help requests/reports (category, subject, messages, and
+              referenced property or enquiry IDs).
             </p>
             <p>
               <strong>Activity &amp; technical storage:</strong> saved wishlist items, recent search filters, property
-              view/interaction history for discovery ranking, push notification tokens, and standard device/network
-              diagnostics (such as app version and IP address for rate-limiting and fraud defense). On mobile devices,
-              authentication tokens are stored in encrypted native device storage (<code>expo-secure-store</code>). On
-              the web, refresh sessions use secure <code>HttpOnly</code> cookies alongside browser session storage.
+              view/interaction history for discovery ranking, local app preferences (language choice, saved parcel
+              notes/drafts, and navigation resume state), Android push notification tokens (FCM device tokens when
+              alerts are enabled on Android), and standard network diagnostics (such as IP address and request metadata
+              for rate-limiting, security, and abuse defense). On mobile devices, authentication tokens are stored in
+              encrypted native device storage (<code>expo-secure-store</code>), while non-sensitive app preferences,
+              cached map assets, recent filters, and local parcel drafts use <code>AsyncStorage</code>. On the web,
+              refresh sessions use secure <code>HttpOnly</code> cookies alongside browser session storage.
             </p>
           </section>
 
@@ -305,10 +331,14 @@ export default function PrivacyPolicy() {
             </p>
             <p>
               <strong>Service &amp; infrastructure processors:</strong> We rely on trusted providers solely to run core
-              functionality: cloud hosting &amp; encrypted database storage, SMS/OTP delivery (e.g., Twilio),
-              transactional SMTP email delivery, Google OAuth (when chosen for Sign-In), push notification relays (Expo),
-              and interactive map tile providers (Google Maps / OpenStreetMap-Leaflet). Requests to map tile providers
-              transmit your IP address and requested map viewport coordinates solely to render map imagery.
+              functionality: cloud hosting &amp; encrypted database/document storage (including GridFS storage for
+              private KYC and deed files), SMS/OTP delivery (Twilio / Twilio Verify when enabled), transactional SMTP
+              email delivery, push notification relays (Firebase Cloud Messaging and Expo Push Services for Android
+              device alerts when enabled), interactive map &amp; place services (Google Maps / Google Places,
+              OpenStreetMap Nominatim search &amp; Leaflet map assets, and Indian Open Maps vector boundary tiles),
+              India Post pincode lookup (web pincode autofill), and font assets (Google Fonts on web). Requests to
+              map, place, or font providers transmit technical request metadata such as your IP address and requested
+              map viewport or search query solely to deliver the requested feature.
             </p>
             <p>
               <strong>Legal compliance:</strong> Information may be disclosed if required by applicable Indian law,
@@ -335,8 +365,9 @@ export default function PrivacyPolicy() {
             </p>
             <ul>
               <li>
-                <strong>Active accounts &amp; listings:</strong> retained as long as your account remains active or as
-                needed to provide marketplace services.
+                <strong>Active accounts, KYC records &amp; listings:</strong> retained in access-restricted storage as
+                long as your account remains active or until replaced, updated, or permanently deleted through Account
+                Deletion.
               </li>
               <li>
                 <strong>Discovery engagement logs:</strong> automated discovery/interaction events automatically expire

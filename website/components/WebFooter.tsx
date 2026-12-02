@@ -131,15 +131,15 @@ export default function WebFooter() {
             <View style={styles.badgesRow}>
               <View style={styles.trustBadge}>
                 <MaterialIcons name="verified" size={13} color="#FCC61C" />
-                <Text style={styles.trustBadgeText}>100% Verified</Text>
+                <Text style={styles.trustBadgeText}>Platform Reviewed</Text>
               </View>
               <View style={styles.trustBadge}>
                 <MaterialIcons name="gavel" size={13} color="#FCC61C" />
-                <Text style={styles.trustBadgeText}>Title Checked</Text>
+                <Text style={styles.trustBadgeText}>Document Checked</Text>
               </View>
               <View style={styles.trustBadge}>
                 <MaterialIcons name="place" size={13} color="#FCC61C" />
-                <Text style={styles.trustBadgeText}>GPS Boundary</Text>
+                <Text style={styles.trustBadgeText}>Map Pinning</Text>
               </View>
             </View>
           </View>
@@ -168,14 +168,42 @@ export default function WebFooter() {
         </View>
       </View>
 
-      {/* Bottom Legal & Legal Assurance Ribbon */}
+      {/* Bottom Legal & Disclaimer Ribbon */}
       <View style={[styles.bottomBorder, !isDesktop && styles.bottomBorderMobile]}>
+        <View style={[styles.bottomInner, { paddingTop: 12, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: "rgba(255, 255, 255, 0.08)", flexDirection: "column", alignItems: "flex-start", gap: 6 }]}>
+          <Text style={[styles.copyrightText, { color: "#FDE68A", fontWeight: "700", fontSize: 12, lineHeight: 18 }]}>
+            Disclaimer: MalikSe (operated by AgHomesIndia) is a private real estate platform and does not represent a government entity. It is not affiliated with, authorized, or endorsed by the Government of Bihar or Government of India.
+          </Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+            <Text style={[styles.copyrightText, { color: "rgba(255, 255, 255, 0.72)", fontSize: 11.5 }]}>
+              Official Government Sources:
+            </Text>
+            {[
+              { label: "Bihar Bhumi (biharbhumi.bihar.gov.in)", url: "https://biharbhumi.bihar.gov.in/" },
+              { label: "e-Nibandhan Bihar (enibandhan.bihar.gov.in)", url: "https://enibandhan.bihar.gov.in/" },
+              { label: "Bihar RERA (rera.bihar.gov.in)", url: "https://rera.bihar.gov.in/" },
+              { label: "Survey of India (surveyofindia.gov.in)", url: "https://surveyofindia.gov.in/" },
+            ].map((src) => (
+              <TouchableOpacity
+                key={src.url}
+                accessibilityRole="link"
+                onPress={() => {
+                  if (typeof window !== "undefined") window.open(src.url, "_blank", "noopener,noreferrer");
+                }}
+              >
+                <Text style={[styles.legalLink, { color: "#FCC61C", fontSize: 11.5, textDecorationLine: "underline" }]}>
+                  {src.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
         {isMobile ? (
           <View style={[styles.bottomInner, styles.bottomInnerMobile]}>
             <View style={[styles.legalAssurance, styles.legalAssuranceMobile]}>
               <MaterialIcons name="verified-user" size={15} color="#FCC61C" />
               <Text style={[styles.legalAssuranceText, { flexShrink: 1, fontSize: 12 }]}>
-                Every listing checked by the MalikSe legal team
+                Listings reviewed for owner &amp; document clarity
               </Text>
             </View>
 
@@ -228,7 +256,7 @@ export default function WebFooter() {
             <View style={styles.legalAssurance}>
               <MaterialIcons name="verified-user" size={16} color="#FCC61C" />
               <Text style={[styles.legalAssuranceText, { flexShrink: 1 }]}>
-                Every listing checked by the MalikSe legal team
+                Listings reviewed for owner &amp; document clarity
               </Text>
             </View>
           </View>

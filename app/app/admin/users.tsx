@@ -384,16 +384,26 @@ export default function ManageUsersScreen() {
                   <View style={styles.userFooter}>
                     <View style={styles.contactStrip}>
                       {!!usr.mobile && (
-                        <View style={styles.metaItem}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={tx(`Call ${usr.name}`, `${usr.name} को कॉल करें`)}
+                          style={styles.metaItem}
+                          onPress={() => void Linking.openURL(`tel:${usr.mobile}`).catch(() => {})}
+                        >
                           <MaterialIcons name="call" size={14} color={muted} />
-                          <Text style={styles.metaText}>{usr.mobile}</Text>
-                        </View>
+                          <Text selectable style={styles.metaText}>{usr.mobile}</Text>
+                        </Pressable>
                       )}
                       {!!usr.email && (
-                        <View style={styles.metaItem}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={tx(`Email ${usr.name}`, `${usr.name} को ईमेल करें`)}
+                          style={styles.metaItem}
+                          onPress={() => void Linking.openURL(`mailto:${usr.email}`).catch(() => {})}
+                        >
                           <MaterialIcons name="mail-outline" size={14} color={muted} />
-                          <Text style={styles.metaText}>{usr.email}</Text>
-                        </View>
+                          <Text selectable style={styles.metaText}>{usr.email}</Text>
+                        </Pressable>
                       )}
                     </View>
                     <View style={styles.expandCircle}>

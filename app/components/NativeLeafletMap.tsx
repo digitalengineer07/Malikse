@@ -127,7 +127,7 @@ function NativeMapContent({ html, options, focus, selectedId, onSelect, onPoints
       style={styles.webview}
       onShouldStartLoadWithRequest={request => {
         if (request.url === "about:blank" || request.url === "https://malikse.local/") return true;
-        if (request.url.startsWith("https://www.openstreetmap.org/") || request.url.startsWith("https://indianopenmaps.com/") || request.url === "https://maps.google.com/") Linking.openURL(request.url).catch(() => {});
+        if (request.url.startsWith("https://www.openstreetmap.org/") || request.url.startsWith("https://indianopenmaps.com/") || request.url.startsWith("https://surveyofindia.gov.in/") || request.url === "https://maps.google.com/") Linking.openURL(request.url).catch(() => {});
         return false;
       }}
       onError={() => setStatus("error")} onHttpError={({ nativeEvent }) => {

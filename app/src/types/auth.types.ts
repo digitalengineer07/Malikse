@@ -14,6 +14,7 @@ export interface UserProfile {
   assignedDistricts?: string[];
   isVerifiedIdentity: boolean;
   demoKycComplete?: boolean;
+  kycStatus?: string;
   identityVerificationMode?: "staff" | "demo";
   kycDocuments?: string[];
   createdAt: string;

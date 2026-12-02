@@ -1,13 +1,15 @@
 # Privacy policy publication record
 
-Operator: **Malikse powered by AgHomesIndia**.
+Effective & Updated: **1 December 2026**. Operator: **AgHomesIndia (MalikSe)**.
 
 Canonical implemented policy: [website/routes/privacy-policy.tsx](../website/routes/privacy-policy.tsx).
 
-Intended public URL: https://malikse.devoxa.in/privacy-policy
+Intended public URL: https://malikse.com/privacy-policy
 
-Deletion URL: https://malikse.devoxa.in/delete-account
+Terms & Conditions URL: https://malikse.com/terms-and-conditions
 
-The policy covers accounts, identity verification, property documents/photos, offers/messages, discovery activity, location, notifications, service providers, deletion and retained records. The website footer and account screens link to it; the app uses EXPO_PUBLIC_WEBSITE_URL.
+Deletion URL: https://malikse.com/delete-account
 
-The user requested dummy support details. `support@malikse.example` is visibly labeled as an unmonitored placeholder; configure VITE_PRIVACY_CONTACT_EMAIL before launch. Backup/provider retention and the final operational disclosures still require confirmation. This is an implementation record, not a certification of legal or app-store compliance. No live deployment was performed as part of this change.
+Support & Privacy contact: `support@malikse.com` (configure `VITE_PRIVACY_CONTACT_EMAIL` only if overriding on deploy; defaults to `support@malikse.com` in `website/components/PrivacyLayout.tsx`).
+
+The policy covers accounts, voluntary KYC verification, property documents/photos, offers/messages, discovery activity, foreground location, notifications (in-app + optional Android FCM push alerts), third-party processors (hosting, Twilio SMS, SMTP, Google OAuth, FCM/Expo push, Google Maps/Places, OpenStreetMap/Leaflet, Indian Open Maps, Google Fonts), retention/deletion, non-government disclaimer, and official `.gov.in` links. In-app links appear on Sign-In/Register, Profile, and About screens.
