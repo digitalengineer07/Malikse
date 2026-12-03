@@ -15,16 +15,24 @@ cat > "$test_root/bin/npm" <<'EOF'
 [[ "$SCENARIO" != build-failure ]] || exit 1
 mkdir -p dist
 echo '// mock build' > dist/index.js
+mkdir -p dist/scripts
+echo '// mock worker' > dist/scripts/notificationWorker.js
 EOF
 cat > "$test_root/bin/pm2" <<'EOF'
 #!/usr/bin/env bash
 [[ "$PM2_HOME" == /home/malikse-deploy/.pm2 ]] || exit 99
 echo "$*" >> "$CASE_DIR/pm2.log"
 case "$1" in
-  jlist) printf '[{"name":"malikse-api","pm2_env":{"pm_exec_path":"/old/dist/index.js","pm_cwd":"/old","exec_interpreter":"node","env":{}}}]' ;;
+  jlist)
+    if [[ -f "$CASE_DIR/worker-new" ]]; then
+      printf '[{"name":"malikse-api","pm2_env":{"pm_exec_path":"/new/dist/index.js","pm_cwd":"/new","exec_interpreter":"node","env":{},"status":"online","restart_time":0}},{"name":"malikse-notifications","pm2_env":{"pm_exec_path":"/new/dist/scripts/notificationWorker.js","pm_cwd":"/new","exec_interpreter":"node","env":{},"status":"online","restart_time":0}}]'
+    else
+      printf '[{"name":"malikse-api","pm2_env":{"pm_exec_path":"/old/dist/index.js","pm_cwd":"/old","exec_interpreter":"node","env":{},"status":"online","restart_time":0}},{"name":"malikse-notifications","pm2_env":{"pm_exec_path":"/old/dist/scripts/notificationWorker.js","pm_cwd":"/old","exec_interpreter":"node","env":{},"status":"online","restart_time":0}}]'
+    fi ;;
   delete) echo stopped > "$CASE_DIR/state" ;;
   start)
     if [[ "$2" == *rollback.json ]]; then echo old > "$CASE_DIR/state";
+    elif [[ "$2" == *notificationWorker.js ]]; then touch "$CASE_DIR/worker-new";
     else echo new > "$CASE_DIR/state"; fi ;;
 esac
 EOF

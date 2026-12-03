@@ -59,7 +59,7 @@ test('queue dispatch and push handlers are idempotent; failures remain retryable
   const { Notification } = require('../dist/models/Notification.model');
   const { User } = require('../dist/models/User.model');
   const device = require('../dist/services/deviceAlerts');
-  const workers = new Map(), queues = new Map(), events = [];
+  const workers = new Map(), queues = new Map(), events = [], streams = [];
   class FakeRedis { on() {} async set() { return null; } disconnect() {} }
   class FakeQueue extends EventEmitter {
     constructor(name) { super(); this.jobs = new Map(); queues.set(name, this); }
@@ -72,8 +72,10 @@ test('queue dispatch and push handlers are idempotent; failures remain retryable
     async close() {}
   }
   class Stream extends EventEmitter {
-    async *[Symbol.asyncIterator]() { await new Promise(resolve => { this.finish = resolve; }); }
-    async close() { this.finish?.(); }
+    constructor() { super(); streams.push(this); }
+    next() { return new Promise(resolve => { this.finish = resolve; }); }
+    emitChange(change) { this.finish?.(change); }
+    async close() { this.finish?.(null); }
   }
   const saved = { findById: Notification.findById, updateOne: Notification.updateOne, watch: Notification.watch,
     userWatch: User.watch, deliver: device.deliverDeviceAlert, publish: live.publishLive, load: Module._load };
@@ -95,6 +97,13 @@ test('queue dispatch and push handlers are idempotent; failures remain retryable
   try {
     const { startNotificationJobs } = require('../dist/services/notificationJobs');
     stop = await startNotificationJobs(); Module._load = saved.load;
+    assert.equal(streams.length, 2);
+    streams[0].emitChange({ operationType: 'insert', fullDocument: { _id: item._id, listingBroadcast: false } });
+    streams[1].emitChange({ operationType: 'update', updateDescription: { updatedFields: { sessionVersion: 2 } },
+      documentKey: { _id: buyer } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(queues.get('dispatch').jobs.has(String(item._id)), true);
+    assert.equal(events.some(event => event.type === 'session.revoked'), true);
     const task = { data: { id: String(item._id) }, attemptsMade: 0 };
     await workers.get('dispatch').process(task); await workers.get('dispatch').process(task);
     assert.equal(events.filter(event => event.type === 'notification').length, 1);

@@ -1,21 +1,21 @@
-import "./config/loadEnv";
 import mongoose from "mongoose";
+import "./config/loadEnv";
 import { createFastifyApp } from "./fastifyApp";
 import { positiveInteger } from "./middleware/runtime.middleware";
 import { User } from "./models/User.model";
+import { migrateAdvisorCodes } from "./scripts/migrateAdvisorCodes";
 import { startAccountDeletionWorker } from "./services/accountDeletion";
+import { checkDeviceAlertReceipts } from "./services/deviceAlerts";
 import { processFileCleanup } from "./services/fileCleanup";
 import { freePort } from "./services/freePort";
 import { mongoPoolOptions } from "./services/mongoPool";
-import { startRealtimeSocket } from "./services/realtimeSocket";
-import { closeLiveRedis } from "./services/realtime";
-import { checkDeviceAlertReceipts } from "./services/deviceAlerts";
 import { monitorPool } from "./services/performanceMetrics";
+import { closeLiveRedis } from "./services/realtime";
+import { startRealtimeSocket } from "./services/realtimeSocket";
 import { closeRedis } from "./services/redis";
 import { startRegionCounts, stopRegionCounts } from "./services/regionCountStore";
 import { createRequiredIndexes, ensureActivityIndexes, verifyRequiredIndexes } from "./services/requiredIndexes";
 import { startSubmissionWorker } from "./services/submissionQueue";
-import { migrateAdvisorCodes } from "./scripts/migrateAdvisorCodes";
 
 let stopping = false;
 let initialized = false;
@@ -73,7 +73,7 @@ startListening(PORT).then(() => {
   initialized = true;
   clearTimeout(startupDeadline);
   finishStartup();
-  const stopWorker = process.env.SUBMISSION_WORKER_ENABLED === "false" ? async () => {} : startSubmissionWorker();
+  const stopWorker = process.env.SUBMISSION_WORKER_ENABLED === "false" ? async () => { } : startSubmissionWorker();
   const stopDeletionWorker = startAccountDeletionWorker();
   let regionStartup: Promise<void> | undefined;
   let regionRetry: NodeJS.Timeout | undefined;
@@ -94,9 +94,9 @@ startListening(PORT).then(() => {
   };
   const stopFileCleanup = startTask(processFileCleanup, 30000);
   const stopNotifications = process.env.REALTIME_ENABLED === "true"
-    ? await startRealtimeSocket(app.server) : async () => {};
+    ? await startRealtimeSocket(app.server) : async () => { };
   const stopAlertReceipts = process.env.DEVICE_ALERTS_ENABLED === "true"
-    ? startTask(checkDeviceAlertReceipts, 60000) : async () => {};
+    ? startTask(checkDeviceAlertReceipts, 60000) : async () => { };
   console.log("[MalikSe] API ready");
   initializeRegions();
   const server = app.server;

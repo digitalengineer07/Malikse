@@ -112,7 +112,7 @@ export async function startNotificationJobs() {
   const timer = setInterval(recover, 60000);
   timer.unref();
   recover();
-  // Async iteration provides backpressure; recovery covers downtime and stream history loss.
+  // next() provides backpressure and works with Mongoose change streams, which are not async iterables.
   let stream: ReturnType<typeof Notification.watch> | undefined;
   let userStream: ReturnType<typeof User.watch> | undefined;
   let restart: NodeJS.Timeout | undefined;
@@ -123,12 +123,14 @@ export async function startNotificationJobs() {
       { operationType: "update", "updateDescription.updatedFields.readAt": { $exists: true } },
     ] } }]);
     try {
-      for await (const change of stream) {
+      while (!stopping) {
+        const change = await stream.next();
+        if (!change) break;
         if (stopping) break;
         if (change.operationType === "insert") await enqueue(String(change.fullDocument._id), Boolean(change.fullDocument.listingBroadcast));
         else if (change.operationType === "update") await enqueue(String(change.documentKey._id));
       }
-    } catch { if (!stopping) console.error("[Notifications] Change stream reconnecting; outbox retained"); }
+    } catch (error) { if (!stopping) console.error("[Notifications] Change stream reconnecting; outbox retained", error); }
     finally { await stream.close().catch(() => {}); if (!stopping) restart = setTimeout(() => void watch(), 5000); }
   };
   void watch();
@@ -138,7 +140,9 @@ export async function startNotificationJobs() {
     if (stopping) return;
     userStream = User.watch([{ $match: { operationType: { $in: ["update", "replace", "delete"] } } }]);
     try {
-      for await (const change of userStream) {
+      while (!stopping) {
+        const change = await userStream.next();
+        if (!change) break;
         if (stopping) break;
         if (change.operationType === "update") {
           const keys = Object.keys(change.updateDescription.updatedFields || {});
@@ -146,9 +150,9 @@ export async function startNotificationJobs() {
         }
         if ("documentKey" in change) await publishLive({ type: "session.revoked", userId: String(change.documentKey._id) });
       }
-    } catch {
+    } catch (error) {
       if (!stopping) {
-        console.error("[Notifications] Account stream reconnecting");
+        console.error("[Notifications] Account stream reconnecting", error);
         await publishLive({ type: "transport.reset", userId: "*" }).catch(() => {});
       }
     } finally {
