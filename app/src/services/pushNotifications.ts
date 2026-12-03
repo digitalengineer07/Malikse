@@ -5,6 +5,7 @@ import { Platform } from "react-native";
 
 let registration: { userId: string; token: string } | undefined;
 let handlerInstalled = false;
+let registrationQueue = Promise.resolve();
 
 async function notificationsModule() {
   if (Platform.OS !== "android" || isRunningInExpoGo()
@@ -24,41 +25,54 @@ async function notificationsModule() {
   return Notifications;
 }
 
+async function syncDeviceToken(userId: string, token: string, rotated: boolean) {
+  const { useAuthStore } = await import("../store/authStore");
+  const session = useAuthStore.getState();
+  if (session.user?.id !== userId || !session.accessToken) return;
+  if (rotated && registration?.userId === userId && registration.token === token) return;
+
+  const replacesToken = registration?.userId === userId
+    ? registration.token
+    : await AsyncStorage.getItem("push-device-token").catch(() => null);
+  const authorization = { Authorization: `Bearer ${session.accessToken}` };
+  const { default: api } = await import("./authService");
+  if (useAuthStore.getState().user?.id !== userId) return;
+  await api.post("/push/devices", { token, platform: "android", provider: "fcm", replacesToken },
+    { headers: authorization, timeout: 5000 });
+  if (useAuthStore.getState().user?.id !== userId) {
+    await api.delete("/push/devices", { data: { token }, headers: authorization, timeout: 3000 });
+    return;
+  }
+  registration = { userId, token };
+  await AsyncStorage.setItem("push-device-token", token).catch(() => {});
+}
+
+function queueDeviceSync(userId: string, token: string, rotated = false) {
+  registrationQueue = registrationQueue.then(() => syncDeviceToken(userId, token, rotated)).catch((error: unknown) => {
+    const status = (error as { response?: { status?: number } } | null)?.response?.status;
+    console.warn("[Device alerts] Server registration failed", status ?? "request failed");
+  });
+  return registrationQueue;
+}
+
 export async function registerPushDevice(userId: string) {
   try {
     const Notifications = await notificationsModule();
     if (!Notifications) return;
-    if (Platform.OS === "android") {
-      await Notifications.setNotificationChannelAsync("chat", { name: "Chat messages", importance: Notifications.AndroidImportance.HIGH });
-      await Notifications.setNotificationChannelAsync("updates", {
-        name: "Inquiry and deal updates",
-        importance: Notifications.AndroidImportance.DEFAULT,
-      });
-    }
+    await Notifications.setNotificationChannelAsync("chat", { name: "Chat messages", importance: Notifications.AndroidImportance.HIGH });
+    await Notifications.setNotificationChannelAsync("updates", {
+      name: "Inquiry and deal updates",
+      importance: Notifications.AndroidImportance.DEFAULT,
+    });
     let permission = await Notifications.getPermissionsAsync();
     if (!permission.granted && permission.canAskAgain) permission = await Notifications.requestPermissionsAsync();
     if (!permission.granted) return;
-    const token = String((await Notifications.getDevicePushTokenAsync()).data);
-    let replacesToken = await AsyncStorage.getItem("push-device-token");
-    if (!replacesToken) {
-      const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
-      if (projectId) replacesToken = await Notifications.getExpoPushTokenAsync({ projectId })
-        .then(result => result.data).catch(() => null);
+    const token = await Notifications.getDevicePushTokenAsync();
+    if (token.type === "android" && typeof token.data === "string" && token.data) {
+      await queueDeviceSync(userId, token.data);
     }
-    const { useAuthStore } = await import("../store/authStore");
-    const session = useAuthStore.getState();
-    if (session.user?.id !== userId || !session.accessToken) return;
-    const authorization = { Authorization: `Bearer ${session.accessToken}` };
-    const { default: api } = await import("./authService");
-    await api.post("/push/devices", { token, platform: Platform.OS, provider: "fcm", replacesToken }, { headers: authorization, timeout: 5000 });
-    if (useAuthStore.getState().user?.id !== userId) {
-      await api.delete("/push/devices", { data: { token }, headers: authorization, timeout: 3000 });
-      return;
-    }
-    await AsyncStorage.setItem("push-device-token", token);
-    registration = { userId, token };
   } catch {
-    console.warn("[Device alerts] Registration deferred");
+    console.warn("[Device alerts] Android notification setup or token retrieval failed");
   }
 }
 
@@ -80,8 +94,11 @@ export async function observePushOpens(onOpen: (kind: "inquiry" | "deal" | "prop
     if ((kind === "inquiry" || kind === "deal" || kind === "property" || kind === "listings")
       && typeof id === "string" && /^[0-9a-f]{24}$/i.test(id)) onOpen(kind, id);
   };
-  const rotation = Notifications.addPushTokenListener(() => {
-    if (registration) void registerPushDevice(registration.userId);
+  const rotation = Notifications.addPushTokenListener(token => {
+    // Android emits this event during a token read too. Use the supplied token directly.
+    if (registration && token.type === "android" && typeof token.data === "string" && token.data) {
+      void queueDeviceSync(registration.userId, token.data, true);
+    }
   });
   const subscription = Notifications.addNotificationResponseReceivedListener(open);
   const receipts = Notifications.addNotificationReceivedListener(notification => onReceipt(notification.request.content.data?.kind));
