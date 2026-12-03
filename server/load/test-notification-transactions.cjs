@@ -129,3 +129,37 @@ test('socket rejects invalid tickets and client-side room selection', async () =
   const forbidden = once(authenticated, 'close'); authenticated.send(JSON.stringify({ subscribe: String(staff) }));
   assert.equal((await forbidden)[0], 1008);
 });
+
+test('sale notifies owner, winning buyer and every conversation participant once', async () => {
+  const { Deal } = require('../dist/models/Deal.model');
+  const { changeDeal } = require('../dist/services/dealWorkflow');
+  await Deal.createCollection();
+  const [owner, winner, interested, previousStaff, saleProperty, saleDeal, otherDeal] =
+    Array.from({ length: 7 }, () => new mongoose.Types.ObjectId());
+  await Property.collection.insertOne({ _id: saleProperty, ownerId: owner, status: 'verified',
+    assignedAdvisorId: staff, reservedDealId: saleDeal, __v: 0 });
+  await Deal.collection.insertMany([
+    { _id: saleDeal, propertyId: saleProperty, buyerId: winner, staffId: staff, status: 'accepted', __v: 0 },
+    { _id: otherDeal, propertyId: saleProperty, buyerId: interested, staffId: staff, status: 'offered', __v: 0 },
+  ]);
+  await Inquiry.create([
+    { propertyId: saleProperty, buyerId: winner, staffId: staff, dealId: saleDeal, message: 'Purchase' },
+    { propertyId: saleProperty, buyerId: interested, staffId: previousStaff, message: 'Interested' },
+    { propertyId: saleProperty, buyerId: interested, staffId: staff, message: 'Another conversation' },
+  ]);
+  await changeDeal(String(saleDeal), { id: String(staff), role: 'advisor' }, { status: 'completed' });
+  const recipients = [owner, winner, interested, previousStaff, staff];
+  const alerts = await Notification.find({ recipient: { $in: recipients },
+    'data.eventType': { $in: ['property.sold', 'deal.closed'] } }).lean();
+  assert.equal(alerts.length, recipients.length);
+  for (const recipient of recipients) {
+    const own = alerts.filter(alert => String(alert.recipient) === String(recipient));
+    assert.equal(own.length, 1);
+    assert.equal(own[0].title, 'Property sold');
+    assert.match(own[0].body, /sold/);
+  }
+  await changeDeal(String(saleDeal), { id: String(staff), role: 'advisor' }, { status: 'completed' });
+  assert.equal(await Notification.countDocuments({ _id: { $in: alerts.map(alert => alert._id) } }), 5);
+  assert.equal(await Notification.countDocuments({ recipient: { $in: recipients },
+    'data.eventType': { $in: ['property.sold', 'deal.closed'] } }), 5);
+});

@@ -1,3 +1,4 @@
+import { deviceAlertContent } from "./notificationMessage";
 import { sendFirebasePush } from "./firebasePush";
 import { isObjectIdOrHexString } from "mongoose";
 import { Notification } from "../models/Notification.model";
@@ -35,15 +36,17 @@ export async function deliverDeviceAlert(job: InstanceType<typeof Notification>)
     token: { $nin: [...job.acceptedTokens, ...job.permanentTokens] },
   }).sort({ updatedAt: -1 }).limit(100).lean();
   if (!allDevices.length) return;
+  const content = await deviceAlertContent(job);
+  if (!content) return;
   const ttl = Math.max(0, lifetime - Math.floor((Date.now() - job.createdAt.getTime()) / 1000));
-  await sendFirebasePush(job, allDevices.filter(device => device.provider === "fcm"), ttl);
+  await sendFirebasePush(job, allDevices.filter(device => device.provider === "fcm"), ttl, content);
   const devices = allDevices.filter(device => device.provider !== "fcm");
   if (!devices.length) return;
   const { data } = await expoRequest("send", devices.map(device => ({
     to: device.token,
-    title: target.kind === "inquiry" ? "New property conversation update" : "MalikSe property update",
-    body: "Open MalikSe to view the update.",
-    channelId: "updates", sound: "default", ttl,
+    title: content.title,
+    body: content.body,
+    channelId: job.messageId ? "chat" : "updates", sound: "default", ttl,
     data: { kind: target.kind, id: target.id },
   })));
   if (!Array.isArray(data) || data.length !== devices.length) throw new Error("Invalid Expo push tickets");

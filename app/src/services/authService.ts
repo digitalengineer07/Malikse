@@ -7,13 +7,7 @@ import { invalidatePropertySearch } from "./searchCache";
 
 const configuredApiUrl = process.env.EXPO_PUBLIC_API_BASE_URL || process.env.EXPO_PUBLIC_API_URL || "http://localhost:5000";
 function resolveApiUrl() {
-  // Local .env values must not send installed release APKs to the phone itself.
-  if (!__DEV__ && Platform.OS !== "web" && /^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?(?:\/|$)/.test(configuredApiUrl)) {
-    return "https://server.malikse.com";
-  }
-  if (!__DEV__ && Platform.OS !== "web" && /^http:\/\//i.test(configuredApiUrl)) {
-    return configuredApiUrl.replace(/^http:\/\//i, "https://");
-  }
+  if (!__DEV__ && Platform.OS !== "web") return "https://server.malikse.com";
   if (Platform.OS === "web" || !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(configuredApiUrl)) {
     return configuredApiUrl;
   }

@@ -298,14 +298,14 @@ export async function changeDeal(
         [
           {
             recipient: deal.buyerId,
-            title: "Deal update",
-            body: `Your deal is now ${status}.`,
+            title: status === "completed" ? "Property sold" : "Deal update",
+            body: status === "completed" ? "Your purchase is complete. The property has been marked sold." : `Your deal is now ${status}.`,
             data: { kind: "deal", id, eventType: status === "completed" ? "deal.closed" : "deal.updated" },
           },
           {
             recipient: staff._id,
-            title: "Deal update",
-            body: `The deal is now ${status}.`,
+            title: status === "completed" ? "Property sold" : "Deal update",
+            body: status === "completed" ? "The property has been sold and the deal is complete." : `The deal is now ${status}.`,
             data: { kind: "deal", id, eventType: status === "completed" ? "deal.closed" : "deal.updated" },
           },
         ],
@@ -324,32 +324,29 @@ export async function changeDeal(
           .session(session)
           .select("_id buyerId staffId dealId")
           .lean();
-        const competingBuyerIds = new Set(others.map((other) => String(other.buyerId)));
-        const enquiryNotifications = propertyInquiries
-          .filter(
-            (inq) =>
-              String(inq.dealId || "") !== String(deal._id) &&
-              !competingBuyerIds.has(String(inq.buyerId)),
-          )
-          .map((inq) => ({
-            recipient: inq.buyerId,
-            title: "Property sold",
-            body: "This property has been sold and this conversation is now closed.",
-            data: { kind: "inquiry", id: String(inq._id), eventType: "property.sold" },
-          }));
-        const allNotifications = [
-          ...(![String(deal.buyerId), String(staff._id)].includes(String(property.ownerId)) ? [{
-            recipient: property.ownerId, title: "Property sold", body: "Your property has been sold.",
-            data: { kind: "property", id: String(property._id), eventType: "property.sold" },
-          }] : []),
-          ...others.map((other) => ({
-            recipient: other.buyerId,
-            title: "Property unavailable",
-            body: "The property has been sold and your offer is closed.",
-            data: { kind: "deal", id: String(other._id), eventType: "property.sold" },
-          })),
-          ...enquiryNotifications,
-        ];
+        // Buyer and assigned staff already receive the completion alert above.
+        const notified = new Set([String(deal.buyerId), String(staff._id)]);
+        const allNotifications: Array<{
+          recipient: string; title: string; body: string;
+          data: { kind: string; id: string; eventType: string };
+        }> = [];
+        const addSoldAlert = (recipient: unknown, body: string, kind: string, targetId: unknown) => {
+          if (!recipient || notified.has(String(recipient))) return;
+          notified.add(String(recipient));
+          allNotifications.push({
+            recipient: String(recipient), title: "Property sold", body,
+            data: { kind, id: String(targetId), eventType: "property.sold" },
+          });
+        };
+        addSoldAlert(property.ownerId, "Your property has been sold.", "property", property._id);
+        for (const other of others) {
+          addSoldAlert(other.buyerId, "The property has been sold and your offer is closed.", "deal", other._id);
+        }
+        for (const inquiry of propertyInquiries) {
+          for (const recipient of [inquiry.buyerId, inquiry.staffId]) {
+            addSoldAlert(recipient, "This property has been sold and this conversation is now closed.", "inquiry", inquiry._id);
+          }
+        }
         if (allNotifications.length) {
           await Notification.create(allNotifications, { session, ordered: true });
         }
