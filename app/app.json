@@ -9,6 +9,7 @@
     "scheme": "malikse",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "bundleIdentifier": "com.devoxa.malikse",
       "supportsTablet": true
     },
     "android": {
