@@ -596,7 +596,7 @@ export default function KycScreen() {
                           placeholder="YYYY-MM-DD"
                           placeholderTextColor="rgba(20,38,62,0.4)"
                         />
-                        <Text style={styles.fieldHint}>Format: YYYY-MM-DD (18+)</Text>
+                        <Text style={styles.fieldHint}>Format: YYYY-MM-DD (as printed on ID)</Text>
                       </View>
                     </View>
 
@@ -810,7 +810,7 @@ export default function KycScreen() {
                 <View style={styles.securityFootnote}>
                   <MaterialIcons name="verified" size={13} color={C.green} />
                   <Text style={styles.securityFootnoteText}>
-                    Private platform screening. Verify official land records at biharbhumi.bihar.gov.in.
+                    Private platform screening. Verify official land records at land.bihar.gov.in/landbihar/Default.aspx.
                   </Text>
                 </View>
               </View>

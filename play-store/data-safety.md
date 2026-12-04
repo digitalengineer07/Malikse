@@ -1,44 +1,43 @@
 # Data safety worksheet
 
-Draft based on source inspection, not an importable Play Console CSV. Complete the actual Console questionnaire using the final Android build and deployed services. Do not submit unresolved fields as “No”.
+Verified against `app/`, `website/`, and `server/` release code (4 December 2026). Complete the Google Play Console Data safety form to match the exact production AAB (`GOOGLE_SERVICES_JSON` and `GOOGLE_MAPS_ANDROID_API_KEY`). Do not mark collected items below as “No”.
 
 ## Top-level answers
 
-| Question | Prepared answer |
+| Question | Play Console Answer |
 | --- | --- |
-| Does the app collect user data? | Yes. Account, KYC, listing, chat, push token (if enabled), and activity data leave the device over HTTPS. |
-| Is all user data encrypted in transit? | Yes for API traffic in release builds (`https://server.malikse.com` enforced by `app/src/services/authService.ts` + `verify-production-config.cjs`). Ensure any third-party CDN/tile/media URLs remain HTTPS-only. |
-| Can users request account deletion? | Yes. Implemented in-app (`Profile → Delete account` at `/delete-account`) and on the web at `https://malikse.com/delete-account`. |
-| Account creation methods | Email/mobile identifier and password with OTP verification; Google Sign-In on supported platforms. Select matching options in Play Console based on enabled release providers. |
-| Independent security review | No third-party MASA security review completed; mark "No" in Console unless certified. |
+| Does the app collect user data? | **Yes.** Account credentials/OTP contact, KYC identity details/files, property listings/documents, in-app chats/reports, foreground location & coordinates, search/interaction activity, and Android FCM push tokens (when built with `GOOGLE_SERVICES_JSON`) leave the device over HTTPS. |
+| Is all user data encrypted in transit? | **Yes** (`https://server.malikse.com` enforced by `app/src/services/authService.ts` and verified for release map/API tiles). |
+| Can users request account deletion? | **Yes.** In-app at `Profile → Delete account` (`/delete-account`) and web at `https://malikse.com/delete-account`. Supports password AND one-time 6-digit OTP verification (`POST /account-deletion/challenge`) so passwordless / Google-signed accounts can delete cleanly. |
+| Account creation methods | **Android mobile app:** Email/phone + password with OTP verification (`app/components/AccountAuthScreen.tsx`). *(Note: Google Sign-In `/auth/google` is enabled on `malikse.com` web; declare Google Sign-In in Play Console only if a Google login provider is enabled in the shipped Android APK/AAB.)* |
+| Independent security review | **No** (mark "No" unless a MASA audit has been completed). |
 
 ## Data types and purposes
 
-“Optional” below means guests can use public browsing without providing that data, or can decline the related feature. It does not mean KYC is optional when making an offer. Confirm the Console definitions and final behavior. Persistent records below are not processed only ephemerally.
+“Optional” means guests can browse public listings without providing that data, or users can decline that optional feature/permission. Required user-initiated submissions (such as KYC for posting/chatting) are marked clearly below.
 
-| Play data category/type | Evidence and collection | Purpose | Optionality / remaining verification |
+| Play data category/type | Code evidence & collection | Purpose | Play Console flags (Collected / Shared / Optional) |
 | --- | --- | --- | --- |
-| Personal info: name | User.name | Account management; app functionality | Optional for browsing; required for registration |
-| Personal info: email address | User.email and registration/reset flows | Account management; developer communications | Depends on selected sign-in method |
-| Personal info: phone number | User.mobile | Account management; verification | Depends on selected sign-in method |
-| Personal info: user IDs | User IDs, account links on offers/chats/devices | Account management; app functionality | Optional for guest browsing |
-| Personal info: address | Uploaded KYC/property ownership documents may contain a personal address | App functionality; fraud prevention, security and compliance where actually used | Optional feature; review accepted documents |
-| Personal info: other info | KYC identity numbers, verification records and document contents | App functionality; identity verification/fraud prevention | Required for protected features; confirm exact document fields |
-| Photos and videos: photos | Property photos and image KYC uploads | App functionality | User-initiated uploads |
-| Photos and videos: videos | Property model has videos[] | App functionality | Confirm actual Android video upload/use before declaring collected |
-| Files and docs | Identity and property PDFs/documents | App functionality; verification | User-initiated, necessary for review features |
-| Messages: other in-app messages | Inquiry.message and messages[] | App functionality | Optional conversations; persisted on server |
-| App activity: in-app search history | SearchPreference.searches | Personalization; app functionality | Confirm whether logged-out searches also leave device |
-| App activity: app interactions | Engagement view/search/save events, wishlists | Personalization; app functionality; analytics for aggregate trending | Some guest events may be automatic; inspect actor generation before choosing optional |
-| App activity: other user-generated content | Listing descriptions, review submissions and offer terms | App functionality | User-initiated |
-| Financial info: other financial info | Offer amounts and negotiated deal terms | App functionality | User-initiated; no payment-card collection established |
-| Financial info: purchase history | Completed Deal records | App functionality | Confirm actual completed-transaction records and category applicability |
-| Location: precise location | Foreground location acquisition and persisted property latitude/longitude | App functionality | Device permission optional; determine personal location versus non-personal property coordinates and all map transmissions |
-| Location: approximate location | Search areas, address and possible provider IP-derived location | App functionality; personalization where used | Confirm provider behavior; do not assume IP always means collected location |
-| App info/performance: diagnostics/crash logs | Request/error logs and app version diagnostics | App functionality; security & fraud prevention | Confirm SDK and infrastructure telemetry; do not mark “not collected” from absence of explicit app calls alone |
-| Device or other IDs | FCM push notification tokens (`PushDevice.token` via `POST /push/devices` when `GOOGLE_SERVICES_JSON` is configured) | App functionality (optional notifications) | Required in Data Safety whenever Android release builds include Firebase Messaging (`GOOGLE_SERVICES_JSON`) |
+| Personal info: name | `User.name` and KYC full name | Account management; app functionality | **Collected: Yes** · Shared: Service providers/participants only · Required when registering |
+| Personal info: email address | `User.email` (`POST /auth/register`, login, reset, deletion OTP) | Account management; OTP & security notices | **Collected: Yes** · Shared: No (SMTP provider only) · Optional if registering with phone only |
+| Personal info: phone number | `User.mobile` | Account management; SMS OTP verification | **Collected: Yes** · Shared: No (Twilio SMS only) · Optional if registering with email only |
+| Personal info: user IDs | `User._id`, `blockedUsers`, `termsAcceptedAt`, inquiry/deal/device links | Account management; app functionality; safety blocking | **Collected: Yes** · Shared: No · Required for signed-in features |
+| Personal info: address | Residential address in `User.kycDetails` (`app/components/MalikseMarketplace.tsx`) and listing addresses | App functionality; internal identity check | **Collected: Yes** · Shared: No (restricted staff review only) · Optional (only when submitting KYC/listing) |
+| Personal info: other info | Masked ID ref (last 4 digits), DOB, father/spouse name (`User.kycDetails`) | App functionality; internal KYC screening (does not confirm legal title) | **Collected: Yes** · Shared: No (restricted reviewer staff) · Required only if submitting KYC |
+| Photos and videos: photos | Property photos (`uploadQueue.ts` via `expo-document-picker`) and KYC ID images (`POST /users/kyc`) | App functionality | **Collected: Yes** · Shared: Listing photos public when published; KYC images private · User-initiated |
+| Photos and videos: videos | `Property.media.videos[]` stores video URL strings (`ListingEditorScreen.tsx` / `Property` model); no native mobile video file uploader in release bundle (`uploadQueue.ts`) | App functionality | **Collected: Conditional** (mark Yes if video links are submitted) · Shared: Public if listing published · Optional |
+| Files and docs | Private KYC PDFs (`POST /users/kyc` in GridFS) and owner property deeds (`POST /documents` in GridFS) | App functionality; internal screening | **Collected: Yes** · Shared: Restricted staff access via signed download tickets; deleted on account deletion · User-initiated |
+| Messages: other in-app messages | `Inquiry.message`, `messages[]`, and moderation/support tickets (`SupportTicket`) | App functionality; moderation & user safety | **Collected: Yes** · Shared: Counterparties, assigned staff, and Admins on report · Optional (user-initiated; supports Block & Report) |
+| App activity: in-app search history | Signed-in searches persisted in `SearchPreference.searches` (`POST /recommendations/preferences`, max 30); live queries sent to `GET /properties/search` and Google Places/Nominatim | Personalization; app functionality | **Collected: Yes** · Shared: Place query sent to Google Places / Nominatim on autocomplete · Optional (account history deleted on deletion) |
+| App activity: app interactions | `Engagement` `view`/`search`/`save` (`POST /recommendations/:id/activity`, SHA-256 actor hash, **30-day TTL**), `User.wishlist`, `blockedUsers`, `termsAcceptedAt` | Personalization; app functionality; aggregate trending analytics | **Collected: Yes** · Shared: No · Automatic on listing views/searches; wishlist/blocking user-initiated |
+| App activity: other user-generated content | Listing titles/descriptions, moderation reports (`SupportTicket`), offer amounts/terms | App functionality; moderation | **Collected: Yes** · Shared: Published listing text public; reports/offers private to staff · User-initiated (Terms gate enforced) |
+| Financial info: other financial info | Offer amounts and counter-offers (`Deal`) | App functionality | **Collected: Yes** · Shared: Counterparties & assigned staff only · Optional (user-initiated; no card/bank collection) |
+| Location: precise location | Optional foreground GPS (`expo-location` via `currentMapLocation.ts` & `PropertyWorkspaceScreen.tsx`, never background) and owner-submitted `Property.location` `lat`/`lng` | App functionality | **Collected: Yes** · Shared: Published listing pin public; user GPS search pin transient · Optional (user can decline permission) |
+| Location: approximate location | District/area/pincode search queries, listing area fields, and Google Places / Nominatim requests | App functionality; personalization | **Collected: Yes** · Shared: Search query transmitted to map/place APIs · User-initiated / transient |
+| App info/performance: diagnostics/crash logs | Server HTTP request/error logs, rate-limiting metadata, and `PushReceipt` delivery status (**2-day TTL**) | App functionality; security & abuse prevention | **Collected: Yes** · Shared: Hosting provider only · Automatic |
+| Device or other IDs | Android Firebase Cloud Messaging (FCM) push tokens (`PushDevice.token` via `expo-notifications` `getDevicePushTokenAsync()` + `POST /push/devices` when built with `GOOGLE_SERVICES_JSON`) | App functionality (optional push alerts) | **Collected: Yes (for FCM release builds)** · Shared: Firebase Cloud Messaging / Expo relay · Optional (requires sign-in + notification permission; removed on logout & deletion) |
 
-No evidence was established for contacts, microphone/audio recordings, health data, payment-card/bank details, advertising IDs, SMS inbox access or installed-app inventory. Confirm the merged Android manifest and SDK behavior before marking those absent.
+No evidence was established for contacts, microphone/audio recordings, health data, payment-card/bank credentials, advertising IDs (`AD_ID`), SMS inbox access (`READ_SMS`), or installed-app inventory. Confirm merged release `AndroidManifest.xml` in the final AAB matches all permissions above before submitting.
 
 ## Sharing decisions
 

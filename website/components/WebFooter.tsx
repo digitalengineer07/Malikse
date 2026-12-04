@@ -179,8 +179,8 @@ export default function WebFooter() {
               Official Government Sources:
             </Text>
             {[
-              { label: "Bihar Bhumi (biharbhumi.bihar.gov.in)", url: "https://biharbhumi.bihar.gov.in/" },
-              { label: "e-Nibandhan Bihar (enibandhan.bihar.gov.in)", url: "https://enibandhan.bihar.gov.in/" },
+              { label: "Bihar Land Records (land.bihar.gov.in)", url: "https://land.bihar.gov.in/landbihar/Default.aspx" },
+              { label: "Registration & MVR (bhumijankari.bihar.gov.in)", url: "https://bhumijankari.bihar.gov.in/BiharPortal/Home.aspx" },
               { label: "Bihar RERA (rera.bihar.gov.in)", url: "https://rera.bihar.gov.in/" },
               { label: "Survey of India (surveyofindia.gov.in)", url: "https://surveyofindia.gov.in/" },
             ].map((src) => (

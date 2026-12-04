@@ -32,15 +32,15 @@ before(async () => {
   await mongoose.connect(database.getUri(), { maxPoolSize: 5, autoIndex: false });
   await Promise.all([Notification.createCollection(), Inquiry.createCollection(), User.createCollection(), Property.createCollection()]);
   buyer = new mongoose.Types.ObjectId(); staff = new mongoose.Types.ObjectId(); property = new mongoose.Types.ObjectId();
-  await User.collection.insertMany([{ _id: buyer, name: 'Buyer', role: 'user', isVerifiedIdentity: true },
-    { _id: staff, name: 'Staff', role: 'advisor', isActive: true }]);
+  await User.collection.insertMany([{ _id: buyer, name: 'Buyer', role: 'user', isVerifiedIdentity: true, termsAcceptedAt: new Date() },
+    { _id: staff, name: 'Staff', role: 'advisor', isActive: true, termsAcceptedAt: new Date() }]);
   await Property.collection.insertOne({ _id: property, ownerId: new mongoose.Types.ObjectId(), status: 'verified', assignedAdvisorId: staff });
   inquiry = await Inquiry.create({ propertyId: property, buyerId: buyer, staffId: staff, message: 'Initial inquiry' });
   const app = express(); app.use(express.json());
   app.use((req, res, next) => {
     const isStaff = req.headers['x-test-actor'] === 'staff';
     req.user = { id: String(isStaff ? staff : buyer), role: isStaff ? 'advisor' : 'user' };
-    req.account = { name: 'Test user', isVerifiedIdentity: true };
+    req.account = { name: 'Test user', isVerifiedIdentity: true, termsAcceptedAt: new Date() };
     res.locals.inquiryBuyer = !isStaff; res.locals.propertyStatus = 'verified'; next();
   });
   app.use('/chat', messaging);

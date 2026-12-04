@@ -206,6 +206,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({ onSelectConversa
           renderItem={({ item }) => {
             const isBuyer = getParticipantId(item.buyerId) === currentUserId;
             const other = isBuyer ? item.staffId : item.buyerId;
+            const otherId = getParticipantId(other) || item.peerId || "";
             const participantName =
               (typeof other === "object" && other?.name?.trim()) ||
               (isBuyer ? tx("Property Advisor", "प्रॉपर्टी एडवाइज़र") : tx("Buyer", "खरीदार"));
@@ -230,6 +231,15 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({ onSelectConversa
               .join(" · ");
 
             const unreadCount = item.unreadCount || (item.unread ? 1 : 0);
+            const blocked = Boolean(
+              item.isBlocked ||
+              item.blockedByMe ||
+              (otherId && user?.blockedUserIds?.includes(otherId))
+            );
+            const blockedByMe = Boolean(
+              item.blockedByMe ||
+              (otherId && user?.blockedUserIds?.includes(otherId))
+            );
             const closed = isClosedThread(item);
             const dealStatus = dealStatusOf(item);
             const isSoldToBuyer =
@@ -262,6 +272,13 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({ onSelectConversa
                     <View style={styles.threadRole}>
                       <Text style={styles.threadRoleText}>{role}</Text>
                     </View>
+                    {blocked && (
+                      <View style={[styles.closedBadge, { backgroundColor: "#FEE2E2" }]}>
+                        <Text style={[styles.closedBadgeText, { color: "#991B1B" }]}>
+                          {tx("Blocked", "ब्लॉक")}
+                        </Text>
+                      </View>
+                    )}
                     {closed && (
                       <View style={[styles.closedBadge, isSoldToBuyer && styles.soldBadge]}>
                         <Text style={[styles.closedBadgeText, isSoldToBuyer && styles.soldBadgeText]}>
@@ -283,7 +300,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({ onSelectConversa
                   ) : null}
 
                   <Text style={styles.threadPreview} numberOfLines={1}>
-                    {previewText}
+                    {blockedByMe ? tx("User blocked · messages hidden", "यूज़र ब्लॉक है · संदेश छिपे हैं") : previewText}
                   </Text>
                 </View>
 

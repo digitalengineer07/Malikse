@@ -734,7 +734,7 @@ export default function VerifiedHomeScreen() {
               </View>
               <Text style={s.sectionTitle}>Why Buyers & Investors Choose MalikSe</Text>
               <Text style={s.sectionSubtitle}>
-                Every property undergoes MalikSe’s 4-stage identity, document, and location check before going live.
+                MalikSe staff review submitted owner KYC, property documents, and map coordinates — with physical site visits where applicable. A Verified badge means MalikSe reviewed the listing and does not guarantee legal title.
               </Text>
             </View>
 
@@ -746,7 +746,7 @@ export default function VerifiedHomeScreen() {
                 </View>
                 <Text style={s.trustCardTitle}>Submitted Document Review</Text>
                 <Text style={s.trustCardDesc}>
-                  Owner-submitted Jamabandi, Khatiyan, LPC, and Mutation documents reviewed by our team. Verify official records on biharbhumi.bihar.gov.in.
+                  Owner-submitted Jamabandi, Khatiyan, LPC, and Mutation documents screened by staff. Verify official records on land.bihar.gov.in/landbihar/Default.aspx.
                 </Text>
               </View>
 
@@ -755,9 +755,9 @@ export default function VerifiedHomeScreen() {
                 <View style={[s.trustIconBox, { backgroundColor: "#ECFDF5" }]}>
                   <MaterialIcons name="gps-fixed" size={26} color="#059669" />
                 </View>
-                <Text style={s.trustCardTitle}>Location &amp; Pin Check</Text>
+                <Text style={s.trustCardTitle}>Location &amp; Site Visits</Text>
                 <Text style={s.trustCardDesc}>
-                  Map pins and owner-submitted boundary coordinates reviewed to help buyers locate properties accurately.
+                  Map pins and boundary coordinates are reviewed for clarity, with physical site visits conducted when scheduled or applicable.
                 </Text>
               </View>
 
@@ -766,9 +766,9 @@ export default function VerifiedHomeScreen() {
                 <View style={[s.trustIconBox, { backgroundColor: "#FEF3C7" }]}>
                   <MaterialIcons name="gavel" size={26} color="#D97706" />
                 </View>
-                <Text style={s.trustCardTitle}>Title &amp; Dispute Screening</Text>
+                <Text style={s.trustCardTitle}>Disclosure Screening</Text>
                 <Text style={s.trustCardDesc}>
-                  Staff-assisted review of owner-submitted sale deeds and loan/dispute disclosures; independent legal checks advised.
+                  Staff review seller loan/dispute disclosures and submitted files; Verified does not guarantee legal title — independent legal checks are advised.
                 </Text>
               </View>
 

@@ -5,6 +5,7 @@ import { authGuard, type AuthRequest } from "../middleware/auth.middleware";
 import { SupportTicket, supportCategories, supportStatuses } from "../models/SupportTicket.model";
 import { Property } from "../models/Property.model";
 import { Inquiry } from "../models/Inquiry.model";
+import { User } from "../models/User.model";
 import { assignedStaff, OfferError } from "../services/marketplace";
 import { canReadProperty } from "../services/propertyWorkflow";
 import { readPage } from "../services/pagination";
@@ -28,18 +29,22 @@ const scope = (req: AuthRequest) => ({
   channel: isStaffChat(req) ? "verifier_chat" : { $ne: "verifier_chat" },
   ...(req.user!.role === "admin" ? {} : { requester: req.user!.id }),
 });
-const listFields = "category subject status createdAt updatedAt";
+const listFields = "category subject status referenceKind referenceId createdAt updatedAt";
 const validRequestId = (id: unknown): id is string => typeof id === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(id);
 const cleanText = (value: unknown, max: number) => typeof value === "string" && value.trim().length <= max ? value.trim() : "";
 function ticketHandler(fn: RequestHandler): RequestHandler {
   return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 }
 
-async function canLink(actor: NonNullable<AuthRequest["user"]>, kind: "property" | "conversation", id: string) {
+async function canLink(actor: NonNullable<AuthRequest["user"]>, kind: "property" | "conversation" | "user", id: string) {
   if (kind === "property") {
     const property = await Property.findById(id).select("ownerId assignedAdvisorId assignedVerifierId status badges").lean();
     return !!property && (canReadProperty(property as Parameters<typeof canReadProperty>[0], actor) ||
       (property.status === "verified" && property.badges?.fullyVerified));
+  }
+  if (kind === "user") {
+    if (id === actor.id) return false;
+    return Boolean(await User.exists({ _id: id, role: { $ne: "admin" } }));
   }
   const thread = await Inquiry.findOne({ _id: id, staffId: { $exists: true } }).select("buyerId propertyId").lean();
   if (!thread) return false;
@@ -54,8 +59,13 @@ router.get("/", ticketHandler(async (request, res) => {
   const req = request as AuthRequest;
   const status = req.query.status;
   if (status !== undefined && !supportStatuses.some(value => value === status)) return res.status(400).json({ message: "Invalid ticket status." });
-  const includeRequester = isStaffChat(req) && req.user!.role === "admin";
-  const query = SupportTicket.find({ ...scope(req), ...(status ? { status } : {}) })
+  const reportsOnly = req.query.reportsOnly === "1" || req.query.reportsOnly === "true";
+  const includeRequester = req.user!.role === "admin";
+  const query = SupportTicket.find({
+    ...scope(req),
+    ...(status ? { status } : {}),
+    ...(reportsOnly ? { referenceKind: { $in: ["property", "conversation", "user"] } } : {}),
+  })
     .select(includeRequester ? `${listFields} requester` : listFields);
   if (includeRequester) query.populate("requester", "name role");
   // The inbox is ordered by recent activity so customer replies return to the top.
@@ -81,9 +91,9 @@ router.post("/", ticketHandler(async (request, res) => {
   const existing = await SupportTicket.findOne(lookup).select(listFields).lean();
   if (existing) return res.json(existing);
   if (referenceKind !== undefined || referenceId !== undefined) {
-    if ((referenceKind !== "property" && referenceKind !== "conversation") || typeof referenceId !== "string" ||
+    if ((referenceKind !== "property" && referenceKind !== "conversation" && referenceKind !== "user") || typeof referenceId !== "string" ||
         !isValidObjectId(referenceId) || !(await canLink(actor, referenceKind, referenceId))) {
-      return res.status(404).json({ message: "Linked property or conversation is unavailable." });
+      return res.status(404).json({ message: "Linked property, conversation, or user is unavailable." });
     }
   }
   try {
@@ -108,8 +118,58 @@ router.get("/:id", ticketHandler(async (request, res) => {
   const query = SupportTicket.findOne({ _id: req.params.id, ...scope(req) })
     .select(`category subject status referenceKind referenceId createdAt updatedAt messages.side messages.body messages.sentAt messages.requestId${admin ? " requester" : ""}`);
   if (admin) query.populate("requester", "name role");
-  const ticket = await query.lean();
+  const ticket = await query.lean() as any;
   if (!ticket) return res.status(404).json({ message: "Ticket not found." });
+  if (admin && ticket.referenceKind && ticket.referenceId) {
+    if (ticket.referenceKind === "property") {
+      const prop = await Property.findById(ticket.referenceId)
+        .select("title status location.district ownerId")
+        .populate("ownerId", "name isSuspended")
+        .lean() as any;
+      if (prop) {
+        ticket.referenceSummary = {
+          kind: "property",
+          title: prop.title || "Property listing",
+          status: prop.status,
+          district: prop.location?.district,
+          ownerId: prop.ownerId?._id ? String(prop.ownerId._id) : undefined,
+          ownerName: prop.ownerId?.name,
+          ownerSuspended: Boolean(prop.ownerId?.isSuspended),
+        };
+      }
+    } else if (ticket.referenceKind === "conversation") {
+      const conv = await Inquiry.findById(ticket.referenceId)
+        .select("propertyId buyerId staffId status")
+        .populate("propertyId", "title status")
+        .populate("buyerId", "name isSuspended")
+        .populate("staffId", "name role isActive")
+        .lean() as any;
+      if (conv) {
+        ticket.referenceSummary = {
+          kind: "conversation",
+          propertyId: conv.propertyId?._id ? String(conv.propertyId._id) : undefined,
+          propertyTitle: conv.propertyId?.title || "Property conversation",
+          buyerId: conv.buyerId?._id ? String(conv.buyerId._id) : undefined,
+          buyerName: conv.buyerId?.name,
+          buyerSuspended: Boolean(conv.buyerId?.isSuspended),
+          staffId: conv.staffId?._id ? String(conv.staffId._id) : undefined,
+          staffName: conv.staffId?.name,
+          staffRole: conv.staffId?.role,
+        };
+      }
+    } else if (ticket.referenceKind === "user") {
+      const target = await User.findById(ticket.referenceId).select("name role isSuspended isActive").lean() as any;
+      if (target) {
+        ticket.referenceSummary = {
+          kind: "user",
+          name: target.name,
+          role: target.role,
+          isSuspended: Boolean(target.isSuspended),
+          isActive: target.isActive !== false,
+        };
+      }
+    }
+  }
   return res.json(ticket);
 }));
 

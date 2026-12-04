@@ -22,6 +22,7 @@ const failure = (res: any, error: any) =>
         error instanceof OfferError
           ? error.message
           : "Could not update the deal. Please retry",
+      ...(error instanceof OfferError && error.code ? { code: error.code } : {}),
     });
 router.get("/", async (req: any, res) => {
   try {
@@ -53,7 +54,7 @@ router.post("/:propertyId/offer", roleGuard("user"), async (req: any, res) => {
       req.user.id,
       req.params.propertyId,
       req.body.amount,
-      undefined, req.body.requestKey,
+      undefined, req.body.requestKey, { termsAccepted: req.body?.termsAccepted },
     );
     const dto = deal.toObject();
     delete dto.ownerId;

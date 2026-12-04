@@ -15,6 +15,11 @@ import {
 import { Redirect, useRouter, useLocalSearchParams } from "@/web/navigation";
 import { MaterialIcons } from "@/web/icons";
 import { authService, type RegisterResponse } from "../src/services/authService";
+import {
+  ensureGoogleIdentityScript,
+  getEnvGoogleClientId,
+  normalizeGoogleClientId,
+} from "../src/services/googleIdentity";
 import { useAuthStore } from "../src/store/authStore";
 import { useLanguageStore } from "../src/store/languageStore";
 import AppHeader from "./AppHeader";
@@ -94,6 +99,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
     stubCode?: string;
   } | null>(null);
   const [otp, setOtp] = useState("");
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   // Forgot Password Flow
@@ -131,6 +137,95 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
   const [keepMeSignedIn, setKeepMeSignedIn] = useState(true);
   const [showGoogleSetupModal, setShowGoogleSetupModal] = useState(false);
+  const [googleClientId, setGoogleClientId] = useState<string>(() => getEnvGoogleClientId() || "");
+  const [googleReady, setGoogleReady] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const googleBtnRef = useRef<HTMLDivElement | null>(null);
+  const credentialHandlerRef = useRef<(response: any) => Promise<void>>(async () => {});
+
+  useEffect(() => {
+    credentialHandlerRef.current = async (response: any) => {
+      if (!response?.credential) return;
+      setError("");
+      setLoading(true);
+      try {
+        await authService.loginWithGoogle(response.credential, isRegister ? termsAccepted : undefined);
+        router.replace(destination as any);
+      } catch (err: any) {
+        setError(
+          err?.response?.data?.message ||
+            err?.message ||
+            label("Google sign in failed.", "गूगल साइन इन विफल रहा।")
+        );
+      } finally {
+        setLoading(false);
+      }
+    };
+  });
+
+  useEffect(() => {
+    if (Platform.OS !== "web" || googleClientId) return;
+    let cancelled = false;
+    authService
+      .getGoogleConfig()
+      .then((cfg) => {
+        if (cancelled) return;
+        const resolved = normalizeGoogleClientId(cfg?.clientId);
+        if (resolved) setGoogleClientId(resolved);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [googleClientId]);
+
+  useEffect(() => {
+    if (Platform.OS !== "web" || isForgot) {
+      setGoogleReady(false);
+      return;
+    }
+    const cleanId = normalizeGoogleClientId(googleClientId);
+    const host = googleBtnRef.current;
+    if (!cleanId || !host) {
+      setGoogleReady(false);
+      return;
+    }
+
+    let cancelled = false;
+    ensureGoogleIdentityScript()
+      .then((accountsId) => {
+        if (cancelled || !googleBtnRef.current) return;
+        accountsId.initialize({
+          client_id: cleanId,
+          callback: (response: any) => {
+            void credentialHandlerRef.current(response);
+          },
+          use_fedcm_for_prompt: true,
+        });
+        const containerWidth = googleBtnRef.current.parentElement?.clientWidth || 320;
+        const buttonWidth = Math.max(220, Math.min(360, Math.floor(containerWidth)));
+        googleBtnRef.current.innerHTML = "";
+        accountsId.renderButton(googleBtnRef.current, {
+          type: "standard",
+          theme: "outline",
+          size: "large",
+          text: isRegister ? "signup_with" : "continue_with",
+          shape: "pill",
+          logo_alignment: "center",
+          width: buttonWidth,
+        });
+        if (googleBtnRef.current.childElementCount > 0) {
+          setGoogleReady(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setGoogleReady(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [googleClientId, isForgot, isRegister, width]);
 
   const handleGoogleSignIn = async () => {
     setError("");
@@ -141,47 +236,68 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
       return;
     }
 
-    const clientId =
-      (typeof process !== "undefined" && process.env?.EXPO_PUBLIC_GOOGLE_CLIENT_ID) ||
-      (typeof import.meta !== "undefined" && (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID) ||
-      (typeof import.meta !== "undefined" && (import.meta as any).env?.EXPO_PUBLIC_GOOGLE_CLIENT_ID);
-
-    if (
-      typeof window !== "undefined" &&
-      (window as any).google?.accounts?.id &&
-      clientId &&
-      typeof clientId === "string" &&
-      clientId.trim().length > 5
-    ) {
-      try {
-        (window as any).google.accounts.id.initialize({
-          client_id: clientId.trim(),
-          callback: async (response: any) => {
-            if (response?.credential) {
-              setLoading(true);
-              try {
-                await authService.loginWithGoogle(response.credential);
-                router.replace(destination as any);
-              } catch (err: any) {
-                setError(
-                  err?.response?.data?.message ||
-                    err?.message ||
-                    label("Google sign in failed.", "गूगल साइन इन विफल रहा।")
-                );
-              } finally {
-                setLoading(false);
-              }
-            }
-          },
-        });
-        (window as any).google.accounts.id.prompt();
-        return;
-      } catch (e) {
-        console.warn("Google One Tap error:", e);
+    setGoogleBusy(true);
+    try {
+      let resolvedId = normalizeGoogleClientId(googleClientId) || getEnvGoogleClientId();
+      if (!resolvedId) {
+        const cfg = await authService.getGoogleConfig().catch(() => null);
+        resolvedId = normalizeGoogleClientId(cfg?.clientId);
+        if (resolvedId) setGoogleClientId(resolvedId);
       }
-    }
 
-    setShowGoogleSetupModal(true);
+      if (!resolvedId) {
+        setShowGoogleSetupModal(true);
+        return;
+      }
+
+      const accountsId = await ensureGoogleIdentityScript();
+      accountsId.initialize({
+        client_id: resolvedId,
+        callback: (response: any) => {
+          void credentialHandlerRef.current(response);
+        },
+        use_fedcm_for_prompt: true,
+      });
+
+      if (googleBtnRef.current) {
+        const containerWidth = googleBtnRef.current.parentElement?.clientWidth || 320;
+        const buttonWidth = Math.max(220, Math.min(360, Math.floor(containerWidth)));
+        googleBtnRef.current.innerHTML = "";
+        accountsId.renderButton(googleBtnRef.current, {
+          type: "standard",
+          theme: "outline",
+          size: "large",
+          text: isRegister ? "signup_with" : "continue_with",
+          shape: "pill",
+          logo_alignment: "center",
+          width: buttonWidth,
+        });
+        if (googleBtnRef.current.childElementCount > 0) {
+          setGoogleReady(true);
+        }
+      }
+
+      accountsId.prompt((moment: any) => {
+        if (moment?.isNotDisplayed?.() || moment?.isSkippedMoment?.()) {
+          setError(
+            label(
+              "Use the 'Continue with Google' button below to pick your Google account.",
+              "अपना Google खाता चुनने के लिए नीचे 'Continue with Google' बटन दबाएं।"
+            )
+          );
+        }
+      });
+    } catch (e: any) {
+      setError(
+        e?.message ||
+          label(
+            "Google Sign-In could not load in this browser. Allow accounts.google.com or disable ad-blockers and refresh.",
+            "ब्राउज़र में Google साइन-इन लोड नहीं हो सका। accounts.google.com को अनुमति दें और पेज रीफ़्रेश करें।"
+          )
+      );
+    } finally {
+      setGoogleBusy(false);
+    }
   };
 
   const handleTabSwitch = (tab: "login" | "register" | "forgot") => {
@@ -193,6 +309,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
     setShowConfirmPassword(false);
     setRegistrationStep("details");
     setChallenge(null);
+    setTermsAccepted(false);
     setOtp("");
 
     if (tab === "register" && loginMethod === "email" && loginEmail.trim() && !email.trim()) {
@@ -504,6 +621,16 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
           return;
         }
 
+        if (!termsAccepted) {
+          setError(
+            label(
+              "Please accept MalikSe's Terms & Conditions and Privacy Policy to continue.",
+              "आगे बढ़ने के लिए कृपया नियम एवं शर्तें और प्राइवेसी पॉलिसी स्वीकार करें।"
+            )
+          );
+          return;
+        }
+
         submitting.current = true;
         setLoading(true);
 
@@ -514,6 +641,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
             email: cleanEmail || undefined,
             password,
             method: registerMethod,
+            termsAccepted,
           });
           if (res.testOnly || !res.challengeId) {
             setError(
@@ -1882,27 +2010,59 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                   </TouchableOpacity>
 
                   <View style={styles.legalNoticeRow}>
-                    <Text style={styles.legalNoticeText}>
-                      {isRegister
-                        ? label("By creating an account, you agree to MalikSe's ", "खाता बनाकर आप हमारी ")
-                        : label("Review our ", "हमारी ")}
-                      <Text
-                        accessibilityRole="link"
-                        style={styles.legalNoticeLink}
-                        onPress={() => router.push("/terms-and-conditions" as any)}
+                    {isRegister ? (
+                      <TouchableOpacity
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: termsAccepted }}
+                        disabled={loading || registrationStep === "otp"}
+                        onPress={() => setTermsAccepted((v) => !v)}
+                        style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}
+                        activeOpacity={0.8}
                       >
-                        {label("Terms & Conditions", "नियम एवं शर्तें")}
+                        <View style={[styles.checkboxBox, termsAccepted && styles.checkboxBoxActive, { marginTop: 2 }]}>
+                          {termsAccepted && <MaterialIcons name="check" size={12} color="#FCC61C" />}
+                        </View>
+                        <Text style={[styles.legalNoticeText, { textAlign: "left", flex: 1 }]}>
+                          {label("I accept MalikSe's ", "मैं MalikSe की ")}
+                          <Text
+                            accessibilityRole="link"
+                            style={styles.legalNoticeLink}
+                            onPress={() => router.push("/terms-and-conditions" as any)}
+                          >
+                            {label("Terms & Conditions", "नियम एवं शर्तें")}
+                          </Text>
+                          {label(" and ", " और ")}
+                          <Text
+                            accessibilityRole="link"
+                            style={styles.legalNoticeLink}
+                            onPress={() => router.push("/privacy-policy" as any)}
+                          >
+                            {label("Privacy Policy", "प्राइवेसी पॉलिसी")}
+                          </Text>
+                          {label(".", " स्वीकार करता/करती हूँ।")}
+                        </Text>
+                      </TouchableOpacity>
+                    ) : (
+                      <Text style={styles.legalNoticeText}>
+                        {label("Review our ", "हमारी ")}
+                        <Text
+                          accessibilityRole="link"
+                          style={styles.legalNoticeLink}
+                          onPress={() => router.push("/terms-and-conditions" as any)}
+                        >
+                          {label("Terms & Conditions", "नियम एवं शर्तें")}
+                        </Text>
+                        {label(" and ", " और ")}
+                        <Text
+                          accessibilityRole="link"
+                          style={styles.legalNoticeLink}
+                          onPress={() => router.push("/privacy-policy" as any)}
+                        >
+                          {label("Privacy Policy", "प्राइवेसी पॉलिसी")}
+                        </Text>
+                        {label(".", " पढ़ें।")}
                       </Text>
-                      {label(" and ", " और ")}
-                      <Text
-                        accessibilityRole="link"
-                        style={styles.legalNoticeLink}
-                        onPress={() => router.push("/privacy-policy" as any)}
-                      >
-                        {label("Privacy Policy", "प्राइवेसी पॉलिसी")}
-                      </Text>
-                      {isRegister ? label(".", " से सहमत होते हैं।") : label(".", " पढ़ें।")}
-                    </Text>
+                    )}
                   </View>
 
                   {/* OR FAST CONNECT Divider and Social Buttons */}
@@ -1917,14 +2077,35 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                       </View>
 
                       <View style={styles.fastConnectRow}>
-                        <TouchableOpacity
-                          style={styles.googleBtn}
-                          onPress={handleGoogleSignIn}
-                          activeOpacity={0.85}
-                        >
-                          <GoogleLogo size={18} />
-                          <Text style={styles.googleBtnText}>Google</Text>
-                        </TouchableOpacity>
+                        {Platform.OS === "web" && (
+                          <div
+                            ref={googleBtnRef}
+                            style={{
+                              width: "100%",
+                              display: googleReady ? "flex" : "none",
+                              justifyContent: "center",
+                              alignItems: "center",
+                              minHeight: 44,
+                            }}
+                          />
+                        )}
+                        {!googleReady && (
+                          <TouchableOpacity
+                            style={styles.googleBtn}
+                            onPress={handleGoogleSignIn}
+                            disabled={googleBusy}
+                            activeOpacity={0.85}
+                          >
+                            {googleBusy ? (
+                              <ActivityIndicator size="small" color="#14263E" />
+                            ) : (
+                              <GoogleLogo size={18} />
+                            )}
+                            <Text style={styles.googleBtnText}>
+                              {googleBusy ? label("Loading Google…", "लोड हो रहा है…") : "Google"}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
                       </View>
                     </>
                   )}
@@ -2061,12 +2242,16 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
                   <View style={styles.setupStepBox}>
                     <Text style={styles.setupStepTitle}>3. Create Web OAuth Client ID</Text>
-                    <Text style={styles.setupStepText}>Authorized JavaScript Origins: http://localhost:5173, https://malikse.com</Text>
+                    <Text style={styles.setupStepText}>
+                      Authorized JavaScript Origins: http://localhost:8082, http://localhost, https://malikse.com
+                    </Text>
                   </View>
 
                   <View style={styles.setupStepBox}>
-                    <Text style={styles.setupStepTitle}>4. Add to .env</Text>
-                    <Text style={styles.setupStepText}>Add VITE_GOOGLE_CLIENT_ID=your-client-id to website/.env</Text>
+                    <Text style={styles.setupStepTitle}>4. Add to .env & Rebuild</Text>
+                    <Text style={styles.setupStepText}>
+                      Add VITE_GOOGLE_CLIENT_ID=your-client-id in website/.env and GOOGLE_SIGN_IN_CLIENT_ID (or GOOGLE_CLIENT_ID) in server/.env, then restart backend and run npm run build in website/.
+                    </Text>
                   </View>
 
                   <View style={{ flexDirection: "row", gap: 10, marginTop: 8 }}>

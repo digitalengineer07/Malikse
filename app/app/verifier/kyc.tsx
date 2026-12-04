@@ -82,7 +82,8 @@ export default function VerifierKycScreen() {
 
   const [checklist, setChecklist] = useState<KycChecklist>({ ...EMPTY_CHECKLIST });
   const [notes, setNotes] = useState("");
-  const [signature, setSignature] = useState(user?.name || "");
+  const [signature, setSignature] = useState<string | null>(null);
+  const effectiveSignature = signature ?? (user?.name || "");
   const [busyAction, setBusyAction] = useState(false);
   const [previewDoc, setPreviewDoc] = useState<{
     fileId: string;
@@ -93,20 +94,6 @@ export default function VerifierKycScreen() {
   const [error, setError] = useState("");
   const [banner, setBanner] = useState("");
 
-  useEffect(() => {
-    if (!canAccess) {
-      setPreviewDoc(null);
-      setSelectedId(null);
-      setSelectedRecord(null);
-      setRecords([]);
-      setNotes("");
-    }
-  }, [canAccess]);
-
-  useEffect(() => {
-    if (user?.name && !signature) setSignature(user.name);
-  }, [user?.name, signature]);
-
   const loadSummary = useCallback(async () => {
     if (!canAccess) return;
     try {
@@ -116,6 +103,11 @@ export default function VerifierKycScreen() {
 
   const loadQueue = useCallback(async () => {
     if (!canAccess) {
+      setPreviewDoc(null);
+      setSelectedId(null);
+      setSelectedRecord(null);
+      setRecords([]);
+      setNotes("");
       setLoading(false);
       return;
     }
@@ -203,7 +195,7 @@ export default function VerifierKycScreen() {
       setError(tx("Enter verification notes (minimum 10 characters).", "कम से कम 10 अक्षरों की समीक्षा टिप्पणी लिखें।"));
       return;
     }
-    if (signature.trim().length < 2) {
+    if (effectiveSignature.trim().length < 2) {
       setError(tx("Enter your name as reviewer signature.", "समीक्षक के रूप में अपना नाम लिखें।"));
       return;
     }
@@ -222,7 +214,7 @@ export default function VerifierKycScreen() {
       const updated = await kycService.submitDecision(rec._id, {
         decision,
         notes: notes.trim(),
-        signature: signature.trim(),
+        signature: effectiveSignature.trim(),
         checklist,
       });
       setSelectedRecord(updated);
@@ -515,7 +507,7 @@ export default function VerifierKycScreen() {
                     />
                     <TextInput
                       style={styles.input}
-                      value={signature}
+                      value={effectiveSignature}
                       onChangeText={setSignature}
                       placeholder={tx("Your full name signature", "समीक्षक हस्ताक्षर (पूरा नाम)")}
                       placeholderTextColor={muted}

@@ -21,6 +21,7 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
     setError("");
     setShowPassword(false);
     setRegister(registration);
+    setTermsAccepted(false);
     setChallenge(null);
     setOtp("");
   };
@@ -41,6 +42,7 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
   const [registerMethod, setRegisterMethod] = useState<"mobile" | "email">("mobile");
   const [loginMethod, setLoginMethod] = useState<"mobile" | "email">("mobile");
   const [showPassword, setShowPassword] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -61,7 +63,7 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
   const sendCode = async () => {
     const cleanMobile = mobile.trim();
     const cleanEmail = email.trim().toLowerCase();
-    const result = challenge ? await authService.resendRegistration(challenge.challengeId) : await authService.register({ name: name.trim(), password, method: registerMethod, mobile: cleanMobile || undefined, email: cleanEmail || undefined });
+    const result = challenge ? await authService.resendRegistration(challenge.challengeId) : await authService.register({ name: name.trim(), password, method: registerMethod, mobile: cleanMobile || undefined, email: cleanEmail || undefined, termsAccepted });
     const sentAt = Date.now();
     setNow(sentAt);
     if (result.testOnly) {
@@ -110,6 +112,10 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
     }
     if (password.length < 6) {
       setError(label("Password must be at least 6 characters.", "पासवर्ड कम से कम 6 अक्षरों का होना चाहिए।"));
+      return;
+    }
+    if (register && !challenge && !termsAccepted) {
+      setError(label("Please accept the Terms & Conditions and Privacy Policy to continue.", "आगे बढ़ने के लिए कृपया नियम एवं शर्तें और प्राइवेसी पॉलिसी स्वीकार करें।"));
       return;
     }
     submitting.current = true;
@@ -249,19 +255,44 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
             <Text style={styles.buttonText}>{loading ? label("Please wait…", "कृपया प्रतीक्षा करें…") : register ? (challenge ? label("Verify & create account", "सत्यापित करें और खाता बनाएं") : registerMethod === "email" ? label("Send email OTP", "ईमेल OTP भेजें") : label("Send OTP", "OTP भेजें")) : label("Sign in", "साइन इन करें")}</Text>
           </TouchableOpacity>
           <View style={styles.legalNotice}>
-            <Text style={styles.legalNoticeText}>
-              {register
-                ? label("By creating an account, you agree to our ", "खाता बनाकर आप हमारी ")
-                : label("Review our ", "हमारी ")}
-              <Text accessibilityRole="link" style={styles.legalLink} onPress={() => void Linking.openURL(websiteUrl("/terms-and-conditions")).catch(() => {})}>
-                {label("Terms & Conditions", "नियम एवं शर्तें")}
+            {register ? (
+              <TouchableOpacity
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: termsAccepted }}
+                disabled={loading || Boolean(challenge)}
+                onPress={() => setTermsAccepted(v => !v)}
+                style={styles.termsCheckRow}
+              >
+                <MaterialIcons
+                  name={termsAccepted ? "check-box" : "check-box-outline-blank"}
+                  size={20}
+                  color={termsAccepted ? navy : "#536174"}
+                />
+                <Text style={[styles.legalNoticeText, { textAlign: "left", flex: 1 }]}>
+                  {label("I accept the ", "मैं ")}
+                  <Text accessibilityRole="link" style={styles.legalLink} onPress={() => void Linking.openURL(websiteUrl("/terms-and-conditions")).catch(() => {})}>
+                    {label("Terms & Conditions", "नियम एवं शर्तें")}
+                  </Text>
+                  {label(" and ", " और ")}
+                  <Text accessibilityRole="link" style={styles.legalLink} onPress={() => void Linking.openURL(websiteUrl("/privacy-policy")).catch(() => {})}>
+                    {label("Privacy Policy", "प्राइवेसी पॉलिसी")}
+                  </Text>
+                  {label(".", " स्वीकार करता/करती हूँ।")}
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <Text style={styles.legalNoticeText}>
+                {label("Review our ", "हमारी ")}
+                <Text accessibilityRole="link" style={styles.legalLink} onPress={() => void Linking.openURL(websiteUrl("/terms-and-conditions")).catch(() => {})}>
+                  {label("Terms & Conditions", "नियम एवं शर्तें")}
+                </Text>
+                {label(" and ", " और ")}
+                <Text accessibilityRole="link" style={styles.legalLink} onPress={() => void Linking.openURL(websiteUrl("/privacy-policy")).catch(() => {})}>
+                  {label("Privacy Policy", "प्राइवेसी पॉलिसी")}
+                </Text>
+                {label(".", " पढ़ें।")}
               </Text>
-              {label(" and ", " और ")}
-              <Text accessibilityRole="link" style={styles.legalLink} onPress={() => void Linking.openURL(websiteUrl("/privacy-policy")).catch(() => {})}>
-                {label("Privacy Policy", "प्राइवेसी पॉलिसी")}
-              </Text>
-              {register ? label(".", " से सहमत होते हैं।") : label(".", " पढ़ें।")}
-            </Text>
+            )}
           </View>
           {!register && <TouchableOpacity accessibilityRole="button" style={styles.secondary} disabled={loading} onPress={() => router.push("/(auth)/forgot-password" as any)}><Text style={styles.link}>{label("Forgot password?", "पासवर्ड भूल गए?")}</Text></TouchableOpacity>}
           <TouchableOpacity accessibilityRole="button" style={[styles.secondary, styles.accountSwitch, compactLogin && styles.compactAccountSwitch]} disabled={loading} onPress={() => switchForm(!register)}>
@@ -336,6 +367,7 @@ const styles = StyleSheet.create({
   compactAccountSwitch: { marginTop: 0, paddingTop: 8 },
   link: { color: navy, fontFamily: "ManropeBold", lineHeight: 22, textAlign: "center" },
   legalNotice: { marginTop: 10, paddingHorizontal: 4 },
+  termsCheckRow: { flexDirection: "row", alignItems: "flex-start", gap: 8, paddingVertical: 4 },
   legalNoticeText: { color: "#536174", fontFamily: "Manrope", fontSize: 12, lineHeight: 18, textAlign: "center" },
   legalLink: { color: navy, fontFamily: "ManropeBold", textDecorationLine: "underline" },
   disclaimerWrap: { width: "90%", maxWidth: 440, alignSelf: "center", marginTop: 14 },

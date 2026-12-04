@@ -153,9 +153,38 @@ async function main() {
   const cancelled = await Deal.findById(buyerOffer._id);
   assert.equal(cancelled.status, 'cancelled'); assert.equal(String(cancelled.buyerId), '000000000000000000000000'); assert.equal(cancelled.requestKey, undefined);
   assert.equal(String(cancelled.ownerId), String(buyer._id)); assert.ok(await Property.exists({ _id: other._id }));
+  // Google-only (passwordless) account must be able to delete via verified email OTP challenge.
+  const googleUser = await User.create({ name: 'Google Only', role: 'user', email: 'google-only@example.test', emailVerifiedAt: new Date(), googleId: 'google-sub-test-001', termsAcceptedAt: new Date() });
+  const googleProp = await Property.create({ ...baseProperty, ownerId: googleUser._id });
+  await User.updateOne({ _id: buyer._id }, { $addToSet: { blockedUsers: googleUser._id } });
+  const googleToken = generateTokens(googleUser).accessToken;
+  assert.equal((await call('', { identifier: googleUser.email, password: 'any-password', confirmation: 'DELETE' }, '198.51.100.40', googleToken)).status, 401);
+  assert.equal((await call('', { identifier: googleUser.email, confirmation: 'DELETE' }, '198.51.100.41', googleToken)).status, 400);
+  const prevStub = process.env.OTP_STUB_CODE;
+  process.env.OTP_STUB_CODE = '739104';
+  try {
+    const ch = await call('/challenge', {}, '198.51.100.42', googleToken);
+    assert.equal(ch.status, 200);
+    assert.equal(ch.data.channel, 'email');
+    assert.equal(ch.data.destination, googleUser.email);
+    assert.equal(ch.data.stubCode, '739104');
+    assert.equal((await call('', { identifier: googleUser.email, challengeId: ch.data.challengeId, code: '000000', confirmation: 'DELETE' }, '198.51.100.43', googleToken)).status, 401);
+    const deletedGoogle = await call('', { identifier: googleUser.email, challengeId: ch.data.challengeId, code: '739104', confirmation: 'DELETE' }, '198.51.100.44', googleToken);
+    assert.equal(deletedGoogle.status, 202);
+    await AccountDeletion.updateOne({ _id: deletedGoogle.data.reference }, { $set: { nextAttemptAt: new Date(0) } });
+    await processAccountDeletion();
+    assert.equal(await User.findById(googleUser._id), null);
+    assert.equal(await Property.findById(googleProp._id), null);
+    assert.equal(await PasswordReset.countDocuments(), 0);
+    assert.ok(!(await User.findById(buyer._id)).blockedUsers.some(id => String(id) === String(googleUser._id)));
+    assert.equal((await call('/status', deletedGoogle.data, '198.51.100.45', null)).data.status, 'completed');
+  } finally {
+    if (prevStub === undefined) delete process.env.OTP_STUB_CODE;
+    else process.env.OTP_STUB_CODE = prevStub;
+  }
   for (let i = 0; i < 5; i++) await call('', {}, '198.51.100.80');
   assert.equal((await call('', {}, '198.51.100.80')).status, 429);
-  console.log('PASS: password/confirmation/role gates, concurrent idempotency, session revocation, private status, accepted-deal deferral, partial-failure retry, lease concurrency, file/chunk cleanup, shared-file preservation, related-data removal and rate limiting');
+  console.log('PASS: password/OTP/Google-only/confirmation/role gates, concurrent idempotency, session revocation, private status, accepted-deal deferral, partial-failure retry, lease concurrency, file/chunk cleanup, shared-file preservation, related-data removal and rate limiting');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

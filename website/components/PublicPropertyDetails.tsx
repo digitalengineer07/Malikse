@@ -174,6 +174,20 @@ export default function PublicPropertyDetails({
                   </Text>
                 </TouchableOpacity>
               )}
+
+              <TouchableOpacity
+                onPress={() =>
+                  router.push({
+                    pathname: "/support",
+                    params: { referenceKind: "property", referenceId: String(p._id) },
+                  } as any)
+                }
+                style={styles.actionIconButton}
+                accessibilityLabel="Report this listing"
+              >
+                <MaterialIcons name="flag" size={17} color="#B91C1C" />
+                <Text style={[styles.actionIconText, { color: "#B91C1C" }]}>Report</Text>
+              </TouchableOpacity>
             </View>
           </View>
 
@@ -292,8 +306,8 @@ export default function PublicPropertyDetails({
                 <View style={styles.titleTopRow}>
                   <View style={styles.statusPills}>
                     <View style={styles.legalCheckPill}>
-                      <MaterialIcons name="gavel" size={13} color="#03456C" />
-                      <Text style={styles.legalCheckText}>Title Inspected</Text>
+                      <MaterialIcons name="verified-user" size={13} color="#03456C" />
+                      <Text style={styles.legalCheckText}>MalikSe Reviewed</Text>
                     </View>
                     <View style={styles.directPill}>
                       <MaterialIcons name="person" size={13} color="#059669" />
@@ -398,7 +412,7 @@ export default function PublicPropertyDetails({
                 </View>
                 <Text style={styles.descriptionText}>
                   {p.description ||
-                    "This verified property is listed under MalikSe authenticated records with physical boundary checks and direct ownership details."}
+                    "This listing completed MalikSe's internal review of owner KYC, submitted documents, and map coordinates (with site visits where applicable). Verification does not guarantee legal title."}
                 </Text>
               </View>
 
@@ -508,7 +522,7 @@ export default function PublicPropertyDetails({
                       MalikSe Platform Review &amp; Location Check
                     </Text>
                     <Text style={styles.trustShieldDesc}>
-                      Property location and owner-submitted documents screened by MalikSe staff. Verification does not guarantee legal title; buyers should perform independent legal due diligence.
+                      MalikSe staff check owner KYC identity proof, screen submitted property documents and disclosures, check map coordinates, and conduct site visits when applicable or scheduled. A Verified badge means MalikSe reviewed the listing and does not guarantee legal title; buyers should perform independent legal verification.
                     </Text>
                   </View>
                 </View>

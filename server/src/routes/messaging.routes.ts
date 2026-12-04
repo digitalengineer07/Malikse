@@ -5,8 +5,9 @@ import { publishLive } from "../services/realtime";
 import { AuthRequest } from "../middleware/auth.middleware";
 import { Inquiry } from "../models/Inquiry.model";
 import { Property } from "../models/Property.model";
+import { User } from "../models/User.model";
 import { Notification } from "../models/Notification.model";
-import { assignedStaff, OfferError } from "../services/marketplace";
+import { assignedStaff, hasBlockedPair, OfferError } from "../services/marketplace";
 import { identityApproved } from "../services/security";
 import { chatNotificationTitle } from "../services/notificationMessage";
 import { canWaitForChat, chatCursor } from "../services/chatActivity";
@@ -15,7 +16,12 @@ const historySize = 50;
 const previewSize = 6;
 
 function respondError(error: unknown, res: Response) {
-  if (error instanceof OfferError) return res.status(error.status).json({ error: error.message });
+  if (error instanceof OfferError) {
+    return res.status(error.status).json({
+      error: error.message,
+      ...(error.code ? { code: error.code } : {}),
+    });
+  }
   console.error(JSON.stringify({ event: "chat_request_failed", requestId: res.locals.requestId,
     errorType: error instanceof Error ? error.name : "Unknown", code: (error as {code?:number})?.code }));
   return res.status(500).json({ error: "Chat request failed" });
@@ -54,11 +60,18 @@ messaging.get("/:id/messages", async (req: AuthRequest, res) => {
     const payload = { messages: page.messages, nextBefore: page.offset > 0 ? page.offset : null };
     if (cursor !== undefined) return res.json(payload);
     const buyer = account.equals(page.buyerId);
+    const peerId = typeof res.locals.chatPeer === "string" ? res.locals.chatPeer : "";
+    const blockedByMe = Boolean(peerId && (req.account?.blockedUserIds || []).includes(peerId));
+    const blockedByPeer = Boolean(peerId && await User.exists({ _id: peerId, blockedUsers: account }));
     const result = {
       ...payload,
       ownReadAt: (buyer ? page.buyerReadAt : page.staffReadAt) ?? null,
       propertyStatus: res.locals.propertyStatus,
       inquiryStatus: res.locals.inquiryStatus,
+      peerId: peerId || null,
+      blockedByMe,
+      blockedByPeer,
+      isBlocked: blockedByMe || blockedByPeer,
     };
     if (live) {
       const messageCount = since === null ? page.count : Math.min(page.count, since + page.messages.length);
@@ -115,12 +128,23 @@ async function appendMessages(req: AuthRequest, items: SendItem[], session: mong
         messages: { $filter: { input: { $ifNull: ["$messages", []] }, as: "m", cond: { $in: ["$$m._id", ids] } } } } },
     ]).session(session).read("primary");
     if (!thread) throw new OfferError(404, "Conversation not found");
-    const listing = await Property.findById(thread.propertyId).select("status assignedAdvisorId assignedVerifierId").session(session).lean();
+    const listing = await Property.findById(thread.propertyId).select("status ownerId assignedAdvisorId assignedVerifierId").session(session).lean();
     if (listing?.status !== "verified") throw new OfferError(409, "Property unavailable. Conversation is read-only");
     const staff = await assignedStaff(listing, session);
     const buyer = thread.buyerId.equals(senderId);
     if (!buyer && String(staff._id) !== actor) throw new OfferError(403, "Not assigned to this property");
     if (buyer && (!req.account || !identityApproved(req.account))) throw new OfferError(403, "Approved KYC is required to send messages");
+    if (buyer && !req.account?.termsAcceptedAt) {
+      if (req.body?.termsAccepted === true) {
+        await User.updateOne({ _id: senderId, termsAcceptedAt: { $exists: false } }, { $set: { termsAcceptedAt: new Date() } }, { session });
+        if (req.account) req.account.termsAcceptedAt = new Date();
+      } else {
+        throw new OfferError(403, "Please accept the Terms & Conditions before sending a message", "TERMS_NOT_ACCEPTED");
+      }
+    }
+    if (await hasBlockedPair(thread.buyerId, staff._id, session) || (buyer && await hasBlockedPair(thread.buyerId, listing.ownerId, session))) {
+      throw new OfferError(403, "Messages cannot be sent because a participant has blocked interaction", "USER_BLOCKED");
+    }
 
     const stored = new Map(thread.messages.map(message => [String(message._id), message]));
     const missing = pending.filter(message => {

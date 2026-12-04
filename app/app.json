@@ -2,13 +2,14 @@
   "expo": {
     "name": "Malikse",
     "slug": "malikse-app",
-    "owner": "ankush8852",
+    "owner": "nikhilkr0035",
     "version": "3.1.4",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "malikse",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "bundleIdentifier": "com.devoxa.malikse",
       "supportsTablet": true
     },
     "android": {
@@ -66,7 +67,7 @@
         }
       },
       "eas": {
-        "projectId": "734b8761-bc51-4f10-8d77-9f3e3aa3c540"
+        "projectId": "c144cce3-b103-4049-9e6c-db24224e1302"
       }
     }
   }

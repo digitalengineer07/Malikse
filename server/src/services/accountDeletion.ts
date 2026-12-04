@@ -150,8 +150,9 @@ export async function processAccountDeletion(): Promise<boolean> {
       await PushDevice.deleteOne({ _id: device._id });
     }
     await DocumentDownload.deleteMany({ actorId: userId });
-    await PasswordReset.deleteMany({ userId });
+    await PasswordReset.deleteMany({ $or: [{ userId }, { _id: "del:" + String(userId) }] });
     await ContactChange.deleteOne({ _id: String(userId) });
+    await User.updateMany({ blockedUsers: userId }, { $pull: { blockedUsers: userId } });
     const contacts = [job.email, job.mobile].filter(Boolean);
     await Registration.deleteMany({ $or: [{ _id: { $in: contacts } }, ...(job.email ? [{ email: job.email }] : []), ...(job.mobile ? [{ mobile: job.mobile }] : [])] });
     await renew();

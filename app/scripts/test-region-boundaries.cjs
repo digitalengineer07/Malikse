@@ -79,7 +79,8 @@ for (const fixture of [
   { url: 'http://localhost:5000', dev: false, platform: 'android', expected: 'https://server.malikse.com' },
   { url: 'http://127.0.0.1:5000', dev: false, platform: 'android', expected: 'https://server.malikse.com' },
   { url: 'http://10.0.2.2:5000', dev: false, platform: 'android', expected: 'https://server.malikse.com' },
-  { url: 'https://staging.example.com', dev: false, platform: 'android', expected: 'https://staging.example.com' },
+  { url: 'https://staging.example.com', dev: false, platform: 'android', expected: 'https://server.malikse.com' },
+  { url: 'https://staging.example.com', dev: false, platform: 'web', expected: 'https://staging.example.com' },
   { url: 'http://localhost:5000', dev: true, platform: 'android', expected: 'http://192.168.1.5:5000' },
   { url: 'http://localhost:5000', dev: false, platform: 'web', expected: 'http://localhost:5000' },
 ]) {

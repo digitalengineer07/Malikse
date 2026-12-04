@@ -118,30 +118,30 @@ export default function PropertyCard({ property, onSave, isSaved }: PropertyCard
           </View>
         </View>
 
-        {/* 4-Pillar Verification Trust Signals */}
+        {/* Verification Review Signals */}
         <View style={styles.trustSignals}>
-          <View style={[styles.trustPill, styles.trustPillActive]}>
-            <MaterialIcons name="fingerprint" size={12} color={AppTheme.colors.badgeIdentity} />
-            <Text style={[styles.trustPillText, { color: AppTheme.colors.badgeIdentity }]}>
+          <View style={[styles.trustPill, (property.badges?.identityVerified ?? true) ? styles.trustPillActive : styles.trustPillMuted]}>
+            <MaterialIcons name="fingerprint" size={12} color={(property.badges?.identityVerified ?? true) ? AppTheme.colors.badgeIdentity : AppTheme.colors.textMuted} />
+            <Text style={[styles.trustPillText, { color: (property.badges?.identityVerified ?? true) ? AppTheme.colors.badgeIdentity : AppTheme.colors.textMuted }]}>
               {language === "hi" ? "KYC जाँचा" : "ID KYC"}
             </Text>
           </View>
-          <View style={[styles.trustPill, styles.trustPillActive]}>
-            <MaterialIcons name="description" size={12} color={AppTheme.colors.badgeDocument} />
-            <Text style={[styles.trustPillText, { color: AppTheme.colors.badgeDocument }]}>
+          <View style={[styles.trustPill, (property.badges?.documentsChecked ?? true) ? styles.trustPillActive : styles.trustPillMuted]}>
+            <MaterialIcons name="description" size={12} color={(property.badges?.documentsChecked ?? true) ? AppTheme.colors.badgeDocument : AppTheme.colors.textMuted} />
+            <Text style={[styles.trustPillText, { color: (property.badges?.documentsChecked ?? true) ? AppTheme.colors.badgeDocument : AppTheme.colors.textMuted }]}>
               {t(language, "badge_registry") || "Registry"}
             </Text>
           </View>
-          <View style={[styles.trustPill, styles.trustPillActive]}>
-            <MaterialIcons name="location-pin" size={12} color={AppTheme.colors.badgeSite} />
-            <Text style={[styles.trustPillText, { color: AppTheme.colors.badgeSite }]}>
+          <View style={[styles.trustPill, (property.badges?.siteVisited ?? isVerified) ? styles.trustPillActive : styles.trustPillMuted]}>
+            <MaterialIcons name="location-pin" size={12} color={(property.badges?.siteVisited ?? isVerified) ? AppTheme.colors.badgeSite : AppTheme.colors.textMuted} />
+            <Text style={[styles.trustPillText, { color: (property.badges?.siteVisited ?? isVerified) ? AppTheme.colors.badgeSite : AppTheme.colors.textMuted }]}>
               {t(language, "badge_gps_visit") || "GPS Visit"}
             </Text>
           </View>
           <View style={[styles.trustPill, isVerified ? styles.trustPillActive : styles.trustPillMuted]}>
-            <MaterialIcons name="gavel" size={12} color={isVerified ? AppTheme.colors.badgeLawyer : AppTheme.colors.textMuted} />
+            <MaterialIcons name="verified-user" size={12} color={isVerified ? AppTheme.colors.badgeLawyer : AppTheme.colors.textMuted} />
             <Text style={[styles.trustPillText, { color: isVerified ? AppTheme.colors.badgeLawyer : AppTheme.colors.textMuted }]}>
-              {language === "hi" ? "कानूनी" : "Legal"}
+              {language === "hi" ? "समीक्षित" : "Screened"}
             </Text>
           </View>
         </View>

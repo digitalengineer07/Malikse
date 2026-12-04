@@ -170,6 +170,91 @@ router.get("/wishlist", authGuard, async (req: AuthRequest, res) => {
   }
 });
 
+// Accept Terms & Conditions before posting or messaging
+router.post("/accept-terms", authGuard, async (req: AuthRequest, res) => {
+  try {
+    const existing = await User.findById(req.user!.id).select("-passwordHash -refreshTokenHash");
+    if (!existing) return res.status(404).json({ message: "User not found" });
+    if (!existing.termsAcceptedAt) {
+      existing.termsAcceptedAt = new Date();
+      await existing.save();
+    }
+    return res.json({ termsAcceptedAt: existing.termsAcceptedAt, user: publicUser(existing) });
+  } catch {
+    return res.status(500).json({ message: "Could not save terms acceptance" });
+  }
+});
+
+// List blocked users for 1-to-1 interaction safety
+router.get("/blocks", authGuard, async (req: AuthRequest, res) => {
+  try {
+    const current = await User.findById(req.user!.id)
+      .select("blockedUsers")
+      .populate("blockedUsers", "name role")
+      .lean();
+    if (!current) return res.status(404).json({ message: "User not found" });
+    const rows = Array.isArray(current.blockedUsers) ? current.blockedUsers : [];
+    const blockedUsers = rows
+      .filter((entry: any) => entry && entry._id)
+      .map((entry: any) => ({ _id: String(entry._id), name: entry.name || "User", role: entry.role || "user" }));
+    return res.json({
+      blockedUserIds: blockedUsers.map(entry => entry._id),
+      blockedUsers,
+    });
+  } catch {
+    return res.status(500).json({ message: "Could not load blocked users" });
+  }
+});
+
+// Block a user from 1-to-1 messaging and offers
+router.post("/blocks/:targetUserId", authGuard, async (req: AuthRequest, res) => {
+  try {
+    const targetId = req.params.targetUserId;
+    if (typeof targetId !== "string" || !isValidObjectId(targetId)) {
+      return res.status(400).json({ message: "Invalid user ID" });
+    }
+    if (targetId === req.user!.id) {
+      return res.status(400).json({ message: "You cannot block your own account" });
+    }
+    const target = await User.findById(targetId).select("_id role").lean();
+    if (!target) return res.status(404).json({ message: "User not found" });
+    const updated = await User.findByIdAndUpdate(
+      req.user!.id,
+      { $addToSet: { blockedUsers: new Types.ObjectId(targetId) } },
+      { new: true }
+    ).select("blockedUsers").lean();
+    if (!updated) return res.status(404).json({ message: "User not found" });
+    return res.json({
+      blocked: true,
+      blockedUserIds: (updated.blockedUsers || []).map((id: any) => String(id)),
+    });
+  } catch {
+    return res.status(500).json({ message: "Could not block user" });
+  }
+});
+
+// Unblock a previously blocked user
+router.delete("/blocks/:targetUserId", authGuard, async (req: AuthRequest, res) => {
+  try {
+    const targetId = req.params.targetUserId;
+    if (typeof targetId !== "string" || !isValidObjectId(targetId)) {
+      return res.status(400).json({ message: "Invalid user ID" });
+    }
+    const updated = await User.findByIdAndUpdate(
+      req.user!.id,
+      { $pull: { blockedUsers: new Types.ObjectId(targetId) } },
+      { new: true }
+    ).select("blockedUsers").lean();
+    if (!updated) return res.status(404).json({ message: "User not found" });
+    return res.json({
+      blocked: false,
+      blockedUserIds: (updated.blockedUsers || []).map((id: any) => String(id)),
+    });
+  } catch {
+    return res.status(500).json({ message: "Could not unblock user" });
+  }
+});
+
 // Toggle Wishlist Item
 router.get("/wishlist/:propertyId", authGuard, async (req: AuthRequest, res) => {
   if (!isValidObjectId(req.params.propertyId)) return res.status(400).json({ error: "Invalid property ID" });

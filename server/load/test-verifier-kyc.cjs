@@ -126,8 +126,8 @@ function buildKycForm(fields, fileBytes, mime, filename) {
     await Promise.all([User.init(), Notification.init()]);
 
     const [applicant, otherUser, advisor, verifier1, verifier2, disabledVerifier, admin] = await User.create([
-      { name: 'Ravi Applicant', role: 'user', mobile: '9100000001', email: 'ravi@example.test', passwordHash: 'fixture-hash' },
-      { name: 'Other Member', role: 'user', mobile: '9100000002', email: 'other@example.test', passwordHash: 'fixture-hash' },
+      { name: 'Ravi Applicant', role: 'user', mobile: '9100000001', email: 'ravi@example.test', passwordHash: 'fixture-hash', termsAcceptedAt: new Date() },
+      { name: 'Other Member', role: 'user', mobile: '9100000002', email: 'other@example.test', passwordHash: 'fixture-hash', termsAcceptedAt: new Date() },
       { name: 'Advisor One', role: 'advisor', mobile: '9100000003', passwordHash: 'fixture-hash' },
       { name: 'Asha Verifier', role: 'verifier', mobile: '9100000004', passwordHash: 'fixture-hash' },
       { name: 'Vikram Verifier', role: 'verifier', mobile: '9100000005', passwordHash: 'fixture-hash' },

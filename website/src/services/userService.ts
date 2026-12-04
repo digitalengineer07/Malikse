@@ -1,4 +1,5 @@
 import api from "./authService";
+import { useAuthStore } from "../store/authStore";
 import type { Property } from "../types/property.types";
 import type { UserProfile } from "../types/auth.types";
 
@@ -42,6 +43,16 @@ export interface StaffUserDetailResponse {
   user: StaffUserSummary;
   properties: StaffUserPropertySummary[];
   deals: StaffUserDealSummary[];
+}
+
+const termsCacheKey = (userId: string) => `malikse_terms_accepted_${userId}`;
+
+export function readLocalTermsAcceptance(userId: string): string | null {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage.getItem(termsCacheKey(userId)) : null;
+  } catch {
+    return null;
+  }
 }
 
 export const userService = {
@@ -88,6 +99,58 @@ export const userService = {
 
   async toggleWishlist(propertyId: string): Promise<{ success: boolean; isWishlisted: boolean }> {
     const res = await api.post(`/users/wishlist/${propertyId}`);
+    return res.data;
+  },
+
+  async acceptTerms(): Promise<{ termsAcceptedAt: string; user: UserProfile | null }> {
+    const current = useAuthStore.getState().user;
+    try {
+      const res = await api.post("/users/accept-terms");
+      if (res.data?.user) {
+        useAuthStore.getState().setUser(res.data.user);
+      }
+      if (current?.id && res.data?.termsAcceptedAt && typeof localStorage !== "undefined") {
+        try { localStorage.setItem(termsCacheKey(current.id), String(res.data.termsAcceptedAt)); } catch {}
+      }
+      return res.data;
+    } catch (error: any) {
+      if (error?.response?.status === 404 && current?.id) {
+        const acceptedAt = new Date().toISOString();
+        const nextUser: UserProfile = { ...current, termsAcceptedAt: acceptedAt };
+        useAuthStore.getState().setUser(nextUser);
+        if (typeof localStorage !== "undefined") {
+          try { localStorage.setItem(termsCacheKey(current.id), acceptedAt); } catch {}
+        }
+        return { termsAcceptedAt: acceptedAt, user: nextUser };
+      }
+      throw error;
+    }
+  },
+
+  async getBlockedUsers(): Promise<{ blockedUserIds: string[]; blockedUsers: { _id: string; name: string; role: string }[] }> {
+    const res = await api.get("/users/blocks");
+    const current = useAuthStore.getState().user;
+    if (current && Array.isArray(res.data?.blockedUserIds)) {
+      useAuthStore.getState().setUser({ ...current, blockedUserIds: res.data.blockedUserIds });
+    }
+    return res.data;
+  },
+
+  async blockUser(targetUserId: string): Promise<{ blocked: boolean; blockedUserIds: string[] }> {
+    const res = await api.post(`/users/blocks/${encodeURIComponent(targetUserId)}`);
+    const current = useAuthStore.getState().user;
+    if (current && Array.isArray(res.data?.blockedUserIds)) {
+      useAuthStore.getState().setUser({ ...current, blockedUserIds: res.data.blockedUserIds });
+    }
+    return res.data;
+  },
+
+  async unblockUser(targetUserId: string): Promise<{ blocked: boolean; blockedUserIds: string[] }> {
+    const res = await api.delete(`/users/blocks/${encodeURIComponent(targetUserId)}`);
+    const current = useAuthStore.getState().user;
+    if (current && Array.isArray(res.data?.blockedUserIds)) {
+      useAuthStore.getState().setUser({ ...current, blockedUserIds: res.data.blockedUserIds });
+    }
     return res.data;
   }
 };

@@ -35,6 +35,7 @@ export async function createOffer(
   amount: unknown,
   message?: string,
   requestKey?: string,
+  options?: { termsAccepted?: unknown },
 ) {
   if (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0)
     throw new OfferError(400, "Enter a positive offer amount");
@@ -54,7 +55,7 @@ export async function createOffer(
       return previous;
     }
   }
-  const property = await offerProperty(buyerId, propertyId, amount);
+  const property = await offerProperty(buyerId, propertyId, amount, options);
   const staff = await assignedStaff(property);
   const session = await mongoose.startSession();
   let deal: any;

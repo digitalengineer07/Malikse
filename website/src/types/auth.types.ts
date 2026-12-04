@@ -20,6 +20,8 @@ export interface UserProfile {
   isGoogleUser?: boolean;
   advisorCode?: string;
   assignedDistricts?: string[];
+  blockedUserIds?: string[];
+  termsAcceptedAt?: string | null;
 }
 
 export interface AuthTokens {

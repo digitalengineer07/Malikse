@@ -2470,7 +2470,7 @@ export function HomeScreen() {
               step: "2",
               icon: "chat-bubble-outline",
               title: "Talk to your advisor",
-              desc: "A dedicated MalikSe advisor handles documents, negotiation, and site visits for every property.",
+              desc: "A dedicated MalikSe advisor screens submitted documents, handles questions, and coordinates site visits where applicable.",
             },
             {
               step: "3",
@@ -4917,7 +4917,7 @@ export function SearchScreen() {
             ) : (
               <View style={{ gap: 14, paddingTop: 4 }}>
                 <Text style={{ fontFamily: font, fontSize: 13.5, color: "rgba(20, 38, 62, 0.7)", lineHeight: 20 }}>
-                  MalikSe field reviewers visit the property location, check road frontage and boundaries, and screen owner-submitted Jamabandi/deed copies. Always confirm official land records at biharbhumi.bihar.gov.in.
+                  MalikSe staff review owner KYC identity proof, screen submitted Jamabandi/deed copies and boundaries, and conduct site visits when scheduled or applicable. A Verified badge reflects this internal review and does not guarantee legal title. Always confirm official land records at land.bihar.gov.in/landbihar/Default.aspx.
                 </Text>
 
                 <View style={{ gap: 6 }}>
@@ -8220,6 +8220,11 @@ export function PropertyDetailScreen() {
   const { width } = useWindowDimensions();
   const isDesktop = width >= 920;
   const authState = useAuthStore((s) => s.authState);
+  const currentUser = useAuthStore((s) => s.user);
+  const [termsConfirmed, setTermsConfirmed] = useState(Boolean(currentUser?.termsAcceptedAt));
+  useEffect(() => {
+    if (currentUser?.termsAcceptedAt) setTermsConfirmed(true);
+  }, [currentUser?.termsAcceptedAt]);
 
   useEffect(() => {
     if (id)
@@ -8352,12 +8357,19 @@ Link: ${url}`;
   const contact = (offer = false) =>
     action.run(async () => {
       if (!gate(true)) return;
+      if (currentUser?.role === "user" && !currentUser?.termsAcceptedAt && !termsConfirmed) {
+        throw new Error("Please accept MalikSe's Terms & Conditions before contacting assigned staff or making an offer.");
+      }
+      if (currentUser?.role === "user" && !currentUser?.termsAcceptedAt && termsConfirmed) {
+        await userService.acceptTerms();
+      }
       if (offer && offerRequest.current?.amount !== amount)
         offerRequest.current = { amount, key: randomUUID() };
       const conversation = (
         await api.post("/inquiries", {
           propertyId: id,
           message,
+          termsAccepted: true,
           ...(offer
             ? {
               offerAmount: Number(amount),
@@ -8691,6 +8703,10 @@ Link: ${url}`;
                     </Text>
                   </View>
                 </View>
+
+                <Text style={{ fontSize: 12, lineHeight: 18, color: "#475569", marginTop: 8 }}>
+                  MalikSe staff check owner KYC IDs, submitted property documents, and map coordinates (with site visits when applicable). A Verified badge means MalikSe reviewed the listing and does not guarantee legal title.
+                </Text>
               </View>
 
               {/* Overview & Key Specifications Grid */}
@@ -8757,7 +8773,7 @@ Link: ${url}`;
                   >
                     <MaterialIcons name="account-balance" size={18} color="#1D4ED8" />
                     <Text style={detailStyles.revenueLabel}>
-                      LAND REFERENCE DETAILS (SELF-REPORTED · VERIFY AT BIHARBHUMI.BIHAR.GOV.IN)
+                      LAND REFERENCE DETAILS (SELF-REPORTED · VERIFY AT LAND.BIHAR.GOV.IN)
                     </Text>
                   </View>
 
@@ -8840,7 +8856,7 @@ Link: ${url}`;
                     Assigned Property Advisory Team
                   </Text>
                   <Text style={detailStyles.sectionSub}>
-                    A dedicated MalikSe Advisor is assigned to coordinate site visits, check submitted documents, and assist with direct communication.
+                    A dedicated MalikSe Advisor screens submitted details, coordinates site visits when applicable, and assists with direct communication.
                   </Text>
                   <Text style={detailStyles.advisorRolePill}>
                     Active Local Advisor Assigned
@@ -8878,11 +8894,47 @@ Link: ${url}`;
                   </Text>
                 </View>
 
+                {Boolean(currentUser?.id && currentUser?.role === "user" && !currentUser?.termsAcceptedAt) && (
+                  <TouchableOpacity
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: termsConfirmed }}
+                    onPress={() => setTermsConfirmed((v) => !v)}
+                    activeOpacity={0.8}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "flex-start",
+                      gap: 8,
+                      padding: 10,
+                      borderRadius: 12,
+                      backgroundColor: "#FFFBEB",
+                      borderWidth: 1,
+                      borderColor: "#FDE68A",
+                      marginBottom: 8,
+                    }}
+                  >
+                    <MaterialIcons
+                      name={termsConfirmed ? "check-box" : "check-box-outline-blank"}
+                      size={18}
+                      color={termsConfirmed ? "#0B8A3E" : "#64748B"}
+                    />
+                    <Text style={{ fontSize: 12, lineHeight: 17, color: "#0B1B3F", flex: 1 }}>
+                      I agree to MalikSe&apos;s{" "}
+                      <Text
+                        style={{ textDecorationLine: "underline", fontWeight: "700" }}
+                        onPress={() => router.push("/terms-and-conditions" as any)}
+                      >
+                        Terms &amp; Conditions
+                      </Text>{" "}
+                      before contacting staff or submitting an offer.
+                    </Text>
+                  </TouchableOpacity>
+                )}
+
                 {/* Primary Action Button: Chat with Assigned Staff */}
                 <TouchableOpacity
-                  style={detailStyles.primaryChatBtn}
+                  style={[detailStyles.primaryChatBtn, Boolean(currentUser?.id && currentUser?.role === "user" && !currentUser?.termsAcceptedAt && !termsConfirmed) && { opacity: 0.6 }]}
                   onPress={() => contact(false)}
-                  disabled={action.busy}
+                  disabled={action.busy || Boolean(currentUser?.id && currentUser?.role === "user" && !currentUser?.termsAcceptedAt && !termsConfirmed)}
                   activeOpacity={0.85}
                   accessibilityRole="button"
                   accessibilityLabel="Chat with assigned staff"
@@ -9130,6 +9182,10 @@ export function ChatsScreen() {
     [confirmDealId, setConfirmDealId] = useState<string | null>(null),
     [dealBusy, setDealBusy] = useState(false),
     [dealError, setDealError] = useState(""),
+    [blockConfirm, setBlockConfirm] = useState(false),
+    [blockBusy, setBlockBusy] = useState(false),
+    [showBlockedHistory, setShowBlockedHistory] = useState(false),
+    [termsBusy, setTermsBusy] = useState(false),
     feed = useData(user ? "/inquiries" : null, [user?.id]),
     chat = useData(user && selected ? `/inquiries/${selected}` : null, [
       user?.id,
@@ -9149,6 +9205,8 @@ export function ChatsScreen() {
     setConfirmDealId(null);
     setDealError("");
     setProfileModalOpen(false);
+    setBlockConfirm(false);
+    setShowBlockedHistory(false);
   }, [selected]);
 
   useEffect(() => {
@@ -9178,8 +9236,39 @@ export function ChatsScreen() {
     c && !isBuyer && (identity(c.staffId) === user?.id || user?.role === "admin")
   );
   const other = c && (isBuyer ? c.staffId : c.buyerId);
-  const otherId = identity(other) || "";
+  const otherId = identity(other) || messages.data?.peerId || c?.peerId || "";
   const otherObj = typeof other === "object" ? other : null;
+  const isBlockedByMe = Boolean(
+    messages.data?.blockedByMe ||
+    c?.blockedByMe ||
+    (otherId && user?.blockedUserIds?.includes(otherId)),
+  );
+  const isBlockedByPeer = Boolean(messages.data?.blockedByPeer || c?.blockedByPeer);
+  const conversationBlocked = isBlockedByMe || isBlockedByPeer;
+  const needsTermsAcceptance = Boolean(user?.role === "user" && !user?.termsAcceptedAt);
+
+  const handleToggleBlock = async () => {
+    if (!otherId || blockBusy) return;
+    setBlockBusy(true);
+    try {
+      if (isBlockedByMe) await userService.unblockUser(otherId);
+      else await userService.blockUser(otherId);
+      setBlockConfirm(false);
+      await Promise.allSettled([chat.refresh(), messages.refresh(), feed.refresh()]);
+    } finally {
+      setBlockBusy(false);
+    }
+  };
+
+  const handleAcceptTerms = async () => {
+    if (termsBusy) return;
+    setTermsBusy(true);
+    try {
+      await userService.acceptTerms();
+    } finally {
+      setTermsBusy(false);
+    }
+  };
 
   const directDealId = identity(c?.dealId) || "";
   const resolvedDealId = resolvedDeal?.scope === selected ? resolvedDeal.id : "";
@@ -9418,6 +9507,33 @@ export function ChatsScreen() {
                         </Text>
                       </Pressable>
                     )}
+                    {Boolean(user?.role !== "admin" && otherId) && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={isBlockedByMe ? "Unblock user" : "Block user"}
+                        disabled={blockBusy}
+                        onPress={() => {
+                          if (isBlockedByMe) void handleToggleBlock();
+                          else setBlockConfirm((v) => !v);
+                        }}
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 5,
+                          paddingHorizontal: 11,
+                          paddingVertical: 6,
+                          borderRadius: 999,
+                          backgroundColor: isBlockedByMe ? "#ECFDF5" : "#FEF2F2",
+                          borderWidth: 1,
+                          borderColor: isBlockedByMe ? "#86EFAC" : "#FECACA",
+                        }}
+                      >
+                        <Icon name={isBlockedByMe ? "lock-open" : "block"} size={15} color={isBlockedByMe ? "#166534" : "#B91C1C"} />
+                        <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "700", color: isBlockedByMe ? "#166534" : "#B91C1C" }}>
+                          {blockBusy ? "Updating…" : isBlockedByMe ? "Unblock" : "Block"}
+                        </Text>
+                      </Pressable>
+                    )}
                     {user?.role !== "admin" && (
                       <Pressable
                         accessibilityRole="button"
@@ -9452,6 +9568,22 @@ export function ChatsScreen() {
                     </Tag>
                   </View>
                 </View>
+
+                {blockConfirm && !isBlockedByMe && (
+                  <View style={[s.panel, { backgroundColor: "#FEF2F2", borderColor: "#FECACA", gap: 8 }]}>
+                    <Text style={[s.cardTitle, { color: "#991B1B" }]}>
+                      Block {otherObj?.name || "this user"}?
+                    </Text>
+                    <Text style={[s.small, { color: "#7F1D1D" }]}>
+                      They will no longer be able to send you messages or new inquiries. You can unblock them anytime or report this conversation.
+                    </Text>
+                    <View style={[s.row, { flexWrap: "wrap", gap: 8 }]}>
+                      <Button title={blockBusy ? "Blocking…" : "Confirm Block"} disabled={blockBusy} onPress={() => void handleToggleBlock()} />
+                      <Button title="Report instead" secondary onPress={() => { setBlockConfirm(false); router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: selected } } as any); }} />
+                      <Button title="Cancel" secondary disabled={blockBusy} onPress={() => setBlockConfirm(false)} />
+                    </View>
+                  </View>
+                )}
 
                 {Boolean(dealId || (isAssignedStaff && !isClosedConversation)) && (
                   <View style={s.wrap}>
@@ -9523,61 +9655,78 @@ export function ChatsScreen() {
                   </Text>
                 )}
 
-                <View style={s.chatArea}>
-                  <View
-                    style={[
-                      s.bubble,
-                      identity(c.buyerId) === user?.id ? s.mine : s.theirs,
-                    ]}
-                  >
-                    <Text style={s.body}>{c.message}</Text>
-                    {Boolean(c.offerAmount) && (
-                      <Text style={s.cardTitle}>
-                        Offer: {money(c.offerAmount)}
-                      </Text>
-                    )}
+                {isBlockedByMe && !showBlockedHistory ? (
+                  <View style={[s.panel, { backgroundColor: "#FEF2F2", borderColor: "#FECACA", gap: 8, alignItems: "center" }]}>
+                    <Icon name="block" size={28} color="#B91C1C" />
+                    <Text style={[s.cardTitle, { color: "#991B1B", textAlign: "center" }]}>
+                      Messages from {otherObj?.name || "this user"} are hidden
+                    </Text>
+                    <Text style={[s.small, { color: "#7F1D1D", textAlign: "center" }]}>
+                      You blocked this user. They cannot send you new messages or inquiries.
+                    </Text>
+                    <View style={[s.row, { flexWrap: "wrap", gap: 8, justifyContent: "center" }]}>
+                      <Button title={blockBusy ? "Updating…" : "Unblock user"} secondary disabled={blockBusy} onPress={() => void handleToggleBlock()} />
+                      <Button title="Report conversation" secondary onPress={() => router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: selected } } as any)} />
+                      <Button title="View hidden messages" secondary onPress={() => setShowBlockedHistory(true)} />
+                    </View>
                   </View>
-                  {messages.data?.nextBefore != null && (
-                    <Button
-                      secondary
-                      title="Load earlier messages"
-                      onPress={() =>
-                        action.run(async () => {
-                          const older = (
-                            await api.get(`/inquiries/${selected}/messages`, {
-                              params: { before: messages.data.nextBefore },
-                            })
-                          ).data;
-                          messages.setData({
-                            ...messages.data,
-                            messages: [
-                              ...older.messages,
-                              ...messages.data.messages,
-                            ],
-                            nextBefore: older.nextBefore,
-                          });
-                        })
-                      }
-                    />
-                  )}
-                  {messages.data?.messages?.map((m: any, i: number) => (
+                ) : (
+                  <View style={s.chatArea}>
                     <View
-                      key={m._id || i}
                       style={[
                         s.bubble,
-                        identity(m.senderId) === user?.id ? s.mine : s.theirs,
+                        identity(c.buyerId) === user?.id ? s.mine : s.theirs,
                       ]}
                     >
-                      <Text style={s.body}>{m.text}</Text>
-                      <Text style={s.small}>
-                        {new Date(m.createdAt).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </Text>
+                      <Text style={s.body}>{c.message}</Text>
+                      {Boolean(c.offerAmount) && (
+                        <Text style={s.cardTitle}>
+                          Offer: {money(c.offerAmount)}
+                        </Text>
+                      )}
                     </View>
-                  ))}
-                </View>
+                    {messages.data?.nextBefore != null && (
+                      <Button
+                        secondary
+                        title="Load earlier messages"
+                        onPress={() =>
+                          action.run(async () => {
+                            const older = (
+                              await api.get(`/inquiries/${selected}/messages`, {
+                                params: { before: messages.data.nextBefore },
+                              })
+                            ).data;
+                            messages.setData({
+                              ...messages.data,
+                              messages: [
+                                ...older.messages,
+                                ...messages.data.messages,
+                              ],
+                              nextBefore: older.nextBefore,
+                            });
+                          })
+                        }
+                      />
+                    )}
+                    {messages.data?.messages?.map((m: any, i: number) => (
+                      <View
+                        key={m._id || i}
+                        style={[
+                          s.bubble,
+                          identity(m.senderId) === user?.id ? s.mine : s.theirs,
+                        ]}
+                      >
+                        <Text style={s.body}>{m.text}</Text>
+                        <Text style={s.small}>
+                          {new Date(m.createdAt).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
                 {isClosedConversation ? (
                   <Tag>
                     {isSold && (c.status === "rejected" || messages.data?.inquiryStatus === "rejected")
@@ -9586,6 +9735,30 @@ export function ChatsScreen() {
                         ? "This property is sold. Conversation is read-only."
                         : "This conversation is closed and read-only."}
                   </Tag>
+                ) : conversationBlocked ? (
+                  <View style={[s.panel, { backgroundColor: "#FEF2F2", borderColor: "#FECACA", gap: 8 }]}>
+                    <Text style={[s.body, { color: "#991B1B", fontWeight: "700" }]}>
+                      {isBlockedByMe
+                        ? `You blocked ${otherObj?.name || "this user"}. Messaging is disabled.`
+                        : "Messaging is disabled because a participant blocked interaction."}
+                    </Text>
+                    {isBlockedByMe && (
+                      <View style={[s.row, { gap: 8 }]}>
+                        <Button title={blockBusy ? "Updating…" : "Unblock user"} secondary disabled={blockBusy} onPress={() => void handleToggleBlock()} />
+                        <Button title="Report conversation" secondary onPress={() => router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: selected } } as any)} />
+                      </View>
+                    )}
+                  </View>
+                ) : needsTermsAcceptance ? (
+                  <View style={[s.panel, { backgroundColor: "#FFFBEB", borderColor: "#FDE68A", gap: 8 }]}>
+                    <Text style={[s.body, { color: "#92400E", fontWeight: "700" }]}>
+                      Accept MalikSe&apos;s Terms &amp; Conditions and respectful communication guidelines to send messages or offers.
+                    </Text>
+                    <View style={[s.row, { flexWrap: "wrap", gap: 10 }]}>
+                      <Button title={termsBusy ? "Saving…" : "Accept Terms & Continue"} disabled={termsBusy} onPress={() => void handleAcceptTerms()} />
+                      <Button title="Read Terms" secondary onPress={() => router.push("/terms-and-conditions" as any)} />
+                    </View>
+                  </View>
                 ) : (
                   <View style={s.row}>
                     <TextInput
@@ -9665,6 +9838,11 @@ export function ChatsScreen() {
                         {participant?.name || (staff ? "Property team" : "Buyer")}
                       </Text>
                       <View style={[s.row, { gap: 6 }]}>
+                        {Boolean(row.isBlocked) && (
+                          <View style={[s.tag, { backgroundColor: "#FEE2E2" }]}>
+                            <Text style={[s.tagText, { color: "#991B1B" }]}>Blocked</Text>
+                          </View>
+                        )}
                         {closed && (
                           <View
                             style={[
@@ -9688,7 +9866,7 @@ export function ChatsScreen() {
                       </View>
                     </View>
                     <Text style={s.muted} numberOfLines={2}>
-                      {row.messages?.at(-1)?.text || row.message}
+                      {row.blockedByMe ? "User blocked · messages hidden" : (row.messages?.at(-1)?.text || row.message)}
                     </Text>
                     <Text style={s.small}>{row.propertyId?.title}</Text>
                   </View>
@@ -10279,7 +10457,7 @@ export function PostScreen() {
   const submit = () =>
     action.run(async () => {
       if (!consent)
-        throw new Error("Please accept the seller declaration before submitting.");
+        throw new Error("Please accept MalikSe's Terms & Conditions and declaration before submitting.");
       if (points.length > 0 && points.length < 3)
         throw new Error("Complete the boundary with at least 3 points, or clear it.");
       if (!form.title || !form.title.trim())
@@ -10302,8 +10480,12 @@ export function PostScreen() {
             : "Complete KYC verification before submitting a property."
         );
       }
+      if (!user?.termsAcceptedAt) {
+        await userService.acceptTerms();
+      }
 
       const payload = {
+        termsAccepted: true,
         title: form.title.trim(),
         description: form.description ? form.description.trim() : undefined,
         type: form.type,
@@ -11344,7 +11526,7 @@ export function PostScreen() {
                     color={consent ? "#0A45B5" : "#94A3B8"}
                   />
                   <Text style={[postStyles.checkboxLabel, { flex: 1, lineHeight: 20 }]}>
-                    I confirm that I am authorized to list this property and that all details, coordinates, and disclosures provided are accurate and truthful.
+                    I confirm that I am authorized to list this property, accept MalikSe&apos;s Terms &amp; Conditions and Privacy Policy, and that all details, coordinates, and disclosures provided are accurate and truthful.
                   </Text>
                 </TouchableOpacity>
               </View>

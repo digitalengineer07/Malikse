@@ -10,6 +10,7 @@ const schema = new Schema({
   email: String,
   passwordHash: String,
   otpHash: String,
+  termsAcceptedAt: Date,
   expiresAt: Date,
   resendAt: Date,
   lockUntil: Date,
