@@ -2131,36 +2131,26 @@ export function KycScreen() {
     params = useLocalSearchParams(),
     feed = useData(user ? "/users/kyc" : null, [user?.id]),
     [files, setFiles] = useState<DocumentPicker.DocumentPickerAsset[]>([]),
-    [fullName, setFullName] = useState(""),
-    [documentType, setDocumentType] = useState<KycDocumentType>("aadhaar"),
+    [fullNameDraft, setFullName] = useState<string | null>(null),
+    [documentTypeDraft, setDocumentType] = useState<KycDocumentType | null>(null),
     [documentNumber, setDocumentNumber] = useState(""),
-    [dateOfBirth, setDateOfBirth] = useState(""),
-    [fatherOrSpouseName, setFatherOrSpouseName] = useState(""),
-    [district, setDistrict] = useState(""),
-    [pincode, setPincode] = useState(""),
-    [address, setAddress] = useState(""),
+    [dateOfBirthDraft, setDateOfBirth] = useState<string | null>(null),
+    [fatherOrSpouseNameDraft, setFatherOrSpouseName] = useState<string | null>(null),
+    [districtDraft, setDistrict] = useState<string | null>(null),
+    [pincodeDraft, setPincode] = useState<string | null>(null),
+    [addressDraft, setAddress] = useState<string | null>(null),
     [declarationAccepted, setDeclarationAccepted] = useState(false),
     [formError, setFormError] = useState(""),
-    hydrated = useRef(false),
     action = useAction();
 
-  useEffect(() => {
-    if (hydrated.current) return;
-    const d = feed.data?.kycDetails;
-    if (d) {
-      setFullName(d.fullName || user?.name || "");
-      if (d.documentType) setDocumentType(d.documentType);
-      if (d.dateOfBirth) setDateOfBirth(d.dateOfBirth);
-      if (d.fatherOrSpouseName) setFatherOrSpouseName(d.fatherOrSpouseName);
-      if (d.district) setDistrict(d.district);
-      if (d.pincode) setPincode(d.pincode);
-      if (d.address) setAddress(d.address);
-      hydrated.current = true;
-    } else if (feed.data && user?.name && !fullName) {
-      setFullName(user.name);
-      hydrated.current = true;
-    }
-  }, [feed.data, user?.name, fullName]);
+  const savedDetails = feed.data?.kycDetails;
+  const fullName = fullNameDraft ?? (savedDetails?.fullName || (feed.data ? user?.name : "") || "");
+  const documentType = documentTypeDraft ?? savedDetails?.documentType ?? "aadhaar";
+  const dateOfBirth = dateOfBirthDraft ?? savedDetails?.dateOfBirth ?? "";
+  const fatherOrSpouseName = fatherOrSpouseNameDraft ?? savedDetails?.fatherOrSpouseName ?? "";
+  const district = districtDraft ?? savedDetails?.district ?? "";
+  const pincode = pincodeDraft ?? savedDetails?.pincode ?? "";
+  const address = addressDraft ?? savedDetails?.address ?? "";
 
   const kycStatus = feed.data?.kycStatus || (feed.data?.isVerifiedIdentity ? "approved" : "not_submitted");
   const isApproved = Boolean(feed.data?.isVerifiedIdentity || kycStatus === "approved");

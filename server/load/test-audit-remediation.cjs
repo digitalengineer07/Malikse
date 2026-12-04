@@ -104,9 +104,14 @@ const { stopRegionCounts } = require('../dist/services/regionCountStore');
    recipient: owner._id, title: 'New message', body: 'You have a new property message.',
    messageId: inquiry.messages[0]._id, data: { kind: 'inquiry', id: String(inquiry._id) },
   });
+  const { genericChatTitle, deviceAlertContent } = require('../dist/services/notificationMessage');
   const notifications = await req('/push/notifications', undefined, freshToken, 'GET');
   assert.equal(notifications.status, 200);
-  assert.equal(notifications.data.items.find(item => item.target?.id === String(inquiry._id))?.body, chatText);
+  const chatInboxItem = notifications.data.items.find(item => item.target?.id === String(inquiry._id));
+  assert.equal(chatInboxItem?.title, genericChatTitle);
+  assert.equal(chatInboxItem?.body, 'You have a new property message.');
+  const savedNotification = await Notification.findOne({ recipient: owner._id, messageId: inquiry.messages[0]._id });
+  assert.equal((await deviceAlertContent(savedNotification))?.body, chatText);
   const { scanDocumentBytes } = require('../dist/services/documentScanner');
   const previousScanner = process.env.DOCUMENT_SCAN_URL;
   try {
