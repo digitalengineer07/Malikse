@@ -15,6 +15,7 @@ export default function AppOpeningScreen({ onFinish, ready = true }: { onFinish?
   const [minimumElapsed, setMinimumElapsed] = useState(false);
   const [reducedMotion, setReducedMotion] = useState<boolean | null>(null);
   const [sweep] = useState(() => new Animated.Value(0));
+  const [brandReveal] = useState(() => new Animated.Value(0));
   const [opacity] = useState(() => new Animated.Value(1));
   const finishRef = useRef(onFinish);
   useEffect(() => { finishRef.current = onFinish; }, [onFinish]);
@@ -26,6 +27,18 @@ export default function AppOpeningScreen({ onFinish, ready = true }: { onFinish?
     const timer = setTimeout(() => setMinimumElapsed(true), 2400);
     return () => { mounted = false; clearTimeout(timer); listener.remove(); };
   }, []);
+
+  useEffect(() => {
+    if (reducedMotion !== false) return;
+    const animation = Animated.timing(brandReveal, {
+      toValue: 1,
+      duration: 520,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== "web",
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [brandReveal, reducedMotion]);
 
   useEffect(() => {
     if (reducedMotion !== false) return;
@@ -51,7 +64,12 @@ export default function AppOpeningScreen({ onFinish, ready = true }: { onFinish?
       <View style={[styles.card, { height: Math.min(780, height - insets.top - insets.bottom - 32) }]}>
         <Image source={villaPhoto} resizeMode="cover" style={styles.photo} accessible={false} />
         <View style={[styles.tint, { pointerEvents: "none" }]} />
-        <BrandLockup style={styles.brandRow} />
+        <Animated.View style={[styles.brandRow, reducedMotion === false && {
+          opacity: brandReveal,
+          transform: [{ translateY: brandReveal.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }],
+        }]}>
+          <BrandLockup />
+        </Animated.View>
         <View style={styles.photoCaption}>
           <Text style={styles.eyebrow}>{hi ? "नई शुरुआत की ओर" : "THE START OF SOMETHING NEW"}</Text>
           <Text style={[styles.photoTitle, compact && styles.photoTitleCompact]}>{hi ? "सपनों का ठिकाना।\nअपना एक आशियाना।" : "Space to dream.\nRoom to grow."}</Text>

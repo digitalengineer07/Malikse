@@ -5,7 +5,8 @@ import { Platform } from "react-native";
 
 let registration: { userId: string; token: string } | undefined;
 let handlerInstalled = false;
-let registrationQueue = Promise.resolve();
+let registrationQueue: Promise<boolean | void> = Promise.resolve();
+let channelSetup: Promise<void> | undefined;
 
 async function notificationsModule() {
   if (Platform.OS !== "android" || isRunningInExpoGo()
@@ -45,6 +46,7 @@ async function syncDeviceToken(userId: string, token: string, rotated: boolean) 
   }
   registration = { userId, token };
   await AsyncStorage.setItem("push-device-token", token).catch(() => {});
+  return true;
 }
 
 function queueDeviceSync(userId: string, token: string, rotated = false) {
@@ -55,21 +57,37 @@ function queueDeviceSync(userId: string, token: string, rotated = false) {
   return registrationQueue;
 }
 
-export async function registerPushDevice(userId: string) {
+export function initializeAndroidNotificationChannels() {
+  channelSetup ??= notificationsModule().then(async Notifications => {
+    if (!Notifications) return;
+    await Notifications.setNotificationChannelAsync("chat", {
+      name: "Chat messages",
+      description: "New messages and replies in MalikSe conversations.",
+      importance: Notifications.AndroidImportance.HIGH,
+    });
+    await Notifications.setNotificationChannelAsync("updates", {
+      name: "Property and deal updates",
+      description: "Updates about inquiries, offers, listings and deals.",
+      importance: Notifications.AndroidImportance.DEFAULT,
+    });
+  }).catch(error => {
+    channelSetup = undefined;
+    throw error;
+  });
+  return channelSetup;
+}
+
+export async function registerPushDevice(userId: string, requestPermission = true) {
   try {
     const Notifications = await notificationsModule();
     if (!Notifications) return;
-    await Notifications.setNotificationChannelAsync("chat", { name: "Chat messages", importance: Notifications.AndroidImportance.HIGH });
-    await Notifications.setNotificationChannelAsync("updates", {
-      name: "Inquiry and deal updates",
-      importance: Notifications.AndroidImportance.DEFAULT,
-    });
+    await initializeAndroidNotificationChannels();
     let permission = await Notifications.getPermissionsAsync();
-    if (!permission.granted && permission.canAskAgain) permission = await Notifications.requestPermissionsAsync();
+    if (!permission.granted && requestPermission && permission.canAskAgain) permission = await Notifications.requestPermissionsAsync();
     if (!permission.granted) return;
     const token = await Notifications.getDevicePushTokenAsync();
     if (token.type === "android" && typeof token.data === "string" && token.data) {
-      await queueDeviceSync(userId, token.data);
+      return await queueDeviceSync(userId, token.data);
     }
   } catch {
     console.warn("[Device alerts] Android notification setup or token retrieval failed");

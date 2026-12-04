@@ -33,6 +33,7 @@ export default function PrivacyLayout({
   useEffect(() => {
     setMobileNavOpen(false);
     const pageTitle =
+      pathname === "/listing-review-terms" ? "Listing Review Terms" :
       pathname === "/privacy-policy"
         ? "Privacy Policy"
         : pathname === "/support"

@@ -10257,33 +10257,38 @@ export function PostScreen() {
     }
   }, []);
 
-  const [advisorStatus, setAdvisorStatus] = useState<{ loading: boolean; valid?: boolean; name?: string; message?: string }>({ loading: false });
+  const [advisorLookup, setAdvisorStatus] = useState<{ advisorId?: string; loading: boolean; valid?: boolean; name?: string; message?: string }>({ loading: false });
+
+  const advisorId = form.requestedAdvisorId?.trim();
+  const advisorStatus = advisorLookup.advisorId === advisorId
+    ? advisorLookup
+    : { loading: Boolean(advisorId) };
 
   useEffect(() => {
-    const raw = form.requestedAdvisorId?.trim();
-    if (!raw) {
-      setAdvisorStatus({ loading: false });
-      return;
-    }
+    if (!advisorId) return;
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
-      setAdvisorStatus({ loading: true });
+      setAdvisorStatus({ advisorId, loading: true });
       try {
-        const res = await api.get(`/properties/advisor-lookup/${encodeURIComponent(raw)}`);
+        const res = await api.get(`/properties/advisor-lookup/${encodeURIComponent(advisorId)}`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
         if (res.data?.valid) {
-          setAdvisorStatus({ loading: false, valid: true, name: res.data.advisor?.name });
+          setAdvisorStatus({ advisorId, loading: false, valid: true, name: res.data.advisor?.name });
         } else {
-          setAdvisorStatus({ loading: false, valid: false, message: res.data?.message || "Advisor not found." });
+          setAdvisorStatus({ advisorId, loading: false, valid: false, message: res.data?.message || "Advisor not found." });
         }
       } catch (err: any) {
+        if (controller.signal.aborted) return;
         setAdvisorStatus({
+          advisorId,
           loading: false,
           valid: false,
           message: err?.response?.data?.message || "Advisor not found. Leave blank to auto-assign.",
         });
       }
     }, 400);
-    return () => clearTimeout(timer);
-  }, [form.requestedAdvisorId]);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [advisorId]);
 
   const onAdvisorIdChange = (text: string) => {
     let clean = text.trim().toUpperCase();
@@ -11528,6 +11533,9 @@ export function PostScreen() {
                   <Text style={[postStyles.checkboxLabel, { flex: 1, lineHeight: 20 }]}>
                     I confirm that I am authorized to list this property, accept MalikSe&apos;s Terms &amp; Conditions and Privacy Policy, and that all details, coordinates, and disclosures provided are accurate and truthful.
                   </Text>
+                </TouchableOpacity>
+                <TouchableOpacity accessibilityRole="link" onPress={() => window.open("/listing-review-terms", "_blank", "noopener,noreferrer")}>
+                  <Text style={{ textDecorationLine: "underline", color: C.ink }}>Listing review terms · English / हिन्दी</Text>
                 </TouchableOpacity>
               </View>
             )}

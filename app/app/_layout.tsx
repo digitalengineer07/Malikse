@@ -18,7 +18,7 @@ import { hydrateLanguage } from "../src/store/languageStore";
 import { preloadStartupResources } from "../src/services/startupPreload";
 import { cachedMapAssets, preloadMapAssets } from "../src/services/mapAssets";
 import { refreshNotificationCount, scheduleNotificationCount } from "../src/store/notificationStore";
-import { observePushOpens, registerPushDevice } from "../src/services/pushNotifications";
+import { initializeAndroidNotificationChannels, observePushOpens, registerPushDevice } from "../src/services/pushNotifications";
 import { resumeChatDelivery } from "../src/features/chat/chatDelivery";
 
 LogBox.ignoreLogs([
@@ -108,6 +108,12 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
+    void initializeAndroidNotificationChannels().catch(() => {
+      console.warn("[Device alerts] Android notification channels unavailable");
+    });
+  }, []);
+
+  useEffect(() => {
     if (hydrated && userId) return resumeChatDelivery(userId);
   }, [hydrated, userId]);
 
@@ -116,16 +122,21 @@ export default function RootLayout() {
     let active = true;
     let dispose: (() => void) | undefined;
     let nextRegistration = 0;
+    let registering = false;
     const isCurrent = () => active && useAuthStore.getState().user?.id === userId
       && Boolean(useAuthStore.getState().accessToken);
-    const register = () => {
-      if (!isCurrent() || Date.now() < nextRegistration) return;
-      nextRegistration = Date.now() + 5 * 60_000;
-      void registerPushDevice(userId);
+    const register = async (requestPermission = false) => {
+      if (!isCurrent() || registering || Date.now() < nextRegistration) return;
+      registering = true;
+      try {
+        if (await registerPushDevice(userId, requestPermission)) nextRegistration = Date.now() + 5 * 60_000;
+      } finally {
+        registering = false;
+      }
     };
-    register();
+    void register(true);
     const foreground = AppState.addEventListener("change", state => {
-      if (state === "active") register();
+      if (state === "active") void register();
     });
     void observePushOpens((kind, id) => {
       if (!isCurrent()) return;
