@@ -64,7 +64,7 @@ async function main() {
   // Execute the embedded map as a WebView would; focus must not clear a drawn parcel.
   const { nativeMapHtml } = load('src/utils/nativeMapHtml.ts');
   const messages = [], polygons = [], views = [], tileUrls = [];
-  const map = { setView(...args) { views.push(args); return this; }, fitBounds() {}, on() {}, invalidateSize() {} };
+  const map = { setView(...args) { views.push(args); return this; }, flyTo(...args) { views.push(args); return this; }, fitBounds() {}, on() {}, invalidateSize() {} };
   const element = () => ({ appendChild() {}, style: {} });
   const L = {
     map: () => map,
@@ -76,7 +76,7 @@ async function main() {
   };
   const window = { ReactNativeWebView: { postMessage: message => messages.push(JSON.parse(message)) }, addEventListener() {} };
   const html = nativeMapHtml({ satellite: true, parcels: [{ id: 'p1', points: [{ lat: 25, lng: 85 }, { lat: 26, lng: 85 }, { lat: 26, lng: 86 }] }] });
-  const context = vm.createContext({ L, window, document: { createElement: element } });
+  const context = vm.createContext({ L, window, document: { createElement: element, getElementById: element } });
   for (const match of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) vm.runInContext(match[1], context);
   assert.ok(messages.some(message => message.type === 'ready'));
   assert.ok(!messages.some(message => message.type === 'error'));
@@ -89,7 +89,7 @@ async function main() {
     './regionBoundaryScript': { regionBoundaryScript: 'function(L,map,regions) { window.regionUpdates.push(regions); return () => window.regionDisposals++; }' },
   }).nativeMapHtml({ regions: { level: 'state', groups: [] } });
   const regionWindow = { ...window, regionUpdates: [], regionDisposals: 0 };
-  const regionContext = vm.createContext({ L, window: regionWindow, document: { createElement: element } });
+  const regionContext = vm.createContext({ L, window: regionWindow, document: { createElement: element, getElementById: element } });
   for (const match of regionHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)) vm.runInContext(match[1], regionContext);
   const tileLayers = tileUrls.length;
   regionWindow.updateRegions({ level: 'state', groups: [{ key: 'Bihar' }] });
