@@ -65,6 +65,8 @@ export interface IUser extends Document {
   refreshTokenHash?: string;
   refreshTokenExpiresAt?: Date;
   wishlist: mongoose.Types.ObjectId[];
+  blockedUsers: mongoose.Types.ObjectId[];
+  termsAcceptedAt?: Date;
   isSuspended: boolean;
   isActive: boolean;
   createdAt: Date;
@@ -136,6 +138,8 @@ const UserSchema = new Schema<IUser>(
     // Do not use a TTL index here: MongoDB TTL deletes the entire User document.
     refreshTokenExpiresAt: { type: Date },
     wishlist: { type: [Schema.Types.ObjectId], ref: "Property", default: [] },
+    blockedUsers: { type: [Schema.Types.ObjectId], ref: "User", default: [] },
+    termsAcceptedAt: { type: Date },
     isSuspended: { type: Boolean, default: false },
     isActive: { type: Boolean, default: true },
     deletionRequestedAt: Date,

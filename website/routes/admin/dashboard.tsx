@@ -26,6 +26,12 @@ export default function AdminDashboard() {
           icon: "fact-check",
         },
         {
+          title: "Moderation & Support Queue",
+          description: "Review reported listings, conversations, user reports, and customer support tickets.",
+          route: "/support",
+          icon: "support-agent",
+        },
+        {
           title: "Verified marketplace",
           description: "Browse published owner-direct listings live on the marketplace.",
           route: "/search",

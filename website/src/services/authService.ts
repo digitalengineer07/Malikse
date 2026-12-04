@@ -149,6 +149,7 @@ export interface RegisterPayload {
   method?: "mobile" | "email";
   mobile?: string;
   email?: string;
+  termsAccepted?: boolean;
 }
 
 export interface PasswordResetChallengeResponse {
@@ -251,8 +252,8 @@ export const authService = {
     return res.data;
   },
 
-  async loginWithGoogle(credential: string): Promise<UserProfile> {
-    const res = await api.post("/auth/google", { credential });
+  async loginWithGoogle(credential: string, termsAccepted?: boolean): Promise<UserProfile> {
+    const res = await api.post("/auth/google", { credential, ...(termsAccepted !== undefined ? { termsAccepted } : {}) });
     const { accessToken, refreshToken, user } = res.data;
     if (accessToken && refreshToken) {
       useAuthStore.getState().setTokens({ accessToken, refreshToken });
@@ -274,9 +275,15 @@ export const authService = {
   async getMe() {
     try {
       const res = await api.get("/auth/me");
-      useAuthStore.getState().setUser(res.data);
+      let nextUser = res.data;
+      if (nextUser && nextUser.termsAcceptedAt === undefined && typeof nextUser.id === "string") {
+        const { readLocalTermsAcceptance } = await import("./userService");
+        const localAccepted = readLocalTermsAcceptance(nextUser.id);
+        if (localAccepted) nextUser = { ...nextUser, termsAcceptedAt: localAccepted };
+      }
+      useAuthStore.getState().setUser(nextUser);
       useAuthStore.getState().setAuthState("AUTHENTICATED");
-      return res.data;
+      return nextUser;
     } catch (e) { throw e; }
   },
 

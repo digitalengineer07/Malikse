@@ -18,6 +18,10 @@ export interface UserProfile {
   identityVerificationMode?: "staff" | "demo";
   kycDocuments?: string[];
   createdAt: string;
+  hasPassword?: boolean;
+  isGoogleUser?: boolean;
+  blockedUserIds?: string[];
+  termsAcceptedAt?: string | null;
 }
 
 export interface AuthTokens {

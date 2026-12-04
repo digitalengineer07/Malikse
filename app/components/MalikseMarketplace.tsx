@@ -2592,6 +2592,8 @@ export function PropertyDetailScreen() {
     p = feed.data;
   const userId = useAuthStore((state) => state.user?.id);
   const userRole = useAuthStore(state => state.user?.role);
+  const termsAcceptedAt = useAuthStore(state => state.user?.termsAcceptedAt);
+  const [termsConfirmed, setTermsConfirmed] = useState(false);
   const wishlist = useData(userId && id ? `/users/wishlist/${id}` : null, [userId]);
   const saved = Boolean(wishlist.data?.isWishlisted);
   useEffect(() => {
@@ -2604,12 +2606,19 @@ export function PropertyDetailScreen() {
   const contact = (offer = false) =>
     action.run(async () => {
       if (!gate(true)) return;
+      if (userRole === "user" && !termsAcceptedAt && !termsConfirmed) {
+        throw new Error(tx("Please accept the Terms & Conditions before contacting staff or making an offer.", "टीम से संपर्क करने या ऑफ़र भेजने से पहले कृपया नियम एवं शर्तें स्वीकार करें।"));
+      }
+      if (userRole === "user" && !termsAcceptedAt && termsConfirmed) {
+        await userService.acceptTerms();
+      }
       if (offer && offerRequest.current?.amount !== amount)
         offerRequest.current = { amount, key: randomUUID() };
       const conversation = (
         await api.post("/inquiries", {
           propertyId: id,
           message,
+          termsAccepted: true,
           ...(offer
             ? {
               offerAmount: Number(amount),
@@ -2626,10 +2635,10 @@ export function PropertyDetailScreen() {
   const photos: string[] = p?.media?.photos || [];
   const activePhoto = Math.min(galleryIndex, Math.max(0, photos.length - 1));
   const checks = [
-    ["identityVerified", tx("Owner identity verified", "मालिक की पहचान सत्यापित")],
-    ["documentsChecked", tx("Property documents checked", "प्रॉपर्टी के कागज़ात जांचे गए")],
-    ["siteVisited", tx("Site visit completed", "साइट का दौरा पूरा हुआ")],
-    ["lawyerReviewed", tx("Reviewed by a lawyer", "वकील द्वारा समीक्षा की गई")],
+    ["identityVerified", tx("Owner KYC ID proof checked", "मालिक के KYC पहचान पत्र की जांच")],
+    ["documentsChecked", tx("Submitted property documents screened", "जमा प्रॉपर्टी कागज़ात की जांच")],
+    ["siteVisited", tx("Site visit completed (where applicable)", "साइट विज़िट पूरी (जहां लागू)")],
+    ["lawyerReviewed", tx("Internal listing review completed", "लिस्टिंग की आंतरिक समीक्षा पूरी")],
   ].filter(([key]) => p?.badges?.[key]);
   return (
     <MarketplaceShell title={tx("Property details", "प्रॉपर्टी विवरण")} back showDock={false}
@@ -2638,9 +2647,33 @@ export function PropertyDetailScreen() {
           onPress={() => router.push({ pathname: "/support", params: { referenceKind: "property", referenceId: String(p._id) } })} />
       ) : undefined}
       footer={p && (
-        <View style={s.between}>
-          <Text style={s.price}>{money(p.price, language)}</Text>
-          <Button title={tx("Chat with assigned staff", "टीम से चैट करें")} icon="chat-bubble-outline" disabled={action.busy} onPress={() => contact()} />
+        <View style={{ gap: 8 }}>
+          {Boolean(userId && userRole === "user" && !termsAcceptedAt) && (
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: termsConfirmed }}
+              onPress={() => setTermsConfirmed((v) => !v)}
+              style={[s.row, { alignItems: "flex-start", gap: 8, backgroundColor: "#FFFBEB", padding: 8, borderRadius: 10 }]}
+            >
+              <Icon name={termsConfirmed ? "check-box" : "check-box-outline-blank"} size={18} color={termsConfirmed ? C.ink : "#64748B"} />
+              <Text style={[s.small, { flex: 1, color: C.ink }]}>
+                {tx("I accept MalikSe's ", "मैं MalikSe के ")}
+                <Text style={{ textDecorationLine: "underline", fontWeight: "700" }} onPress={() => void Linking.openURL(websiteUrl("/terms-and-conditions")).catch(() => {})}>
+                  {tx("Terms & Conditions", "नियम एवं शर्तें")}
+                </Text>
+                {tx(" before messaging or making an offer.", " संदेश या ऑफ़र से पहले स्वीकार करता/करती हूँ।")}
+              </Text>
+            </Pressable>
+          )}
+          <View style={s.between}>
+            <Text style={s.price}>{money(p.price, language)}</Text>
+            <Button
+              title={tx("Chat with assigned staff", "टीम से चैट करें")}
+              icon="chat-bubble-outline"
+              disabled={action.busy || Boolean(userId && userRole === "user" && !termsAcceptedAt && !termsConfirmed)}
+              onPress={() => contact()}
+            />
+          </View>
         </View>
       )}
     >
@@ -2663,7 +2696,7 @@ export function PropertyDetailScreen() {
             />
             {photos.length > 0 && <Text style={s.photoCounter}>{activePhoto + 1} / {photos.length} {tx("photos", "फ़ोटो")}</Text>}
             <View style={s.imageTags}>
-              <Tag green>{tx("✓ Verified property", "✓ सत्यापित प्रॉपर्टी")}</Tag>
+              <Tag green>{tx("✓ MalikSe Reviewed", "✓ MalikSe समीक्षित")}</Tag>
             </View>
             <Pressable
               accessibilityRole="button"
@@ -2714,11 +2747,17 @@ export function PropertyDetailScreen() {
               <Tag>{p.negotiable ? tx("Negotiable", "बातचीत योग्य") : tx("Fixed price", "तय कीमत")}</Tag>
             </View>
           </View>
-          {checks.length > 0 && <View style={[s.panel, s.kycSummary]}>
-            <Text style={s.h2}>{tx("Why you can trust this listing", "इस प्रॉपर्टी पर भरोसा क्यों करें")}</Text>
+          {(checks.length > 0 || p?.badges?.fullyVerified) && <View style={[s.panel, s.kycSummary]}>
+            <Text style={s.h2}>{tx("MalikSe internal review checklist", "MalikSe आंतरिक समीक्षा विवरण")}</Text>
             {checks.map(([key, title]) => (
               <View key={key} style={s.row}><Icon name="check-circle" size={19} color={C.green} /><Text style={s.body}>{title}</Text></View>
             ))}
+            <Text style={s.small}>
+              {tx(
+                "Staff check owner KYC IDs, submitted property documents, and map coordinates (with site visits where applicable). A Verified badge means MalikSe reviewed the listing and does not guarantee legal title.",
+                "टीम जमा KYC पहचान, प्रॉपर्टी दस्तावेज़ व लोकेशन पिन की जांच करती है (जहां लागू हो वहां साइट विज़िट सहित)। Verified बैज केवल आंतरिक समीक्षा दर्शाता है और कानूनी मालिकाना हक़ की गारंटी नहीं है।"
+              )}
+            </Text>
           </View>}
           <View style={s.panel}>
             <Text style={s.h2}>{tx("About this property", "प्रॉपर्टी के बारे में")}</Text>
@@ -2753,8 +2792,8 @@ export function PropertyDetailScreen() {
                 <Text style={s.h2}>{tx("Your assigned property team", "आपकी प्रॉपर्टी टीम")}</Text>
                 <Text style={s.muted}>
                   {tx(
-                    "An Advisor or Verifier handles questions, site visits and negotiation.",
-                    "एडवाइज़र या वेरिफायर आपके सवाल, साइट दौरा और बातचीत में मदद करते हैं।"
+                    "An Advisor or Verifier checks submitted listing details, coordinates site visits where applicable, and assists with negotiation.",
+                    "एडवाइज़र या वेरिफायर जमा विवरण जांचते हैं, जहां लागू हो वहां साइट दौरा तय करते हैं और बातचीत में मदद करते हैं।"
                   )}
                 </Text>
               </View>
@@ -2784,9 +2823,26 @@ export function PropertyDetailScreen() {
               onChangeText={setMessage}
               multiline
             />
+            {Boolean(userId && userRole === "user" && !termsAcceptedAt) && (
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: termsConfirmed }}
+                onPress={() => setTermsConfirmed((v) => !v)}
+                style={[s.row, { alignItems: "flex-start", gap: 8, paddingVertical: 6 }]}
+              >
+                <Icon name={termsConfirmed ? "check-box" : "check-box-outline-blank"} size={20} color={termsConfirmed ? C.ink : "#64748B"} />
+                <Text style={[s.muted, { flex: 1 }]}>
+                  {tx("I agree to MalikSe's ", "मैं MalikSe की ")}
+                  <Text style={{ textDecorationLine: "underline", fontWeight: "700", color: C.ink }} onPress={() => void Linking.openURL(websiteUrl("/terms-and-conditions")).catch(() => {})}>
+                    {tx("Terms & Conditions", "नियम एवं शर्तें")}
+                  </Text>
+                  {tx(" before messaging.", " संदेश भेजने से पहले स्वीकार करता/करती हूँ।")}
+                </Text>
+              </Pressable>
+            )}
             <Button
               title={tx("Send offer", "ऑफ़र भेजें")}
-              disabled={action.busy || !Number(amount) || Number(amount) <= 0}
+              disabled={action.busy || !Number(amount) || Number(amount) <= 0 || Boolean(userId && userRole === "user" && !termsAcceptedAt && !termsConfirmed)}
               onPress={() => contact(true)}
             />
           </View>
@@ -3114,7 +3170,11 @@ export function PostScreen() {
         throw new Error(localizeTx(lang, "Accept the declaration before submitting.", "जमा करने से पहले घोषणा पर सही का निशान लगाएं।"));
       if (points.length > 0 && points.length < 3)
         throw new Error(localizeTx(lang, "Complete the boundary with at least 3 points, or clear it.", "सीमा पूरी करने के लिए कम से कम 3 बिंदु चुनें, या इसे साफ़ करें।"));
+      if (!user?.termsAcceptedAt) {
+        await userService.acceptTerms();
+      }
       const payload = {
+        termsAccepted: true,
         title: form.title,
         description: form.description,
         bedrooms: form.bedrooms,
@@ -3765,8 +3825,8 @@ export function PostScreen() {
                   />
                   <Text style={[s.body, { flex: 1 }]}>
                     {tx(
-                      "I am authorized to list this property and confirm that its details and disclosures are accurate.",
-                      "मुझे इस प्रॉपर्टी को लिस्ट करने का अधिकार है और मेरे द्वारा दी गई सभी जानकारियां सही हैं।"
+                      "I am authorized to list this property, accept MalikSe's Terms & Conditions and Privacy Policy, and confirm that all details and disclosures are accurate.",
+                      "मुझे इस प्रॉपर्टी को लिस्ट करने का अधिकार है, मैं MalikSe के नियम एवं शर्तें और प्राइवेसी पॉलिसी स्वीकार करता/करती हूँ, और दी गई सभी जानकारियां सही हैं।"
                     )}
                   </Text>
                 </Pressable>

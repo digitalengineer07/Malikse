@@ -11,7 +11,7 @@ const TOC_ITEMS = [
   { id: "storage", num: "06", label: "Storage, retention & security", tag: "SECURITY" },
   { id: "choices", num: "07", label: "Your rights & choices", tag: "USER RIGHTS" },
   { id: "deletion", num: "08", label: "Account & data deletion", tag: "DELETION" },
-  { id: "children", num: "09", label: "Children's privacy", tag: "18+ POLICY" },
+  { id: "children", num: "09", label: "Children's privacy", tag: "MINOR PRIVACY" },
   { id: "contact", num: "10", label: "Contact & policy updates", tag: "SUPPORT" },
 ];
 
@@ -38,7 +38,7 @@ export default function PrivacyPolicy() {
       title="Your information. Your choices."
       eyebrow="MALIKSE · PRIVACY POLICY"
       lead="This Privacy Policy explains how MalikSe (mobile apps for Android & iOS and our website) collects, uses, protects, and deletes personal data for verified direct property transactions."
-      meta="Effective & Updated: 1 December 2026 · Operator: AgHomesIndia (MalikSe)"
+      meta="Effective & Updated: 4 December 2026 · Operator: AgHomesIndia (MalikSe)"
     >
       {placeholderContact && (
         <aside className="privacy-notice">
@@ -95,7 +95,7 @@ export default function PrivacyPolicy() {
               <tr>
                 <td data-label="Data Category"><strong>Voluntary KYC &amp; Ownership Docs</strong></td>
                 <td data-label="Examples Collected">KYC form details &amp; masked ID reference, uploaded government ID PDF/image files, Jamabandi / deed files</td>
-                <td data-label="Core App Purpose">Optional identity verification &amp; listing title verification to prevent real-estate fraud</td>
+                <td data-label="Core App Purpose">Optional KYC identity check &amp; internal listing document screening to help reduce platform fraud (not a legal title guarantee)</td>
                 <td data-label="Sold or Used for Ads?">No</td>
               </tr>
               <tr>
@@ -182,12 +182,12 @@ export default function PrivacyPolicy() {
               real estate platform and <strong>does not represent a government entity</strong>. It is not affiliated
               with, endorsed by, or authorized by the Government of Bihar, Government of India, or any government
               department. Official land and registration records should always be verified directly at{" "}
-              <a href="https://biharbhumi.bihar.gov.in/" target="_blank" rel="noopener noreferrer">
-                biharbhumi.bihar.gov.in
+              <a href="https://land.bihar.gov.in/landbihar/Default.aspx" target="_blank" rel="noopener noreferrer">
+                land.bihar.gov.in (Bihar land-record services)
               </a>{" "}
               and{" "}
-              <a href="https://enibandhan.bihar.gov.in/" target="_blank" rel="noopener noreferrer">
-                enibandhan.bihar.gov.in
+              <a href="https://bhumijankari.bihar.gov.in/BiharPortal/Home.aspx" target="_blank" rel="noopener noreferrer">
+                bhumijankari.bihar.gov.in (Bihar registration records &amp; MVR)
               </a>
               .
             </p>
@@ -205,10 +205,10 @@ export default function PrivacyPolicy() {
               <strong>Account &amp; profile details:</strong> your full name, 10-digit mobile number and/or email
               address (depending on sign-up method and verified contact updates), hashed password, account role
               (user — shared by buyers and property owners — plus staff roles: advisor, verifier, and admin),
-              email/mobile verification status, and profile contact details visible to assigned advisors, verifiers,
+              email/mobile verification status, user block-list references, Terms acceptance timestamps, and profile contact details visible to assigned advisors, verifiers,
               and administrators when coordinating enquiries. Sign-up, login, password recovery, and verified email
               changes use your mobile number or email address with password and temporary one-time passcodes (OTP) sent
-              via SMS or email; the mobile app does not use Google Sign-In or third-party social OAuth.
+              via SMS or email; Google Sign-In / OAuth is supported on the website, and accounts created with Google can confirm deletion via a one-time code sent to their verified email without needing a password.
             </p>
             <p>
               <strong>Voluntary KYC &amp; identity verification documents:</strong> if you choose to verify your identity
@@ -298,7 +298,7 @@ export default function PrivacyPolicy() {
             <p>We process your personal information strictly for legitimate service operations:</p>
             <ul>
               <li>Authenticating accounts, issuing OTPs, and preventing unauthorized access or spam accounts.</li>
-              <li>Performing human and legal due diligence (KYC checks and land-record verification) before listings go live.</li>
+              <li>Performing internal review (optional KYC identity checks and screening of owner-submitted land/property records) before listings go live — noting that a Verified badge does not guarantee legal title.</li>
               <li>Connecting property owners, buyers, and their assigned MalikSe advisor for guided, zero-brokerage deals.</li>
               <li>Operating interactive property maps, district/budget filters, saved wishlists, and personal recommendations.</li>
               <li>Sending essential transactional alerts (verification status, enquiry notifications, offer updates).</li>
@@ -361,29 +361,38 @@ export default function PrivacyPolicy() {
               can guarantee 100% immunity from every risk, we continuously audit access controls and upload limits.
             </p>
             <p>
-              <strong>Data retention schedule:</strong>
+              <strong>Data retention schedule (verified application &amp; database rules):</strong>
             </p>
             <ul>
               <li>
-                <strong>Active accounts, KYC records &amp; listings:</strong> retained in access-restricted storage as
-                long as your account remains active or until replaced, updated, or permanently deleted through Account
-                Deletion.
+                <strong>Active accounts, KYC files, listings &amp; messages:</strong> retained in access-restricted
+                storage while your account remains active or until you update, delete, or submit an Account Deletion
+                request. Up to your latest <strong>30</strong> signed-in search preference entries are stored per account
+                until overwritten or deleted with your account.
               </li>
               <li>
-                <strong>Discovery engagement logs:</strong> automated discovery/interaction events automatically expire
-                after approximately <strong>30 days</strong>.
+                <strong>Discovery engagement logs:</strong> automated discovery/interaction records (hashed actor
+                views, searches, and saves) automatically expire via database TTL after <strong>30 days</strong>.
               </li>
               <li>
-                <strong>OTP &amp; verification codes:</strong> temporary codes expire automatically within minutes of
-                issuance.
+                <strong>Push notification delivery receipts:</strong> temporary delivery tracking logs automatically
+                expire via database TTL after <strong>2 days</strong> (48 hours).
               </li>
               <li>
-                <strong>Encrypted infrastructure backups:</strong> automated server and database backups overwrite on a
-                rolling <strong>30 to 90 day</strong> retention cycle and remain encrypted until purged.
+                <strong>OTP, contact-change &amp; deletion challenges:</strong> one-time verification codes expire
+                within <strong>minutes</strong> of issuance (2 minutes for deletion challenge codes; short-lived
+                challenge records clean up automatically).
               </li>
               <li>
-                <strong>Deletion audit receipts:</strong> non-personal status receipts issued after deletion remain
-                verifiable for up to <strong>90 days</strong> without retaining deleted contact details.
+                <strong>Deletion audit receipts:</strong> completed deletion records strip user ID, email, and mobile
+                details immediately upon completion and retain a non-personal status receipt for <strong>90 days</strong>
+                via database TTL solely for status checks.
+              </li>
+              <li>
+                <strong>Infrastructure &amp; database snapshots:</strong> Account Deletion permanently removes active
+                records and GridFS files from the live database. If automated hosting or database snapshots are enabled
+                by our infrastructure provider, deleted data cannot be edited inside historical snapshots and drops off
+                under the provider&apos;s snapshot rotation schedule rather than a fixed self-managed day count.
               </li>
             </ul>
           </section>
@@ -420,17 +429,19 @@ export default function PrivacyPolicy() {
             <p>
               You can permanently delete your MalikSe account and associated data directly from{" "}
               <strong>Profile → Delete account</strong> inside the mobile app, or anytime from our web{" "}
-              <Link to="/delete-account">Account Deletion Portal</Link> (no app install required).
+              <Link to="/delete-account">Account Deletion Portal</Link> (no app install required). Verify ownership
+              with your account password or a one-time 6-digit verification code sent to your verified email or mobile
+              (including for Google-signed accounts that do not have a password).
             </p>
 
             <div className="policy-del-grid">
               <div className="policy-del-box is-clean">
                 <strong>Permanently Deleted</strong>
                 <ul>
-                  <li>Account profile, mobile/email &amp; password credentials</li>
+                  <li>Account profile, mobile/email &amp; password/Google credentials</li>
                   <li>Submitted KYC identity documents &amp; review history</li>
                   <li>Owned property listings, photos &amp; PDF files</li>
-                  <li>Saved wishlists, preferences, push tokens &amp; chats</li>
+                  <li>Saved wishlists, preferences, FCM push tokens &amp; chats</li>
                   <li>Open, unaccepted buyer/seller offers</li>
                 </ul>
               </div>
@@ -439,7 +450,8 @@ export default function PrivacyPolicy() {
                 <ul>
                   <li>Active accepted or token-paid deals wait for staff closure while account login stays disabled</li>
                   <li>Counterparty deal amounts/dates remain with your identity stripped &amp; anonymized</li>
-                  <li>Encrypted server backups purge automatically on rolling 30–90 day cycle</li>
+                  <li>90-day anonymized status receipt with user ID, email &amp; mobile stripped</li>
+                  <li>Provider-managed hosting/database snapshots overwrite per provider rotation schedule</li>
                 </ul>
               </div>
             </div>
@@ -455,13 +467,18 @@ export default function PrivacyPolicy() {
                 <span className="policy-sec-num">09</span>
                 <h2>Children&apos;s privacy</h2>
               </div>
-              <span className="policy-sec-tag">18+ POLICY</span>
+              <span className="policy-sec-tag">MINOR PRIVACY</span>
             </div>
             <p>
-              MalikSe is designed for adults aged <strong>18 years and older</strong> to buy, sell, or enquire about
-              real estate properties. We do not knowingly solicit or collect personal information from anyone under 18
-              years of age. If you believe a minor has submitted personal data without guardian consent, please email{" "}
-              <a href={`mailto:${privacyContact}`}>{privacyContact}</a> so we can promptly remove the information.
+              MalikSe provides general real-estate discovery features with no mature or adult-restricted content and is
+              not directed specifically toward children under 13 years of age. Account registration, KYC identity
+              verification, property posting, and binding transactions carry legal capacity requirements under Indian
+              law and should be completed only by eligible individuals or with the supervision and consent of a parent
+              or legal guardian. We do not knowingly collect KYC files or personal transaction records from children
+              without verifiable parental or guardian consent. If you believe a minor has submitted personal data
+              without appropriate consent, please email{" "}
+              <a href={`mailto:${privacyContact}`}>{privacyContact}</a> so we can promptly review and remove the
+              information.
             </p>
           </section>
 

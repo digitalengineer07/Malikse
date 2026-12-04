@@ -49,6 +49,10 @@ export interface ChatConversation {
   staffReadAt?: string;
   createdAt: string;
   updatedAt?: string;
+  peerId?: string | null;
+  blockedByMe?: boolean;
+  blockedByPeer?: boolean;
+  isBlocked?: boolean;
 }
 
 export interface MessagePageResponse {
@@ -57,5 +61,9 @@ export interface MessagePageResponse {
   ownReadAt?: string | null;
   propertyStatus?: string;
   inquiryStatus?: string;
+  peerId?: string | null;
+  blockedByMe?: boolean;
+  blockedByPeer?: boolean;
+  isBlocked?: boolean;
   live?: { cursor: string; count: number; more: boolean; canWait: boolean };
 }

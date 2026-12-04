@@ -17,7 +17,7 @@ const schema = new Schema({
   category: { type: String, enum: supportCategories, required: true },
   subject: { type: String, required: true, maxlength: 100 },
   status: { type: String, enum: supportStatuses, default: "open", required: true },
-  referenceKind: { type: String, enum: ["property", "conversation"] },
+  referenceKind: { type: String, enum: ["property", "conversation", "user"] },
   referenceId: Schema.Types.ObjectId,
   requestId: { type: String, required: true },
   messages: { type: [messageSchema], required: true },

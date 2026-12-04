@@ -1,6 +1,6 @@
 # MalikSe Google Play publication pack
 
-Updated 1 December 2026 from the current `app/` (v3.1.4), `website/`, and `server/` source. Package: `com.devoxa.malikse`. Operator: **AgHomesIndia**.
+Updated 4 December 2026 from the current `app/` (v3.1.4), `website/`, and `server/` source. Package: `com.devoxa.malikse`. Operator: **AgHomesIndia**.
 
 | File | Purpose | Status |
 | --- | --- | --- |

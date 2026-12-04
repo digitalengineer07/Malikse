@@ -19,6 +19,7 @@ import { Action, Check, Field, ui, WorkflowScreen } from "./WorkflowUI";
 import MapParcelPicker, { LatLngPoint } from "./MapParcelPicker";
 import { useAuthStore } from "../src/store/authStore";
 import { propertyService } from "../src/services/propertyService";
+import { userService } from "../src/services/userService";
 import { documentService } from "../src/services/documentService";
 import { workflowService } from "../src/services/workflowService";
 import { dashboardRoutes } from "../src/utils/accountRoutes";
@@ -416,7 +417,7 @@ export default function ListingEditorScreen() {
         ? "Add at least one property photo."
         : "");
     if (message || !consent) {
-      setError(message || "Accept the seller declaration.");
+      setError(message || "Accept MalikSe's Terms & Conditions and seller declaration.");
       return;
     }
     submitting.current = true;
@@ -436,6 +437,7 @@ export default function ListingEditorScreen() {
         boundary: form.boundary,
         roadWidth: form.roadWidth ? Number(form.roadWidth) : undefined,
         negotiable,
+        termsAccepted: true,
         location: {
           state: form.state.trim(),
           district: form.district.trim(),
@@ -463,6 +465,9 @@ export default function ListingEditorScreen() {
             .filter(Boolean),
         },
       };
+      if (!user?.termsAcceptedAt) {
+        await userService.acceptTerms();
+      }
       let savedId = propertyId;
       if (savedId) {
         await propertyService.updateProperty(savedId, data);
@@ -1288,7 +1293,7 @@ export default function ListingEditorScreen() {
                     color={consent ? "#059669" : "#94A3B8"}
                   />
                   <Text style={styles.consentText}>
-                    I confirm the property information and disclosures are accurate and authorize MalikSe certified Advisors to inspect and review this listing.
+                    I confirm the property information and disclosures are accurate, accept MalikSe&apos;s Terms &amp; Conditions and Privacy Policy, and authorize MalikSe staff to screen and review this listing.
                   </Text>
                 </TouchableOpacity>
 

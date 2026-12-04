@@ -46,23 +46,35 @@ export default function AboutScreen() {
   const highlights: { icon: IconName; title: string; detail: string }[] = [
     {
       icon: "verified-user",
-      title: tx("Verified listings", "सत्यापित लिस्टिंग"),
-      detail: tx("Every property passes advisor and verifier checks before publishing.", "हर प्रॉपर्टी प्रकाशित होने से पहले एडवाइज़र और वेरिफायर जांच से गुजरती है।"),
+      title: tx("Reviewed listings", "समीक्षित लिस्टिंग"),
+      detail: tx(
+        "Staff check KYC IDs, submitted docs, map pins & site visits when applicable. Verified reflects review, not legal title.",
+        "टीम KYC पहचान, जमा कागज़ात, लोकेशन पिन व लागू होने पर साइट विज़िट जांचती है। सत्यापित बैज कानूनी हक़ की गारंटी नहीं है।"
+      ),
     },
     {
       icon: "handshake",
-      title: tx("Direct owner deals", "सीधे मालिक से सौदा"),
-      detail: tx("Message owners directly, schedule visits, and track offers transparently.", "सीधे मालिक से बात करें, विज़िट तय करें और ऑफ़र की स्थिति साफ देखें।"),
+      title: tx("Verified Real Estate", "सत्यापित रियल एस्टेट"),
+      detail: tx(
+        "Direct owner-to-buyer property discovery, revenue record verification, and advisor-guided chat.",
+        "सीधे मालिक-खरीदार प्रॉपर्टी खोज, राजस्व अभिलेख जांच और सलाहकार-सहायता प्राप्त चैट।"
+      ),
     },
     {
       icon: "language",
-      title: tx("Simple bilingual UI", "आसान द्विभाषी अनुभव"),
-      detail: tx("Switch seamlessly between English and simple Hindi across every page.", "ऐप के सभी पेजों पर कभी भी अंग्रेज़ी और सरल हिंदी के बीच स्विच करें।"),
+      title: tx("Simple bilingual UI", "सरल द्विभाषी ऐप"),
+      detail: tx(
+        "Switch seamlessly between English and simple Hindi across listings, insights, chat, and support.",
+        "लिस्टिंग, इनसाइट्स, चैट और सहायता सहित हर पेज पर अंग्रेज़ी व सरल हिंदी चुनें।"
+      ),
     },
     {
       icon: "support-agent",
-      title: tx("Dedicated team help", "समर्पित टीम सहायता"),
-      detail: tx("Reach MalikSe support for account, KYC, or listing assistance anytime.", "खाते, KYC या लिस्टिंग से जुड़ी किसी भी मदद के लिए सहायता टीम से जुड़ें।"),
+      title: tx("Dedicated support", "समर्पित सहायता"),
+      detail: tx(
+        "Reach the MalikSe team anytime for account help, KYC verification queries, site visits, or listing support.",
+        "खाते, KYC जांच, साइट विज़िट या लिस्टिंग से जुड़ी किसी भी मदद के लिए MalikSe टीम से जुड़ें।"
+      ),
     },
   ];
 
@@ -412,7 +424,8 @@ const styles = StyleSheet.create({
     flexBasis: "46%",
     flexGrow: 1,
     minWidth: 136,
-    padding: 12,
+    paddingHorizontal: 11,
+    paddingVertical: 13,
     gap: 6,
     borderRadius: 15,
     backgroundColor: "#FAF8F2",
@@ -420,8 +433,8 @@ const styles = StyleSheet.create({
     borderColor: border,
   },
   highlightIcon: { width: 32, height: 32, borderRadius: 10, backgroundColor: sunSoft, alignItems: "center", justifyContent: "center" },
-  highlightTitle: { color: navy, fontFamily: "ManropeExtraBold", fontSize: 13.5, lineHeight: 18 },
-  highlightDetail: { color: muted, fontFamily: "Manrope", fontSize: 12, lineHeight: 17 },
+  highlightTitle: { color: navy, fontFamily: "ManropeExtraBold", fontSize: 13, lineHeight: 17.5 },
+  highlightDetail: { color: muted, fontFamily: "Manrope", fontSize: 12, lineHeight: 17.5 },
   errorBanner: { padding: 10, borderRadius: 12, backgroundColor: "#FFF0F2", borderWidth: 1, borderColor: "#EAC3CA" },
   errorText: { color: "#A52239", fontFamily: "ManropeBold", fontSize: 12.5 },
   linkList: { borderRadius: 16, borderWidth: 1, borderColor: border, backgroundColor: "#FAF8F2", overflow: "hidden" },

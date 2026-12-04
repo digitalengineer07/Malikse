@@ -1,9 +1,13 @@
 import { AppTheme } from "../constants/theme";
 import TextInput from "./FormInput";
 import React, { useState } from "react";
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from "react-native";
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Linking } from "react-native";
+import { MaterialIcons } from "@expo/vector-icons";
 import { t } from "../src/i18n/translations";
 import { useL } from "../src/i18n/localize";
+import { useAuthStore } from "../src/store/authStore";
+import { userService } from "../src/services/userService";
+import { websiteUrl } from "../src/utils/websiteUrl";
 
 interface OfferSheetProps {
   propertyId: string;
@@ -14,6 +18,9 @@ interface OfferSheetProps {
 
 export default function OfferSheet({ askingPrice, onSubmit, onCancel }: OfferSheetProps) {
   const { language, tx } = useL();
+  const user = useAuthStore((s) => s.user);
+  const needsTerms = Boolean(user?.role === "user" && !user?.termsAcceptedAt);
+  const [termsAccepted, setTermsAccepted] = useState(!needsTerms);
   const [offer, setOffer] = useState(askingPrice.toString());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -24,9 +31,14 @@ export default function OfferSheet({ askingPrice, onSubmit, onCancel }: OfferShe
   const handleSubmit = async () => {
     if (loading) return;
     if (!Number.isFinite(parsedOffer) || parsedOffer <= 0) { setError(tx("Enter a positive offer amount", "सही ऑफ़र राशि दर्ज करें")); return; }
+    if (needsTerms && !termsAccepted) {
+      setError(tx("Please accept the Terms & Conditions before submitting an offer.", "ऑफ़र भेजने से पहले कृपया नियम एवं शर्तें स्वीकार करें।"));
+      return;
+    }
     setError("");
     setLoading(true);
     try {
+      if (needsTerms) await userService.acceptTerms();
       await onSubmit(parsedOffer);
     } catch (cause: any) {
       setError(cause.response?.data?.error || cause.response?.data?.message || tx("Could not submit offer. Please try again.", "ऑफ़र भेजा नहीं जा सका। फिर कोशिश करें।"));
@@ -57,12 +69,29 @@ export default function OfferSheet({ askingPrice, onSubmit, onCancel }: OfferShe
         </Text>
       </View>
 
+      {needsTerms && (
+        <TouchableOpacity
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: termsAccepted }}
+          onPress={() => setTermsAccepted((v) => !v)}
+          style={{ flexDirection: "row", alignItems: "flex-start", gap: 8, backgroundColor: "#FFFBEB", padding: 10, borderRadius: 10, marginBottom: 12 }}
+        >
+          <MaterialIcons name={termsAccepted ? "check-box" : "check-box-outline-blank"} size={18} color="#14263E" />
+          <Text style={{ flex: 1, fontSize: 12.5, lineHeight: 18, color: "#14263E" }}>
+            {tx("I agree to MalikSe's ", "मैं MalikSe की ")}
+            <Text style={{ textDecorationLine: "underline", fontWeight: "700" }} onPress={() => void Linking.openURL(websiteUrl("/terms-and-conditions")).catch(() => {})}>
+              {tx("Terms & Conditions", "नियम एवं शर्तें")}
+            </Text>
+            {tx(" before submitting this offer.", " यह ऑफ़र भेजने से पहले स्वीकार करता/करती हूँ।")}
+          </Text>
+        </TouchableOpacity>
+      )}
       {!!error && <Text accessibilityRole="alert" style={{ color: "#B91C1C", marginBottom: 12 }}>{error}</Text>}
       <View style={styles.row}>
         <TouchableOpacity style={styles.cancelBtn} onPress={onCancel} disabled={loading}>
           <Text style={styles.cancelTxt}>{t(language, "cancel")}</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.submitBtn} onPress={handleSubmit} disabled={loading}>
+        <TouchableOpacity style={[styles.submitBtn, (needsTerms && !termsAccepted) && { opacity: 0.55 }]} onPress={handleSubmit} disabled={loading || (needsTerms && !termsAccepted)}>
           {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.submitTxt}>{t(language, "deal_submit_offer")}</Text>}
         </TouchableOpacity>
       </View>

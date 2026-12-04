@@ -9,6 +9,7 @@ import { Action, Check, Field, ui, WorkflowScreen } from "./WorkflowUI";
 import MapParcelPicker, { LatLngPoint } from "./MapParcelPicker";
 import { useAuthStore } from "../src/store/authStore";
 import { propertyService } from "../src/services/propertyService";
+import { userService } from "../src/services/userService";
 import { documentService } from "../src/services/documentService";
 import { workflowService } from "../src/services/workflowService";
 import { dashboardRoutes } from "../src/utils/accountRoutes";
@@ -101,10 +102,13 @@ export default function ListingEditorScreen() {
   const submit = async () => {
     if (submitting.current) return;
     const message = validate(true) || (!form.photos.trim() && !photoFiles.length ? "Add at least one property photo." : "");
-    if (message || !consent) { setError(message || "Accept the seller declaration."); return; }
+    if (message || !consent) { setError(message || "Accept MalikSe's Terms & Conditions and seller declaration."); return; }
     submitting.current = true; setBusy(true); setError("");
     try {
-      const data = { title: form.title.trim() || `${form.type} in ${form.district}`, description: form.description.trim(), type: form.type, price: Number(form.price), totalArea: Number(form.totalArea), sellableArea: Number(form.sellableArea), khata: form.khata, khesra: form.khesra, holdingNumber: form.holdingNumber, boundary: form.boundary, roadWidth: form.roadWidth ? Number(form.roadWidth) : undefined, negotiable, location: { state: form.state.trim(), district: form.district.trim(), pincode: form.pincode.trim(), block: form.block, mauza: form.mauza, policeStation: form.policeStation, lat: Number(form.lat), lng: Number(form.lng) }, parcelPoints: points, disclosures: { hasLoan, hasDispute, possessionStatus: form.possessionStatus }, media: { photos: form.photos.split("\n").map(value => value.trim()).filter(Boolean), videos: form.videos.split("\n").map(value => value.trim()).filter(Boolean) } };
+      const data = { title: form.title.trim() || `${form.type} in ${form.district}`, description: form.description.trim(), type: form.type, price: Number(form.price), totalArea: Number(form.totalArea), sellableArea: Number(form.sellableArea), khata: form.khata, khesra: form.khesra, holdingNumber: form.holdingNumber, boundary: form.boundary, roadWidth: form.roadWidth ? Number(form.roadWidth) : undefined, negotiable, termsAccepted: true, location: { state: form.state.trim(), district: form.district.trim(), pincode: form.pincode.trim(), block: form.block, mauza: form.mauza, policeStation: form.policeStation, lat: Number(form.lat), lng: Number(form.lng) }, parcelPoints: points, disclosures: { hasLoan, hasDispute, possessionStatus: form.possessionStatus }, media: { photos: form.photos.split("\n").map(value => value.trim()).filter(Boolean), videos: form.videos.split("\n").map(value => value.trim()).filter(Boolean) } };
+      if (!user?.termsAcceptedAt) {
+        await userService.acceptTerms();
+      }
       let savedId = propertyId;
       if (savedId) await propertyService.updateProperty(savedId, data);
       else { const property = await propertyService.createProperty(data); savedId = property._id || property.id; setPropertyId(savedId); }
@@ -179,7 +183,7 @@ export default function ListingEditorScreen() {
         <Text style={ui.heading}>Review submission</Text>
         <Text style={ui.text}>{form.title || form.type} · {form.district}, {form.state} · ₹{Number(form.price).toLocaleString("en-IN")}</Text>
         <Text style={ui.text}>Sellable area: {form.sellableArea} sq.ft · GPS: {form.lat}, {form.lng}</Text>
-        <Check label="I confirm the property information and disclosures are accurate and authorize review of this listing." checked={consent} onPress={() => setConsent(!consent)} />
+        <Check label="I confirm the property information and disclosures are accurate, accept MalikSe's Terms & Conditions, and authorize review of this listing." checked={consent} onPress={() => setConsent(!consent)} />
         {!!uploadProgress && <Text accessibilityLiveRegion="polite" style={ui.muted}>{uploadProgress}</Text>}
         <Action title={busy ? "Submitting…" : "Submit for Advisor verification"} disabled={busy || !consent} onPress={submit} />
       </View>}

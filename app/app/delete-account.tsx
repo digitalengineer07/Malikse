@@ -15,6 +15,7 @@ import { websiteUrl } from "../src/utils/websiteUrl";
 import { useL } from "../src/i18n/localize";
 
 type Receipt = { reference: string; receipt: string; status: string };
+type Challenge = { challengeId: string; channel: "email" | "mobile"; destination: string; expiresInSeconds?: number; resendAfterSeconds?: number };
 const receiptKey = "malikse_deletion_receipt";
 export default function DeleteAccount() {
   const { tx } = useL();
@@ -23,8 +24,16 @@ export default function DeleteAccount() {
   const focused = useIsFocused();
   const user = useAuthStore(state => state.user);
   const identifier = user?.email || user?.mobile || "";
+  const hasPassword = user?.hasPassword !== undefined ? user.hasPassword : !user?.isGoogleUser;
+  const [modeOverride, setModeOverride] = useState<{ userId?: string; mode: "password" | "otp" } | null>(null);
+  const activeMode = !hasPassword ? "otp" : modeOverride && modeOverride.userId === user?.id ? modeOverride.mode : "password";
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [challenge, setChallenge] = useState<Challenge | null>(null);
+  const [otpCode, setOtpCode] = useState("");
+  const [sendingOtp, setSendingOtp] = useState(false);
+  const [resendAt, setResendAt] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
   const [confirmation, setConfirmation] = useState("");
   const [issuedReceipt, setReceipt] = useState<Receipt | null>(null);
   const receipt = focused && !user ? issuedReceipt : null;
@@ -32,6 +41,18 @@ export default function DeleteAccount() {
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
   const receiptContext = useRef(0);
+  useEffect(() => {
+    if (!resendAt) return;
+    const id = setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      if (current >= resendAt) {
+        clearInterval(id);
+        setResendAt(0);
+      }
+    }, 1000);
+    return () => clearInterval(id);
+  }, [resendAt]);
   useEffect(() => {
     if (Platform.OS === "web") { try { sessionStorage.removeItem(receiptKey); } catch {} }
     else void SecureStore.deleteItemAsync(receiptKey).catch(() => {});
@@ -41,6 +62,10 @@ export default function DeleteAccount() {
       setReceipt(null);
       setPassword("");
       setShowPassword(false);
+      setChallenge(null);
+      setOtpCode("");
+      setResendAt(0);
+      setSendingOtp(false);
       setConfirmation("");
       setError("");
     });
@@ -50,8 +75,42 @@ export default function DeleteAccount() {
     setReceipt(null);
     setPassword("");
     setShowPassword(false);
+    setChallenge(null);
+    setOtpCode("");
+    setResendAt(0);
+    setSendingOtp(false);
     setConfirmation("");
   }, []));
+  async function sendVerificationCode() {
+    const session = useAuthStore.getState();
+    if (!user || session.user?.id !== user.id || !session.accessToken) {
+      setError(tx("Sign in to the account you want to delete.", "जिस खाते को हटाना है, पहले उसमें साइन इन करें।"));
+      return;
+    }
+    if (sendingOtp || busy) return;
+    setSendingOtp(true); setError("");
+    const context = receiptContext.current;
+    try {
+      const { data } = await axios.post<Challenge>(`${api.defaults.baseURL}/account-deletion/challenge`, {}, {
+        timeout: 20_000, headers: { Authorization: `Bearer ${session.accessToken}` },
+      });
+      if (receiptContext.current !== context) return;
+      setChallenge(data);
+      setOtpCode("");
+      setNow(Date.now());
+      setResendAt(Date.now() + (data.resendAfterSeconds || 60) * 1000);
+    } catch (e) {
+      if (receiptContext.current === context) {
+        if (isAxiosError(e) && e.response?.data?.retryAfterSeconds) {
+          setNow(Date.now());
+          setResendAt(Date.now() + Number(e.response.data.retryAfterSeconds) * 1000);
+        }
+        setError(isAxiosError(e) ? e.response?.data?.message || tx("Could not send a verification code.", "सत्यापन कोड भेजा नहीं जा सका।") : tx("Could not send a verification code.", "सत्यापन कोड भेजा नहीं जा सका।"));
+      }
+    } finally {
+      setSendingOtp(false);
+    }
+  }
   async function submit() {
     const session = useAuthStore.getState();
     if (!user || session.user?.id !== user.id || !session.accessToken) {
@@ -61,7 +120,10 @@ export default function DeleteAccount() {
     if (submitting.current) return; submitting.current = true; setBusy(true); setError("");
     const context = receiptContext.current;
     try {
-      const { data } = await axios.post<Receipt>(`${api.defaults.baseURL}/account-deletion`, { identifier, password, confirmation }, {
+      const payload = activeMode === "password"
+        ? { identifier, password, confirmation }
+        : { identifier, challengeId: challenge?.challengeId || "", code: otpCode.trim(), confirmation };
+      const { data } = await axios.post<Receipt>(`${api.defaults.baseURL}/account-deletion`, payload, {
         timeout: 20_000, headers: { Authorization: `Bearer ${session.accessToken}` },
       });
       if (receiptContext.current !== context) return;
@@ -69,6 +131,9 @@ export default function DeleteAccount() {
       setReceipt(data);
       setPassword("");
       setShowPassword(false);
+      setChallenge(null);
+      setOtpCode("");
+      setResendAt(0);
       setConfirmation("");
       useResumeStore.setState({ tab: "/home", search: { query: "" } });
       await clearUserAffinity();
@@ -77,7 +142,9 @@ export default function DeleteAccount() {
     }
     finally { submitting.current = false; setBusy(false); }
   }
-  const canSubmit = !busy && confirmation === "DELETE" && Boolean(password && identifier.trim());
+  const resendWait = Math.max(0, Math.ceil((resendAt - now) / 1000));
+  const otpReady = Boolean(challenge?.challengeId) && /^\d{6}$/.test(otpCode.trim());
+  const canSubmit = !busy && confirmation === "DELETE" && Boolean(identifier.trim()) && (activeMode === "password" ? Boolean(password) : otpReady);
   const heading = receipt?.status === "completed"
     ? tx("Cleanup complete", "खाता हटाने की प्रक्रिया पूरी हुई")
     : receipt?.status === "awaiting_deals"
@@ -151,22 +218,77 @@ export default function DeleteAccount() {
                   <Text style={styles.label}>{tx("Signed-in account", "लॉग इन किया हुआ खाता")}</Text>
                   <Text selectable style={styles.body}>{identifier}</Text>
                 </View>
-                <View style={styles.field}>
-                  <Text style={styles.label}>{tx("Password", "पासवर्ड")}</Text>
-                  <View style={styles.passwordRow}>
-                    <TextInput accessibilityLabel={tx("Password", "पासवर्ड")} autoComplete="current-password" secureTextEntry={!showPassword}
-                      autoCapitalize="none" autoCorrect={false} editable={!busy}
-                      style={styles.passwordInput} value={password} onChangeText={setPassword} />
-                    <TouchableOpacity accessibilityRole="button" accessibilityLabel={showPassword ? tx("Hide password", "पासवर्ड छिपाएं") : tx("Show password", "पासवर्ड दिखाएं")}
-                      disabled={busy} onPress={() => setShowPassword(visible => !visible)} style={styles.passwordToggle}>
-                      <MaterialIcons name={showPassword ? "visibility-off" : "visibility"} size={22} color={navy} />
+                {activeMode === "password" ? (
+                  <View style={styles.field}>
+                    <Text style={styles.label}>{tx("Password", "पासवर्ड")}</Text>
+                    <View style={styles.passwordRow}>
+                      <TextInput accessibilityLabel={tx("Password", "पासवर्ड")} autoComplete="current-password" secureTextEntry={!showPassword}
+                        autoCapitalize="none" autoCorrect={false} editable={!busy}
+                        style={styles.passwordInput} value={password} onChangeText={setPassword} />
+                      <TouchableOpacity accessibilityRole="button" accessibilityLabel={showPassword ? tx("Hide password", "पासवर्ड छिपाएं") : tx("Show password", "पासवर्ड दिखाएं")}
+                        disabled={busy} onPress={() => setShowPassword(visible => !visible)} style={styles.passwordToggle}>
+                        <MaterialIcons name={showPassword ? "visibility-off" : "visibility"} size={22} color={navy} />
+                      </TouchableOpacity>
+                    </View>
+                    <TouchableOpacity accessibilityRole="button" disabled={busy} style={styles.recovery}
+                      onPress={() => router.push("/(auth)/forgot-password" as never)}>
+                      <Text style={styles.link}>{tx("Forgot password?", "पासवर्ड भूल गए?")}</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity accessibilityRole="button" disabled={busy} style={styles.recovery}
+                      onPress={() => { setError(""); setModeOverride({ userId: user?.id, mode: "otp" }); }}>
+                      <Text style={styles.link}>{tx("Verify with email/SMS code instead", "इसके बजाय ईमेल/SMS कोड से पुष्टि करें")}</Text>
                     </TouchableOpacity>
                   </View>
-                  <TouchableOpacity accessibilityRole="button" disabled={busy} style={styles.recovery}
-                    onPress={() => router.push("/(auth)/forgot-password" as never)}>
-                    <Text style={styles.link}>{tx("Forgot password?", "पासवर्ड भूल गए?")}</Text>
-                  </TouchableOpacity>
-                </View>
+                ) : (
+                  <View style={styles.field}>
+                    <Text style={styles.label}>{tx("One-time verification code", "एक-बारगी सत्यापन कोड")}</Text>
+                    <Text style={styles.body}>
+                      {user?.isGoogleUser && !hasPassword
+                        ? tx("Google-signed account: request a 6-digit code to your verified email or mobile to confirm deletion.", "Google से बने खाते की पुष्टि के लिए अपने सत्यापित ईमेल या मोबाइल पर 6-अंकीय कोड मंगाएं।")
+                        : tx("Request a 6-digit verification code sent to your verified email or mobile.", "अपने सत्यापित ईमेल या मोबाइल पर 6-अंकीय सत्यापन कोड भेजें।")}
+                    </Text>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      disabled={busy || sendingOtp || resendWait > 0}
+                      style={[styles.keep, { paddingHorizontal: 14 }, (busy || sendingOtp || resendWait > 0) && styles.disabled]}
+                      onPress={() => { void sendVerificationCode(); }}
+                    >
+                      {sendingOtp ? <ActivityIndicator color={navy} /> : (
+                        <Text style={styles.buttonText}>
+                          {challenge
+                            ? (resendWait > 0
+                              ? tx(`Resend code in ${resendWait}s`, `${resendWait} सेकंड में फिर भेजें`)
+                              : tx("Resend verification code", "सत्यापन कोड फिर भेजें"))
+                            : tx("Send verification code", "सत्यापन कोड भेजें")}
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+                    {challenge && (
+                      <>
+                        <Text style={styles.challengeNote}>
+                          {tx(`Code sent to ${challenge.destination}`, `${challenge.destination} पर कोड भेजा गया`)}
+                        </Text>
+                        <TextInput
+                          accessibilityLabel={tx("6-digit verification code", "6-अंकीय सत्यापन कोड")}
+                          keyboardType="number-pad"
+                          maxLength={6}
+                          editable={!busy}
+                          placeholder="123456"
+                          placeholderTextColor="rgba(20,38,62,0.35)"
+                          style={styles.input}
+                          value={otpCode}
+                          onChangeText={(text) => setOtpCode(text.replace(/[^0-9]/g, ""))}
+                        />
+                      </>
+                    )}
+                    {hasPassword && (
+                      <TouchableOpacity accessibilityRole="button" disabled={busy} style={styles.recovery}
+                        onPress={() => { setError(""); setModeOverride({ userId: user?.id, mode: "password" }); }}>
+                        <Text style={styles.link}>{tx("Use password instead", "पासवर्ड से पुष्टि करें")}</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                )}
                 <View style={styles.field}>
                   <Text style={styles.label}>{tx("Type ", "पुष्टि करने के लिए ")}<Text style={styles.confirmationText}>DELETE</Text>{tx(" to confirm", " लिखें")}</Text>
                   <TextInput accessibilityLabel={tx("Type DELETE to confirm", "पुष्टि के लिए DELETE लिखें")} autoCapitalize="characters" autoCorrect={false}
@@ -240,4 +362,5 @@ const styles = StyleSheet.create({
   error: { fontFamily: "ManropeBold", color: red, fontSize: 13, lineHeight: 19 },
   receiptDetails: { backgroundColor: cream, borderRadius: 14, padding: 12, gap: 6 },
   receipt: { fontFamily: "Manrope", fontSize: 12, lineHeight: 18, color: "#45566A" },
+  challengeNote: { fontFamily: "ManropeBold", fontSize: 12, lineHeight: 18, color: "#1B5E3F", marginTop: 4 },
 });

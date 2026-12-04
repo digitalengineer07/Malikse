@@ -8,6 +8,7 @@ import { Inquiry } from "../models/Inquiry.model";
 import { authGuard, AuthRequest } from "../middleware/auth.middleware";
 import {
   OfferError,
+  hasBlockedPair,
   offerProperty,
   assignedStaff,
 } from "../services/marketplace";
@@ -100,9 +101,9 @@ router.param("id", (_req, res, next, id) =>
 // Submit an offer or contact the assigned staff member
 router.post("/", async (req: AuthRequest, res) => {
   try {
-    const { propertyId, message, offerAmount } = req.body;
+    const { propertyId, message, offerAmount, termsAccepted } = req.body;
 
-    const property = await offerProperty(req.user!.id, propertyId, offerAmount);
+    const property = await offerProperty(req.user!.id, propertyId, offerAmount, { termsAccepted });
     if (typeof message !== "string" || !message.trim() || message.length > 5000)
       return res
         .status(400)
@@ -144,6 +145,7 @@ router.post("/", async (req: AuthRequest, res) => {
       .status(err instanceof OfferError ? err.status : 500)
       .json({
         error: err instanceof OfferError ? err.message : "Server error",
+        ...(err instanceof OfferError && err.code ? { code: err.code } : {}),
       });
   }
 });
@@ -275,7 +277,31 @@ for (const [route, party, other] of [
         "primary",
       );
       await populate(items.slice(primaryRows.length), replicaReadPreference());
-      res.json(items);
+      const myBlocked = new Set((req.account?.blockedUserIds || []).map(String));
+      const peerIds = Array.from(new Set(
+        items
+          .map((row: any) => {
+            const bId = String(row.buyerId?._id || row.buyerId || "");
+            const sId = String(row.staffId?._id || row.staffId || "");
+            return bId === req.user!.id ? sId : bId;
+          })
+          .filter((id: string) => isValidObjectId(id)),
+      ));
+      const blockingPeers = peerIds.length
+        ? new Set(
+            (await User.find({ _id: { $in: peerIds }, blockedUsers: actor }).select("_id").lean())
+              .map((doc: any) => String(doc._id)),
+          )
+        : new Set<string>();
+      const enriched = items.map((row: any) => {
+        const bId = String(row.buyerId?._id || row.buyerId || "");
+        const sId = String(row.staffId?._id || row.staffId || "");
+        const peerId = bId === req.user!.id ? sId : bId;
+        const blockedByMe = Boolean(peerId && myBlocked.has(peerId));
+        const blockedByPeer = Boolean(peerId && blockingPeers.has(peerId));
+        return { ...row, peerId: peerId || null, blockedByMe, blockedByPeer, isBlocked: blockedByMe || blockedByPeer };
+      });
+      res.json(enriched);
     } catch {
       res.status(500).json({ error: "Could not load conversations" });
     }
@@ -302,7 +328,14 @@ router.get("/:id", async (req: AuthRequest, res) => {
       ])
       .lean();
     if (!inquiry) return res.status(404).json({ error: "Inquiry not found" });
-    res.json(inquiry);
+    const bId = String((inquiry.buyerId as any)?._id || inquiry.buyerId || "");
+    const sId = String((inquiry.staffId as any)?._id || inquiry.staffId || "");
+    const peerId = bId === req.user!.id ? sId : bId;
+    const blockedByMe = Boolean(peerId && (req.account?.blockedUserIds || []).includes(peerId));
+    const blockedByPeer = peerId && isValidObjectId(peerId)
+      ? Boolean(await User.exists({ _id: peerId, blockedUsers: req.user!.id }))
+      : false;
+    res.json({ ...inquiry, peerId: peerId || null, blockedByMe, blockedByPeer, isBlocked: blockedByMe || blockedByPeer });
   } catch {
     res.status(500).json({ error: "Could not load inquiry" });
   }
@@ -357,6 +390,7 @@ router.put("/:id/status", async (req: AuthRequest, res) => {
       .status(err instanceof OfferError ? err.status : 500)
       .json({
         error: err instanceof OfferError ? err.message : "Server error",
+        ...(err instanceof OfferError && err.code ? { code: err.code } : {}),
       });
   }
 });

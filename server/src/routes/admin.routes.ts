@@ -13,6 +13,8 @@ import { activeStaffFilter, historyEvent, transition } from "../services/propert
 import { performanceMetrics } from "../services/performanceMetrics";
 import { AccountDeletion } from "../models/AccountDeletion.model";
 import { generateUniqueAdvisorCode } from "../services/advisorCodeService";
+import { invalidatePublicResponses } from "../services/publicCacheGeneration";
+import { markRegionCountsDirty } from "../services/regionCountStore";
 
 const router = Router();
 router.get("/notification-failures", authGuard, roleGuard("admin"), async (req, res) => {
@@ -350,6 +352,33 @@ router.get("/staff/:staffId/workload", authGuard, roleGuard("admin"), async (req
     res.json({ assigned: assigned.items, history: history.items, nextAssigned: assigned.nextCursor, nextHistory: history.nextCursor });
   } catch (error: any) {
     res.status(error?.status === 503 ? 503 : 500).json({ message: error?.status === 503 ? error.message : "An unexpected server error occurred" });
+  }
+});
+
+// Moderate or unpublish a reported property
+router.put("/properties/:propertyId/moderate", authGuard, roleGuard("admin"), async (req: any, res) => {
+  try {
+    const { action, reason } = req.body ?? {};
+    if (action !== "unpublish" && action !== "reject") {
+      return res.status(400).json({ message: "Choose unpublish or reject action." });
+    }
+    if (typeof reason !== "string" || reason.trim().length < 5 || reason.trim().length > 2000) {
+      return res.status(400).json({ message: "Provide a moderation reason (5-2000 characters)." });
+    }
+    const property = await Property.findById(req.params.propertyId);
+    if (!property) return res.status(404).json({ message: "Property not found" });
+    const nextStatus = action === "reject" ? "rejected" : "correction_required";
+    const updated = await transition(
+      property,
+      { status: nextStatus, "badges.fullyVerified": false },
+      historyEvent(req.user, property.status, nextStatus, "moderated", { reason: reason.trim() }),
+    );
+    if (!updated) return res.status(409).json({ message: "Property changed. Refresh and try again." });
+    invalidatePublicResponses();
+    await markRegionCountsDirty().catch(() => {});
+    return res.json({ _id: updated._id, status: updated.status });
+  } catch (error: any) {
+    return res.status(error?.status === 503 ? 503 : 500).json({ message: error?.status === 503 ? error.message : "Could not moderate property." });
   }
 });
 

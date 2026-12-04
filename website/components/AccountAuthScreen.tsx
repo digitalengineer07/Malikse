@@ -99,6 +99,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
     stubCode?: string;
   } | null>(null);
   const [otp, setOtp] = useState("");
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   // Forgot Password Flow
@@ -148,7 +149,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
       setError("");
       setLoading(true);
       try {
-        await authService.loginWithGoogle(response.credential);
+        await authService.loginWithGoogle(response.credential, isRegister ? termsAccepted : undefined);
         router.replace(destination as any);
       } catch (err: any) {
         setError(
@@ -308,6 +309,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
     setShowConfirmPassword(false);
     setRegistrationStep("details");
     setChallenge(null);
+    setTermsAccepted(false);
     setOtp("");
 
     if (tab === "register" && loginMethod === "email" && loginEmail.trim() && !email.trim()) {
@@ -619,6 +621,16 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
           return;
         }
 
+        if (!termsAccepted) {
+          setError(
+            label(
+              "Please accept MalikSe's Terms & Conditions and Privacy Policy to continue.",
+              "आगे बढ़ने के लिए कृपया नियम एवं शर्तें और प्राइवेसी पॉलिसी स्वीकार करें।"
+            )
+          );
+          return;
+        }
+
         submitting.current = true;
         setLoading(true);
 
@@ -629,6 +641,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
             email: cleanEmail || undefined,
             password,
             method: registerMethod,
+            termsAccepted,
           });
           if (res.testOnly || !res.challengeId) {
             setError(
@@ -1997,27 +2010,59 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                   </TouchableOpacity>
 
                   <View style={styles.legalNoticeRow}>
-                    <Text style={styles.legalNoticeText}>
-                      {isRegister
-                        ? label("By creating an account, you agree to MalikSe's ", "खाता बनाकर आप हमारी ")
-                        : label("Review our ", "हमारी ")}
-                      <Text
-                        accessibilityRole="link"
-                        style={styles.legalNoticeLink}
-                        onPress={() => router.push("/terms-and-conditions" as any)}
+                    {isRegister ? (
+                      <TouchableOpacity
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: termsAccepted }}
+                        disabled={loading || registrationStep === "otp"}
+                        onPress={() => setTermsAccepted((v) => !v)}
+                        style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}
+                        activeOpacity={0.8}
                       >
-                        {label("Terms & Conditions", "नियम एवं शर्तें")}
+                        <View style={[styles.checkboxBox, termsAccepted && styles.checkboxBoxActive, { marginTop: 2 }]}>
+                          {termsAccepted && <MaterialIcons name="check" size={12} color="#FCC61C" />}
+                        </View>
+                        <Text style={[styles.legalNoticeText, { textAlign: "left", flex: 1 }]}>
+                          {label("I accept MalikSe's ", "मैं MalikSe की ")}
+                          <Text
+                            accessibilityRole="link"
+                            style={styles.legalNoticeLink}
+                            onPress={() => router.push("/terms-and-conditions" as any)}
+                          >
+                            {label("Terms & Conditions", "नियम एवं शर्तें")}
+                          </Text>
+                          {label(" and ", " और ")}
+                          <Text
+                            accessibilityRole="link"
+                            style={styles.legalNoticeLink}
+                            onPress={() => router.push("/privacy-policy" as any)}
+                          >
+                            {label("Privacy Policy", "प्राइवेसी पॉलिसी")}
+                          </Text>
+                          {label(".", " स्वीकार करता/करती हूँ।")}
+                        </Text>
+                      </TouchableOpacity>
+                    ) : (
+                      <Text style={styles.legalNoticeText}>
+                        {label("Review our ", "हमारी ")}
+                        <Text
+                          accessibilityRole="link"
+                          style={styles.legalNoticeLink}
+                          onPress={() => router.push("/terms-and-conditions" as any)}
+                        >
+                          {label("Terms & Conditions", "नियम एवं शर्तें")}
+                        </Text>
+                        {label(" and ", " और ")}
+                        <Text
+                          accessibilityRole="link"
+                          style={styles.legalNoticeLink}
+                          onPress={() => router.push("/privacy-policy" as any)}
+                        >
+                          {label("Privacy Policy", "प्राइवेसी पॉलिसी")}
+                        </Text>
+                        {label(".", " पढ़ें।")}
                       </Text>
-                      {label(" and ", " और ")}
-                      <Text
-                        accessibilityRole="link"
-                        style={styles.legalNoticeLink}
-                        onPress={() => router.push("/privacy-policy" as any)}
-                      >
-                        {label("Privacy Policy", "प्राइवेसी पॉलिसी")}
-                      </Text>
-                      {isRegister ? label(".", " से सहमत होते हैं।") : label(".", " पढ़ें।")}
-                    </Text>
+                    )}
                   </View>
 
                   {/* OR FAST CONNECT Divider and Social Buttons */}

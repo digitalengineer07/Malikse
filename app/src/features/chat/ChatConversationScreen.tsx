@@ -7,6 +7,8 @@ import {
   FlatList,
   Image,
   KeyboardAvoidingView,
+  Linking,
+  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -27,8 +29,10 @@ import type { ChatConversation, ChatMessage, MessagePageResponse } from "./chatT
 import { localizeDealStatus, tx as localizeTx, useL } from "../../i18n/localize";
 import { useLanguageStore } from "../../store/languageStore";
 import { dealService } from "../../services/dealService";
+import { userService } from "../../services/userService";
 import type { Deal } from "../../types/deal.types";
 import { UserProfileModal } from "../../../components/UserProfileModal";
+import { websiteUrl } from "../../utils/websiteUrl";
 
 interface ChatConversationScreenProps {
   inquiryId: string;
@@ -132,6 +136,14 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
   const [confirmDealId, setConfirmDealId] = useState<string | null>(null);
   const [dealErrorState, setDealErrorState] = useState<{ scope: string; message: string } | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [blockInfo, setBlockInfo] = useState<{ scope: string; peerId?: string | null; blockedByMe?: boolean; blockedByPeer?: boolean }>({ scope: "" });
+  const [blockModalOpen, setBlockModalOpen] = useState(false);
+  const [blockBusy, setBlockBusy] = useState(false);
+  const [revealedBlockedScope, setRevealedBlockedScope] = useState<string | null>(null);
+  const showBlockedHistory = revealedBlockedScope === cacheKey;
+  const [termsBusy, setTermsBusy] = useState(false);
+  const [termsModalOpen, setTermsModalOpen] = useState(false);
+  const [termsLinkError, setTermsLinkError] = useState("");
   const historyLoaded = useRef(Boolean(cached));
   const paging = useRef(false);
   useEffect(() => {
@@ -171,6 +183,12 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
         summaryFresh.current = true;
         summaryRef.current = summary;
         setConversation(summary);
+        setBlockInfo((prev) => ({
+          scope: cacheKey,
+          peerId: summary.peerId ?? prev.peerId,
+          blockedByMe: summary.blockedByMe ?? prev.blockedByMe,
+          blockedByPeer: summary.blockedByPeer ?? prev.blockedByPeer,
+        }));
       }
       const msgData = await chatApi.getMessages(inquiryId, undefined, { since: previous?.count,
         signal });
@@ -180,6 +198,12 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
       const convData = summaryRef.current;
 
       if (msgData) {
+        setBlockInfo({
+          scope: cacheKey,
+          peerId: msgData.peerId ?? summaryRef.current?.peerId,
+          blockedByMe: msgData.blockedByMe,
+          blockedByPeer: msgData.blockedByPeer,
+        });
         if (msgData.ownReadAt) ownReadThrough.current = Math.max(ownReadThrough.current, Date.parse(msgData.ownReadAt));
         if (!historyLoaded.current && (!previous || !msgData.live)) setNextBefore(msgData.nextBefore);
         void box.reconcile(inquiryId, msgData.messages).catch(() => {});
@@ -364,7 +388,61 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
       (getParticipantId(conversation.staffId) === currentUserId || user?.role === "admin")
   );
   const otherParty = isBuyer ? conversation?.staffId : conversation?.buyerId;
-  const otherPartyId = getParticipantId(otherParty);
+  const otherPartyId = getParticipantId(otherParty) || (blockInfo.scope === cacheKey ? blockInfo.peerId || "" : "");
+  const isBlockedByMe = Boolean(
+    (blockInfo.scope === cacheKey && blockInfo.blockedByMe) ||
+      (otherPartyId && user?.blockedUserIds?.includes(otherPartyId))
+  );
+  const isBlockedByPeer = Boolean(blockInfo.scope === cacheKey && blockInfo.blockedByPeer);
+  const conversationBlocked = isBlockedByMe || isBlockedByPeer;
+  const needsTermsAcceptance = Boolean(user?.role === "user" && !user?.termsAcceptedAt);
+
+  const handleToggleBlock = async () => {
+    if (!otherPartyId || blockBusy) return;
+    setBlockBusy(true);
+    setComposerError("");
+    try {
+      if (isBlockedByMe) {
+        await userService.unblockUser(otherPartyId);
+        setBlockInfo((prev) => ({ ...prev, scope: cacheKey, blockedByMe: false }));
+      } else {
+        await userService.blockUser(otherPartyId);
+        setBlockInfo((prev) => ({ ...prev, scope: cacheKey, blockedByMe: true }));
+      }
+      setBlockModalOpen(false);
+    } catch (err: any) {
+      setComposerError(
+        err?.response?.status === 404
+          ? tx(
+              "Blocking requires the updated server deployment. Deploy server/ or connect to the updated API and try again.",
+              "यूज़र ब्लॉक करने के लिए नया सर्वर अपडेट ज़रूरी है। कृपया अपडेटेड सर्वर से कनेक्ट करें।"
+            )
+          : err?.response?.data?.message ||
+            tx("Could not update block status. Please try again.", "ब्लॉक स्थिति अपडेट नहीं हो सकी। कृपया फिर कोशिश करें।")
+      );
+    } finally {
+      setBlockBusy(false);
+    }
+  };
+
+  const handleAcceptTerms = async () => {
+    if (termsBusy) return;
+    setTermsBusy(true);
+    setComposerError("");
+    try {
+      await userService.acceptTerms();
+      setTermsModalOpen(false);
+    } catch (err: any) {
+      setComposerError(
+        err?.response?.status === 404
+          ? tx("Terms service endpoint is unavailable on this server. Update the server deployment and retry.", "इस सर्वर पर नियम स्वीकार सेवा उपलब्ध नहीं है। कृपया सर्वर अपडेट करें।")
+          : err?.response?.data?.message ||
+            tx("Could not record terms acceptance. Please retry.", "नियम स्वीकार सुरक्षित नहीं हो सके। कृपया फिर कोशिश करें।")
+      );
+    } finally {
+      setTermsBusy(false);
+    }
+  };
   const otherPartyObj = typeof otherParty === "object" ? otherParty : null;
   const participantName =
     (typeof otherParty === "object" && otherParty?.name?.trim()) ||
@@ -628,6 +706,20 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
             )}
           </Pressable>
 
+          {Boolean(conversation && user?.role !== "admin" && otherPartyId) && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={isBlockedByMe ? tx("Unblock user", "यूज़र अनब्लॉक करें") : tx("Block user", "यूज़र ब्लॉक करें")}
+              accessibilityHint={tx("Block or unblock one-to-one messages with this user", "इस यूज़र के साथ चैट ब्लॉक या अनब्लॉक करें")}
+              style={[styles.conversationBack, styles.reportConversationButton]}
+              onPress={() => {
+                if (isBlockedByMe) void handleToggleBlock();
+                else setBlockModalOpen(true);
+              }}
+            >
+              <MaterialIcons name={isBlockedByMe ? "lock-open" : "block"} size={18} color={isBlockedByMe ? "#86EFAC" : "#FCA5A5"} />
+            </Pressable>
+          )}
           {Boolean(conversation && user?.role !== "admin") && (
             <Pressable
               accessibilityRole="button"
@@ -751,7 +843,39 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
           </View>
         )}
 
-        {loading && !visibleMessages.length ? (
+        {isBlockedByMe && !showBlockedHistory ? (
+          <View style={styles.centerContainer}>
+            <View style={{ backgroundColor: "#FEF2F2", borderColor: "#FECACA", borderWidth: 1, borderRadius: 18, padding: 18, margin: 16, maxWidth: 420, gap: 10, alignItems: "center" }}>
+              <MaterialIcons name="block" size={32} color="#B91C1C" />
+              <Text style={{ fontSize: 16, fontWeight: "800", color: "#991B1B", textAlign: "center" }}>
+                {tx(`Messages from ${participantName} are hidden`, `${participantName} के संदेश छिपाए गए हैं`)}
+              </Text>
+              <Text style={{ fontSize: 13.5, lineHeight: 20, color: "#7F1D1D", textAlign: "center" }}>
+                {tx(
+                  "You blocked this user. They cannot send you new messages or property inquiries.",
+                  "आपने इस यूज़र को ब्लॉक किया है। वे आपको नए संदेश या पूछताछ नहीं भेज सकते।"
+                )}
+              </Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "center", marginTop: 4 }}>
+                <Pressable accessibilityRole="button" disabled={blockBusy} onPress={() => void handleToggleBlock()} style={{ paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#D1D5DB" }}>
+                  <Text style={{ color: C.ink, fontWeight: "700", fontSize: 12 }}>
+                    {blockBusy ? tx("Updating…", "अपडेट हो रहा है…") : tx("Unblock user", "यूज़र अनब्लॉक करें")}
+                  </Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" onPress={() => router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: inquiryId } })} style={{ paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999, backgroundColor: "#B91C1C" }}>
+                  <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 12 }}>
+                    {tx("Report conversation", "बातचीत रिपोर्ट करें")}
+                  </Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" onPress={() => setRevealedBlockedScope(cacheKey)} style={{ paddingHorizontal: 12, paddingVertical: 9 }}>
+                  <Text style={{ color: "#7F1D1D", fontWeight: "700", fontSize: 12, textDecorationLine: "underline" }}>
+                    {tx("View hidden messages", "पुराने संदेश देखें")}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        ) : loading && !visibleMessages.length ? (
           <View style={styles.centerContainer}>
             <ActivityIndicator size="large" color={C.blue} />
           </View>
@@ -804,15 +928,106 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
       {transcriptError && !visibleMessages.length ? <Text accessibilityRole="alert" style={styles.chatSendError}>{transcriptError}</Text> : null}
       {composerError ? <Text accessibilityRole="alert" style={styles.chatSendError}>{composerError}</Text> : null}
 
-      {/* Sold Property Lock Banner */}
+      {/* Sold / Blocked Banners */}
       {isSold && (
-        <View style={styles.soldBanner}>
+        <View style={[styles.soldBanner, { paddingBottom: Math.max(insets.bottom, 12) }]}>
           <Text style={styles.soldBannerText}>{tx("This property is sold. Conversation is read-only.", "यह प्रॉपर्टी बिक चुकी है। अब आप केवल पुराने संदेश पढ़ सकते हैं।")}</Text>
+        </View>
+      )}
+      {!isSold && conversationBlocked && (
+        <View style={[styles.soldBanner, { backgroundColor: "#FEF2F2", borderTopWidth: 1, borderTopColor: "#FECACA", gap: 8, paddingBottom: Math.max(insets.bottom, 12) }]}>
+          <Text style={[styles.soldBannerText, { color: "#991B1B", textAlign: "center" }]}>
+            {isBlockedByMe
+              ? tx(`You blocked ${participantName}. They cannot send you messages.`, `आपने ${participantName} को ब्लॉक किया है। वे आपको संदेश नहीं भेज सकते।`)
+              : tx("Messaging is disabled because a participant blocked interaction.", "प्रतिभागी द्वारा ब्लॉक किए जाने के कारण संदेश भेजना बंद है।")}
+          </Text>
+          {isBlockedByMe && (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
+              <Pressable
+                accessibilityRole="button"
+                disabled={blockBusy}
+                onPress={() => void handleToggleBlock()}
+                style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#D1D5DB" }}
+              >
+                <Text style={{ color: C.ink, fontWeight: "700", fontSize: 12 }}>
+                  {blockBusy ? tx("Updating…", "अपडेट हो रहा है…") : tx("Unblock user", "यूज़र अनब्लॉक करें")}
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: inquiryId } })}
+                style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: "#B91C1C" }}
+              >
+                <Text style={{ color: "#FFFFFF", fontWeight: "700", fontSize: 12 }}>
+                  {tx("Report conversation", "बातचीत रिपोर्ट करें")}
+                </Text>
+              </Pressable>
+            </View>
+          )}
+        </View>
+      )}
+
+      {/* Enhanced Terms & Messaging Guidelines Gate */}
+      {!isSold && !accessLost && !conversationBlocked && needsTermsAcceptance && (
+        <View style={[styles.termsDock, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+          <View style={styles.termsCard}>
+            <View style={styles.termsHeaderRow}>
+              <View style={styles.termsIconBadge}>
+                <MaterialIcons name="verified-user" size={19} color={C.ink} />
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={styles.termsTitle}>
+                  {tx("Accept Chat Terms & Guidelines", "चैट और उपयोग के नियम स्वीकार करें")}
+                </Text>
+                <Text style={styles.termsSub}>
+                  {tx(
+                    "Please review and accept MalikSe's Terms & Conditions and respectful communication rules to continue chatting.",
+                    "संदेश भेजना जारी रखने के लिए कृपया MalikSe के नियम एवं शर्तें और सम्मानजनक संवाद दिशानिर्देश स्वीकार करें।"
+                  )}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.termsActionRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={tx("Read Terms & Conditions", "नियम एवं शर्तें पढ़ें")}
+                onPress={() => {
+                  setTermsLinkError("");
+                  setTermsModalOpen(true);
+                }}
+                style={({ pressed }) => [styles.termsSecondaryBtn, pressed && { opacity: 0.85 }]}
+              >
+                <MaterialIcons name="description" size={16} color={C.ink} />
+                <Text style={styles.termsSecondaryText}>
+                  {tx("Read Terms", "नियम पढ़ें")}
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={tx("Accept Terms & Continue", "नियम स्वीकार करें और आगे बढ़ें")}
+                disabled={termsBusy}
+                onPress={() => void handleAcceptTerms()}
+                style={({ pressed }) => [
+                  styles.termsPrimaryBtn,
+                  (termsBusy || pressed) && { opacity: 0.85 },
+                ]}
+              >
+                {termsBusy ? (
+                  <ActivityIndicator size="small" color={C.ink} />
+                ) : (
+                  <MaterialIcons name="check-circle" size={17} color={C.ink} />
+                )}
+                <Text style={styles.termsPrimaryText}>
+                  {termsBusy ? tx("Saving…", "सहेजा जा रहा है…") : tx("Accept & Continue", "स्वीकार करें और आगे बढ़ें")}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
         </View>
       )}
 
       {/* Exact Previous Bottom Composer with Gold Button */}
-      {!isSold && !accessLost && (
+      {!isSold && !accessLost && !conversationBlocked && !needsTermsAcceptance && (
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : undefined}
           keyboardVerticalOffset={Platform.OS === "ios" ? 10 : 0}
@@ -863,6 +1078,97 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
           }}
         />
       )}
+
+      <Modal visible={blockModalOpen} transparent animationType="fade" onRequestClose={() => setBlockModalOpen(false)}>
+        <Pressable style={{ flex: 1, backgroundColor: "rgba(15,23,42,0.55)", justifyContent: "center", padding: 20 }} onPress={() => setBlockModalOpen(false)}>
+          <Pressable style={{ backgroundColor: "#FFFFFF", borderRadius: 20, padding: 20, gap: 12, maxWidth: 420, alignSelf: "center", width: "100%" }} onPress={(e) => e.stopPropagation()}>
+            <Text style={{ fontSize: 18, fontWeight: "800", color: C.ink }}>
+              {tx(`Block ${participantName}?`, `क्या ${participantName} को ब्लॉक करें?`)}
+            </Text>
+            <Text style={{ fontSize: 13.5, lineHeight: 20, color: "#475569" }}>
+              {tx(
+                "They will not be able to send you messages or new inquiries while blocked. You can unblock them anytime or report inappropriate behavior.",
+                "ब्लॉक रहने तक वे आपको संदेश या नई पूछताछ नहीं भेज पाएंगे। आप कभी भी अनब्लॉक कर सकते हैं या रिपोर्ट कर सकते हैं।"
+              )}
+            </Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, justifyContent: "flex-end", marginTop: 4 }}>
+              <Pressable accessibilityRole="button" disabled={blockBusy} onPress={() => setBlockModalOpen(false)} style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, backgroundColor: "#F1F5F9" }}>
+                <Text style={{ color: C.ink, fontWeight: "700" }}>{tx("Cancel", "रद्द करें")}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" disabled={blockBusy} onPress={() => { setBlockModalOpen(false); router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: inquiryId } }); }} style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, backgroundColor: "#FEF3C7" }}>
+                <Text style={{ color: "#92400E", fontWeight: "700" }}>{tx("Report instead", "रिपोर्ट करें")}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" disabled={blockBusy} onPress={() => void handleToggleBlock()} style={{ paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, backgroundColor: "#B91C1C" }}>
+                <Text style={{ color: "#FFFFFF", fontWeight: "800" }}>{blockBusy ? tx("Blocking…", "ब्लॉक हो रहा है…") : tx("Block user", "यूज़र ब्लॉक करें")}</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal visible={termsModalOpen} transparent animationType="fade" onRequestClose={() => setTermsModalOpen(false)}>
+        <Pressable style={{ flex: 1, backgroundColor: "rgba(15,23,42,0.55)", justifyContent: "center", padding: 20 }} onPress={() => setTermsModalOpen(false)}>
+          <Pressable style={{ backgroundColor: "#FFFFFF", borderRadius: 22, padding: 20, gap: 12, maxWidth: 460, alignSelf: "center", width: "100%" }} onPress={(e) => e.stopPropagation()}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+              <View style={styles.termsIconBadge}>
+                <MaterialIcons name="verified-user" size={20} color={C.ink} />
+              </View>
+              <Text style={{ fontSize: 17, fontWeight: "800", color: C.ink, flex: 1 }}>
+                {tx("MalikSe Terms & Messaging Rules", "MalikSe नियम एवं चैट दिशानिर्देश")}
+              </Text>
+            </View>
+            <View style={{ gap: 8 }}>
+              <Text style={{ fontSize: 13.5, lineHeight: 20, color: "#334155" }}>
+                {tx(
+                  "• Keep all inquiries, offers, and property chats respectful, truthful, and free of harassment, fraud, or spam.",
+                  "• सभी पूछताछ, ऑफ़र और बातचीत में सम्मानजनक, सत्य और स्पैम-रहित भाषा का उपयोग करें।"
+                )}
+              </Text>
+              <Text style={{ fontSize: 13.5, lineHeight: 20, color: "#334155" }}>
+                {tx(
+                  "• You can block users from one-to-one chat or flag abusive conversations/listings at any time for moderator review.",
+                  "• आप किसी भी समय चैट से किसी यूज़र को ब्लॉक कर सकते हैं या अनुचित बातचीत/लिस्टिंग की रिपोर्ट कर सकते हैं।"
+                )}
+              </Text>
+              <Text style={{ fontSize: 13.5, lineHeight: 20, color: "#334155" }}>
+                {tx(
+                  "• MalikSe is a private marketplace (not a government entity); Verified indicates internal staff review and does not guarantee legal title.",
+                  "• MalikSe एक निजी मार्केटप्लेस है; Verified केवल आंतरिक समीक्षा दर्शाता है और कानूनी मालिकाना हक़ की गारंटी नहीं है।"
+                )}
+              </Text>
+            </View>
+            {!!termsLinkError && (
+              <Text accessibilityRole="alert" style={{ fontSize: 12.5, color: "#B91C1C", fontWeight: "600" }}>
+                {termsLinkError}
+              </Text>
+            )}
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setTermsLinkError("");
+                void Linking.openURL(websiteUrl("/terms-and-conditions")).catch(() => {
+                  setTermsLinkError(tx("Could not open browser. Visit malikse.com/terms-and-conditions.", "ब्राउज़र नहीं खुल सका। कृपया malikse.com/terms-and-conditions देखें।"));
+                });
+              }}
+              style={{ flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start", paddingVertical: 4 }}
+            >
+              <MaterialIcons name="open-in-new" size={16} color={C.blue} />
+              <Text style={{ color: C.blue, fontWeight: "700", fontSize: 13, textDecorationLine: "underline" }}>
+                {tx("Read full Terms & Conditions on web", "वेब पर पूरे नियम एवं शर्तें पढ़ें")}
+              </Text>
+            </Pressable>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, justifyContent: "flex-end", marginTop: 4 }}>
+              <Pressable accessibilityRole="button" disabled={termsBusy} onPress={() => setTermsModalOpen(false)} style={styles.termsSecondaryBtn}>
+                <Text style={styles.termsSecondaryText}>{tx("Close", "बंद करें")}</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" disabled={termsBusy} onPress={() => void handleAcceptTerms()} style={styles.termsPrimaryBtn}>
+                {termsBusy ? <ActivityIndicator size="small" color={C.ink} /> : <MaterialIcons name="check-circle" size={17} color={C.ink} />}
+                <Text style={styles.termsPrimaryText}>{termsBusy ? tx("Saving…", "सहेजा जा रहा है…") : tx("Accept & Continue", "स्वीकार करें और आगे बढ़ें")}</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 };
@@ -1186,5 +1492,98 @@ const styles = StyleSheet.create({
   },
   chatSendDimmed: {
     opacity: 0.6,
+  },
+  termsDock: {
+    backgroundColor: "#FFFDF6",
+    borderTopWidth: 1,
+    borderTopColor: "rgba(252, 198, 28, 0.5)",
+    paddingTop: 12,
+    paddingHorizontal: 14,
+  },
+  termsCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "rgba(20, 38, 62, 0.12)",
+    padding: 14,
+    gap: 12,
+    shadowColor: C.ink,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  termsHeaderRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+  },
+  termsIconBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: C.sunSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  termsTitle: {
+    fontFamily: "ManropeBold",
+    fontSize: 14.5,
+    fontWeight: "800",
+    color: C.ink,
+  },
+  termsSub: {
+    fontFamily: "Manrope_400Regular",
+    fontSize: 12.5,
+    lineHeight: 18.5,
+    color: "#475569",
+  },
+  termsActionRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+    alignItems: "center",
+  },
+  termsSecondaryBtn: {
+    minHeight: 44,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: C.line,
+    backgroundColor: "#FFFFFF",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  termsSecondaryText: {
+    fontFamily: "ManropeBold",
+    fontSize: 13,
+    fontWeight: "700",
+    color: C.ink,
+  },
+  termsPrimaryBtn: {
+    flexGrow: 1,
+    minHeight: 44,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 999,
+    backgroundColor: C.sun,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    shadowColor: C.ink,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.12,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  termsPrimaryText: {
+    fontFamily: "ManropeBold",
+    fontSize: 13,
+    fontWeight: "800",
+    color: C.ink,
   },
 });

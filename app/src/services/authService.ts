@@ -123,6 +123,7 @@ export interface RegisterPayload {
   method: "mobile" | "email";
   mobile?: string;
   email?: string;
+  termsAccepted?: boolean;
 }
 
 export interface RegisterResponse {
@@ -178,9 +179,15 @@ export const authService = {
     if (typeof res.data?.id !== "string" || (actor && res.data.id !== actor) || useAuthStore.getState().user?.id !== actor) {
       throw new Error("Invalid account response or session changed");
     }
-    useAuthStore.getState().setUser(res.data);
+    let nextUser = res.data;
+    if (nextUser.termsAcceptedAt === undefined) {
+      const { readLocalTermsAcceptance } = await import("./userService");
+      const localAccepted = await readLocalTermsAcceptance(nextUser.id);
+      if (localAccepted) nextUser = { ...nextUser, termsAcceptedAt: localAccepted };
+    }
+    useAuthStore.getState().setUser(nextUser);
     useAuthStore.getState().setAuthState("AUTHENTICATED");
-    return res.data;
+    return nextUser;
   },
 
   async logout() {

@@ -127,6 +127,14 @@ router.post("/", authGuard, roleGuard("user"), async (req: any, res) => {
   try {
     const seller = await User.findById(req.user.id);
     if ((!seller || !identityApproved(seller))) return res.status(403).json({ message: "Complete identity verification before listing" });
+    if (!seller.termsAcceptedAt) {
+      if (req.body?.termsAccepted === true) {
+        seller.termsAcceptedAt = new Date();
+        await seller.save();
+      } else {
+        return res.status(403).json({ code: "TERMS_NOT_ACCEPTED", message: "Please accept the Terms & Conditions before creating a property listing" });
+      }
+    }
     const mediaError = mediaInputError(req.body.media);
     if (mediaError) return res.status(400).json({ message: mediaError });
     const data = listingFields(req.body);
@@ -157,6 +165,14 @@ router.post("/:id/submit", authGuard, roleGuard("user"), async (req: any, res) =
   try {
     const seller = await User.findById(req.user.id);
     if ((!seller || !identityApproved(seller))) return res.status(403).json({ message: "Complete identity verification first" });
+    if (!seller.termsAcceptedAt) {
+      if (req.body?.termsAccepted === true) {
+        seller.termsAcceptedAt = new Date();
+        await seller.save();
+      } else {
+        return res.status(403).json({ code: "TERMS_NOT_ACCEPTED", message: "Please accept the Terms & Conditions before submitting a property listing" });
+      }
+    }
     const property = await Property.findOne({ _id: req.params.id, ownerId: req.user.id });
     if (!property) return res.status(404).json({ message: "Property not found" });
     if (!["draft", "correction_required"].includes(property.status)) return res.status(409).json({ message: "Property has already been submitted or cannot be resubmitted" });

@@ -146,7 +146,10 @@ function isWeakPassword(password: string, context?: { name?: string; mobile?: st
 // POST /auth/register
 router.post("/register", rateLimit({ windowMs: 60000, limit: 15, standardHeaders: "draft-8", legacyHeaders: false, validate: { xForwardedForHeader: false, default: true } }), async (req, res) => {
   try {
-    const { name, fullName, mobile, email, password, method } = req.body;
+    const { name, fullName, mobile, email, password, method, termsAccepted } = req.body;
+    if (termsAccepted === false) {
+      return res.status(400).json({ message: "Accept the Terms & Conditions and Privacy Policy before registering." });
+    }
     const rawName = name || fullName;
     const cleanName = typeof rawName === "string" ? rawName.trim() : "";
     const cleanMobile = typeof mobile === "string" ? mobile.replace(/\D/g, "").slice(0, 10) : "";
@@ -297,11 +300,12 @@ router.post("/register", rateLimit({ windowMs: 60000, limit: 15, standardHeaders
         email: cleanEmail,
         passwordHash,
         otpHash: otpDigest(challengeId, code),
+        ...(termsAccepted === true ? { termsAcceptedAt: new Date() } : {}),
         expiresAt,
         resendAt,
         lockUntil: new Date(0),
         deleteAt: new Date(Date.now() + 86400000),
-      } });
+      }, ...(termsAccepted === true ? {} : { $unset: { termsAcceptedAt: 1 } }) });
 
       const showStubCode = process.env.NODE_ENV === "test" && Boolean(stubCode);
       return res.status(202).json({
@@ -441,6 +445,7 @@ router.post("/register/verify", rateLimit({ windowMs: 60000, limit: 20, standard
       role: "user",
       name: pending.name,
       passwordHash: pending.passwordHash,
+      ...(pending.termsAcceptedAt ? { termsAcceptedAt: pending.termsAcceptedAt } : {}),
     };
     if (userCleanMobile) {
       userPayload.mobile = userCleanMobile;
@@ -578,12 +583,16 @@ router.post("/google", async (req, res) => {
     if (user && (user.role !== "user" || !accountEnabled(user) || user.deletionRequestedAt)) {
       return res.status(403).json({ message: "This account cannot sign in with Google." });
     }
+    const acceptTerms = req.body?.termsAccepted === true;
     if (!user) {
       if (await User.exists({ email })) return res.status(409).json({ message: "Sign in with your existing MalikSe credentials." });
       user = new User({
         name: (profile.name?.trim() || email.split("@")[0]).slice(0, 120),
         email, googleId: profile.sub, role: "user", emailVerifiedAt: new Date(),
+        ...(acceptTerms ? { termsAcceptedAt: new Date() } : {}),
       });
+    } else if (acceptTerms && !user.termsAcceptedAt) {
+      user.termsAcceptedAt = new Date();
     }
 
     const { accessToken, refreshToken } = generateTokens(user);

@@ -27,7 +27,7 @@ function getMailTransporter() {
 export async function sendEmailOtp(
   to: string,
   code: string,
-  type: "register" | "forgot" = "register"
+  type: "register" | "forgot" | "delete" = "register"
 ): Promise<{ success: boolean; messageId?: string }> {
   const cleanEmail = to.trim().toLowerCase();
   const cleanCode = code.replace(/\D/g, "").slice(0, 6);
@@ -51,15 +51,23 @@ export async function sendEmailOtp(
   const subject =
     type === "register"
       ? `${cleanCode} is your MalikSe verification code`
-      : `${cleanCode} is your MalikSe password reset code`;
+      : type === "delete"
+        ? `${cleanCode} is your MalikSe account deletion verification code`
+        : `${cleanCode} is your MalikSe password reset code`;
 
   const title =
-    type === "register" ? "Verify Your Email Address" : "Reset Your MalikSe Password";
+    type === "register"
+      ? "Verify Your Email Address"
+      : type === "delete"
+        ? "Confirm Account Deletion"
+        : "Reset Your MalikSe Password";
 
   const description =
     type === "register"
       ? "Thank you for creating an account with MalikSe. Enter the 6-digit verification code below to verify your email address:"
-      : "We received a request to reset your password on MalikSe. Enter the 6-digit code below to proceed:";
+      : type === "delete"
+        ? "We received a request to permanently delete your MalikSe account. Enter the 6-digit verification code below to confirm ownership:"
+        : "We received a request to reset your password on MalikSe. Enter the 6-digit code below to proceed:";
 
   const senderUser = process.env.SMTP_USER?.trim() || process.env.EMAIL_USER?.trim() || "noreply@malikse.devoxa.in";
   const fromHeader =

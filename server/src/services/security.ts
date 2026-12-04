@@ -40,6 +40,8 @@ export const publicUser = (user: any) => {
     isGoogleUser: Boolean(user.googleId),
     advisorCode: user.advisorCode,
     assignedDistricts: user.assignedDistricts || [],
+    blockedUserIds: Array.isArray(user.blockedUsers) ? user.blockedUsers.map((id: any) => String(id)) : [],
+    termsAcceptedAt: user.termsAcceptedAt || null,
   };
 };
 export function generateTokens(user: any) {

@@ -26,11 +26,37 @@ export function enabledOwnerStages(populateOwner: boolean | "name" = false): Pip
   ];
 }
 export class OfferError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public code?: string) { super(message); }
 }
-export async function offerProperty(actorId: string, propertyId: string, amount?: unknown) {
+export async function hasBlockedPair(
+  userA: unknown,
+  userB: unknown,
+  session?: ClientSession,
+): Promise<boolean> {
+  if (!userA || !userB) return false;
+  return Boolean(await User.exists({
+    $or: [
+      { _id: userA, blockedUsers: userB },
+      { _id: userB, blockedUsers: userA },
+    ],
+  }).session(session ?? null));
+}
+export async function offerProperty(
+  actorId: string,
+  propertyId: string,
+  amount?: unknown,
+  options?: { termsAccepted?: unknown },
+) {
   const buyer = await User.findById(actorId);
   if (!buyer || buyer.role !== "user" || !accountEnabled(buyer) || !identityApproved(buyer)) throw new OfferError(403, "Complete identity verification before contacting assigned staff or making an offer");
+  if (!buyer.termsAcceptedAt) {
+    if (options?.termsAccepted === true) {
+      buyer.termsAcceptedAt = new Date();
+      await buyer.save();
+    } else {
+      throw new OfferError(403, "Accept the Terms & Conditions before messaging or making an offer", "TERMS_NOT_ACCEPTED");
+    }
+  }
   if (!isValidObjectId(propertyId)) throw new OfferError(400, "Invalid property ID");
   const property = await Property.findById(propertyId);
   if (!property) throw new OfferError(404, "Property not found");
@@ -39,7 +65,10 @@ export async function offerProperty(actorId: string, propertyId: string, amount?
   if (property.ownerId.toString() === actorId) throw new OfferError(400, "You cannot make an offer on your own property");
   if (amount !== undefined && (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0)) throw new OfferError(400, "Enter a positive offer amount");
   if (property.reservedDealId) throw new OfferError(409, "This property is reserved");
-  await assignedStaff(property);
+  const staff = await assignedStaff(property);
+  if (await hasBlockedPair(actorId, staff._id) || await hasBlockedPair(actorId, property.ownerId)) {
+    throw new OfferError(403, "Messaging is unavailable because a user has blocked interaction", "USER_BLOCKED");
+  }
   return property;
 }
 

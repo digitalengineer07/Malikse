@@ -38,7 +38,7 @@ export default function TermsAndConditions() {
       title="Clear rules. Trusted property deals."
       eyebrow="MALIKSE · TERMS & CONDITIONS"
       lead="These Terms & Conditions govern your access to and use of MalikSe across our Android and iOS mobile apps and website for verified direct real-estate discovery and transactions."
-      meta="Effective & Updated: 1 December 2026 · Operator: AgHomesIndia (MalikSe Platform)"
+      meta="Effective & Updated: 4 December 2026 · Operator: AgHomesIndia (MalikSe Platform)"
     >
       {/* At-a-Glance Summary Card */}
       <section className="policy-summary-card" aria-label="Terms & Conditions Key Highlights">
@@ -49,8 +49,8 @@ export default function TermsAndConditions() {
         <div className="policy-highlights-grid">
           <div className="policy-highlight-box">
             <span>Eligibility</span>
-            <strong>18+ Adults Only</strong>
-            <p>Users must be at least 18 years old and legally competent to contract under Indian law.</p>
+            <strong>General Use &amp; Consent</strong>
+            <p>Open for property discovery; binding offers, listings, and KYC require legal capacity or guardian consent.</p>
           </div>
           <div className="policy-highlight-box">
             <span>Marketplace</span>
@@ -65,7 +65,7 @@ export default function TermsAndConditions() {
           <div className="policy-highlight-box">
             <span>Control</span>
             <strong>Transparent Rights</strong>
-            <p>Report inaccurate listings or chats anytime, or permanently delete your account anytime.</p>
+            <p>Report inaccurate listings, chats, or users, block users in chat, or permanently delete your account anytime.</p>
           </div>
         </div>
 
@@ -86,8 +86,8 @@ export default function TermsAndConditions() {
               </tr>
               <tr>
                 <td data-label="Participant / Area"><strong>Property Owners</strong></td>
-                <td data-label="Key Responsibility">Submit genuine ownership/KYC records, accurate pricing, and loan/dispute disclosures</td>
-                <td data-label="Platform Safeguard">4-stage KYC, title check, site visit &amp; reviewer feedback before publication</td>
+                <td data-label="Key Responsibility">Submit accurate identity/KYC details, property documents, pricing, and loan/dispute disclosures</td>
+                <td data-label="Platform Safeguard">Staff review of KYC ID proof, submitted documents &amp; map pins, plus site visits when applicable; Verified badges do not guarantee legal title</td>
               </tr>
               <tr>
                 <td data-label="Participant / Area"><strong>Assigned Staff</strong></td>
@@ -96,7 +96,7 @@ export default function TermsAndConditions() {
               </tr>
               <tr>
                 <td data-label="Participant / Area"><strong>Market Insights</strong></td>
-                <td data-label="Key Responsibility">Informational corridor estimates and MVR reference benchmarks only</td>
+                <td data-label="Key Responsibility">Informational area unit conversions, regional guide notes, and official government portal links only</td>
                 <td data-label="Platform Safeguard">Not financial, tax, investment, or legal counsel</td>
               </tr>
             </tbody>
@@ -160,10 +160,14 @@ export default function TermsAndConditions() {
               our <Link to="/privacy-policy">Privacy Policy</Link>.
             </p>
             <p>
-              <strong>Minimum age &amp; authority:</strong> MalikSe is strictly intended for adults aged{" "}
-              <strong>18 years and older</strong> who are legally competent to enter into binding contracts under the
-              Indian Contract Act, 1872. If you submit a property listing on behalf of a co-owner, family member, or
-              organization, you represent that you hold valid written authorization to do so.
+              <strong>General access &amp; legal capacity:</strong> MalikSe provides general real-estate listings, area
+              calculators, and property discovery tools with no age-restricted or adult content. Because posting
+              property listings, submitting government KYC identity documents, and entering into binding offers or sale
+              agreements carry legal obligations under the Indian Contract Act, 1872, those transaction and KYC
+              actions must be completed by individuals legally competent to contract (aged 18 years or older) or with
+              valid parent, legal-guardian, or authorized-representative involvement. If you submit a property listing
+              on behalf of a co-owner, family member, or organization, you represent that you hold valid written
+              authorization to do so.
             </p>
           </section>
 
@@ -177,7 +181,7 @@ export default function TermsAndConditions() {
             </div>
             <p>
               MalikSe provides digital tools to discover plots, houses, apartments, and commercial properties across
-              Bihar, verify owner identity and revenue documents, pin GPS parcel boundaries, and communicate with
+              Bihar, screen owner KYC ID proof and submitted land/property records, pin GPS parcel boundaries, and communicate with
               assigned MalikSe Advisors and Verifiers without third-party brokerage fees.
             </p>
             <p>
@@ -198,11 +202,13 @@ export default function TermsAndConditions() {
             <p>
               You may browse public listings as a guest without signing in. To save properties across devices, post a
               property, submit offers, upload KYC documents, or message staff, you must register using a valid
-              10-digit mobile number or email address, password, and one-time passcode (OTP).
+              10-digit mobile number or email address, password, and one-time passcode (OTP) (or Google Sign-In on the
+              website), and accept these Terms &amp; Conditions before creating a listing or sending your first message or
+              offer.
             </p>
             <ul>
               <li>Keep your password and verification OTPs confidential; MalikSe staff will never ask for them.</li>
-              <li>Provide true, current identity details and genuine ownership or KYC documents (such as government ID, Khata, Khesra, Jamabandi, LPC, Registry, or Mutation records).</li>
+              <li>Provide accurate identity details and authentic copies of identity or property documents requested (such as government ID proof and, where provided, Khata, Khesra, Jamabandi, LPC, Registry, or Mutation records).</li>
               <li>You are responsible for all activity occurring under your authenticated account unless you promptly report unauthorized access to <a href={`mailto:${privacyContact}`}>{privacyContact}</a>.</li>
             </ul>
           </section>
@@ -216,14 +222,17 @@ export default function TermsAndConditions() {
               <span className="policy-sec-tag">STANDARDS</span>
             </div>
             <p>
-              Every submitted listing passes through MalikSe staff review before going live, including identity review,
-              document screening, location/GPS parcel checks, and site visit checks where applicable.
+              Before publication, submitted listings undergo MalikSe&apos;s internal staff review: verification staff check
+              owner KYC identity proof against submitted account declarations, screen owner-submitted property or land
+              records (where provided) and loan/dispute disclosures, check map pins/coordinates, and conduct physical site
+              visits when applicable or scheduled by assigned staff.
             </p>
             <p>
-              <strong>Mandatory disclosures &amp; moderation:</strong> Property owners must honestly disclose asking
-              price, negotiable status, area measurements, possession status, and whether the property has any existing
-              loan or legal dispute. MalikSe reserves the right to request corrections, reject, unpublish, or remove any
-              listing that contains misleading pricing, unverified claims, duplicate uploads, or incomplete records.
+              <strong>What &ldquo;Verified&rdquo; means:</strong> A Verified badge indicates solely that MalikSe staff
+              completed this internal listing review process and <strong>does not guarantee legal title</strong>, legal
+              ownership validity, or freedom from encumbrances or court disputes. MalikSe reserves the right to request
+              corrections, reject, unpublish, or remove any listing that contains misleading claims, duplicate uploads,
+              or incomplete records.
             </p>
           </section>
 
@@ -237,8 +246,11 @@ export default function TermsAndConditions() {
             </div>
             <p>
               All users must act respectfully and lawfully across property submissions, inquiries, and support tickets.
-              You can report any suspicious listing or conversation directly using the in-app flag buttons or via our{" "}
-              <Link to="/support">Help &amp; Support Center</Link>.
+              Posting objectionable content or abusive behavior is prohibited. You can <strong>block abusive users</strong>{" "}
+              in one-to-one chat conversations (blocking prevents further messages or inquiries and hides their chat
+              messages) and <strong>report</strong> any suspicious listing, conversation, or user directly via in-app
+              controls or our <Link to="/support">Help &amp; Support Center</Link>. MalikSe moderators review submitted
+              reports and may unpublish/remove listings or suspend offending accounts.
             </p>
 
             <div className="policy-del-grid">
@@ -277,22 +289,22 @@ export default function TermsAndConditions() {
               deed under the Transfer of Property Act or the Registration Act.
             </p>
             <p>
-              <strong>Independent due diligence:</strong> While MalikSe performs structured verification checks, buyers
+              <strong>Independent due diligence:</strong> While MalikSe performs internal listing review, buyers
               and sellers remain solely responsible for verifying original title deeds, encumbrance certificates,
               circle office mutations, measurements, and applicable stamp duty or taxes with qualified legal counsel
               prior to paying any token or consideration outside the app.
             </p>
             <p>
-              <strong>Market Insights &amp; MVR references:</strong> Corridor pricing trends and indicative MVR rates in
-              Market Insights are provided purely for general informational comparison and should not be relied upon as
-              certified valuations or investment advice. Always verify current government circle rates, stamp duty, and
-              land records directly on{" "}
-              <a href="https://enibandhan.bihar.gov.in/" target="_blank" rel="noopener noreferrer">
-                enibandhan.bihar.gov.in
+              <strong>Market reference &amp; official portals:</strong> Any land-unit conversions or regional overview
+              notes inside the app are purely informational. MalikSe is not affiliated with any government authority;
+              always verify official land records, mutation status, MVR circle rates, stamp duty, and registration
+              details directly on{" "}
+              <a href="https://bhumijankari.bihar.gov.in/BiharPortal/Home.aspx" target="_blank" rel="noopener noreferrer">
+                bhumijankari.bihar.gov.in (Bihar registration records &amp; MVR)
               </a>{" "}
               and{" "}
-              <a href="https://biharbhumi.bihar.gov.in/" target="_blank" rel="noopener noreferrer">
-                biharbhumi.bihar.gov.in
+              <a href="https://land.bihar.gov.in/landbihar/Default.aspx" target="_blank" rel="noopener noreferrer">
+                land.bihar.gov.in (Bihar land-record services)
               </a>
               .
             </p>
@@ -335,8 +347,9 @@ export default function TermsAndConditions() {
               cleanup.
             </p>
             <p>
-              AgHomesIndia reserves the right to suspend or terminate accounts that violate these Terms, submit
-              fraudulent documents, or pose a security or legal risk to other users.
+              AgHomesIndia actively moderates reported listings, conversations, and user conduct and reserves the right
+              to unpublish listings, reject submissions, and suspend or terminate accounts that violate these Terms,
+              submit fraudulent documents, harass participants, or pose a safety, security, or legal risk to other users.
             </p>
           </section>
 

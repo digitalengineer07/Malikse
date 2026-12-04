@@ -25,7 +25,12 @@ export const chatApi = {
   async sendBatch(thread: string, items: {text: string; key: string; id: string}[], signal: AbortSignal) {
     try {
       const batch = items.map(item => ({ text: item.text, clientMessageId: item.key }));
-      const { data } = await api.post(`/inquiries/${thread}/message`, { batch }, { timeout: 12000, signal });
+      const acceptedLocally = Boolean(useAuthStore.getState().user?.termsAcceptedAt);
+      const { data } = await api.post(
+        `/inquiries/${thread}/message`,
+        { batch, ...(acceptedLocally ? { termsAccepted: true } : {}) },
+        { timeout: 12000, signal }
+      );
       return items.map(item => confirmedMessage(data, item.id));
     } catch (error) {
       reportRequestFailure("sendBatch", error);
@@ -93,6 +98,10 @@ export const chatApi = {
         ownReadAt: res.data?.ownReadAt ?? null,
         propertyStatus: typeof res.data?.propertyStatus === "string" ? res.data.propertyStatus : undefined,
         inquiryStatus: typeof res.data?.inquiryStatus === "string" ? res.data.inquiryStatus : undefined,
+        peerId: typeof res.data?.peerId === "string" ? res.data.peerId : null,
+        blockedByMe: res.data?.blockedByMe === true,
+        blockedByPeer: res.data?.blockedByPeer === true,
+        isBlocked: res.data?.isBlocked === true,
         live: typeof res.data.liveCursor === "string" && Number.isSafeInteger(res.data.messageCount)
           ? { cursor: res.data.liveCursor, count: res.data.messageCount, more: res.data.more === true, canWait: res.data.canWait === true } : undefined,
       };
