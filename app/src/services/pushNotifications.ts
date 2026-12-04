@@ -5,7 +5,7 @@ import { Platform } from "react-native";
 
 let registration: { userId: string; token: string } | undefined;
 let handlerInstalled = false;
-let registrationQueue = Promise.resolve();
+let registrationQueue: Promise<boolean | void> = Promise.resolve();
 let channelSetup: Promise<void> | undefined;
 
 async function notificationsModule() {
@@ -46,6 +46,7 @@ async function syncDeviceToken(userId: string, token: string, rotated: boolean) 
   }
   registration = { userId, token };
   await AsyncStorage.setItem("push-device-token", token).catch(() => {});
+  return true;
 }
 
 function queueDeviceSync(userId: string, token: string, rotated = false) {
@@ -76,17 +77,17 @@ export function initializeAndroidNotificationChannels() {
   return channelSetup;
 }
 
-export async function registerPushDevice(userId: string) {
+export async function registerPushDevice(userId: string, requestPermission = true) {
   try {
     const Notifications = await notificationsModule();
     if (!Notifications) return;
     await initializeAndroidNotificationChannels();
     let permission = await Notifications.getPermissionsAsync();
-    if (!permission.granted && permission.canAskAgain) permission = await Notifications.requestPermissionsAsync();
+    if (!permission.granted && requestPermission && permission.canAskAgain) permission = await Notifications.requestPermissionsAsync();
     if (!permission.granted) return;
     const token = await Notifications.getDevicePushTokenAsync();
     if (token.type === "android" && typeof token.data === "string" && token.data) {
-      await queueDeviceSync(userId, token.data);
+      return await queueDeviceSync(userId, token.data);
     }
   } catch {
     console.warn("[Device alerts] Android notification setup or token retrieval failed");

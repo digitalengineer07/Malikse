@@ -3088,35 +3088,39 @@ export function PostScreen() {
       media: { photos: [], videos: [] },
     }),
     action = useAction();
-  const [advisorStatus, setAdvisorStatus] = useState<{ loading: boolean; valid?: boolean; name?: string; message?: string }>({ loading: false });
+  const [advisorLookup, setAdvisorStatus] = useState<{ advisorId?: string; loading: boolean; valid?: boolean; name?: string; message?: string }>({ loading: false });
   const canPost = user?.role === "user" && approved(user);
 
+  const advisorId = form.requestedAdvisorId?.trim();
+  const advisorStatus = advisorLookup.advisorId === advisorId
+    ? advisorLookup
+    : { loading: Boolean(advisorId) };
+
   useEffect(() => {
-    if (!canPost) return;
-    const raw = form.requestedAdvisorId?.trim();
+    if (!canPost || !advisorId) return;
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
-      if (!raw) {
-        setAdvisorStatus({ loading: false });
-        return;
-      }
-      setAdvisorStatus({ loading: true });
+      setAdvisorStatus({ advisorId, loading: true });
       try {
-        const res = await api.get(`/properties/advisor-lookup/${encodeURIComponent(raw)}`);
+        const res = await api.get(`/properties/advisor-lookup/${encodeURIComponent(advisorId)}`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
         if (res.data?.valid) {
-          setAdvisorStatus({ loading: false, valid: true, name: res.data.advisor?.name });
+          setAdvisorStatus({ advisorId, loading: false, valid: true, name: res.data.advisor?.name });
         } else {
-          setAdvisorStatus({ loading: false, valid: false, message: res.data?.message || localizeTx(useLanguageStore.getState().language, "Advisor not found.", "एडवाइज़र नहीं मिला।") });
+          setAdvisorStatus({ advisorId, loading: false, valid: false, message: res.data?.message || localizeTx(useLanguageStore.getState().language, "Advisor not found.", "एडवाइज़र नहीं मिला।") });
         }
       } catch (err: any) {
+        if (controller.signal.aborted) return;
         setAdvisorStatus({
+          advisorId,
           loading: false,
           valid: false,
           message: err?.response?.data?.message || localizeTx(useLanguageStore.getState().language, "Advisor not found. Leave blank to auto-assign.", "एडवाइज़र नहीं मिला। अपने आप टीम जुड़ने के लिए इसे खाली छोड़ दें।"),
         });
       }
     }, 400);
-    return () => clearTimeout(timer);
-  }, [canPost, form.requestedAdvisorId]);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [canPost, advisorId]);
 
   const onAdvisorIdChange = (text: string) => {
     let clean = text.trim().toUpperCase();
