@@ -689,22 +689,22 @@ function PropertyCard({
   return (
     <View style={[s.card, compact && { flexDirection: "row" }]}>
       <Pressable
-        style={compact ? { width: 112, minHeight: 130 } : s.photo}
+        style={[s.cardMedia, compact ? s.compactCardMedia : s.photo]}
         onPress={() => router.push(`/property/${p._id}` as any)}
       >
         <PropertyImage
           source={resolvePropertyPhotoSource(p)}
           fallbackSource={getFallbackPropertyPhotoSource(p)}
           isPublic
-          thumbnailWidth={compact ? 400 : 600}
-          style={StyleSheet.absoluteFill}
+          thumbnailWidth={compact ? 320 : 600}
+          style={s.cardMediaImage}
           resizeMode="cover"
         />
         <View style={s.imageTags}>
           <Tag green accessibilityLabel={tx("Verified Owner", "सत्यापित मालिक")} style={s.verifiedTickBadge}>✓</Tag>
         </View>
       </Pressable>
-      <View style={[s.cardBody, compact && { flex: 1 }]}>
+      <View style={[s.cardBody, compact && s.compactCardBody]}>
         <View style={s.between}>
           <Text style={s.price}>{money(p.price, language)}</Text>
           <Pressable
@@ -751,6 +751,7 @@ export function HomeScreen() {
   const user = useAuthStore((x) => x.user),
     router = useRouter(),
     [query, setQuery] = useState(""),
+    [submittedQuery, setSubmittedQuery] = useState(""),
     [type, setType] = useState(""),
     [storedPrefs, setStoredPrefs] = useState<{ scope: string; value: any }>();
   const scope = user?.id || "guest";
@@ -771,6 +772,16 @@ export function HomeScreen() {
       scope,
     ),
     { width } = useWindowDimensions();
+  const homeSearch = useData(submittedQuery
+    ? `/properties/search?limit=20&location=${encodeURIComponent(submittedQuery)}${type ? "&type=" + encodeURIComponent(type) : ""}`
+    : null);
+  const submitHomeSearch = (value: string) => {
+    const search = value.trim();
+    Keyboard.dismiss();
+    setQuery(search);
+    if (search && search === submittedQuery) void homeSearch.refresh();
+    else setSubmittedQuery(search);
+  };
   const [refreshingHome, setRefreshingHome] = useState(false);
   const homeRefreshPending = useRef(false);
   const refreshHome = async () => {
@@ -778,12 +789,27 @@ export function HomeScreen() {
     homeRefreshPending.current = true;
     setRefreshingHome(true);
     try {
-      await Promise.all([personal.refresh(true), recent.refresh(true), trending.refresh(true)]);
+      if (submittedQuery) await homeSearch.refresh();
+      else await Promise.all([personal.refresh(true), recent.refresh(true), trending.refresh(true)]);
     } finally {
       homeRefreshPending.current = false;
       setRefreshingHome(false);
     }
   };
+  const closeHomeSearch = useCallback(() => {
+    Keyboard.dismiss();
+    setQuery("");
+    setSubmittedQuery("");
+    void Promise.all([personal.refresh(true), recent.refresh(true), trending.refresh(true)]);
+  }, [personal.refresh, recent.refresh, trending.refresh]);
+  useFocusEffect(useCallback(() => {
+    if (Platform.OS !== "android" || !submittedQuery) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+      closeHomeSearch();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [submittedQuery, closeHomeSearch]));
   const homeBusy = [personal, recent, trending].some(feed => feed.error === homeFeedBusyMessage);
   return (
     <MarketplaceShell
@@ -805,27 +831,15 @@ export function HomeScreen() {
               value={query}
               onChangeText={setQuery}
               style={{ flex: 1, color: C.ink, fontSize: 13.5 }}
-              onSubmitEditing={() =>
-                router.push({
-                  pathname: "/search",
-                  params: { q: query, type },
-                } as any)
-              }
+              returnKeyType="search"
+              onSubmitEditing={({ nativeEvent }) => submitHomeSearch(nativeEvent.text)}
             />
           </View>
-          <Button
-            title={tx("Search", "खोजें")}
-            onPress={() =>
-              router.push({
-                pathname: "/search",
-                params: { q: query, type },
-              } as any)
-            }
-          />
+          <Button title={tx("Search", "खोजें")} onPress={() => submitHomeSearch(query)} />
         </View>
-        {prefs.district ? (
+        {prefs.district && !submittedQuery ? (
           <Pressable accessibilityRole="button" style={s.homeDistrict}
-            onPress={() => router.push({ pathname: "/search", params: { q: prefs.district } })}>
+            onPress={() => submitHomeSearch(prefs.district)}>
             <Icon name="location-on" size={17} color={C.ink} />
             <Text style={s.homeDistrictLabel}>{tx(`Browse ${prefs.district}`, `${prefs.district} की प्रॉपर्टी देखें`)}</Text>
             <Icon name="arrow-forward" size={15} color={C.ink} />
@@ -848,6 +862,35 @@ export function HomeScreen() {
           ))}
         </ScrollView>
       </View>
+      {submittedQuery ? (
+        <View style={{ gap: 14 }}>
+          <View style={s.between}>
+            <View style={{ flex: 1 }}>
+              <Text accessibilityRole="header" style={s.h2}>{tx("Search results", "खोज के नतीजे")}</Text>
+              <Text style={s.small}>{submittedQuery}</Text>
+            </View>
+            <Button title={tx("Clear", "हटाएँ")} secondary onPress={closeHomeSearch} />
+          </View>
+          {homeSearch.error ? (
+            <View style={{ gap: 10 }}>
+              <ErrorBox text={homeSearch.error} />
+              <Button title={tx("Try again", "फिर कोशिश करें")} secondary onPress={() => void homeSearch.refresh()} />
+            </View>
+          ) : !homeSearch.data ? (
+            <ActivityIndicator color={C.blue} />
+          ) : homeSearch.data.length ? (
+            <>
+              {homeSearch.data.map((property: any) => <PropertyCard key={property._id} property={property} compact={width < 650} />)}
+              {homeSearch.nextCursor && (
+                <Button title={tx("Load more", "और देखें")} secondary disabled={homeSearch.loading} onPress={() => void homeSearch.loadMore()} />
+              )}
+            </>
+          ) : (
+            <Empty title={tx("No matching properties", "कोई प्रॉपर्टी नहीं मिली")}
+              text={tx("Try another locality, property name, or type.", "दूसरा इलाका, प्रॉपर्टी का नाम या प्रकार आज़माएँ।")} />
+          )}
+        </View>
+      ) : <>
       {homeBusy && <View style={s.panel}>
         <Text accessibilityRole="alert" style={s.body}>{localizeHomeMessage(homeFeedBusyMessage, language)}</Text>
         <Button title={tx("Retry listings", "फिर से लोड करें")} secondary disabled={refreshingHome} onPress={() => void refreshHome()} />
@@ -913,6 +956,7 @@ export function HomeScreen() {
           </View>
         );
       })}
+      </>}
       <View style={[s.panel, { backgroundColor: C.sunSoft }]}>
         <View style={{ flex: 1 }}>
           <Text style={s.h2}>{tx("List your property", "अपनी प्रॉपर्टी बेचें")}</Text>
@@ -3016,6 +3060,7 @@ export function PostScreen() {
     [step, setStep] = useState(1),
     [done, setDone] = useState(false),
     [consent, setConsent] = useState(false),
+    [reviewLinkError, setReviewLinkError] = useState(false),
     [points, setPoints] = useState<LatLngPoint[]>([]),
     [photos, setPhotos] = useState<DocumentPicker.DocumentPickerAsset[]>([]),
     [documents, setDocuments] = useState<PostDocument[]>([]),
@@ -3755,6 +3800,60 @@ export function PostScreen() {
             )}
             {step === 5 && (
               <PostSection title={tx("Review & submit", "समीक्षा और जमा करें")}>
+                <View style={s.listingReviewSummary}>
+                  <View style={s.listingReviewHeader}>
+                    <Text accessibilityRole="header" style={[s.cardTitle, s.listingReviewLabel]}>{tx("Listing preview", "लिस्टिंग की झलक")}</Text>
+                    <Tag style={s.listingReviewType}>{localizePropertyType(form.type, language)}</Tag>
+                  </View>
+                  <Text style={[s.price, s.listingReviewTitle]}>{form.title.trim() || tx("Add a listing title", "लिस्टिंग का शीर्षक जोड़ें")}</Text>
+                  {[
+                    [tx("Price", "कीमत"), Number(form.price) > 0 ? money(Number(form.price), language) : tx("Add price", "कीमत जोड़ें"), 1],
+                    [tx("Location", "जगह"), [form.district, form.state].filter((part: string) => part?.trim()).join(", ") || tx("Add location", "जगह जोड़ें"), 2],
+                    [tx("Total area", "कुल क्षेत्रफल"), Number(form.totalArea) > 0 ? `${form.totalArea} ${tx("sq ft", "वर्गफ़ीट")}` : tx("Add area", "क्षेत्रफल जोड़ें"), 1],
+                    [tx("Photos", "फ़ोटो"), form.media.photos.length + photos.length || tx("Add photos", "फ़ोटो जोड़ें"), 4],
+                  ].map(([field, value, editStep]) => (
+                    <Pressable
+                      key={field}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${tx("Edit", "बदलें")} ${field}. ${value}`}
+                      disabled={action.busy}
+                      onPress={() => setStep(Number(editStep))}
+                      style={s.listingReviewRow}
+                    >
+                      <Text style={[s.small, s.listingReviewLabel]}>{field}</Text>
+                      <Text style={[s.cardTitle, s.listingReviewValue]}>{value}</Text>
+                      <Icon name="chevron-right" color={C.ink} size={18} />
+                    </Pressable>
+                  ))}
+                  {(points.length >= 3 || Boolean(form.boundary)) && (
+                    <Text style={s.small}>
+                      {points.length >= 3 ? tx("Map boundary marked", "नक्शे पर सीमा चिह्नित") : tx("Boundary", "चौहद्दी")}
+                      {form.boundary ? ` · ${form.boundary}` : ""}
+                    </Text>
+                  )}
+                  <Pressable accessibilityRole="button" disabled={action.busy} onPress={() => setStep(1)} style={s.listingReviewEdit}>
+                    <Text style={s.link}>{tx("Edit listing title and basics", "शीर्षक और मूल जानकारी बदलें")}</Text>
+                  </Pressable>
+                </View>
+                <Pressable
+                  accessibilityRole="link"
+                  style={[s.row, s.listingReviewGuide]}
+                  onPress={() => {
+                    setReviewLinkError(false);
+                    void Linking.openURL(websiteUrl(`/listing-review-terms?lang=${language === "hi" ? "hi" : "en"}`))
+                      .catch(() => setReviewLinkError(true));
+                  }}
+                >
+                  <Icon name="fact-check" color={C.ink} size={22} />
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Text style={s.cardTitle}>{tx("Listing review terms", "लिस्टिंग समीक्षा की शर्तें")}</Text>
+                    <Text style={s.small}>{tx("Who checks your listing, how long it can take, and what happens next.", "आपकी लिस्टिंग कौन जाँचता है, कितना समय लग सकता है और आगे क्या होगा।")}</Text>
+                  </View>
+                  <Icon name="open-in-new" color={C.ink} size={18} />
+                </Pressable>
+                {reviewLinkError && (
+                  <ErrorBox text={tx("Could not open the listing review terms. Try again.", "लिस्टिंग समीक्षा की शर्तें नहीं खुलीं। फिर कोशिश करें।")} />
+                )}
                 <Field
                   uppercaseLabel
                   title={tx("Advisor ID (Optional)", "एडवाइज़र ID (वैकल्पिक)")}
@@ -3786,23 +3885,11 @@ export function PostScreen() {
                     <Icon name="bolt" color={C.blue} size={18} />
                     <Text style={[s.small, { color: C.blue, flex: 1 }]}>
                       {tx(
-                        `Auto-Assignment: Leave blank to automatically match with an active advisor covering ${form.district || "your district"}.`,
-                        `ऑटो असाइन: ${form.district || "आपके ज़िले"} के सक्रिय एडवाइज़र से अपने आप जुड़ने के लिए इसे खाली छोड़ दें।`
+                        "Leave blank and MalikSe will assign an available Advisor or Verifier.",
+                        "खाली छोड़ने पर MalikSe किसी उपलब्ध एडवाइज़र या वेरिफ़ायर को समीक्षा सौंपेगा।"
                       )}
                     </Text>
                   </View>
-                )}
-                <Text style={s.cardTitle}>{label(form, language)}</Text>
-                <Text style={s.price}>{money(Number(form.price), language)}</Text>
-                {points.length >= 3 && (
-                  <Text style={[s.small, { color: C.green, fontWeight: "600", marginTop: 4 }]}>
-                    {tx(`✓ Boundary demarcated with ${points.length} map points`, `✓ नक्शे पर ${points.length} बिंदुओं से सीमा चिह्नित`)}
-                  </Text>
-                )}
-                {!!form.boundary && (
-                  <Text style={[s.small, { color: C.muted, marginTop: 2 }]}>
-                    {tx("Boundary:", "चौहद्दी:")} {form.boundary}
-                  </Text>
                 )}
                 <Pressable
                   accessibilityRole="checkbox"
@@ -4127,7 +4214,20 @@ const s = StyleSheet.create({
     shadowRadius: 16,
     elevation: 3,
   },
-  photo: { height: 180, backgroundColor: "#EEE8D9" },
+  photo: { height: 180 },
+  listingReviewGuide: { padding: 14, gap: 12, borderRadius: 16, backgroundColor: C.sunSoft, minHeight: 56 },
+  listingReviewSummary: { padding: 14, gap: 8, borderRadius: 16, backgroundColor: "#F6F3EB", alignItems: "flex-start" },
+  listingReviewHeader: { alignSelf: "stretch", flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  listingReviewType: { maxWidth: "48%", backgroundColor: C.sunSoft },
+  listingReviewTitle: { alignSelf: "stretch", marginBottom: 4 },
+  listingReviewRow: { alignSelf: "stretch", flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 9, minHeight: 44, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "#CFC8B8" },
+  listingReviewLabel: { flex: 1 },
+  listingReviewValue: { flex: 2, textAlign: "right" },
+  listingReviewEdit: { justifyContent: "center", minHeight: 44 },
+  cardMedia: { position: "relative", overflow: "hidden", backgroundColor: "#EEE8D9" },
+  compactCardMedia: { width: "32%", minHeight: 130, flexShrink: 0 },
+  cardMediaImage: { position: "absolute", top: 0, left: 0, width: "100%", height: "100%" },
+  compactCardBody: { flex: 1, minWidth: 0 },
   placeholder: {
     alignItems: "center",
     justifyContent: "center",

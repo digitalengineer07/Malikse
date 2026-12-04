@@ -18,7 +18,7 @@ import { hydrateLanguage } from "../src/store/languageStore";
 import { preloadStartupResources } from "../src/services/startupPreload";
 import { cachedMapAssets, preloadMapAssets } from "../src/services/mapAssets";
 import { refreshNotificationCount, scheduleNotificationCount } from "../src/store/notificationStore";
-import { observePushOpens, registerPushDevice } from "../src/services/pushNotifications";
+import { initializeAndroidNotificationChannels, observePushOpens, registerPushDevice } from "../src/services/pushNotifications";
 import { resumeChatDelivery } from "../src/features/chat/chatDelivery";
 
 LogBox.ignoreLogs([
@@ -104,6 +104,12 @@ export default function RootLayout() {
   useEffect(() => {
     useAuthStore.getState().hydrateSession().then(() => {
       if (useAuthStore.getState().accessToken) authService.getMe().catch(() => {});
+    });
+  }, []);
+
+  useEffect(() => {
+    void initializeAndroidNotificationChannels().catch(() => {
+      console.warn("[Device alerts] Android notification channels unavailable");
     });
   }, []);
 
