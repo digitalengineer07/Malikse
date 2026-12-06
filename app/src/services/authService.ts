@@ -11,7 +11,8 @@ function resolveApiUrl() {
   if (Platform.OS === "web" || !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(configuredApiUrl)) {
     return configuredApiUrl;
   }
-  const expoHost = Constants.expoConfig?.hostUri?.split(":")[0];
+  const hostUri = Constants.expoConfig?.hostUri || Constants.expoGoConfig?.debuggerHost;
+  const expoHost = hostUri?.split(":")[0];
   const host = expoHost && expoHost !== "localhost" ? expoHost : Platform.OS === "android" ? "10.0.2.2" : "localhost";
   return configuredApiUrl.replace(/localhost|127\.0\.0\.1/, host);
 }

@@ -57,7 +57,7 @@ export interface GrowthCorridor {
 export const BIHAR_CORRIDORS: GrowthCorridor[] = [
   {
     id: "patna_bihta",
-    name: "Patna – Bihta Airport Corridor",
+    name: "Patna, Bihta Airport Corridor",
     tag: "INFRASTRUCTURE CORRIDOR",
     district: "Patna",
     subDistrict: "Bihta / Danapur",
@@ -69,7 +69,7 @@ export const BIHAR_CORRIDORS: GrowthCorridor[] = [
   },
   {
     id: "patna_kanhauli",
-    name: "Greater Patna – Kanhauli & AIIMS Hub",
+    name: "Greater Patna, Kanhauli & AIIMS Hub",
     tag: "RESIDENTIAL CORRIDOR",
     district: "Patna",
     subDistrict: "Kanhauli / Naubatpur",
@@ -81,7 +81,7 @@ export const BIHAR_CORRIDORS: GrowthCorridor[] = [
   },
   {
     id: "muzaffarpur_nh",
-    name: "Muzaffarpur – Motipur Industrial Corridor",
+    name: "Muzaffarpur, Motipur Industrial Corridor",
     tag: "COMMERCIAL & LOGISTICS",
     district: "Muzaffarpur",
     subDistrict: "Motipur / Bairia NH-28",
@@ -93,7 +93,7 @@ export const BIHAR_CORRIDORS: GrowthCorridor[] = [
   },
   {
     id: "gaya_dobhi",
-    name: "Gaya – Bodh Gaya Industrial & Tourism Belt",
+    name: "Gaya, Bodh Gaya Industrial & Tourism Belt",
     tag: "HERITAGE & AKIC NODE",
     district: "Gaya",
     subDistrict: "Bodh Gaya / Dobhi",
@@ -105,7 +105,7 @@ export const BIHAR_CORRIDORS: GrowthCorridor[] = [
   },
   {
     id: "darbhanga_airport",
-    name: "Darbhanga – Airport & AIIMS Healthcare Node",
+    name: "Darbhanga, Airport & AIIMS Healthcare Node",
     tag: "AIRPORT HUB",
     district: "Darbhanga",
     subDistrict: "Mabbi / NH-57 Bypass",
@@ -117,7 +117,7 @@ export const BIHAR_CORRIDORS: GrowthCorridor[] = [
   },
   {
     id: "vaishali_hajipur",
-    name: "Vaishali – Hajipur Paswan Chowk Twin-City",
+    name: "Vaishali, Hajipur Paswan Chowk Twin-City",
     tag: "TWIN-CITY EXPRESSWAY",
     district: "Vaishali",
     subDistrict: "Hajipur / Bidupur",

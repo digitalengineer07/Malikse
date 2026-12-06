@@ -90,7 +90,7 @@ export default function LocationSearchBar({
         {onCurrentLocation && (
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityLabel="Use current location"
+            accessibilityLabel="Use my location"
             onPress={onCurrentLocation}
             style={styles.locateBtn}
             disabled={locating}

@@ -406,7 +406,7 @@ export default function VerifierKycScreen() {
                       [
                         tx("District / Pincode", "ज़िला / पिनकोड"),
                         selectedRecord.kycDetails
-                          ? `${selectedRecord.kycDetails.district} — ${selectedRecord.kycDetails.pincode}`
+                          ? `${selectedRecord.kycDetails.district}: ${selectedRecord.kycDetails.pincode}`
                           : "—",
                       ],
                       [tx("Address", "पता"), selectedRecord.kycDetails?.address || "—"],

@@ -377,7 +377,7 @@ export default function ManageUsersScreen() {
 
                   {!!usr.deletionRequestedAt && (
                     <Text style={styles.deletionNotice}>
-                      {tx("Deletion requested — access disabled pending deal resolution.", "खाता हटाने का अनुरोध लंबित है — डील पूरी होने तक एक्सेस बंद है।")}
+                      {tx("Deletion requested: access disabled pending deal resolution.", "खाता हटाने का अनुरोध लंबित है: डील पूरी होने तक एक्सेस बंद है।")}
                     </Text>
                   )}
 
@@ -587,7 +587,7 @@ export default function ManageUsersScreen() {
                           })}
                           {propertyCursor && (
                             <Pressable disabled={loadingProps} style={styles.morePillBtn} onPress={moreProperties}>
-                              <Text style={styles.morePillText}>{tx("Load more properties", "और संपत्तियां देखें")}</Text>
+                              <Text style={styles.morePillText}>{tx("Load more", "और संपत्तियां देखें")}</Text>
                             </Pressable>
                           )}
                         </View>

@@ -309,7 +309,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
         {role === "user" && ["draft", "correction_required"].includes(property.status) ? <Action title={property.status === "draft" ? tx("Continue listing", "लिस्टिंग पूरी करें") : tx("Correct and resubmit", "सुधारें और फिर भेजें")} secondary onPress={() => router.push({ pathname: "/listing/create", params: { id: property._id } })} /> : null}
       </View>;
     })}
-    {!!nextCursor && <Action title={busy ? tx("Loading…", "लोड हो रहा है…") : tx("Load more properties", "और प्रॉपर्टी देखें")} disabled={busy} onPress={loadMore} />}
+    {!!nextCursor && <Action title={busy ? tx("Loading…", "लोड हो रहा है…") : tx("Load more", "और देखें")} disabled={busy} onPress={loadMore} />}
   </WorkflowScreen>;
 }
 

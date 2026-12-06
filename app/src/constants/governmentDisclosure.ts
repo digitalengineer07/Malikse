@@ -7,8 +7,8 @@ export type OfficialGovSource = {
 
 export const GOVERNMENT_DISCLAIMER = {
   title: {
-    en: "Independent Private Platform — Not a Government Entity",
-    hi: "निजी प्लेटफ़ॉर्म सूचना — सरकारी संस्था नहीं",
+    en: "Independent Private Platform: Not a Government Entity",
+    hi: "निजी प्लेटफ़ॉर्म सूचना: सरकारी संस्था नहीं",
   },
   body: {
     en: "MalikSe (operated by AgHomesIndia) is an independent private real estate marketplace and does not represent any government entity. It is not affiliated with, endorsed, or authorized by the Government of Bihar, Government of India, or any government department.",
@@ -26,8 +26,8 @@ export const OFFICIAL_GOV_SOURCES: OfficialGovSource[] = [
     url: "https://land.bihar.gov.in/landbihar/Default.aspx",
     shortUrl: "land.bihar.gov.in/landbihar/Default.aspx",
     label: {
-      en: "Bihar Land-Record Services — Dept. of Revenue & Land Reforms (Khata, Khesra, Jamabandi, LPC & Mutation)",
-      hi: "बिहार भूमि अभिलेख सेवाएं — राजस्व एवं भूमि सुधार विभाग (खाता, खेसरा, जमाबंदी, LPC व दाखिल-खारिज)",
+      en: "Bihar Land-Record Services: Dept. of Revenue & Land Reforms (Khata, Khesra, Jamabandi, LPC & Mutation)",
+      hi: "बिहार भूमि अभिलेख सेवाएं: राजस्व एवं भूमि सुधार विभाग (खाता, खेसरा, जमाबंदी, LPC व दाखिल-खारिज)",
     },
   },
   {
@@ -35,8 +35,8 @@ export const OFFICIAL_GOV_SOURCES: OfficialGovSource[] = [
     url: "https://bhumijankari.bihar.gov.in/BiharPortal/Home.aspx",
     shortUrl: "bhumijankari.bihar.gov.in/BiharPortal/Home.aspx",
     label: {
-      en: "BhumiJankari Bihar — Dept. of Registration (Registration Records, MVR Circle Rates & Stamp-Duty Calculator)",
-      hi: "भूमि जानकारी बिहार — निबंधन विभाग (निबंधन अभिलेख, MVR सर्कल रेट एवं स्टांप शुल्क कैलकुलेटर)",
+      en: "BhumiJankari Bihar: Dept. of Registration (Registration Records, MVR Circle Rates & Stamp-Duty Calculator)",
+      hi: "भूमि जानकारी बिहार: निबंधन विभाग (निबंधन अभिलेख, MVR सर्कल रेट एवं स्टांप शुल्क कैलकुलेटर)",
     },
   },
   {
@@ -44,8 +44,8 @@ export const OFFICIAL_GOV_SOURCES: OfficialGovSource[] = [
     url: "https://rera.bihar.gov.in/",
     shortUrl: "rera.bihar.gov.in",
     label: {
-      en: "Bihar RERA — Real Estate Project & Agent Registration Checks",
-      hi: "बिहार रेरा — प्रोजेक्ट और एजेंट पंजीकरण जांच पोर्टल",
+      en: "Bihar RERA: Real Estate Project & Agent Registration Checks",
+      hi: "बिहार रेरा: प्रोजेक्ट और एजेंट पंजीकरण जांच पोर्टल",
     },
   },
   {
@@ -53,8 +53,8 @@ export const OFFICIAL_GOV_SOURCES: OfficialGovSource[] = [
     url: "https://surveyofindia.gov.in/",
     shortUrl: "surveyofindia.gov.in",
     label: {
-      en: "Survey of India — Official Boundary & Mapping Reference",
-      hi: "भारतीय सर्वेक्षण विभाग — आधिकारिक मानचित्र व सीमा संदर्भ पोर्टल",
+      en: "Survey of India: Official Boundary & Mapping Reference",
+      hi: "भारतीय सर्वेक्षण विभाग: आधिकारिक मानचित्र व सीमा संदर्भ पोर्टल",
     },
   },
 ];

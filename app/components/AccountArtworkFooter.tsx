@@ -46,7 +46,7 @@ export default function AccountArtworkFooter({
               <View style={[styles.artCrop, styles.supportIcon]}>
                 <Image source={require("../assets/images/sign_in_contact_support_icon.png")} style={styles.supportAsset} resizeMode="stretch" accessible={false} />
               </View>
-              <Text style={styles.link}>{label("Contact support", "सहायता से संपर्क करें")}</Text>
+              <Text style={styles.link}>{label("Support", "सहायता से संपर्क करें")}</Text>
             </TouchableOpacity>
           </View>
           {!!supportError && <Text accessibilityRole="alert" style={styles.supportError}>{supportError}</Text>}

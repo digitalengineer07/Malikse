@@ -65,7 +65,7 @@ export default function AccountProfileScreen() {
   const kycStatus = user.kycStatus || (identityComplete ? "approved" : "not_submitted");
   const details = [
     [label("Full name", "पूरा नाम"), user.name],
-    [label("Mobile number", "मोबाइल नंबर"), `+91 ${user.mobile}`],
+    [label("Mobile", "मोबाइल नंबर"), `+91 ${user.mobile}`],
     [label("Email", "ईमेल"), user.email || label("Not added", "जोड़ा नहीं गया")],
     [label("Account role", "खाते की भूमिका"), roleLabels[user.role]],
     [label("Member since", "सदस्यता की तारीख"), Number.isNaN(joined.getTime()) ? "—" : joined.toLocaleDateString(language === "hi" ? "hi-IN" : "en-IN")],
