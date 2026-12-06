@@ -32,6 +32,12 @@ export default function AdminDashboard() {
           icon: "support-agent",
         },
         {
+          title: "Land and market insights",
+          description: "Edit the corridor cards and public land checks, or publish a dated market brief.",
+          route: "/admin/website-insights",
+          icon: "insights",
+        },
+        {
           title: "Verified marketplace",
           description: "Browse published owner-direct listings live on the marketplace.",
           route: "/search",

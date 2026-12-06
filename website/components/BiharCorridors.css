@@ -1,0 +1,48 @@
+.bihar-corridors { color: #14263e; margin-bottom: 24px; }
+.bihar-corridors h2 { margin: 0 0 12px; font-size: clamp(24px, 3vw, 32px); }
+.bihar-corridor-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.bihar-corridor-filters button {
+  padding: 7px 12px; min-height: 36px; background: #fff; border: 1px solid #d9e0e8;
+  border-radius: 999px; color: inherit; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+}
+.bihar-corridor-filters button[aria-pressed="true"] { background: #14263e; border-color: #14263e; color: #ffe18a; }
+.bihar-corridor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.bihar-corridor-grid article { display: flex; flex-direction: column; padding: clamp(14px, 2vw, 20px); background: #fff; border: 1px solid #dce3eb; border-radius: 15px; }
+.bihar-corridor-grid h3 { margin: 3px 0 6px; font-size: 18px; }
+.bihar-corridor-grid p { margin: 0; color: #526174; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.bihar-corridor-grid .bihar-corridor-location { font-size: 12px; font-weight: 800; }
+.bihar-corridor-check { margin: 12px 0; padding: 9px 11px; border-left: 3px solid #fcc61c; border-radius: 0 8px 8px 0; background: #f9f6ed; font-size: 13px; }
+.bihar-corridor-check p { margin-top: 2px; }
+.bihar-corridor-grid footer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: auto; }
+.bihar-corridor-grid a { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; color: inherit; font-size: 13px; font-weight: 800; text-underline-offset: 3px; }
+.bihar-corridor-grid a:first-child { padding: 0 10px; border-radius: 999px; background: #fff2c4; text-decoration: none; }
+.bihar-corridors :is(a, button):focus-visible { outline: 2px solid #956800; outline-offset: 2px; }
+@media (max-width: 639px) {
+  .bihar-corridor-grid { grid-template-columns: minmax(0, 1fr); }
+  .bihar-corridor-filters button, .bihar-corridor-grid a { min-height: 44px; }
+}
+
+@media (max-width: 639px) {
+  .bihar-corridors { margin-bottom: 16px; }
+  .bihar-corridors h2 { margin-bottom: 8px; }
+  .bihar-corridor-filters {
+    flex-wrap: nowrap;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: none;
+    gap: 5px;
+    padding: 4px;
+    margin: -4px -4px 5px;
+  }
+  .bihar-corridor-filters::-webkit-scrollbar { display: none; }
+  .bihar-corridor-filters button { flex: 0 0 auto; padding-inline: 9px; white-space: nowrap; }
+  .bihar-corridor-grid article { padding: 12px; }
+  .bihar-corridor-grid h3 { font-size: 16px; line-height: 1.3; }
+  .bihar-corridor-grid p { font-size: 13px; }
+  .bihar-corridor-check { margin: 8px 0 4px; padding: 0 9px; border-left-width: 2px; }
+  .bihar-corridor-check summary { padding: 10px 0; min-height: 24px; cursor: pointer; font-weight: 750; }
+  .bihar-corridor-check[open] p { padding-bottom: 9px; }
+  .bihar-corridor-grid footer { column-gap: 10px; }
+}

@@ -18,6 +18,7 @@ import pushRoutes from "./routes/push.routes";
 import recommendationRoutes from "./routes/recommendation.routes";
 import supportRoutes from "./routes/support.routes";
 import userRoutes from "./routes/user.routes";
+import websiteInsightsRoutes from "./routes/websiteInsights.routes";
 import { validatePagination } from "./services/pagination";
 
 export function createApp(isReady = () => mongoose.connection.readyState === 1) {
@@ -43,6 +44,7 @@ export function createApp(isReady = () => mongoose.connection.readyState === 1) 
   app.use("/verification/kyc", kycVerificationRoutes);
   app.use("/verification", advisorRoutes);
   app.use("/admin", adminRoutes);
+  app.use("/website-insights", websiteInsightsRoutes);
   app.use("/users/kyc", kycRoutes);
   app.use("/users", userRoutes);
   app.use("/inquiries", inquiryRoutes);

@@ -1,3 +1,7 @@
+import { formatExploreArea, type ExploreAreaUnit } from "../src/utils/exploreArea";
+import "./ExplorePropertyCards.css";
+import "./ExploreFilters.css";
+import ExploreBudgetDropdown from "./ExploreBudgetDropdown";
 import { randomUUID } from "@/web/crypto";
 import * as DocumentPicker from "@/web/files";
 import { MaterialIcons } from "@/web/icons";
@@ -179,22 +183,54 @@ function Field({
     </View>
   );
 }
-function useData(path: string | null, deps: any[] = []) {
+function useData(path: string | null, deps: any[] = [], readAllPages = false) {
   const [data, setData] = useState<any>(null),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(false),
     [nextCursor, setNextCursor] = useState("");
+  const activePath = useRef(path);
+  activePath.current = path;
+  const requestVersion = useRef(0);
+  const refreshController = useRef<AbortController | null>(null);
   const retryTimeoutRef = useRef<any>(null);
 
   const refresh = useCallback(async (isRetry = false) => {
-    if (!path) return;
+    if (!path || activePath.current !== path) return;
+    refreshController.current?.abort();
+    const controller = new AbortController();
+    refreshController.current = controller;
+    const version = ++requestVersion.current;
+    const isCurrent = () => activePath.current === path && version === requestVersion.current;
+    if (retryTimeoutRef.current) clearTimeout(retryTimeoutRef.current);
     if (!isRetry) setLoading(true);
     setError("");
     try {
-      const response = await api.get(path);
-      setData(response.data);
-      setNextCursor(response.headers["x-next-cursor"] || "");
+      const response = await api.get(path, { signal: controller.signal });
+      if (!isCurrent()) return;
+      let cursor = response.headers["x-next-cursor"] || "";
+      if (!readAllPages) {
+        setData(response.data);
+        setNextCursor(cursor);
+        return;
+      }
+
+      const rows = new Map(response.data.map((property: any) => [property._id, property]));
+      const seenCursors = new Set<string>();
+      const separator = path.includes("?") ? "&" : "?";
+      while (cursor) {
+        if (seenCursors.has(cursor)) throw new Error("Search returned a repeated page. Please retry.");
+        seenCursors.add(cursor);
+        const page = await api.get(`${path}${separator}cursor=${encodeURIComponent(cursor)}`, {
+          signal: controller.signal,
+        });
+        if (!isCurrent()) return;
+        for (const property of page.data) rows.set(property._id, property);
+        cursor = page.headers["x-next-cursor"] || "";
+      }
+      setData(Array.from(rows.values()));
+      setNextCursor("");
     } catch (e: any) {
+      if (!isCurrent()) return;
       const msg = errorText(e);
       // Auto-retry once after 1.5s if temporary startup or network glitch
       if (!isRetry && (msg === "Network Error" || e?.response?.status === 503)) {
@@ -206,13 +242,18 @@ function useData(path: string | null, deps: any[] = []) {
         setError(msg);
       }
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [path, ...deps]);
+  }, [path, readAllPages, ...deps]);
 
   useFocusEffect(
     useCallback(() => {
       void refresh();
+      return () => {
+        requestVersion.current++;
+        refreshController.current?.abort();
+        if (retryTimeoutRef.current) clearTimeout(retryTimeoutRef.current);
+      };
     }, [refresh]),
   );
   useEffect(() => {
@@ -223,6 +264,8 @@ function useData(path: string | null, deps: any[] = []) {
   }, [path, ...deps]);
   const loadMore = async () => {
     if (!path || !nextCursor || loading) return;
+    const version = ++requestVersion.current;
+    const isCurrent = () => activePath.current === path && version === requestVersion.current;
     setLoading(true);
     try {
       const response = await api.get(
@@ -231,6 +274,7 @@ function useData(path: string | null, deps: any[] = []) {
         "cursor=" +
         encodeURIComponent(nextCursor),
       );
+      if (!isCurrent()) return;
       setData((old: any[]) => [
         ...old,
         ...response.data.filter(
@@ -239,9 +283,9 @@ function useData(path: string | null, deps: any[] = []) {
       ]);
       setNextCursor(response.headers["x-next-cursor"] || "");
     } catch (e) {
-      setError(errorText(e));
+      if (isCurrent()) setError(errorText(e));
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   };
   return { data, error, loading, refresh: () => refresh(false), setData, nextCursor, loadMore };
@@ -329,6 +373,7 @@ export function MarketplaceShell({
       <AppHeader showBack={back} />
 
       <ScrollView
+        testID="marketplace-page-scroll"
         style={{ flex: 1 }}
         contentContainerStyle={{ flexGrow: 1, justifyContent: "space-between" }}
         keyboardShouldPersistTaps="handled"
@@ -400,6 +445,7 @@ function PropertyCard({
   onSaved,
   initiallySaved = false,
   distanceLabel,
+  areaLabel,
   style,
 }: any) {
   const router = useRouter(),
@@ -479,7 +525,7 @@ function PropertyCard({
           {
             flexDirection: "row",
             padding: 13,
-            gap: 14,
+            gap: 12,
             alignItems: "stretch",
             borderRadius: 18,
           },
@@ -491,9 +537,9 @@ function PropertyCard({
         ]}
       >
         <View
+          testID="fresh-listing-photo"
           style={{
-            width: 138,
-            height: 124,
+            minHeight: 124,
             borderRadius: 14,
             overflow: "hidden",
             backgroundColor: "#E9E4D5",
@@ -526,7 +572,7 @@ function PropertyCard({
           </View>
         </View>
 
-        <View style={{ flex: 1, minWidth: 0, justifyContent: "space-between", paddingVertical: 1 }}>
+        <View style={{ flex: 1, minWidth: 0, justifyContent: "space-between", paddingVertical: 1, gap: 8 }}>
           <View style={{ gap: 4 }}>
             <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
               <Text style={{ fontFamily: font, fontSize: 15, fontWeight: "800", color: "#14263E", flex: 1, lineHeight: 20 }} numberOfLines={2}>
@@ -539,6 +585,7 @@ function PropertyCard({
                 style={{
                   width: 32,
                   height: 32,
+                  flexShrink: 0,
                   borderRadius: 16,
                   backgroundColor: saved ? "#FCC61C" : "#F7F4EC",
                   alignItems: "center",
@@ -550,21 +597,26 @@ function PropertyCard({
             </View>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
               <Icon name="location-on" size={13} color="rgba(20, 38, 62, 0.55)" />
-              <Text style={{ fontFamily: font, fontSize: 12.5, fontWeight: "600", color: "rgba(20, 38, 62, 0.62)" }} numberOfLines={1}>
-                {p.location?.district}, {p.location?.state || "Bihar"}
+              <Text style={{ fontFamily: font, fontSize: 12.5, fontWeight: "600", color: "#536174", flex: 1, minWidth: 0 }} numberOfLines={1}>
+                {[p.location?.district, p.location?.state].filter(Boolean).join(", ") || "Location unavailable"}
               </Text>
             </View>
           </View>
 
-          <View style={{ gap: 2, marginTop: 6 }}>
+          <View style={{ gap: 4, paddingTop: 7, borderTopWidth: 1, borderTopColor: "#EEECE6" }}>
             <Text style={{ fontFamily: font, fontSize: 19, fontWeight: "800", color: "#14263E", letterSpacing: -0.4 }}>
               {money(p.price)}
             </Text>
-            <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "700", color: "rgba(20, 38, 62, 0.58)" }}>
-              {typeLabel}
-              {areaSqFt > 0 ? ` · ${areaSqFt.toLocaleString("en-IN")} sq.ft` : ""}
-              {p.negotiable ? " · Negotiable" : ""}
-            </Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 5 }}>
+              <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "700", color: "#536174" }}>
+                {typeLabel}{areaSqFt > 0 ? ` · ${areaSqFt.toLocaleString("en-IN")} sq.ft` : ""}
+              </Text>
+              {p.negotiable && (
+                <Text style={{ fontFamily: font, fontSize: 11, fontWeight: "700", color: "#755500", backgroundColor: "#FFF1C0", paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
+                  Negotiable
+                </Text>
+              )}
+            </View>
           </View>
         </View>
       </Pressable>
@@ -733,7 +785,7 @@ function PropertyCard({
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
             <Icon name="square-foot" size={13} color="rgba(20, 38, 62, 0.55)" />
             <Text style={{ fontFamily: font, fontSize: 12.5, fontWeight: "700", color: "#14263E" }}>
-              {areaSqFt > 0 ? `${areaSqFt.toLocaleString("en-IN")} sq.ft` : "Verified"}
+              {areaLabel ?? (areaSqFt > 0 ? `${areaSqFt.toLocaleString("en-IN")} sq.ft` : "Verified")}
             </Text>
           </View>
         </View>
@@ -919,6 +971,7 @@ function PropertySlideRow({
   typeFilter,
   headerRight,
   onRefresh,
+  fitCards = false,
   emptyTitle = "Properties are on their way",
   emptyText = "Verified listings will appear here as they become available.",
 }: {
@@ -930,6 +983,7 @@ function PropertySlideRow({
   typeFilter?: string;
   headerRight?: React.ReactNode;
   onRefresh?: () => void;
+  fitCards?: boolean;
   emptyTitle?: string;
   emptyText?: string;
 }) {
@@ -940,8 +994,15 @@ function PropertySlideRow({
   const [containerWidth, setContainerWidth] = useState(0);
   const [contentWidth, setContentWidth] = useState(0);
 
-  const cardWidth = width > 1100 ? 372 : width > 768 ? 330 : 292;
-  const gap = 22;
+  const gap = fitCards ? 16 : 22;
+  const visibleCards = width >= 1020 ? 3 : width >= 700 ? 2 : 1;
+  const trackWidth = Math.max(0, containerWidth - 4);
+  const fittedWidth = visibleCards === 1
+    ? Math.min(trackWidth * 0.9, 360)
+    : (trackWidth - gap * (visibleCards - 1)) / visibleCards;
+  const cardWidth = fitCards && trackWidth > 0
+    ? Math.floor(fittedWidth)
+    : width > 1100 ? 372 : width > 768 ? 330 : 292;
   const slideStep = cardWidth + gap;
 
   const properties = deduplicateProperties(feed?.data || [], typeFilter).slice(0, 24);
@@ -985,14 +1046,15 @@ function PropertySlideRow({
       target = Math.max(0, target);
     }
     scrollOffset.current = target;
+    const animated = typeof window === "undefined" || !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     if (scrollRef.current) {
       if (typeof (scrollRef.current as any).scrollTo === "function") {
-        (scrollRef.current as any).scrollTo({ x: target, animated: true });
+        (scrollRef.current as any).scrollTo({ x: target, animated });
       } else {
         const node = (scrollRef.current as any)?.getScrollableNode?.() || scrollRef.current;
         if (node && typeof node.scrollTo === "function") {
-          node.scrollTo({ left: target, behavior: "smooth" });
+          node.scrollTo({ left: target, behavior: animated ? "smooth" : "auto" });
         }
       }
     }
@@ -1012,6 +1074,7 @@ function PropertySlideRow({
   };
 
   const buttonSideOffset = width > 1240 ? -14 : 6;
+  const showMobileArrows = fitCards && width < 640 && properties.length > 1;
 
   return (
     <View style={{ gap: 22, position: "relative" }}>
@@ -1056,9 +1119,19 @@ function PropertySlideRow({
                 <Text style={sSlide.headerRefreshText}>Refresh</Text>
               </TouchableOpacity>
             )}
-            {headerRight || (
-              <ViewAllPill onPress={() => router.push("/search")} />
+            {fitCards && !showMobileArrows && properties.length > 1 && (
+              <div className="home-trending-controls" role="group" aria-label="Popular properties carousel">
+                <button type="button" aria-label="Previous popular property" disabled={!canScrollLeft} onClick={() => slide("left")}>
+                  <MaterialIcons name="chevron-left" size={21} color="#14263E" />
+                </button>
+                <button type="button" aria-label="Next popular property" disabled={!canScrollRight} onClick={() => slide("right")}>
+                  <MaterialIcons name="chevron-right" size={21} color="#14263E" />
+                </button>
+              </div>
             )}
+            {headerRight || (width >= 640 && (
+              <ViewAllPill onPress={() => router.push("/search")} />
+            ))}
           </View>
         }
       />
@@ -1071,8 +1144,18 @@ function PropertySlideRow({
         <Empty title={emptyTitle} text={emptyText} />
       ) : (
         <View style={sSlide.carouselContainer}>
+          {showMobileArrows && (
+            <div className="home-trending-controls home-trending-mobile-controls" role="group" aria-label="Popular properties carousel">
+              <button type="button" aria-label="Previous popular property" disabled={!canScrollLeft} onClick={() => slide("left")}>
+                <MaterialIcons name="chevron-left" size={21} color="#14263E" />
+              </button>
+              <button type="button" aria-label="Next popular property" disabled={!canScrollRight} onClick={() => slide("right")}>
+                <MaterialIcons name="chevron-right" size={21} color="#14263E" />
+              </button>
+            </div>
+          )}
           {/* Floating Left Slide Button */}
-          {canScrollLeft && (
+          {!fitCards && canScrollLeft && (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Slide ${title} left`}
@@ -1088,7 +1171,7 @@ function PropertySlideRow({
           )}
 
           {/* Floating Right Slide Button */}
-          {canScrollRight && (
+          {!fitCards && canScrollRight && (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Slide ${title} right`}
@@ -1129,6 +1212,7 @@ function PropertySlideRow({
             }}
             contentContainerStyle={[
               sSlide.scrollContent,
+              fitCards && { gap },
               Platform.OS === "web" &&
               ({
                 willChange: "transform",
@@ -1169,9 +1253,50 @@ export function HomeScreen() {
   const [homeSuggestionsQuery, setHomeSuggestionsQuery] = useState("");
   const [homeNearby, setHomeNearby] = useState<MapFocus>();
   const [resolvingHomeSearch, setResolvingHomeSearch] = useState(false);
-  const [popularHovered, setPopularHovered] = useState(false);
-  const [popularViewportW, setPopularViewportW] = useState(0);
-  const [popularTrackW, setPopularTrackW] = useState(0);
+  const popularFrame = useRef<number | null>(null);
+  const popularSpeed = useRef(0);
+  const stopPopularScroll = useCallback(() => {
+    if (popularFrame.current !== null) cancelAnimationFrame(popularFrame.current);
+    popularFrame.current = null;
+  }, []);
+  useEffect(() => stopPopularScroll, [stopPopularScroll]);
+
+  const handlePopularHover = (event: React.PointerEvent<HTMLDivElement>) => {
+    const viewport = event.currentTarget;
+    if (event.pointerType !== "mouse" || event.buttons ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      stopPopularScroll();
+      return;
+    }
+    const { left, width } = viewport.getBoundingClientRect();
+    const edge = Math.min(85, width / 4);
+    const offset = event.clientX - left;
+    const strength = offset < edge ? -(edge - offset) / edge
+      : offset > width - edge ? (offset - width + edge) / edge : 0;
+    if (!strength || viewport.scrollWidth <= viewport.clientWidth) {
+      stopPopularScroll();
+      return;
+    }
+    popularSpeed.current = Math.sign(strength) * (60 + 240 * Math.min(1, Math.abs(strength)));
+    if (popularFrame.current !== null) return;
+
+    let lastTime = performance.now();
+    let remainder = 0;
+    const slide = (time: number) => {
+      remainder += popularSpeed.current * Math.min(32, Math.max(0, time - lastTime)) / 1000;
+      lastTime = time;
+      const delta = Math.trunc(remainder);
+      remainder -= delta;
+      const before = viewport.scrollLeft;
+      viewport.scrollLeft += delta;
+      if (delta && viewport.scrollLeft === before) {
+        popularFrame.current = null;
+        return;
+      }
+      popularFrame.current = requestAnimationFrame(slide);
+    };
+    popularFrame.current = requestAnimationFrame(slide);
+  };
   const homeKnownPointsRef = useRef<MapPoint[]>([]);
   const homeKnownKeysRef = useRef<Set<string>>(new Set());
   const homePickedRef = useRef<{ query: string; candidate: AddressCandidate } | null>(null);
@@ -1473,9 +1598,6 @@ export function HomeScreen() {
     paddingHorizontal: isMobile ? 16 : 24,
   };
 
-  const popularOverflow = Math.max(0, Math.ceil(popularTrackW - popularViewportW));
-  const popularSlideShift = popularOverflow > 2 ? Math.min(popularOverflow, 140) : 0;
-
   const popularDistrictPills = popularDistricts.map((d) => {
     const isSelected =
       (d === "All Bihar" && (!locationInput || locationInput.toLowerCase() === "all bihar")) ||
@@ -1483,6 +1605,8 @@ export function HomeScreen() {
     return (
       <Pressable
         key={d}
+        accessibilityRole="button"
+        accessibilityState={{ selected: isSelected }}
         onPress={() => {
           const nextVal = d === "All Bihar" ? "" : d;
           setHomeNearby(undefined);
@@ -1541,8 +1665,8 @@ export function HomeScreen() {
           backgroundColor: "#14263E",
           position: "relative",
           zIndex: homeDropdownOpen ? 60 : 5,
-          paddingTop: isMobile ? 28 : 42,
-          paddingBottom: isMobile ? 76 : 94,
+          paddingTop: isMobile ? 22 : 42,
+          paddingBottom: isMobile ? 62 : 94,
         }}
       >
         {/* Signature Geometric Accents clipped inside inner overlay so autocomplete dropdowns float freely */}
@@ -1585,7 +1709,7 @@ export function HomeScreen() {
         <View style={[wrapContainer, { position: "relative", zIndex: 2 }]}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 32 }}>
             {/* Left Editorial + Interactive Search Console */}
-            <View style={{ flex: 1, minWidth: 0, maxWidth: showHeroShowcase ? 700 : "100%", gap: 18 }}>
+            <View style={{ flex: 1, minWidth: 0, maxWidth: showHeroShowcase ? 700 : "100%", gap: isMobile ? 14 : 18 }}>
               {/* Trust Badge Pill */}
               <View
                 style={{
@@ -1596,13 +1720,14 @@ export function HomeScreen() {
                   backgroundColor: "rgba(255, 255, 255, 0.10)",
                   borderWidth: 1,
                   borderColor: "rgba(255, 255, 255, 0.16)",
-                  paddingHorizontal: 13,
+                  maxWidth: "100%",
+                  paddingHorizontal: isMobile ? 10 : 13,
                   paddingVertical: 6,
                   borderRadius: 999,
                 }}
               >
                 <Icon name="verified-user" size={14} color="#FCC61C" />
-                <Text style={{ fontFamily: font, fontSize: 12.5, fontWeight: "700", color: "#FCC61C" }}>
+                <Text style={{ fontFamily: font, fontSize: isMobile ? 11.5 : 12.5, fontWeight: "700", color: "#FCC61C", flexShrink: 1 }}>
                   {user
                     ? `Hello, ${user.name.split(" ")[0]} · Verified owner-to-buyer marketplace`
                     : "India's verified owner-to-buyer marketplace"}
@@ -1614,8 +1739,8 @@ export function HomeScreen() {
                 <Text
                   style={{
                     fontFamily: fontDisplay,
-                    fontSize: isMobile ? 34 : 48,
-                    lineHeight: isMobile ? 38 : 52,
+                    fontSize: isMobile ? Math.min(34, Math.max(25, width * 0.082)) : 48,
+                    lineHeight: isMobile ? Math.min(38, Math.max(30, width * 0.094)) : 52,
                     fontWeight: "600",
                     color: "#FFFFFF",
                     letterSpacing: -1.1,
@@ -1658,10 +1783,11 @@ export function HomeScreen() {
               >
                 {/* Segmented Category Quick-Tabs (.seg) */}
                 <ScrollView
-                  horizontal
+                  horizontal={!isMobile}
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={{
                     flexDirection: "row",
+                    ...(isMobile && { flexWrap: "wrap" }),
                     gap: 3,
                     backgroundColor: "#F7F4EC",
                     padding: 3,
@@ -1679,6 +1805,8 @@ export function HomeScreen() {
                     return (
                       <Pressable
                         key={id || "all"}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
                         onPress={() => {
                           const next = active && id !== "" ? "" : id;
                           setType(next);
@@ -1686,8 +1814,8 @@ export function HomeScreen() {
                           setRefreshSeed(Date.now());
                         }}
                         style={{
-                          paddingHorizontal: 14,
-                          paddingVertical: 7,
+                          paddingHorizontal: isMobile ? 10 : 14,
+                          paddingVertical: isMobile ? 10 : 7,
                           borderRadius: 9,
                           backgroundColor: active ? "#14263E" : "transparent",
                           ...Platform.select({
@@ -1740,7 +1868,7 @@ export function HomeScreen() {
                         onChangeText={setLocationInput}
                         onFocus={() => setFocusedField("location")}
                         onBlur={() => setFocusedField(null)}
-                        style={[s.searchTextInput, { fontSize: 13.5, height: 22 }]}
+                        style={[s.searchTextInput, { fontSize: isMobile ? 16 : 13.5, height: isMobile ? 25 : 22 }]}
                         onSubmitEditing={handleSearch}
                       />
                     </View>
@@ -1805,7 +1933,7 @@ export function HomeScreen() {
                           setFocusedField(null);
                           setHomeDropdownOpen(false);
                         }}
-                        style={[s.searchTextInput, { fontSize: 13.5, height: 22 }]}
+                        style={[s.searchTextInput, { fontSize: isMobile ? 16 : 13.5, height: isMobile ? 25 : 22 }]}
                         onSubmitEditing={() => void handleSearch()}
                       />
                     </View>
@@ -1877,7 +2005,7 @@ export function HomeScreen() {
                 />
               </View>
 
-              {/* Single-Line Quick Popular Bihar Districts Static + Hover-Peek Strip */}
+              {/* Quick search by popular district */}
               <View
                 style={{
                   flexDirection: "row",
@@ -1899,46 +2027,19 @@ export function HomeScreen() {
                 >
                   Popular:
                 </Text>
-                <View
-                  testID={popularSlideShift > 0 || popularViewportW === 0 ? "popular-marquee-viewport" : undefined}
-                  onLayout={(e) => {
-                    const nextW = e.nativeEvent.layout.width;
-                    setPopularViewportW((prev) => (Math.abs(prev - nextW) > 1 ? nextW : prev));
-                  }}
-                  {...(Platform.OS === "web"
-                    ? ({
-                        onMouseEnter: () => setPopularHovered(true),
-                        onMouseLeave: () => setPopularHovered(false),
-                      } as any)
-                    : {})}
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    overflow: "hidden",
-                  }}
+                <div
+                  className="home-popular-viewport"
+                  role="group"
+                  aria-label="Popular locations"
+                  tabIndex={0}
+                  onPointerMove={handlePopularHover}
+                  onPointerLeave={stopPopularScroll}
+                  onPointerDown={stopPopularScroll}
+                  onPointerCancel={stopPopularScroll}
+                  onBlur={stopPopularScroll}
                 >
-                  <View
-                    testID="popular-marquee-track"
-                    onLayout={(e) => {
-                      const nextW = e.nativeEvent.layout.width;
-                      setPopularTrackW((prev) => (Math.abs(prev - nextW) > 1 ? nextW : prev));
-                    }}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 7,
-                      paddingRight: 10,
-                      ...Platform.select({
-                        web: {
-                          transition: "transform 0.48s cubic-bezier(0.22, 1, 0.36, 1)",
-                          transform: [{ translateX: popularHovered && popularSlideShift > 0 ? -popularSlideShift : 0 }],
-                        } as any,
-                      }),
-                    }}
-                  >
-                    {popularDistrictPills}
-                  </View>
-                </View>
+                  <div style={{ display: "flex", alignItems: "center", gap: 7, width: "max-content" }}>{popularDistrictPills}</div>
+                </div>
               </View>
             </View>
 
@@ -2136,7 +2237,7 @@ export function HomeScreen() {
         style={[
           wrapContainer,
           {
-            marginTop: isMobile ? -38 : -46,
+            marginTop: isMobile ? -30 : -46,
             position: "relative",
             zIndex: 25,
           },
@@ -2174,9 +2275,9 @@ export function HomeScreen() {
                 flexDirection: isMobile ? "column" : "row",
                 alignItems: "center",
                 justifyContent: isDesktop ? "center" : isMobile ? "center" : "flex-start",
-                gap: isMobile ? 8 : 12,
+                gap: isMobile ? 6 : 12,
                 paddingHorizontal: isMobile ? 10 : isDesktop ? 14 : 18,
-                paddingVertical: isDesktop ? 6 : 14,
+                paddingVertical: isDesktop ? 6 : isMobile ? 11 : 14,
                 borderRightWidth: isDesktop ? (idx < 3 ? 1 : 0) : idx % 2 === 0 ? 1 : 0,
                 borderRightColor: "rgba(20, 38, 62, 0.08)",
                 borderBottomWidth: !isDesktop && idx < 2 ? 1 : 0,
@@ -2283,11 +2384,11 @@ export function HomeScreen() {
       {/* ═══════════════════════════════════════════════════════════════
           4. BROWSE BY TYPE (6 Interactive Property Cards)
       ═══════════════════════════════════════════════════════════════ */}
-      <View style={[wrapContainer, { marginTop: isMobile ? 36 : 52, gap: 20 }]}>
+      <View style={[wrapContainer, { marginTop: isMobile ? 30 : 52, gap: 20 }]}>
         <SectionHeading
           eyebrow="BROWSE BY TYPE"
           title="What are you looking for?"
-          right={<ViewAllPill onPress={() => router.push("/search")} />}
+          right={!isMobile && <ViewAllPill onPress={() => router.push("/search")} />}
         />
 
         <View
@@ -2299,44 +2400,32 @@ export function HomeScreen() {
         >
           {browseCategories.map((cat) => {
             const isSelected = type === cat.id && cat.id !== "";
-            const cardBasis = width >= 1020 ? "15.2%" : isTablet ? "31.2%" : "47%";
+            const cardBasis = width >= 1020 ? "15.2%" : isTablet ? "31.2%" : "45%";
             return (
               <Pressable
                 key={cat.title}
+                testID="browse-type-card"
+                accessibilityRole="button"
+                accessibilityState={{ selected: type === cat.id }}
                 onPress={() => {
                   const nextType = cat.id === "" ? "" : isSelected ? "" : cat.id;
                   setType(nextType);
                   if (nextType) saveInterest(locationInput, nextType);
                   setRefreshSeed(Date.now());
                 }}
-                style={({ hovered }: any) => [
-                  {
-                    flexGrow: 1,
-                    flexBasis: cardBasis as any,
-                    minWidth: 136,
-                    backgroundColor: isSelected ? "#14263E" : "#FFFFFF",
-                    borderRadius: 18,
-                    paddingVertical: 18,
-                    paddingHorizontal: 12,
-                    alignItems: "center",
-                    gap: 9,
-                    borderWidth: 1,
-                    borderColor: isSelected
-                      ? "#14263E"
-                      : hovered
-                        ? "rgba(252, 198, 28, 0.7)"
-                        : "rgba(20, 38, 62, 0.06)",
-                    ...Platform.select({
-                      web: {
-                        boxShadow: hovered
-                          ? "0 1px 0 rgba(20,38,62,.05), 0 22px 38px -18px rgba(20,38,62,.34)"
-                          : "0 1px 0 rgba(20,38,62,.04), 0 12px 26px -18px rgba(20,38,62,.24)",
-                        transition: "transform 0.22s cubic-bezier(.2,.7,.2,1), box-shadow 0.22s, border-color 0.22s",
-                        ...(hovered ? { transform: [{ translateY: -3 }] } : {}),
-                      } as any,
-                    }),
-                  },
-                ]}
+                style={{
+                  flexGrow: 1,
+                  flexBasis: cardBasis,
+                  minWidth: isMobile ? 0 : 136,
+                  backgroundColor: isSelected ? "#14263E" : "#FFFFFF",
+                  borderRadius: 18,
+                  paddingVertical: isMobile ? 15 : 18,
+                  paddingHorizontal: isMobile ? 9 : 12,
+                  alignItems: "center",
+                  gap: 8,
+                  borderWidth: 1,
+                  borderColor: isSelected ? "#14263E" : "rgba(20, 38, 62, 0.06)",
+                }}
               >
                 <View
                   style={{
@@ -2366,7 +2455,7 @@ export function HomeScreen() {
                     fontFamily: font,
                     fontSize: 12,
                     fontWeight: "600",
-                    color: isSelected ? "#FCC61C" : "rgba(20, 38, 62, 0.52)",
+                    color: isSelected ? "#FCC61C" : "#66758A",
                     textAlign: "center",
                   }}
                 >
@@ -2381,14 +2470,14 @@ export function HomeScreen() {
       {/* ═══════════════════════════════════════════════════════════════
           5. RECOMMENDED FOR YOU ("Homes picked for you" 3-Column Grid)
       ═══════════════════════════════════════════════════════════════ */}
-      <View style={[wrapContainer, { marginTop: isMobile ? 40 : 56, gap: 20 }]}>
+      <View style={[wrapContainer, { marginTop: isMobile ? 34 : 54, gap: 16 }]}>
         <SectionHeading
           eyebrow="RECOMMENDED"
           title="Homes picked for you"
           sub={
             activeDistrictParam || prefs.district
               ? `Based on what you explored in ${activeDistrictParam || prefs.district} and nearby.`
-              : "Inspired by verified searches and top owner listings."
+              : "Explore verified listings selected for you."
           }
           right={
             <View
@@ -2396,26 +2485,51 @@ export function HomeScreen() {
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: isMobile ? "space-between" : "flex-end",
-                width: isMobile ? "100%" : undefined,
-                gap: 12,
+                flexWrap: "wrap",
+                gap: 10,
               }}
             >
               <TouchableOpacity
                 accessibilityRole="button"
                 accessibilityLabel="Refresh recommendations"
+                accessibilityState={{ disabled: personal.loading, busy: personal.loading }}
+                disabled={personal.loading}
                 onPress={() => setRefreshSeed(Date.now())}
-                style={sSlide.headerRefreshBtn}
+                style={[
+                  sSlide.headerRefreshBtn,
+                  { minHeight: 38, opacity: personal.loading ? 0.7 : 1 },
+                  isMobile && {
+                    flex: 1, minHeight: 44, justifyContent: "center", borderRadius: 12,
+                    backgroundColor: "#FFFDF8", borderColor: "#D9D3C5",
+                  },
+                ]}
                 activeOpacity={0.75}
               >
-                <MaterialIcons name="refresh" size={15} color="#14263E" />
+                {personal.loading
+                  ? <ActivityIndicator color="#14263E" size={15} />
+                  : <MaterialIcons name="refresh" size={15} color="#14263E" />}
                 <Text style={sSlide.headerRefreshText}>Refresh</Text>
               </TouchableOpacity>
-              <ViewAllPill onPress={() => router.push("/search")} />
+              {isMobile ? (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="View all properties"
+                  onPress={() => router.push("/search")}
+                  activeOpacity={0.8}
+                  style={{
+                    flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center",
+                    justifyContent: "center", gap: 6, borderRadius: 12, backgroundColor: "#FCC61C",
+                  }}
+                >
+                  <Text style={sSlide.headerRefreshText}>View all</Text>
+                  <MaterialIcons name="arrow-forward" size={17} color="#14263E" />
+                </TouchableOpacity>
+              ) : <ViewAllPill onPress={() => router.push("/search")} />}
             </View>
           }
         />
 
-        {personal.loading ? (
+        {personal.loading && !recommendedList.length ? (
           <ActivityIndicator color="#14263E" style={{ padding: 28 }} />
         ) : personal.error ? (
           <ErrorBox text={personal.error} onRetry={personal.refresh} />
@@ -2425,17 +2539,17 @@ export function HomeScreen() {
             text="Verified recommendations will appear here as listings match your criteria."
           />
         ) : isDesktop ? (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 20 }}>
+          <div className="home-recommended-grid">
             {recommendedList.map((p: any) => (
-              <View key={p._id} style={{ width: "31.7%", minWidth: 290, flexGrow: 1 }}>
+              <View key={p._id} style={{ minWidth: 0 }}>
                 <PropertyCard property={p} style={{ flex: 1 }} />
               </View>
             ))}
-          </View>
+          </div>
         ) : (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 16, paddingVertical: 6 }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14, paddingTop: 5, paddingBottom: 10 }}>
             {recommendedList.map((p: any) => (
-              <View key={p._id} style={{ width: 284 }}>
+              <View key={p._id} style={{ width: isMobile ? Math.min(310, width - 54) : 284 }}>
                 <PropertyCard property={p} style={{ flex: 1 }} />
               </View>
             ))}
@@ -2446,126 +2560,54 @@ export function HomeScreen() {
       {/* ═══════════════════════════════════════════════════════════════
           6. HOW IT WORKS ("Buy direct in three steps")
       ═══════════════════════════════════════════════════════════════ */}
-      <View style={[wrapContainer, { marginTop: isMobile ? 44 : 62, gap: 22 }]}>
+      <View style={[wrapContainer, { marginTop: isMobile ? 34 : 62, gap: 22 }]}>
         <SectionHeading
           eyebrow="HOW IT WORKS"
           title="Buy direct in three steps"
         />
 
-        <View
-          style={{
-            flexDirection: isDesktop ? "row" : "column",
-            gap: 20,
-            paddingTop: 14,
-          }}
-        >
+        <ol className="home-buy-steps" aria-label="Steps to buy directly" role="list">
           {[
             {
               step: "1",
               icon: "search",
               title: "Search verified homes",
-              desc: "Browse listings posted directly by owners, reviewed by our moderation team before publication.",
+              desc: "Browse owner listings reviewed by the MalikSe team before publication.",
             },
             {
               step: "2",
               icon: "chat-bubble-outline",
               title: "Talk to your advisor",
-              desc: "A dedicated MalikSe advisor screens submitted documents, handles questions, and coordinates site visits where applicable.",
+              desc: "Ask your assigned team about the listing, submitted documents, or arranging a visit.",
             },
             {
               step: "3",
               icon: "verified-user",
               title: "Close with zero brokerage",
-              desc: "Connect directly with owners—zero middlemen and independent due diligence guidance at every step.",
+              desc: "Connect directly with the owner and arrange any independent checks you need before closing.",
             },
           ].map((item) => (
-            <View
-              key={item.step}
-              style={{
-                flex: isDesktop ? 1 : undefined,
-                width: isDesktop ? undefined : "100%",
-                backgroundColor: "#FFFFFF",
-                borderRadius: 20,
-                padding: isMobile ? 18 : 22,
-                paddingTop: isMobile ? 24 : 28,
-                borderWidth: 1,
-                borderColor: "rgba(20, 38, 62, 0.06)",
-                position: "relative",
-                ...Platform.select({
-                  web: { boxShadow: "0 1px 0 rgba(20,38,62,.04), 0 14px 28px -18px rgba(20,38,62,.24)" },
-                }),
-              }}
-            >
-              {/* Numbered Badge Overlapping Top-Left */}
-              <View
-                style={{
-                  position: "absolute",
-                  top: -16,
-                  left: 22,
-                  width: 36,
-                  height: 36,
-                  borderRadius: 18,
-                  backgroundColor: "#14263E",
-                  borderWidth: 3,
-                  borderColor: "#F7F4EC",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Text style={{ fontFamily: fontNumeric, fontSize: 15, fontWeight: "800", color: "#FCC61C" }}>
-                  {item.step}
-                </Text>
-              </View>
-
-              <View
-                style={{
-                  width: 46,
-                  height: 46,
-                  borderRadius: 14,
-                  backgroundColor: "#FFF1C0",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Icon name={item.icon} size={23} color="#14263E" />
-              </View>
-
-              <Text
-                style={{
-                  fontFamily: fontDisplay,
-                  fontSize: 21,
-                  lineHeight: 26,
-                  fontWeight: "600",
-                  letterSpacing: -0.3,
-                  color: "#14263E",
-                  marginTop: 14,
-                }}
-              >
-                {item.title}
-              </Text>
-              <Text
-                style={{
-                  fontFamily: font,
-                  fontSize: 13.5,
-                  lineHeight: 21,
-                  fontWeight: "500",
-                  color: "rgba(20, 38, 62, 0.65)",
-                  marginTop: 6,
-                }}
-              >
-                {item.desc}
-              </Text>
-            </View>
+            <li className="home-buy-step" key={item.step}>
+              <div className="home-buy-step-marker" aria-hidden="true">
+                <span className="home-buy-step-icon"><Icon name={item.icon} size={23} color="#14263E" /></span>
+                <span className="home-buy-step-number">{item.step}</span>
+              </div>
+              <div className="home-buy-step-copy">
+                <h3>{item.title}</h3>
+                <p>{item.desc}</p>
+              </div>
+            </li>
           ))}
-        </View>
+        </ol>
       </View>
 
       {/* ═══════════════════════════════════════════════════════════════
           7. WHY MALIKSE (Full-Bleed Dark Navy Showcase Section)
       ═══════════════════════════════════════════════════════════════ */}
       <View
+        testID="home-why-band"
         style={{
-          marginTop: isMobile ? 36 : 64,
+          marginTop: isMobile ? 32 : 64,
           backgroundColor: "#14263E",
           position: "relative",
           overflow: "hidden",
@@ -2591,7 +2633,7 @@ export function HomeScreen() {
             {
               flexDirection: isDesktop ? "row" : "column",
               alignItems: isDesktop ? "center" : "stretch",
-              gap: isDesktop ? 42 : 22,
+              gap: isDesktop ? 36 : 20,
               position: "relative",
               zIndex: 2,
             },
@@ -2603,6 +2645,7 @@ export function HomeScreen() {
               WHY MALIKSE
             </Text>
             <Text
+              accessibilityRole="header"
               style={{
                 fontFamily: fontDisplay,
                 fontSize: isMobile ? 27 : 38,
@@ -2612,7 +2655,7 @@ export function HomeScreen() {
                 letterSpacing: -0.6,
               }}
             >
-              {isMobile ? "Trust is built into every listing." : "Trust is built into\nevery listing."}
+              Trust is built into every listing.
             </Text>
             <Text
               style={{
@@ -2624,7 +2667,7 @@ export function HomeScreen() {
                 maxWidth: 460,
               }}
             >
-              Property fraud is the biggest fear in Indian real estate. We check the person and the paperwork before anything goes live.
+              MalikSe reviews seller identity and submitted documents before publishing listings. Ask your assigned team about the property and next steps.
             </Text>
             <TouchableOpacity
               accessibilityRole="button"
@@ -2652,36 +2695,29 @@ export function HomeScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* Right 2x2 Glassmorphic Feature Grid (2-col balanced grid on mobile too) */}
-          <View
-            style={
-              isDesktop
-                ? { flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 14 }
-                : { width: "100%", flexDirection: "row", flexWrap: "wrap", gap: isMobile ? 10 : 14 }
-            }
-          >
+          <div className="home-why-card-grid">
             {[
-              { icon: "badge", title: "Owner KYC", desc: "Identity & ownership matched for every seller." },
+              { icon: "badge", title: "Owner KYC", desc: "Sellers complete identity verification before listing." },
               { icon: "description", title: "Document check", desc: "Review team screens owner-submitted documents before listing." },
-              { icon: "support-agent", title: "Advisor on call", desc: "One assigned advisor per property, start to finish." },
-              { icon: "bolt", title: "Zero brokerage", desc: "Save lakhs in commission on every direct deal." },
+              { icon: "support-agent", title: "Advisor on call", desc: "Ask the Advisor or Verifier assigned to the property." },
+              { icon: "bolt", title: "Zero brokerage", desc: "MalikSe charges no brokerage on direct deals." },
             ].map((feat) => (
               <View
                 key={feat.title}
+                testID="home-why-feature"
                 style={{
-                  width: "47.5%",
-                  minWidth: isMobile ? 142 : 200,
-                  flexGrow: 1,
-                  backgroundColor: "rgba(255, 255, 255, 0.07)",
+                  minWidth: 0,
                   borderWidth: 1,
                   borderColor: "rgba(255, 255, 255, 0.14)",
                   borderRadius: isMobile ? 16 : 20,
                   padding: isMobile ? 13 : 18,
-                  gap: isMobile ? 6 : 8,
+                  gap: isMobile ? 7 : 9,
                 }}
               >
-                <View
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                  <View
                   style={{
+                    flexShrink: 0,
                     width: isMobile ? 34 : 40,
                     height: isMobile ? 34 : 40,
                     borderRadius: isMobile ? 10 : 12,
@@ -2693,28 +2729,29 @@ export function HomeScreen() {
                 >
                   <Icon name={feat.icon} size={isMobile ? 17 : 20} color="#14263E" />
                 </View>
-                <Text style={{ fontFamily: font, fontSize: isMobile ? 14 : 15.5, fontWeight: "800", color: "#FFFFFF" }}>
+                <Text style={{ fontFamily: font, fontSize: isMobile ? 14 : 15.5, flex: 1, fontWeight: "800", color: "#FFFFFF" }}>
                   {feat.title}
                 </Text>
-                <Text style={{ fontFamily: font, fontSize: isMobile ? 12 : 13, lineHeight: isMobile ? 17 : 19, fontWeight: "500", color: "rgba(255, 255, 255, 0.68)" }}>
+                </View>
+                <Text style={{ fontFamily: font, fontSize: isMobile ? 12 : 13, lineHeight: isMobile ? 17 : 19, fontWeight: "500", color: "rgba(255, 255, 255, 0.78)" }}>
                   {feat.desc}
                 </Text>
               </View>
             ))}
-          </View>
+          </div>
         </View>
       </View>
 
       {/* ═══════════════════════════════════════════════════════════════
           8. FOR OWNERS CTA BANNER ("List your property free.")
       ═══════════════════════════════════════════════════════════════ */}
-      <View style={[wrapContainer, { marginTop: isMobile ? 40 : 56 }]}>
+      <View style={[wrapContainer, { marginTop: isMobile ? 34 : 56 }]}>
         <View
           style={{
             backgroundColor: "#FCC61C",
             borderRadius: 26,
-            paddingHorizontal: isMobile ? 22 : 42,
-            paddingVertical: isMobile ? 28 : 38,
+            paddingHorizontal: isMobile ? 18 : 42,
+            paddingVertical: isMobile ? 23 : 38,
             position: "relative",
             overflow: "hidden",
             ...Platform.select({
@@ -2758,8 +2795,8 @@ export function HomeScreen() {
             <Text
               style={{
                 fontFamily: fontDisplay,
-                fontSize: isMobile ? 30 : 38,
-                lineHeight: isMobile ? 34 : 42,
+                fontSize: isMobile ? 27 : 38,
+                lineHeight: isMobile ? 32 : 42,
                 fontWeight: "600",
                 color: "#14263E",
                 letterSpacing: -0.6,
@@ -2815,12 +2852,12 @@ export function HomeScreen() {
       {/* ═══════════════════════════════════════════════════════════════
           9. FRESH ON THE MARKET (2-Column Horizontal Cards Grid)
       ═══════════════════════════════════════════════════════════════ */}
-      <View style={[wrapContainer, { marginTop: isMobile ? 40 : 56, gap: 20 }]}>
+      <View style={[wrapContainer, { marginTop: isMobile ? 34 : 56, gap: 20 }]}>
         <SectionHeading
           eyebrow={activeDistrictParam ? `NEW IN ${activeDistrictParam.toUpperCase()}` : "NEW LISTINGS"}
           title="Fresh on the market"
           sub="Recently verified and published."
-          right={<ViewAllPill onPress={() => router.push("/search")} />}
+          right={!isMobile && <ViewAllPill onPress={() => router.push("/search")} />}
         />
 
         {recent.loading ? (
@@ -2833,23 +2870,24 @@ export function HomeScreen() {
             text="Freshly verified properties will appear here as soon as they are published."
           />
         ) : (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
+          <div className="home-fresh-grid">
             {newPropertiesList.map((p: any) => (
-              <View key={p._id} style={{ width: isDesktop ? "48.8%" : "100%", flexGrow: 1 }}>
-                <PropertyCard property={p} horizontal freshTag="New" />
+              <View key={p._id} style={{ minWidth: 0 }}>
+                <PropertyCard property={p} horizontal freshTag="New" style={{ flex: 1 }} />
               </View>
             ))}
-          </View>
+          </div>
         )}
       </View>
 
       {/* ═══════════════════════════════════════════════════════════════
           10. TRENDING PROPERTIES (Horizontal Carousel)
       ═══════════════════════════════════════════════════════════════ */}
-      <View style={[wrapContainer, { marginTop: isMobile ? 40 : 56 }]}>
+      <View style={[wrapContainer, { marginTop: isMobile ? 34 : 56 }]}>
         <PropertySlideRow
           eyebrow="TRENDING THIS WEEK"
           title="Popular properties"
+          fitCards
           sub="Most viewed and wishlisted listings right now."
           feed={trending}
           typeFilter={type}
@@ -2912,191 +2950,40 @@ const PROPERTY_TYPE_DEMAND_SCORES: Record<string, number> = {
   office: 64, // Commercial office suites
 };
 
-const DEFAULT_EXPLORE_PROPERTIES: any[] = [
-  {
-    _id: "demo_patna_1",
-    title: "rps residential plot",
-    price: 2000000,
-    type: "land",
-    sellableArea: 1200,
-    totalArea: 1200,
-    roadWidth: 25,
-    location: { district: "patna", state: "Bihar", mauza: "Bailey Road" },
-    corridor: "Bailey Road · Patna",
-    highlightTag: { label: "Direct Malik", theme: "blue" },
-    featureChip: "25ft Road",
-    media: { photos: [PROPERTY_IMAGES.plotPatnaAerial] },
-    status: "verified",
-    badges: { fullyVerified: true },
-  },
-  {
-    _id: "demo_patna_2",
-    title: "rps corner land",
-    price: 2000000,
-    type: "land",
-    sellableArea: 1200,
-    totalArea: 1200,
-    khata: "114",
-    cornerPlot: true,
-    location: { district: "patna", state: "Bihar", mauza: "Danapur" },
-    corridor: "Danapur · Patna",
-    highlightTag: { label: "Khata 114", theme: "green" },
-    featureChip: "Corner",
-    media: { photos: [PROPERTY_IMAGES.plotDanapurField] },
-    status: "verified",
-    badges: { fullyVerified: true },
-  },
-  {
-    _id: "demo_beg_194",
-    title: "Commercial Showroom · Harrakh",
-    price: 28700000,
-    type: "shop",
-    sellableArea: 2750,
-    totalArea: 2750,
-    roadWidth: 40,
-    location: { district: "Begusarai", state: "Bihar", mauza: "Harrakh" },
-    corridor: "Harrakh · Begusarai",
-    highlightTag: { label: "High ROI", theme: "amber" },
-    featureChip: "NH-31 Front",
-    media: { photos: [PROPERTY_IMAGES.commercialShop] },
-    status: "verified",
-    badges: { fullyVerified: true },
-  },
-  {
-    _id: "demo_beg_193",
-    title: "4 BHK Duplex Villa · Ratanpur",
-    price: 27900000,
-    type: "house",
-    sellableArea: 2575,
-    totalArea: 2575,
-    bedrooms: 4,
-    location: { district: "Begusarai", state: "Bihar", mauza: "Ratanpur" },
-    corridor: "Ratanpur · Begusarai",
-    highlightTag: { label: "Furnished", theme: "blue" },
-    featureChip: "4 BHK",
-    media: { photos: [PROPERTY_IMAGES.duplexHouse] },
-    status: "verified",
-    badges: { fullyVerified: true },
-  },
-  {
-    _id: "demo_beg_192",
-    title: "Modern 3 BHK Residence · Vishnupur",
-    price: 27100000,
-    type: "flat",
-    sellableArea: 2100,
-    totalArea: 2100,
-    location: { district: "Begusarai", state: "Bihar", mauza: "Vishnupur" },
-    corridor: "Vishnupur · Begusarai",
-    highlightTag: { label: "RERA Registered", theme: "green" },
-    featureChip: "Lift + Parking",
-    media: { photos: [PROPERTY_IMAGES.savedVillaHouse] },
-    status: "verified",
-    badges: { fullyVerified: true },
-  },
-  {
-    _id: "demo_beg_191",
-    title: "Walled Residential Plot · Barauni",
-    price: 26400000,
-    type: "land",
-    sellableArea: 4764,
-    totalArea: 4764,
-    location: { district: "Begusarai", state: "Bihar", mauza: "Barauni" },
-    corridor: "Barauni · Begusarai",
-    highlightTag: { label: "G+2 Duplex", theme: "blue" },
-    featureChip: "Boundary Wall",
-    media: { photos: [PROPERTY_IMAGES.savedPlotLand] },
-    status: "verified",
-    badges: { fullyVerified: true },
-  },
-  {
-    _id: "demo_beg_190",
-    title: "Commercial Office Hub · Main Market",
-    price: 28800000,
-    type: "office",
-    sellableArea: 3200,
-    totalArea: 3200,
-    location: { district: "Begusarai", state: "Bihar", mauza: "Main Market" },
-    corridor: "Main Market · Begusarai",
-    highlightTag: { label: "GPS Demarcated", theme: "green" },
-    featureChip: "Main Market",
-    media: { photos: [PROPERTY_IMAGES.commercialOffice] },
-    status: "verified",
-    badges: { fullyVerified: true },
-  },
-  {
-    _id: "demo_beg_189",
-    title: "Prime Retail Corner · Karpuri Chowk",
-    price: 28100000,
-    type: "shop",
-    sellableArea: 1950,
-    totalArea: 1950,
-    location: { district: "Begusarai", state: "Bihar", mauza: "Karpuri Chowk" },
-    corridor: "Karpuri Chowk · Begusarai",
-    highlightTag: { label: "Prime Commercial", theme: "blue" },
-    featureChip: "Two Sides Open",
-    media: { photos: [PROPERTY_IMAGES.commercialOffice] },
-    status: "verified",
-    badges: { fullyVerified: true },
-  },
-];
+const explorePincode = /^[1-9]\d{5}$/;
 
-function formatArea(sqft: number, unit: "Kattha" | "Sq.Ft." | "Decimal" | "Bigha", rawProperty?: any) {
-  if (unit === "Kattha") {
-    if (rawProperty?._id === "demo_beg_191") return "3.5 Kattha";
-    const kattha = (sqft || 1200) / 1361.25;
-    return `${kattha >= 1 ? kattha.toFixed(1) : kattha.toFixed(2)} Kattha`;
+async function resolveExploreSearch(
+  query: string,
+  options: NonNullable<Parameters<typeof resolveSearchAddress>[1]>,
+  district: string,
+) {
+  if (explorePincode.test(query)) return { kind: "keyword", query } as const;
+
+  // A listing name can also look like a landmark to the geocoder.
+  const params = new URLSearchParams({ state: "Bihar", q: query, limit: "50" });
+  if (district) params.set("district", district);
+  try {
+    const { data } = await api.get(`/properties/search?${params}`, { signal: options.signal });
+    if (Array.isArray(data) && data.some((property) =>
+      String(property.title || "").toLowerCase().includes(query.toLowerCase())
+    )) return { kind: "keyword", query } as const;
+  } catch {
+    if (options.signal?.aborted) return { kind: "unmatched", query } as const;
   }
-  if (unit === "Decimal") {
-    const dec = (sqft || 1200) / 435.6;
-    return `${dec.toFixed(1)} Decimal`;
-  }
-  if (unit === "Bigha") {
-    const bigha = (sqft || 1200) / 27225;
-    return `${bigha.toFixed(2)} Bigha`;
-  }
-  return `${(sqft || 1200).toLocaleString("en-IN")} sq ft`;
+
+  const address = district && !query.toLowerCase().includes(district.toLowerCase())
+    ? `${query}, ${district}`
+    : query;
+  const result = await resolveSearchAddress(address, options);
+  return result.kind === "keyword" ? { kind: "keyword", query } as const : result;
 }
 
-function getCardHighlight(p: any, index: number): { label: string; theme: "blue" | "green" | "amber" } {
-  if (p.highlightTag) return p.highlightTag;
-  const pTitle = (p.title || "").toLowerCase();
-  const pType = (p.type || "").toLowerCase();
-  if (p.isDirectOwner || pTitle.includes("direct")) {
-    return { label: "Direct Malik", theme: "blue" };
-  }
-  if (p.khata || pTitle.includes("khata")) {
-    return { label: `Khata ${p.khata || "114"}`, theme: "green" };
-  }
-  if (pType === "shop") {
-    return index % 2 === 0 ? { label: "High ROI", theme: "amber" } : { label: "Prime Commercial", theme: "blue" };
-  }
-  if (pType === "house") {
-    return { label: "Furnished", theme: "blue" };
-  }
-  if (pType === "flat") {
-    return { label: "RERA Registered", theme: "green" };
-  }
-  if (pType === "land") {
-    return index % 2 === 0 ? { label: "Direct Malik", theme: "blue" } : { label: "G+2 Duplex", theme: "blue" };
-  }
-  if (pType === "office") {
-    return { label: "GPS Demarcated", theme: "green" };
-  }
-  return { label: "Direct Malik", theme: "blue" };
-}
-
-function getCardFeature(p: any, index: number): string {
-  if (p.featureChip) return p.featureChip;
-  const pTitle = (p.title || "").toLowerCase();
-  const pType = (p.type || "").toLowerCase();
-  if (p.cornerPlot || pTitle.includes("corner")) return "Corner";
-  if (p.roadWidth) return `${p.roadWidth}ft Road`;
-  if (pType === "shop") return index % 2 === 0 ? "NH-31 Front" : "Two Sides Open";
-  if (pType === "house") return p.bedrooms ? `${p.bedrooms} BHK` : "4 BHK";
-  if (pType === "flat") return "Lift + Parking";
-  if (pType === "office") return "Main Market";
-  if (pType === "land") return index % 2 === 0 ? "25ft Road" : "Boundary Wall";
-  return "25ft Road";
+function getCardFeature(property: any): string | undefined {
+  if (property.featureChip) return property.featureChip;
+  if (property.cornerPlot) return "Corner plot";
+  if (property.roadWidth > 0) return `${property.roadWidth} ft road`;
+  if (property.bedrooms > 0) return `${property.bedrooms} BHK`;
+  return undefined;
 }
 
 function calculatePropertyScore(property: any, targetDistrict: string | null): number {
@@ -3146,25 +3033,32 @@ export function SearchScreen() {
     [district, setDistrict] = useState(String(params.district || "")),
     [type, setType] = useState(String(params.type || "")),
     [max, setMax] = useState(""),
+    [budgetDraft, setBudgetDraft] = useState(""),
     [filter, setFilter] = useState(false),
     [map, setMap] = useState(true),
     [selected, setSelected] = useState<any>(null),
     [submitted, setSubmitted] = useState(String(params.q || params.location || "")),
-    [areaUnit, setAreaUnit] = useState<"Kattha" | "Sq.Ft." | "Decimal" | "Bigha">("Kattha"),
+    [areaUnit, setAreaUnit] = useState<ExploreAreaUnit>("Kattha"),
     [mapLayer, setMapLayer] = useState<"standard" | "satellite" | "mouza">("standard"),
     [directOnly, setDirectOnly] = useState(false),
     [cornerPlot, setCornerPlot] = useState(false),
-    [showBudgetDropdown, setShowBudgetDropdown] = useState(false),
     [detectedDistrict, setDetectedDistrict] = useState<string | null>(null),
     [sortBy, setSortBy] = useState<"recommended" | "price_asc" | "price_desc" | "area_desc" | "newest">("recommended"),
     [showSortDropdown, setShowSortDropdown] = useState(false),
     [visibleLimit, setVisibleLimit] = useState(8),
     [savedMap, setSavedMap] = useState<Record<string, boolean>>({}),
-    [compareIds, setCompareIds] = useState<string[]>(["demo_patna_1", "demo_patna_2"]),
-    [showCompareModal, setShowCompareModal] = useState(false),
-    [showVerifyModal, setShowVerifyModal] = useState(false),
-    [verifySuccess, setVerifySuccess] = useState(false),
-    [verifyPhone, setVerifyPhone] = useState(user?.mobile || "");
+    [showCompareModal, setShowCompareModal] = useState(false);
+
+  const filterAnchor = useRef<HTMLDivElement>(null);
+  const filterTrigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!filter) return;
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !filterAnchor.current?.contains(event.target)) setFilter(false);
+    };
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [filter]);
 
   const [nearby, setNearby] = useState<MapFocus>();
   const [regionFocus, setRegionFocus] = useState<MapFocus>();
@@ -3178,14 +3072,6 @@ export function SearchScreen() {
   const knownKeysRef = useRef<Set<string>>(new Set());
   const resolveControllerRef = useRef<AbortController | null>(null);
   const lastPickedRef = useRef<{ query: string; candidate: AddressCandidate } | null>(null);
-  const autoResolvedParamRef = useRef("");
-  const userEditedQueryRef = useRef(false);
-  const latestSuggestionsRef = useRef<{ items: AddressCandidate[]; query: string }>({
-    items: [],
-    query: "",
-  });
-  latestSuggestionsRef.current = { items: suggestions, query: suggestionsQuery };
-
   const findDistrictCenter = useCallback((name?: string): MapFocus | undefined => {
     const clean = String(name || "").trim().toLowerCase();
     if (!clean) return undefined;
@@ -3255,12 +3141,14 @@ export function SearchScreen() {
     const nearKind = String(params.nearKind || "").trim();
 
     setQuery(qVal);
-    userEditedQueryRef.current = false;
-    if (params.district !== undefined) setDistrict(dVal);
+    resolveControllerRef.current?.abort();
+    setResolvingSearch(false);
+    setDistrict(dVal);
     if (params.type !== undefined) setType(String(params.type || ""));
     setSearchNotice("");
 
     if (
+      !explorePincode.test(qVal) &&
       params.nearLat !== undefined &&
       params.nearLng !== undefined &&
       Number.isFinite(nearLat) &&
@@ -3279,25 +3167,19 @@ export function SearchScreen() {
       } else {
         setRegionFocus(undefined);
         setNearby(focus);
-        setDistrict("");
       }
       setSubmitted("");
-      autoResolvedParamRef.current = `${qVal}::${dVal}`;
       return;
     }
 
     if (qVal) {
-      const paramKey = `${qVal}::${dVal}`;
-      if (autoResolvedParamRef.current === paramKey) return;
-      autoResolvedParamRef.current = paramKey;
-      const resolveInput =
-        dVal && !qVal.toLowerCase().includes(dVal.toLowerCase()) ? `${qVal}, ${dVal}` : qVal;
       const controller = new AbortController();
+      resolveControllerRef.current = controller;
       setResolvingSearch(true);
-      void resolveSearchAddress(resolveInput, {
+      void resolveExploreSearch(qVal, {
         signal: controller.signal,
         propertyPoints: knownPointsRef.current,
-      })
+      }, dVal)
         .then((resolution) => {
           if (controller.signal.aborted) return;
           if (resolution.kind === "region") {
@@ -3309,7 +3191,6 @@ export function SearchScreen() {
           } else if (resolution.kind === "nearby") {
             setRegionFocus(undefined);
             setNearby(resolution.focus);
-            setDistrict("");
             setSubmitted("");
             lastPickedRef.current = { query: qVal, candidate: resolution.candidate };
           } else if (resolution.kind === "keyword") {
@@ -3350,15 +3231,16 @@ export function SearchScreen() {
     findDistrictCenter,
   ]);
 
-  const nearbyQuery = nearby
-    ? `&nearLat=${nearby.lat.toFixed(4)}&nearLng=${nearby.lng.toFixed(4)}`
-    : "";
-  const feed = useData(
-    `/properties/search?limit=50&q=${encodeURIComponent(nearby ? "" : submitted)}${
-      !nearby && district ? "&district=" + encodeURIComponent(district) : ""
-    }${type ? "&type=" + type : ""}${max ? "&maxPrice=" + max : ""}${nearbyQuery}`,
-    [submitted, district, type, max, nearby?.lat, nearby?.lng]
-  );
+  const searchParams = new URLSearchParams({ state: "Bihar", limit: "100" });
+  if (submitted && !nearby) searchParams.set(explorePincode.test(submitted) ? "pincode" : "q", submitted);
+  if (district.trim()) searchParams.set("district", district.trim());
+  if (type) searchParams.set("type", type);
+  if (max) searchParams.set("maxPrice", max);
+  if (nearby) {
+    searchParams.set("nearLat", String(nearby.lat));
+    searchParams.set("nearLng", String(nearby.lng));
+  }
+  const feed = useData(`/properties/search?${searchParams}`, [], true);
   const select = useCallback((p: any) => setSelected(p), []);
 
   useEffect(() => {
@@ -3409,78 +3291,6 @@ export function SearchScreen() {
     };
   }, [query, district, type, dropdownOpen]);
 
-  // Refresh the map only after the user pauses typing their address cleanly.
-  useEffect(() => {
-    if (!userEditedQueryRef.current) return;
-    const clean = query.trim();
-    const cleanDistrict = district.trim();
-    const controller = new AbortController();
-
-    if (!clean) {
-      const resetTimer = setTimeout(() => {
-        if (!userEditedQueryRef.current) return;
-        userEditedQueryRef.current = false;
-        setNearby(undefined);
-        setSubmitted("");
-        setSelected(null);
-        setRegionFocus(cleanDistrict ? findDistrictCenter(cleanDistrict) : undefined);
-      }, 450);
-      return () => clearTimeout(resetTimer);
-    }
-
-    if (clean.length < 3 || lastPickedRef.current?.query === clean) return;
-
-    const resolveInput =
-      cleanDistrict && !clean.toLowerCase().includes(cleanDistrict.toLowerCase())
-        ? `${clean}, ${cleanDistrict}`
-        : clean;
-
-    const idleTimer = setTimeout(() => {
-      if (!userEditedQueryRef.current) return;
-      const fresh = latestSuggestionsRef.current;
-      void resolveSearchAddress(resolveInput, {
-        type: (type || undefined) as any,
-        signal: controller.signal,
-        propertyPoints: knownPointsRef.current,
-        currentSuggestions: fresh.items,
-        suggestionsQuery: fresh.query,
-      })
-        .then((resolution) => {
-          if (controller.signal.aborted || !userEditedQueryRef.current) return;
-          if (resolution.kind === "region") {
-            userEditedQueryRef.current = false;
-            setSelected(null);
-            setNearby(undefined);
-            setRegionFocus(resolution.focus);
-            setSubmitted(resolution.query);
-            setVisibleLimit(8);
-            lastPickedRef.current = { query: clean, candidate: resolution.candidate };
-          } else if (resolution.kind === "nearby") {
-            userEditedQueryRef.current = false;
-            setSelected(null);
-            setRegionFocus(undefined);
-            setNearby(resolution.focus);
-            setSubmitted("");
-            setVisibleLimit(8);
-            lastPickedRef.current = { query: clean, candidate: resolution.candidate };
-          } else if (resolution.kind === "keyword") {
-            userEditedQueryRef.current = false;
-            setSelected(null);
-            setNearby(undefined);
-            setRegionFocus(undefined);
-            setSubmitted(resolution.query);
-            setVisibleLimit(8);
-          }
-        })
-        .catch(() => { });
-    }, 850);
-
-    return () => {
-      clearTimeout(idleTimer);
-      controller.abort();
-    };
-  }, [query, district, type, findDistrictCenter]);
-
   useEffect(() => {
     if ((submitted || nearby) && feed.data)
       for (const property of feed.data.slice(0, 5))
@@ -3507,6 +3317,7 @@ export function SearchScreen() {
 
   const applyResolvedCandidate = (candidate: AddressCandidate) => {
     setSelected(null);
+    setMap(true);
     setVisibleLimit(8);
     if (candidate.kind === "district" || candidate.kind === "state") {
       const distName = candidate.kind === "state" ? "" : candidate.district || candidate.mainText;
@@ -3522,7 +3333,13 @@ export function SearchScreen() {
       saveSearchPreference(distName || candidate.mainText);
     } else {
       setRegionFocus(undefined);
-      setDistrict("");
+      const pin = candidate.fullLabel.match(/\b[1-9]\d{5}\b/)?.[0];
+      if (candidate.kind === "pincode" && pin) {
+        setNearby(undefined);
+        setSubmitted(pin);
+        saveSearchPreference(candidate.fullLabel);
+        return;
+      }
       setNearby({
         lat: candidate.lat,
         lng: candidate.lng,
@@ -3535,9 +3352,7 @@ export function SearchScreen() {
   };
 
   const onSelectSuggestion = async (candidate: AddressCandidate) => {
-    userEditedQueryRef.current = false;
     setDropdownOpen(false);
-    setShowBudgetDropdown(false);
     setSearchNotice("");
     setQuery(candidate.fullLabel);
     setResolvingSearch(true);
@@ -3547,7 +3362,7 @@ export function SearchScreen() {
     try {
       const resolved = await ensureCandidateCoordinates(candidate, controller.signal);
       if (controller.signal.aborted) return;
-      if (hasValidCoords(resolved)) {
+      if (hasValidCoords(resolved) || (resolved.kind === "pincode" && /\b[1-9]\d{5}\b/.test(resolved.fullLabel))) {
         lastPickedRef.current = { query: resolved.fullLabel, candidate: resolved };
         applyResolvedCandidate(resolved);
       } else {
@@ -3562,7 +3377,6 @@ export function SearchScreen() {
   };
 
   const clearLocalitySearch = () => {
-    userEditedQueryRef.current = false;
     resolveControllerRef.current?.abort();
     lastPickedRef.current = null;
     setQuery("");
@@ -3580,7 +3394,6 @@ export function SearchScreen() {
   };
 
   const clearAllFilters = () => {
-    userEditedQueryRef.current = false;
     resolveControllerRef.current?.abort();
     lastPickedRef.current = null;
     setQuery("");
@@ -3588,6 +3401,7 @@ export function SearchScreen() {
     setDistrict("");
     setType("");
     setMax("");
+    setBudgetDraft("");
     setDirectOnly(false);
     setCornerPlot(false);
     setNearby(undefined);
@@ -3597,18 +3411,20 @@ export function SearchScreen() {
     setDropdownOpen(false);
     setSuggestions([]);
     setSuggestionsQuery("");
+    setResolvingSearch(false);
     setVisibleLimit(8);
   };
 
   const search = async () => {
-    userEditedQueryRef.current = false;
     setDropdownOpen(false);
-    setShowBudgetDropdown(false);
     setSearchNotice("");
+    setMap(true);
     const clean = query.trim();
     const cleanDistrict = district.trim();
 
     if (!clean) {
+      resolveControllerRef.current?.abort();
+      setResolvingSearch(false);
       setNearby(undefined);
       setSubmitted("");
       setSelected(null);
@@ -3654,23 +3470,18 @@ export function SearchScreen() {
       return;
     }
 
-    const resolveInput =
-      cleanDistrict && !clean.toLowerCase().includes(cleanDistrict.toLowerCase())
-        ? `${clean}, ${cleanDistrict}`
-        : clean;
-
     resolveControllerRef.current?.abort();
     const controller = new AbortController();
     resolveControllerRef.current = controller;
     setResolvingSearch(true);
     try {
-      const resolution = await resolveSearchAddress(resolveInput, {
+      const resolution = await resolveExploreSearch(clean, {
         type: (type || undefined) as any,
         signal: controller.signal,
         propertyPoints: knownPointsRef.current,
         currentSuggestions: suggestions,
         suggestionsQuery,
-      });
+      }, cleanDistrict);
       if (controller.signal.aborted) return;
 
       if (resolution.kind === "keyword") {
@@ -3705,7 +3516,6 @@ export function SearchScreen() {
           submitted === "";
         setSelected(null);
         setRegionFocus(undefined);
-        setDistrict("");
         setNearby(resolution.focus);
         setMap(true);
         setSubmitted("");
@@ -3737,7 +3547,7 @@ export function SearchScreen() {
     (submitted.trim() ? submitted.trim() : null) ||
     detectedDistrict;
 
-  const combined = useMemo(() => {
+  const combined = useMemo<any[]>(() => {
     const rawApiProperties = (feed.data || []).filter(
       (p: any) =>
         p.status !== "sold" &&
@@ -3745,13 +3555,7 @@ export function SearchScreen() {
         p.status !== "rejected" &&
         !p.reservedDealId
     );
-    const merged = [...rawApiProperties];
-    for (const def of DEFAULT_EXPLORE_PROPERTIES) {
-      if (!merged.some((p: any) => p._id === def._id || p.title === def.title)) {
-        merged.push(def);
-      }
-    }
-    return merged;
+    return rawApiProperties;
   }, [feed.data]);
 
   const finalProperties = useMemo(() => {
@@ -3783,32 +3587,6 @@ export function SearchScreen() {
         if (!isCorner) return false;
       }
 
-      if (nearby) {
-        if (hasValidCoords(p.location)) {
-          if (distanceKm(nearby, p.location) > NEARBY_RADIUS_KM) return false;
-        } else {
-          const center = findDistrictCenter(p.location?.district);
-          if (!center || distanceKm(nearby, center) > NEARBY_RADIUS_KM) return false;
-        }
-        return true;
-      }
-
-      if (district) {
-        const pDist = (p.location?.district || "").toLowerCase();
-        if (!pDist.includes(district.toLowerCase())) return false;
-      }
-
-      if (submitted) {
-        const sLower = submitted.toLowerCase();
-        const match =
-          (p.title || "").toLowerCase().includes(sLower) ||
-          (p.location?.district || "").toLowerCase().includes(sLower) ||
-          (p.location?.mauza || "").toLowerCase().includes(sLower) ||
-          (p.location?.block || "").toLowerCase().includes(sLower) ||
-          (p.location?.pincode || "").toLowerCase().includes(sLower);
-        if (!match) return false;
-      }
-
       return true;
     });
 
@@ -3835,7 +3613,9 @@ export function SearchScreen() {
         return areaB - areaA;
       }
       if (sortBy === "newest") {
-        return String(b.property._id).localeCompare(String(a.property._id));
+        const aDate = Date.parse(a.property.publishedAt || a.property.createdAt || "") || 0;
+        const bDate = Date.parse(b.property.publishedAt || b.property.createdAt || "") || 0;
+        return bDate - aDate || String(b.property._id).localeCompare(String(a.property._id));
       }
       return b.score - a.score;
     });
@@ -3848,11 +3628,8 @@ export function SearchScreen() {
     directOnly,
     cornerPlot,
     nearby,
-    district,
-    submitted,
     sortBy,
     effectiveLocation,
-    findDistrictCenter,
   ]);
   const visibleProperties = finalProperties.slice(0, visibleLimit);
   const activeFocus = useMemo(() => nearby ?? regionFocus, [nearby, regionFocus]);
@@ -3863,21 +3640,11 @@ export function SearchScreen() {
     return km < 1 ? `${Math.round(km * 1000)} m away` : `${km.toFixed(1)} km away`;
   };
 
-  // Dynamic Section Title:
-  let sectionHeading = "Properties in Begusarai, Patna & Bhagalpur";
-  if (nearby?.label) {
-    sectionHeading = `Properties near ${nearby.label}`;
-  } else if (effectiveLocation) {
-    const locCap =
-      effectiveLocation.charAt(0).toUpperCase() + effectiveLocation.slice(1).toLowerCase();
-    if (locCap.toLowerCase().includes("patna")) {
-      sectionHeading = "Properties in Patna, Begusarai & Bhagalpur";
-    } else if (locCap.toLowerCase().includes("begusarai")) {
-      sectionHeading = "Properties in Begusarai, Patna & Bhagalpur";
-    } else {
-      sectionHeading = `Properties in ${locCap} & Top Demand Corridors`;
-    }
-  }
+  const sectionHeading = nearby?.label
+    ? `Properties near ${nearby.label}`
+    : submitted
+      ? `Results for “${submitted}”`
+      : `Properties in ${district.trim() || "Bihar"}`;
 
   // 4-Column responsive widths:
   const isDesktop = windowWidth >= 1150;
@@ -3892,17 +3659,25 @@ export function SearchScreen() {
         ? "calc(50% - 8px)"
         : "100%";
 
-  const compareProps = (
-    compareIds.length > 0 ? compareIds : ["demo_patna_1", "demo_patna_2"]
-  )
-    .map((id) => combined.find((p: any) => p._id === id))
-    .filter(Boolean)
-    .slice(0, 2);
-  if (compareProps.length === 0 && combined.length >= 2) {
-    compareProps.push(combined[0], combined[1]);
-  }
-
-  const activeFiltersCount = (nearby ? 1 : 0) + (submitted ? 1 : 0) + (district ? 1 : 0) + (type ? 1 : 0) + (max ? 1 : 0) + (directOnly ? 1 : 0) + (cornerPlot ? 1 : 0);
+  const compareProps = selected && finalProperties.some((p) => p._id === selected._id)
+    ? [selected, ...finalProperties.filter((p) => p._id !== selected._id)].slice(0, 2)
+    : finalProperties.slice(0, 2);
+  const preferenceCount = Number(Boolean(type)) + Number(Boolean(max));
+  const activeFilterTags = [
+    ...(nearby ? [{ key: "nearby", label: `Near ${nearby.label || query} · ${NEARBY_RADIUS_KM} km`, clear: clearLocalitySearch }] : []),
+    ...(submitted ? [{ key: "query", label: submitted, clear: clearLocalitySearch }] : []),
+    ...(district.trim() ? [{
+      key: "district", label: district.trim(), clear: () => {
+        setDistrict("");
+        if (!nearby) setRegionFocus(undefined);
+      },
+    }] : []),
+    ...(type ? [{ key: "type", label: types.find(([id]) => id === type)?.[1] || type, clear: () => setType("") }] : []),
+    ...(max ? [{ key: "budget", label: `Up to ${money(Number(max))}`, clear: () => { setMax(""); setBudgetDraft(""); } }] : []),
+    ...(directOnly ? [{ key: "owner", label: "Direct from owner", clear: () => setDirectOnly(false) }] : []),
+    ...(cornerPlot ? [{ key: "corner", label: "Corner plot / 30 ft+ road", clear: () => setCornerPlot(false) }] : []),
+  ];
+  const activeFiltersCount = activeFilterTags.length;
 
   const isMobile = windowWidth < 680;
   const wrapExplore = {
@@ -3931,7 +3706,7 @@ export function SearchScreen() {
                     numberOfLines={1}
                     style={[exploreStyles.eyebrowPillText, isMobile && exploreStyles.eyebrowPillTextMobile]}
                   >
-                    INTERACTIVE PROPERTY MAP EXPLORER
+                    PROPERTY MAP
                   </Text>
                 </View>
                 <View style={[exploreStyles.registryPill, isMobile && exploreStyles.registryPillMobile]}>
@@ -3950,13 +3725,13 @@ export function SearchScreen() {
                 <Text style={{ color: "#FCC61C" }}>in Bihar.</Text>
               </Text>
               <Text style={[exploreStyles.subtitleText, isMobile && { fontSize: 13.5, lineHeight: 20 }]}>
-                Find your place on the map. Every listing is geo-tagged and reviewed by MalikSe staff before going live.
+                Browse listings on the map. MalikSe staff review each listing before it goes live.
               </Text>
             </View>
 
             {/* Top Right / Mobile Full-Row Area Unit Switcher */}
             <View style={[exploreStyles.areaUnitContainer, isMobile && exploreStyles.areaUnitContainerMobile]}>
-              <Text style={exploreStyles.areaUnitLabel}>Area Unit</Text>
+              <Text style={exploreStyles.areaUnitLabel}>Area unit</Text>
               <View style={[exploreStyles.areaUnitPills, isMobile && { flex: 1, justifyContent: "space-between" }]}>
                 {(["Kattha", "Sq.Ft.", "Decimal", "Bigha"] as const).map((unit) => (
                   <TouchableOpacity
@@ -3966,6 +3741,8 @@ export function SearchScreen() {
                       isMobile && exploreStyles.unitBtnMobile,
                       areaUnit === unit && exploreStyles.unitBtnActive,
                     ]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: areaUnit === unit }}
                     onPress={() => setAreaUnit(unit)}
                     activeOpacity={0.8}
                   >
@@ -3991,7 +3768,7 @@ export function SearchScreen() {
       ═══════════════════════════════════════════════════════════════ */}
       <View style={[wrapExplore, exploreStyles.mainContentWrap, isMobile && { marginTop: -32, gap: 12 }]}>
         {/* Floating Unified Search & Filter Card */}
-        <View style={[exploreStyles.searchBoxCard, isMobile && { padding: 13, gap: 10, borderRadius: 18 }]}>
+        <View style={[exploreStyles.searchBoxCard, isMobile && { padding: 12, gap: 12, borderRadius: 18 }]}>
           {/* Top Controls Row (Desktop multi-column vs Mobile stacked uniform fields) */}
           <View style={[exploreStyles.controlsRow, { position: "relative", zIndex: 50 }, isMobile && { flexDirection: "column", alignItems: "stretch", gap: 9 }]}>
             {/* Input 1: Address & Locality Search with Google-Maps Autocomplete */}
@@ -4004,43 +3781,45 @@ export function SearchScreen() {
             >
               <View style={[exploreStyles.inputFieldWrap, isMobile && exploreStyles.fieldFullMobile]}>
                 <MaterialIcons name="search" size={19} color="#14263E" />
-                <TextInput
-                  accessibilityLabel="Search properties"
-                  autoCorrect={false}
-                  autoCapitalize="none"
-                  {...(Platform.OS === "web" ? ({ autoComplete: "off", spellCheck: false } as any) : {})}
-                  value={query}
-                  onChangeText={(next) => {
-                    userEditedQueryRef.current = true;
-                    setQuery(next);
-                    setSearchNotice("");
-                    lastPickedRef.current = null;
-                    if (next.trim().length >= 2) {
-                      setDropdownOpen(true);
-                      setSuggesting(true);
-                    } else {
-                      setDropdownOpen(false);
-                      setSuggesting(false);
-                      setSuggestions([]);
-                      setSuggestionsQuery("");
-                    }
-                  }}
-                  onFocus={() => {
-                    if (query.trim().length >= 2) setDropdownOpen(true);
-                  }}
-                  onBlur={() => setDropdownOpen(false)}
-                  placeholder="Address, landmark, area or pincode"
-                  placeholderTextColor="rgba(20, 38, 62, 0.42)"
-                  onSubmitEditing={() => void search()}
-                  style={exploreStyles.textInput}
-                />
+                <View style={exploreStyles.searchFieldContent}>
+                  <Text style={exploreStyles.searchFieldLabel}>Property search</Text>
+                  <TextInput
+                    accessibilityLabel="Search properties"
+                    autoCorrect={false}
+                    autoCapitalize="none"
+                    {...(Platform.OS === "web" ? ({ autoComplete: "off", spellCheck: false } as any) : {})}
+                    value={query}
+                    onChangeText={(next) => {
+                      resolveControllerRef.current?.abort();
+                      setResolvingSearch(false);
+                      setQuery(next);
+                      setSearchNotice("");
+                      lastPickedRef.current = null;
+                      if (next.trim().length >= 2) {
+                        setDropdownOpen(true);
+                        setSuggesting(true);
+                      } else {
+                        setDropdownOpen(false);
+                        setSuggesting(false);
+                        setSuggestions([]);
+                        setSuggestionsQuery("");
+                      }
+                    }}
+                    onFocus={() => {
+                      if (query.trim().length >= 2) setDropdownOpen(true);
+                    }}
+                    onBlur={() => setDropdownOpen(false)}
+                    placeholder="Name, area or pincode"
+                    placeholderTextColor="#59687A"
+                    onSubmitEditing={() => void search()}
+                    style={[exploreStyles.textInput, isMobile && exploreStyles.searchInputMobile]}
+                  />
+                </View>
                 {!!query ? (
-                  <TouchableOpacity onPress={clearLocalitySearch} accessibilityLabel="Clear search text">
+                  <TouchableOpacity onPress={clearLocalitySearch} accessibilityLabel="Clear search text" hitSlop={8}>
                     <MaterialIcons name="close" size={16} color="rgba(20, 38, 62, 0.48)" />
                   </TouchableOpacity>
-                ) : (
-                  <MaterialIcons name="keyboard-arrow-down" size={18} color="rgba(20, 38, 62, 0.45)" />
-                )}
+                ) : null}
               </View>
 
               <SearchAddressDropdown
@@ -4064,17 +3843,22 @@ export function SearchScreen() {
             {/* Input 2: District Selector */}
             <View style={[exploreStyles.districtFieldWrap, isMobile ? exploreStyles.fieldFullMobile : exploreStyles.districtFieldDesktop]}>
               <MaterialIcons name="place" size={18} color="#14263E" />
-              <TextInput
-                accessibilityLabel="Filter by district"
-                value={district}
-                onChangeText={setDistrict}
-                placeholder="Patna, Begusarai, Bhagalpur"
-                placeholderTextColor="rgba(20, 38, 62, 0.42)"
-                onSubmitEditing={() => void search()}
-                style={exploreStyles.textInput}
-              />
+              <View style={exploreStyles.searchFieldContent}>
+                <Text style={exploreStyles.searchFieldLabel}>District</Text>
+                <TextInput
+                  accessibilityLabel="Filter by district"
+                  value={district}
+                  onChangeText={setDistrict}
+                  placeholder="All districts"
+                  placeholderTextColor="#59687A"
+                  onSubmitEditing={() => void search()}
+                  style={[exploreStyles.textInput, isMobile && exploreStyles.searchInputMobile]}
+                />
+              </View>
               {!!district ? (
                 <TouchableOpacity
+                  accessibilityLabel="Clear district"
+                  hitSlop={8}
                   onPress={() => {
                     setDistrict("");
                     if (!nearby) setRegionFocus(undefined);
@@ -4082,30 +3866,15 @@ export function SearchScreen() {
                 >
                   <MaterialIcons name="close" size={16} color="rgba(20, 38, 62, 0.48)" />
                 </TouchableOpacity>
-              ) : (
-                <MaterialIcons name="keyboard-arrow-down" size={18} color="rgba(20, 38, 62, 0.45)" />
-              )}
+              ) : null}
             </View>
 
-            {/* Input 3: Budget Range Button */}
-            <TouchableOpacity
-              style={[exploreStyles.budgetDropdownBtn, isMobile && { width: "100%", minWidth: 0, height: 48 }]}
-              onPress={() => setShowBudgetDropdown(!showBudgetDropdown)}
-              activeOpacity={0.8}
-            >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <MaterialIcons name="payments" size={18} color="#14263E" />
-                <Text style={exploreStyles.budgetText}>
-                  {max ? `Up to ₹${(Number(max) / 100000).toFixed(0)}L` : "₹20L - ₹2.50 Cr"}
-                </Text>
-              </View>
-              <MaterialIcons name="keyboard-arrow-down" size={18} color="rgba(20, 38, 62, 0.55)" />
-            </TouchableOpacity>
+            <ExploreBudgetDropdown value={max} onChange={(value) => { setMax(value); setBudgetDraft(value); }} fullWidth={isMobile} />
 
-            <View style={isMobile ? { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 2 } : { flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <div className="explore-search-actions" data-mobile={isMobile}>
               {/* Action 1: Sun Gold Search Button */}
               <TouchableOpacity
-                style={[exploreStyles.searchBtn, isMobile && { flex: 1, minWidth: 104, height: 44 }]}
+                style={[exploreStyles.searchBtn, isMobile && { paddingHorizontal: 8, height: 46 }]}
                 disabled={resolvingSearch}
                 onPress={() => void search()}
                 activeOpacity={0.85}
@@ -4118,21 +3887,90 @@ export function SearchScreen() {
                 <Text style={exploreStyles.searchBtnText}>Search</Text>
               </TouchableOpacity>
 
-              {/* Action 2: Filters Button */}
-              <TouchableOpacity
-                style={[exploreStyles.filtersBtn, filter && exploreStyles.filtersBtnActive, isMobile && { paddingHorizontal: 13, height: 44 }]}
-                onPress={() => setFilter(!filter)}
-                activeOpacity={0.8}
+              <div
+                className="explore-filter-anchor"
+                ref={filterAnchor}
+                onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) setFilter(false);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape" || !filter) return;
+                  event.stopPropagation();
+                  setFilter(false);
+                  filterTrigger.current?.focus();
+                }}
               >
-                <MaterialIcons name="tune" size={16} color={filter ? "#FCC61C" : "#14263E"} />
-                <Text style={[exploreStyles.filtersBtnText, filter && exploreStyles.filtersBtnTextActive]}>
-                  Filters {activeFiltersCount > 0 ? `(${activeFiltersCount})` : "(4)"}
-                </Text>
-              </TouchableOpacity>
+                <button
+                  className="explore-filter-trigger"
+                  ref={filterTrigger}
+                  type="button"
+                  aria-expanded={filter}
+                  aria-controls={filter ? "explore-filter-panel" : undefined}
+                  onClick={() => {
+                    if (!filter) setBudgetDraft(max);
+                    setFilter(!filter);
+                  }}
+                >
+                  <MaterialIcons name="tune" size={16} color={filter ? "#FCC61C" : "#14263E"} />
+                  Filters{preferenceCount ? ` (${preferenceCount})` : ""}
+                </button>
+                {filter && (
+                  <section id="explore-filter-panel" className="explore-filters" aria-label="Explore filters">
+                    <header className="explore-filters-header">
+                      <h2 style={{ fontFamily: fontDisplay }}>Filters</h2>
+                      <button
+                        className="explore-filters-reset"
+                        type="button"
+                        disabled={!preferenceCount && !budgetDraft}
+                        onClick={() => {
+                          setType("");
+                          setMax("");
+                          setBudgetDraft("");
+                        }}
+                      >
+                        Reset
+                      </button>
+                    </header>
+
+                    <div className="explore-filters-grid">
+                      <fieldset className="explore-filter-group">
+                        <legend>Property type</legend>
+                        <div className="explore-filter-types">
+                          {types.map(([id, text]) => (
+                            <button key={id} type="button" aria-pressed={type === id} onClick={() => setType(id)}>
+                              {id ? text : "All types"}
+                            </button>
+                          ))}
+                        </div>
+                      </fieldset>
+
+                      <form className="explore-filter-group explore-filter-budget" onSubmit={(event) => {
+                        event.preventDefault();
+                        const value = budgetDraft.replace(/^0+/, "");
+                        setMax(value);
+                        setBudgetDraft(value);
+                      }}>
+                        <label htmlFor="explore-max-budget">Maximum price</label>
+                        <div className="explore-filter-price">
+                          <span aria-hidden="true">₹</span>
+                          <input
+                            id="explore-max-budget"
+                            inputMode="numeric"
+                            value={budgetDraft}
+                            onChange={(event) => setBudgetDraft(event.target.value.replace(/[^0-9]/g, "").slice(0, 12))}
+                            placeholder="Any budget"
+                          />
+                        </div>
+                        <button type="submit" disabled={budgetDraft === max} data-applied={Boolean(max) && budgetDraft === max} aria-label="Apply maximum price">Apply</button>
+                      </form>
+                    </div>
+                  </section>
+                )}
+              </div>
 
               {/* Action 3: List / Map Toggle Button */}
               <TouchableOpacity
-                style={[exploreStyles.viewToggleBtn, isMobile && { paddingHorizontal: 13, height: 44 }]}
+                style={[exploreStyles.viewToggleBtn, isMobile && { paddingHorizontal: 8, height: 46 }]}
                 onPress={() => setMap(!map)}
                 activeOpacity={0.8}
               >
@@ -4141,53 +3979,14 @@ export function SearchScreen() {
                   {map ? "List view" : "Map view"}
                 </Text>
               </TouchableOpacity>
-            </View>
+            </div>
           </View>
-
-          {/* Budget Popover when toggled */}
-          {showBudgetDropdown && (
-            <View style={exploreStyles.budgetPopover}>
-              <Text style={exploreStyles.popoverTitle}>Select Budget Range</Text>
-              <View style={exploreStyles.budgetChipsRow}>
-                {[
-                  { label: "Any Budget", val: "" },
-                  { label: "Under ₹25 Lakh", val: "2500000" },
-                  { label: "₹25L - ₹50 Lakh", val: "5000000" },
-                  { label: "₹50L - ₹1 Crore", val: "10000000" },
-                  { label: "₹1 Cr - ₹2.5 Crore", val: "25000000" },
-                  { label: "₹2.5 Crore+", val: "50000000" },
-                ].map((b) => (
-                  <TouchableOpacity
-                    key={b.label}
-                    style={[
-                      exploreStyles.budgetChip,
-                      max === b.val && exploreStyles.budgetChipActive,
-                    ]}
-                    onPress={() => {
-                      setMax(b.val);
-                      setShowBudgetDropdown(false);
-                    }}
-                    activeOpacity={0.7}
-                  >
-                    <Text
-                      style={[
-                        exploreStyles.budgetChipText,
-                        max === b.val && exploreStyles.budgetChipTextActive,
-                      ]}
-                    >
-                      {b.label}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          )}
 
           {/* Quick Filter Chips Row */}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={[exploreStyles.quickChipsScroll, isMobile && { gap: 7, paddingRight: 8 }]}
+            contentContainerStyle={[exploreStyles.quickChipsScroll, isMobile && { flexWrap: "nowrap", gap: 7, paddingRight: 8 }]}
           >
             {/* Chip 1: Verified properties only (Always Active) */}
             <TouchableOpacity
@@ -4195,7 +3994,7 @@ export function SearchScreen() {
               activeOpacity={0.8}
             >
               <MaterialIcons name="check-circle" size={14} color="#0B8A3E" />
-              <Text style={exploreStyles.chipVerifiedText}>Verified properties only</Text>
+              <Text style={exploreStyles.chipVerifiedText}>{isMobile ? "Verified only" : "Verified properties only"}</Text>
             </TouchableOpacity>
 
             {/* Chip 2: Direct from Malik (No Broker) */}
@@ -4213,7 +4012,7 @@ export function SearchScreen() {
                   directOnly && exploreStyles.chipDefaultTextActive,
                 ]}
               >
-                Direct from Malik (No Broker)
+                {isMobile ? "Direct from owner" : "Direct from Malik (No Broker)"}
               </Text>
             </TouchableOpacity>
 
@@ -4251,7 +4050,7 @@ export function SearchScreen() {
                   type === "land" && exploreStyles.chipBlueTextActive,
                 ]}
               >
-                Residential Land / Plot
+                {isMobile ? "Land / Plot" : "Residential Land / Plot"}
               </Text>
             </TouchableOpacity>
 
@@ -4289,64 +4088,11 @@ export function SearchScreen() {
                   (type === "shop" || type === "commercial") && exploreStyles.chipBlueTextActive,
                 ]}
               >
-                Commercial / Showroom
+                {isMobile ? "Commercial" : "Commercial / Showroom"}
               </Text>
             </TouchableOpacity>
           </ScrollView>
         </View>
-
-        {/* Active Filter Tags */}
-        {(Boolean(nearby) || !!submitted || !!district || !!type || !!max || directOnly || cornerPlot) && (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", paddingVertical: 2 }}>
-            <Text style={{ fontSize: 12.5, color: "rgba(20, 38, 62, 0.62)", fontWeight: "700", fontFamily: font }}>Active Filters:</Text>
-            {nearby && (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "#FFF1C0", paddingHorizontal: 11, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: "rgba(232, 174, 0, 0.35)" }}>
-                <MaterialIcons name="place" size={13} color="#14263E" />
-                <Text style={{ fontSize: 12, fontWeight: "800", color: "#14263E", fontFamily: font }}>
-                  Near: {nearby.label || query} ({NEARBY_RADIUS_KM} km)
-                </Text>
-                <TouchableOpacity onPress={clearLocalitySearch}>
-                  <MaterialIcons name="close" size={14} color="#14263E" />
-                </TouchableOpacity>
-              </View>
-            )}
-            {!!submitted && (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "#FFF1C0", paddingHorizontal: 11, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: "rgba(232, 174, 0, 0.35)" }}>
-                <Text style={{ fontSize: 12, fontWeight: "800", color: "#14263E", fontFamily: font }}>Locality: &quot;{submitted}&quot;</Text>
-                <TouchableOpacity onPress={clearLocalitySearch}>
-                  <MaterialIcons name="close" size={14} color="#14263E" />
-                </TouchableOpacity>
-              </View>
-            )}
-            {!!district && (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "#ECFDF5", paddingHorizontal: 11, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: "#A7F3D0" }}>
-                <Text style={{ fontSize: 12, fontWeight: "800", color: "#0B8A3E", fontFamily: font }}>District: {district}</Text>
-                <TouchableOpacity onPress={() => { setDistrict(""); if (!nearby) setRegionFocus(undefined); }}>
-                  <MaterialIcons name="close" size={14} color="#0B8A3E" />
-                </TouchableOpacity>
-              </View>
-            )}
-            {!!type && (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "#14263E", paddingHorizontal: 11, paddingVertical: 4, borderRadius: 999 }}>
-                <Text style={{ fontSize: 12, fontWeight: "800", color: "#FCC61C", fontFamily: font }}>Type: {type.toUpperCase()}</Text>
-                <TouchableOpacity onPress={() => setType("")}>
-                  <MaterialIcons name="close" size={14} color="#FCC61C" />
-                </TouchableOpacity>
-              </View>
-            )}
-            {!!max && (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "#FFFFFF", paddingHorizontal: 11, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: "rgba(20, 38, 62, 0.14)" }}>
-                <Text style={{ fontSize: 12, fontWeight: "800", color: "#14263E", fontFamily: font }}>Max: ₹{(Number(max) / 100000).toFixed(0)}L</Text>
-                <TouchableOpacity onPress={() => setMax("")}>
-                  <MaterialIcons name="close" size={14} color="#14263E" />
-                </TouchableOpacity>
-              </View>
-            )}
-            <TouchableOpacity onPress={clearAllFilters}>
-              <Text style={{ fontSize: 12, fontWeight: "800", color: "#DC2626", marginLeft: 4, fontFamily: font, textDecorationLine: "underline" }}>Clear All</Text>
-            </TouchableOpacity>
-          </View>
-        )}
 
         {!!searchNotice && (
           <View style={exploreStyles.searchNoticeBox}>
@@ -4355,69 +4101,42 @@ export function SearchScreen() {
           </View>
         )}
 
-        {/* Advanced Filter Drawer */}
-        {filter && (
-          <View style={exploreStyles.advancedFilterCard}>
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-              <Text style={{ fontFamily: fontDisplay, fontSize: 18, fontWeight: "600", color: "#14263E" }}>
-                Refine your search
-              </Text>
-              <TouchableOpacity
-                onPress={() => {
-                  setType("");
-                  setMax("");
-                  setDirectOnly(false);
-                  setCornerPlot(false);
-                }}
-                style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: "#FFF1C0" }}
-              >
-                <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "800", color: "#14263E" }}>Reset filters</Text>
-              </TouchableOpacity>
-            </View>
-            <Field
-              title="Maximum price (₹)"
-              value={max}
-              onChangeText={setMax}
-              numeric
-            />
-            <View style={s.wrap}>
-              {types.map(([id, text]) => {
-                const isActive = type === id;
-                return (
-                  <TouchableOpacity
-                    key={id}
-                    onPress={() => setType(type === id ? "" : id)}
-                    style={[
-                      exploreStyles.chipDefault,
-                      isActive && exploreStyles.chipBlueActive,
-                      { paddingHorizontal: 14, paddingVertical: 8 },
-                    ]}
-                  >
-                    <Text style={[exploreStyles.chipDefaultText, isActive && exploreStyles.chipBlueTextActive]}>
-                      {text}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </View>
-        )}
-
-        {/* Showing 38 districts count & map hint bar */}
-        <View style={exploreStyles.statusRow}>
-          <Text style={exploreStyles.statusText}>
-            Showing verified plots &amp; houses across <Text style={exploreStyles.statusBold}>38 districts</Text>
-          </Text>
-          <View style={exploreStyles.statusCountPill}>
-            <View style={exploreStyles.pulseGreenDot} />
-            <Text style={exploreStyles.statusCountText}>
-              {finalProperties.length} matching listings{map ? " · Tap any map pin to preview" : ""}
-            </Text>
-          </View>
-        </View>
-
         <ErrorBox text={feed.error} />
         {feed.loading && <ActivityIndicator color="#14263E" />}
+
+        <div className="explore-map-summary">
+          {activeFiltersCount === 0 && (
+            <Text style={exploreStyles.statusText}>
+              Showing verified plots &amp; houses across <Text style={exploreStyles.statusBold}>38 districts</Text>
+            </Text>
+          )}
+          {(!isMobile || !map) && (
+            <View style={exploreStyles.statusCountPill}>
+              <View style={exploreStyles.pulseGreenDot} />
+              <Text style={exploreStyles.statusCountText}>
+                {feed.loading && !feed.data
+                  ? "Loading matching listings…"
+                  : `${finalProperties.length} matching ${finalProperties.length === 1 ? "listing" : "listings"}`}
+                {map && finalProperties.some((property) => hasValidCoords(property.location)) ? " · Tap a map pin to preview" : ""}
+              </Text>
+            </View>
+          )}
+          {activeFiltersCount > 0 && (
+            <div className="explore-active-filters" role="group" aria-label="Active filters">
+              <span>Active filters</span>
+              {activeFilterTags.map(({ key, label, clear }) => (
+                <button key={key} type="button" aria-label={`Remove filter: ${label}`} onClick={clear}>
+                  <span>{label}</span>
+                  <MaterialIcons name="close" size={14} color="#FCC61C" />
+                </button>
+              ))}
+              <button type="button" className="explore-clear-filters" onClick={clearAllFilters}>
+                <MaterialIcons name="close" size={15} color="#14263E" />
+                Clear all
+              </button>
+            </div>
+          )}
+        </div>
 
         {/* Interactive Map with Home-matched Overlay HUD */}
         {map && (
@@ -4508,6 +4227,7 @@ export function SearchScreen() {
               onSelect={select}
               focus={activeFocus}
               mapLayer={mapLayer}
+              showControls
             />
             {(resolvingSearch || feed.loading) && (
               <View
@@ -4537,10 +4257,10 @@ export function SearchScreen() {
           </View>
         )}
 
-        {selected && map && (
+        {selected && map && finalProperties.some((p) => p._id === selected._id) && (
           <View style={exploreStyles.selectedPreviewCard}>
             <View style={{ flex: 1 }}>
-              <PropertyCard property={selected} compact distanceLabel={formatDistance(selected)} />
+              <PropertyCard property={selected} compact distanceLabel={formatDistance(selected)} areaLabel={formatExploreArea(selected.sellableArea || selected.totalArea, areaUnit)} />
             </View>
             <TouchableOpacity
               style={exploreStyles.selectedActionBtn}
@@ -4556,7 +4276,7 @@ export function SearchScreen() {
         {/* Recommended Properties Grid Section */}
         <View style={exploreStyles.bottomSection}>
           {/* Section Header */}
-          <View style={[exploreStyles.sectionHeaderRow, isMobile && { flexDirection: "column", alignItems: "stretch", gap: 12 }]}>
+          <View style={[exploreStyles.sectionHeaderRow, showSortDropdown && { zIndex: 2 }, isMobile && { flexDirection: "column", alignItems: "stretch", gap: 12 }]}>
             <View style={[exploreStyles.sectionHeaderLeft, isMobile && { flex: undefined, width: "100%", minWidth: 0 }]}>
               <Text style={exploreStyles.sectionEyebrow}>VERIFIED INVENTORY</Text>
               <Text style={[exploreStyles.sectionTitle, isMobile && { fontSize: 22, lineHeight: 28 }]}>{sectionHeading}</Text>
@@ -4567,44 +4287,54 @@ export function SearchScreen() {
               </Text>
             </View>
 
-            <View style={[exploreStyles.sectionHeaderRight, isMobile && { width: "100%", justifyContent: "flex-start" }]}>
+            <View style={[exploreStyles.sectionHeaderRight, isMobile && { width: "100%", flexDirection: "column", alignItems: "stretch", gap: 8 }]}>
               {/* Action Bar: Request Field Verification & Compare */}
-              <View style={exploreStyles.actionBar}>
+              <View style={[exploreStyles.actionBar, isMobile && { flexWrap: "nowrap", alignItems: "stretch" }]}>
                 <TouchableOpacity
-                  style={exploreStyles.btnVerify}
+                  style={[exploreStyles.btnVerify, isMobile && { flex: 1.25, minWidth: 0, justifyContent: "center", minHeight: 44, paddingHorizontal: 8 }]}
+                  accessibilityLabel="Ask about field verification"
                   onPress={() => {
-                    setVerifySuccess(false);
-                    setShowVerifyModal(true);
+                    const property = compareProps[0];
+                    router.push(property?._id
+                      ? `/support?referenceKind=property&referenceId=${encodeURIComponent(property._id)}`
+                      : "/support");
                   }}
                   activeOpacity={0.85}
                 >
                   <MaterialIcons name="verified-user" size={14} color="#FCC61C" />
-                  <Text style={exploreStyles.btnVerifyText}>Request Field Verification</Text>
+                  <Text style={exploreStyles.btnVerifyText}>{isMobile ? "Field verification" : "Ask about field verification"}</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={exploreStyles.btnCompare}
+                  style={[exploreStyles.btnCompare, isMobile && { flex: 1, minWidth: 0, justifyContent: "center", minHeight: 44, paddingHorizontal: 8, gap: 5 }, compareProps.length < 2 && { opacity: 0.55 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Compare properties"
+                  disabled={compareProps.length < 2}
+                  accessibilityState={{ disabled: compareProps.length < 2 }}
                   onPress={() => setShowCompareModal(true)}
                   activeOpacity={0.85}
                 >
+                  <MaterialIcons name="compare-arrows" size={17} color="#14263E" />
                   <Text style={exploreStyles.btnCompareText}>Compare</Text>
                   <View style={exploreStyles.compareBadge}>
-                    <Text style={exploreStyles.compareBadgeText}>{compareProps.length || 2}</Text>
+                    <Text style={exploreStyles.compareBadgeText}>{compareProps.length}</Text>
                   </View>
                 </TouchableOpacity>
               </View>
 
               {/* Sort Dropdown */}
-              <View style={exploreStyles.sortRow}>
-                <Text style={exploreStyles.sortLabel}>Sort By:</Text>
+              <View style={[exploreStyles.sortRow, isMobile && { width: "100%" }]}>
+                <Text style={exploreStyles.sortLabel}>Sort by</Text>
                 <TouchableOpacity
-                  style={exploreStyles.sortDropdownBtn}
+                  style={[exploreStyles.sortDropdownBtn, isMobile && { flex: 1, minHeight: 44, justifyContent: "space-between" }]}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: showSortDropdown }}
                   onPress={() => setShowSortDropdown(!showSortDropdown)}
                   activeOpacity={0.8}
                 >
                   <Text style={exploreStyles.sortDropdownText}>
                     {sortBy === "recommended"
-                      ? "Recommended (Verified First)"
+                      ? "Recommended"
                       : sortBy === "price_asc"
                         ? "Price: Low to High"
                         : sortBy === "price_desc"
@@ -4617,9 +4347,9 @@ export function SearchScreen() {
                 </TouchableOpacity>
 
                 {showSortDropdown && (
-                  <View style={exploreStyles.sortPopover}>
+                  <View style={[exploreStyles.sortPopover, isMobile && { top: 49, minWidth: 0, width: "100%" }]}>
                     {[
-                      { id: "recommended", label: "Recommended (Verified First)" },
+                      { id: "recommended", label: "Recommended" },
                       { id: "price_asc", label: "Price: Low to High" },
                       { id: "price_desc", label: "Price: High to Low" },
                       { id: "area_desc", label: "Area: Largest First" },
@@ -4627,12 +4357,15 @@ export function SearchScreen() {
                     ].map((opt) => (
                       <TouchableOpacity
                         key={opt.id}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: sortBy === opt.id }}
                         style={[
                           exploreStyles.sortOption,
                           sortBy === opt.id && exploreStyles.sortOptionActive,
                         ]}
                         onPress={() => {
-                          setSortBy(opt.id as any);
+                          setSortBy(opt.id as typeof sortBy);
+                          setVisibleLimit(8);
                           setShowSortDropdown(false);
                         }}
                         activeOpacity={0.7}
@@ -4653,26 +4386,28 @@ export function SearchScreen() {
             </View>
           </View>
 
-          {/* 4-Column Card Grid */}
           <View style={exploreStyles.exploreGrid}>
             {visibleProperties.map((p: any, idx: number) => {
-              const highlight = getCardHighlight(p, idx);
               const isSaved = !!savedMap[p._id];
+              const title = p.title || label(p);
+              const location = [p.location?.district, p.location?.state].filter(Boolean).join(", ");
+              const distance = formatDistance(p);
+              const locality = p.corridor || p.location?.mauza || p.location?.block;
+              const propertyType = types.find(([id]) => id === p.type)?.[1] || p.type;
+              const area = p.sellableArea || p.totalArea;
+              const feature = getCardFeature(p);
 
               return (
-                <View
-                  key={p._id || idx}
-                  style={[
-                    exploreStyles.cardItem,
-                    Platform.OS === "web"
-                      ? ({ width: cardWidth as any, flexGrow: 0, flexShrink: 0 } as any)
-                      : { width: "100%" },
-                  ]}
+                <div
+                  key={p._id}
+                  className="explore-property-card"
+                  style={{ width: cardWidth }}
                 >
-                  {/* Top Media / Thumbnail Box */}
                   <Pressable
+                    accessibilityRole="link"
+                    accessibilityLabel={`View ${title}`}
                     onPress={() => router.push(`/property/${p._id}` as any)}
-                    style={{ position: "relative" }}
+                    style={exploreStyles.cardLink}
                   >
                     <View style={exploreStyles.cardMedia}>
                       <PropertyImage
@@ -4683,100 +4418,66 @@ export function SearchScreen() {
                         style={{ width: "100%", height: "100%" }}
                         resizeMode="cover"
                       />
-                      <View style={exploreStyles.cardCorridorPill}>
-                        <Text style={exploreStyles.cardCorridorText}>
-                          {p.corridor || `${p.location?.mauza || p.location?.block || "Corridor"} · ${p.location?.district || "Bihar"}`}
-                        </Text>
+                      <View style={exploreStyles.cardVerifiedBadge}>
+                        <MaterialIcons name="verified-user" size={12} color="#0B8A3E" />
+                        <Text style={exploreStyles.cardVerifiedText}>Verified</Text>
                       </View>
+                      {locality && (
+                        <View style={exploreStyles.cardCorridorPill}>
+                          <Text style={exploreStyles.cardCorridorText} numberOfLines={1}>{locality}</Text>
+                        </View>
+                      )}
                     </View>
 
-                    {/* Verified Badge */}
-                    <View style={exploreStyles.cardVerifiedBadge}>
-                      <MaterialIcons name="verified-user" size={11} color="#0B8A3E" />
-                      <Text style={exploreStyles.cardVerifiedText}>Verified</Text>
+                    <View style={exploreStyles.cardBody}>
+                      <View style={exploreStyles.cardPriceRow}>
+                        <Text style={exploreStyles.cardPriceText}>{money(p.price)}</Text>
+                        {p.negotiable === true && <Text style={exploreStyles.cardNegotiable}>Negotiable</Text>}
+                      </View>
+                      <Text style={exploreStyles.cardTitleText} numberOfLines={2}>{title}</Text>
+                      {(location || distance) && (
+                        <View style={exploreStyles.cardLocationRow}>
+                          <MaterialIcons name="location-on" size={14} color="#627187" />
+                          <Text style={exploreStyles.cardLocationText} numberOfLines={1}>
+                            {[location, distance].filter(Boolean).join(" · ")}
+                          </Text>
+                        </View>
+                      )}
+                      {(propertyType || area > 0 || feature) && (
+                        <View style={exploreStyles.cardSpecsRow}>
+                          {propertyType && (
+                            <View style={exploreStyles.cardTypePill}>
+                              <Text style={exploreStyles.cardTypeText}>{propertyType}</Text>
+                            </View>
+                          )}
+                          {area > 0 && (
+                            <View style={exploreStyles.cardArea}>
+                              <MaterialIcons name="straighten" size={14} color="#627187" />
+                              <Text style={exploreStyles.cardSpecText}>{formatExploreArea(area, areaUnit)}</Text>
+                            </View>
+                          )}
+                          {feature && <Text style={exploreStyles.cardSpecText}>{feature}</Text>}
+                        </View>
+                      )}
                     </View>
-
-                    {/* Wishlist Heart Button */}
-                    <TouchableOpacity
-                      style={[
-                        exploreStyles.cardHeartBtn,
-                        isSaved && { backgroundColor: "#FCC61C", borderColor: "#FCC61C" },
-                      ]}
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        toggleWishlist(p._id);
-                      }}
-                      activeOpacity={0.8}
-                    >
-                      <MaterialIcons
-                        name={isSaved ? "favorite" : "favorite-border"}
-                        size={16}
-                        color={isSaved ? "#14263E" : "#14263E"}
-                      />
-                    </TouchableOpacity>
                   </Pressable>
 
-                  {/* Card Body */}
-                  <Pressable
-                    style={exploreStyles.cardBody}
-                    onPress={() => router.push(`/property/${p._id}` as any)}
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={isSaved ? `Remove ${title} from saved properties` : `Save ${title}`}
+                    accessibilityState={{ selected: isSaved }}
+                    style={exploreStyles.cardHeartBtn}
+                    onPress={() => void toggleWishlist(p._id)}
+                    activeOpacity={0.8}
                   >
-                    {/* Price & Highlight Tag */}
-                    <View style={exploreStyles.cardPriceRow}>
-                      <Text style={exploreStyles.cardPriceText}>{money(p.price)}</Text>
-                      <View
-                        style={[
-                          exploreStyles.cardHighlightTag,
-                          highlight.theme === "green"
-                            ? exploreStyles.cardTagGreen
-                            : highlight.theme === "amber"
-                              ? exploreStyles.cardTagAmber
-                              : exploreStyles.cardTagBlue,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            highlight.theme === "green"
-                              ? exploreStyles.cardTagGreenText
-                              : highlight.theme === "amber"
-                                ? exploreStyles.cardTagAmberText
-                                : exploreStyles.cardTagBlueText,
-                          ]}
-                        >
-                          {highlight.label}
-                        </Text>
-                      </View>
-                    </View>
-
-                    {/* Title */}
-                    <Text style={exploreStyles.cardTitleText} numberOfLines={1}>
-                      {p.title || label(p)}
-                    </Text>
-
-                    {/* Location */}
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                      <MaterialIcons name="location-on" size={13} color="rgba(20, 38, 62, 0.5)" />
-                      <Text style={exploreStyles.cardLocationText} numberOfLines={1}>
-                        {`${p.location?.district || "Patna"}, ${p.location?.state || "Bihar"}`}
-                        {formatDistance(p) ? ` · ${formatDistance(p)}` : ""}
-                      </Text>
-                    </View>
-
-                    {/* Specs Row */}
-                    <View style={exploreStyles.cardSpecsRow}>
-                      <View style={exploreStyles.cardTypePill}>
-                        <Text style={exploreStyles.cardTypeText}>{p.type || "land"}</Text>
-                      </View>
-                      <Text style={exploreStyles.cardSpecText}>
-                        {formatArea(p.sellableArea || p.totalArea, areaUnit, p)}
-                      </Text>
-                      <Text style={exploreStyles.cardSpecDot}>·</Text>
-                      <Text style={exploreStyles.cardSpecText} numberOfLines={1}>
-                        {getCardFeature(p, idx)}
-                      </Text>
-                    </View>
-                  </Pressable>
-                </View>
+                    <MaterialIcons
+                      name={isSaved ? "favorite" : "favorite-border"}
+                      size={24}
+                      color={isSaved ? "#FCC61C" : "#FFFFFF"}
+                      style={{ textShadowColor: "#14263E", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 }}
+                    />
+                  </TouchableOpacity>
+                </div>
               );
             })}
           </View>
@@ -4824,17 +4525,17 @@ export function SearchScreen() {
             <View style={exploreStyles.modalHeader}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <MaterialIcons name="compare-arrows" size={20} color="#14263E" />
-                <Text style={exploreStyles.modalTitle}>Property Comparison</Text>
+                <Text style={exploreStyles.modalTitle}>Compare properties</Text>
               </View>
-              <TouchableOpacity onPress={() => setShowCompareModal(false)}>
+              <TouchableOpacity accessibilityLabel="Close comparison" hitSlop={8} onPress={() => setShowCompareModal(false)}>
                 <MaterialIcons name="close" size={20} color="rgba(20, 38, 62, 0.55)" />
               </TouchableOpacity>
             </View>
 
-            <View style={exploreStyles.compareTable}>
+            <ScrollView style={{ maxHeight: "68vh" as any }} contentContainerStyle={exploreStyles.compareTable}>
               {compareProps.map((cp: any, cIdx: number) => (
                 <View key={cp._id || cIdx} style={exploreStyles.compareCol}>
-                  <Text style={{ fontFamily: font, fontSize: 14, fontWeight: "800", color: "#14263E", marginBottom: 4 }} numberOfLines={1}>
+                  <Text style={{ fontFamily: font, fontSize: 14, fontWeight: "800", color: "#14263E", marginBottom: 4 }} numberOfLines={2}>
                     {cp.title}
                   </Text>
                   <Text style={{ fontFamily: font, fontSize: 19, fontWeight: "800", color: "#14263E", marginBottom: 12 }}>
@@ -4842,19 +4543,19 @@ export function SearchScreen() {
                   </Text>
                   <View style={exploreStyles.compareRow}>
                     <Text style={exploreStyles.compareLabel}>Type:</Text>
-                    <Text style={exploreStyles.compareVal}>{cp.type?.toUpperCase()}</Text>
+                    <Text style={exploreStyles.compareVal}>{types.find(([id]) => id === cp.type)?.[1] || cp.type || "Unavailable"}</Text>
                   </View>
                   <View style={exploreStyles.compareRow}>
                     <Text style={exploreStyles.compareLabel}>Location:</Text>
-                    <Text style={exploreStyles.compareVal}>{cp.location?.district}, Bihar</Text>
+                    <Text style={exploreStyles.compareVal}>{[cp.location?.district, cp.location?.state].filter(Boolean).join(", ") || "Unavailable"}</Text>
                   </View>
                   <View style={exploreStyles.compareRow}>
                     <Text style={exploreStyles.compareLabel}>Area:</Text>
-                    <Text style={exploreStyles.compareVal}>{formatArea(cp.sellableArea || cp.totalArea, areaUnit, cp)}</Text>
+                    <Text style={exploreStyles.compareVal}>{formatExploreArea(cp.sellableArea || cp.totalArea, areaUnit)}</Text>
                   </View>
                   <View style={exploreStyles.compareRow}>
                     <Text style={exploreStyles.compareLabel}>Road Width:</Text>
-                    <Text style={exploreStyles.compareVal}>{cp.roadWidth || 25} ft Road</Text>
+                    <Text style={exploreStyles.compareVal}>{cp.roadWidth ? `${cp.roadWidth} ft` : "Unavailable"}</Text>
                   </View>
                   <View style={exploreStyles.compareRow}>
                     <Text style={exploreStyles.compareLabel}>Listing Check:</Text>
@@ -4872,93 +4573,11 @@ export function SearchScreen() {
                   </TouchableOpacity>
                 </View>
               ))}
-            </View>
+            </ScrollView>
           </View>
         </View>
       </Modal>
 
-      {/* Field Verification Modal */}
-      <Modal
-        visible={showVerifyModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowVerifyModal(false)}
-      >
-        <View style={exploreStyles.modalOverlay}>
-          <View style={[exploreStyles.modalContent, { maxWidth: 520 }]}>
-            <View style={exploreStyles.modalHeader}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <MaterialIcons name="verified-user" size={20} color="#0B8A3E" />
-                <Text style={exploreStyles.modalTitle}>Request Field Verification</Text>
-              </View>
-              <TouchableOpacity onPress={() => setShowVerifyModal(false)}>
-                <MaterialIcons name="close" size={20} color="rgba(20, 38, 62, 0.55)" />
-              </TouchableOpacity>
-            </View>
-
-            {verifySuccess ? (
-              <View style={{ alignItems: "center", paddingVertical: 24, gap: 12 }}>
-                <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: "#ECFDF5", alignItems: "center", justifyContent: "center" }}>
-                  <MaterialIcons name="check" size={32} color="#0B8A3E" />
-                </View>
-                <Text style={{ fontFamily: fontDisplay, fontSize: 19, fontWeight: "600", color: "#14263E" }}>
-                  Field Verification Request Received!
-                </Text>
-                <Text style={{ fontFamily: font, fontSize: 13.5, color: "rgba(20, 38, 62, 0.68)", textAlign: "center", lineHeight: 20 }}>
-                  An assigned MalikSe field reviewer will inspect the property location, check owner-submitted documents, and share a platform review summary.
-                </Text>
-                <TouchableOpacity
-                  style={[exploreStyles.compareActionBtn, { width: 160, marginTop: 12 }]}
-                  onPress={() => setShowVerifyModal(false)}
-                >
-                  <Text style={exploreStyles.compareActionBtnText}>Done</Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View style={{ gap: 14, paddingTop: 4 }}>
-                <Text style={{ fontFamily: font, fontSize: 13.5, color: "rgba(20, 38, 62, 0.7)", lineHeight: 20 }}>
-                  MalikSe staff review owner KYC identity proof, screen submitted Jamabandi/deed copies and boundaries, and conduct site visits when scheduled or applicable. A Verified badge reflects this internal review and does not guarantee legal title. Always confirm official land records at land.bihar.gov.in/landbihar/Default.aspx.
-                </Text>
-
-                <View style={{ gap: 6 }}>
-                  <Text style={{ fontFamily: font, fontSize: 12.5, fontWeight: "800", color: "#14263E" }}>
-                    Selected Property
-                  </Text>
-                  <View style={{ backgroundColor: "#FAF8F2", padding: 11, borderRadius: 12, borderWidth: 1, borderColor: "rgba(20, 38, 62, 0.1)" }}>
-                    <Text style={{ fontFamily: font, fontSize: 13.5, fontWeight: "800", color: "#14263E" }}>
-                      {selected?.title || visibleProperties[0]?.title || "Property Field Audit"}
-                    </Text>
-                    <Text style={{ fontFamily: font, fontSize: 12, color: "rgba(20, 38, 62, 0.62)", marginTop: 2 }}>
-                      {selected?.location?.district || visibleProperties[0]?.location?.district || "Bihar"}, Bihar
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={{ gap: 6 }}>
-                  <Text style={{ fontFamily: font, fontSize: 12.5, fontWeight: "800", color: "#14263E" }}>
-                    Contact Mobile Number
-                  </Text>
-                  <TextInput
-                    style={[exploreStyles.textInput, { borderWidth: 1.5, borderColor: "rgba(20, 38, 62, 0.14)", backgroundColor: "#FAF8F2", borderRadius: 12, paddingHorizontal: 12, height: 44 }]}
-                    value={verifyPhone}
-                    onChangeText={setVerifyPhone}
-                    placeholder="Enter your 10-digit mobile number"
-                    placeholderTextColor="rgba(20, 38, 62, 0.42)"
-                    keyboardType="phone-pad"
-                  />
-                </View>
-
-                <TouchableOpacity
-                  style={[exploreStyles.compareActionBtn, { marginTop: 10 }]}
-                  onPress={() => setVerifySuccess(true)}
-                >
-                  <Text style={exploreStyles.compareActionBtnText}>Confirm Verification Request</Text>
-                </TouchableOpacity>
-              </View>
-            )}
-          </View>
-        </View>
-      </Modal>
     </MarketplaceShell>
   );
 }
@@ -5123,6 +4742,12 @@ const exploreStyles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
+    padding: 4,
+    paddingLeft: 12,
+    backgroundColor: "#14263E",
+    borderWidth: 1,
+    borderColor: "#60748D",
+    borderRadius: 24,
   },
   areaUnitContainerMobile: {
     width: "100%",
@@ -5133,13 +4758,13 @@ const exploreStyles = StyleSheet.create({
   areaUnitLabel: {
     fontSize: 12,
     fontWeight: "700",
-    color: "rgba(255, 255, 255, 0.72)",
+    color: "#FFFFFF",
     fontFamily: font,
   },
   areaUnitPills: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.10)",
+    backgroundColor: "#243B55",
     borderWidth: 1,
     borderColor: "rgba(255, 255, 255, 0.16)",
     borderRadius: 999,
@@ -5152,8 +4777,8 @@ const exploreStyles = StyleSheet.create({
     borderRadius: 999,
   },
   unitBtnMobile: {
-    paddingHorizontal: 9,
-    paddingVertical: 5,
+    paddingHorizontal: 5,
+    paddingVertical: 7,
     flex: 1,
     alignItems: "center",
   },
@@ -5168,7 +4793,7 @@ const exploreStyles = StyleSheet.create({
   unitBtnText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "rgba(255, 255, 255, 0.78)",
+    color: "#F6F8FC",
     fontFamily: font,
   },
   unitBtnTextActive: {
@@ -5251,37 +4876,36 @@ const exploreStyles = StyleSheet.create({
   fieldFullMobile: {
     width: "100%",
     minWidth: 0,
-    height: 48,
+    height: 50,
+    paddingHorizontal: 11,
+    borderRadius: 12,
+    backgroundColor: "#F8F7F2",
+  },
+  searchInputMobile: {
+    fontSize: 16,
+    fontWeight: "500",
+    height: 24,
+  },
+  searchFieldContent: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: "center",
+  },
+  searchFieldLabel: {
+    fontFamily: font,
+    fontSize: 10,
+    fontWeight: "800",
+    lineHeight: 13,
+    color: "#14263E",
   },
   textInput: {
-    flex: 1,
+    minWidth: 0,
     fontSize: 13.5,
     fontWeight: "600",
     color: "#14263E",
     fontFamily: font,
-    height: "100%",
-  },
-  budgetDropdownBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: "#FAF8F2",
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.12)",
-    borderRadius: 14,
-    paddingHorizontal: 13,
-    height: 46,
-    minWidth: 145,
-    gap: 6,
-    ...Platform.select({
-      web: { cursor: "pointer" },
-    }),
-  },
-  budgetText: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#14263E",
-    fontFamily: font,
+    height: 22,
+    padding: 0,
   },
   searchBtn: {
     flexDirection: "row",
@@ -5304,33 +4928,6 @@ const exploreStyles = StyleSheet.create({
     fontWeight: "800",
     color: "#14263E",
     fontFamily: font,
-  },
-  filtersBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#FFF1C0",
-    borderWidth: 1,
-    borderColor: "rgba(232, 174, 0, 0.38)",
-    borderRadius: 999,
-    paddingHorizontal: 15,
-    height: 46,
-    gap: 6,
-    ...Platform.select({
-      web: { cursor: "pointer" },
-    }),
-  },
-  filtersBtnActive: {
-    backgroundColor: "#14263E",
-    borderColor: "#14263E",
-  },
-  filtersBtnText: {
-    fontSize: 13,
-    fontWeight: "800",
-    color: "#14263E",
-    fontFamily: font,
-  },
-  filtersBtnTextActive: {
-    color: "#FCC61C",
   },
   viewToggleBtn: {
     flexDirection: "row",
@@ -5408,26 +5005,6 @@ const exploreStyles = StyleSheet.create({
   chipBlueTextActive: {
     color: "#FCC61C",
     fontWeight: "800",
-  },
-  advancedFilterCard: {
-    padding: 20,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.08)",
-    backgroundColor: "#FFFFFF",
-    gap: 14,
-    ...Platform.select({
-      web: { boxShadow: "0 1px 0 rgba(20,38,62,.04), 0 16px 34px -20px rgba(20,38,62,.24)" },
-    }),
-  },
-  statusRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    flexWrap: "wrap",
-    gap: 10,
-    paddingVertical: 2,
-    paddingHorizontal: 2,
   },
   statusText: {
     fontSize: 13,
@@ -5601,52 +5178,12 @@ const exploreStyles = StyleSheet.create({
     fontWeight: "800",
     color: "#14263E",
   },
-  budgetPopover: {
-    backgroundColor: "#FAF8F2",
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.1)",
-    borderRadius: 14,
-    padding: 13,
-    gap: 9,
-  },
-  popoverTitle: {
-    fontSize: 12,
-    fontWeight: "800",
-    color: "#14263E",
-    fontFamily: font,
-  },
-  budgetChipsRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 7,
-  },
-  budgetChip: {
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.14)",
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  budgetChipActive: {
-    backgroundColor: "#14263E",
-    borderColor: "#14263E",
-  },
-  budgetChipText: {
-    fontSize: 12,
-    color: "#14263E",
-    fontWeight: "700",
-    fontFamily: font,
-  },
-  budgetChipTextActive: {
-    color: "#FCC61C",
-    fontWeight: "800",
-  },
   bottomSection: {
     marginTop: 18,
     marginBottom: 42,
   },
   sectionHeaderRow: {
+    position: "relative",
     flexDirection: "row",
     alignItems: "flex-end",
     justifyContent: "space-between",
@@ -5760,6 +5297,7 @@ const exploreStyles = StyleSheet.create({
   },
   actionBar: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: 8,
   },
@@ -5788,9 +5326,9 @@ const exploreStyles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 7,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "#FFF2C4",
     borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.14)",
+    borderColor: "#E5BF54",
     borderRadius: 999,
     paddingHorizontal: 12,
     paddingVertical: 7,
@@ -5822,28 +5360,20 @@ const exploreStyles = StyleSheet.create({
     fontFamily: font,
   },
   exploreGrid: {
+    position: "relative",
+    zIndex: 0,
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 16,
     marginTop: 6,
     marginBottom: 22,
   },
-  cardItem: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.06)",
-    overflow: "hidden",
-    position: "relative",
-    ...Platform.select({
-      web: {
-        boxShadow: "0 1px 0 rgba(20, 38, 62, 0.04), 0 16px 34px -20px rgba(20, 38, 62, 0.28)",
-        transition: "transform 0.2s cubic-bezier(.2,.7,.2,1), box-shadow 0.2s",
-      },
-    }),
+  cardLink: {
+    flex: 1,
+    ...Platform.select({ web: { cursor: "pointer" } }),
   },
   cardMedia: {
-    height: 164,
+    aspectRatio: 1.72,
     position: "relative",
     backgroundColor: "#E9E4D5",
     overflow: "hidden",
@@ -5884,18 +5414,14 @@ const exploreStyles = StyleSheet.create({
     top: 11,
     right: 11,
     zIndex: 10,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "rgba(255, 255, 255, 0.94)",
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.1)",
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: "center",
     justifyContent: "center",
     ...Platform.select({
       web: {
         cursor: "pointer",
-        boxShadow: "0 4px 10px rgba(12, 26, 44, 0.14)",
       },
     }),
   },
@@ -5903,6 +5429,7 @@ const exploreStyles = StyleSheet.create({
     position: "absolute",
     bottom: 10,
     left: 10,
+    maxWidth: "86%",
     zIndex: 10,
     backgroundColor: "rgba(20, 38, 62, 0.88)",
     borderRadius: 999,
@@ -5924,6 +5451,7 @@ const exploreStyles = StyleSheet.create({
     textAlign: "center",
   },
   cardBody: {
+    flex: 1,
     padding: 15,
     gap: 7,
     ...Platform.select({
@@ -5934,6 +5462,7 @@ const exploreStyles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    flexWrap: "wrap",
     gap: 6,
   },
   cardPriceText: {
@@ -5943,47 +5472,27 @@ const exploreStyles = StyleSheet.create({
     fontFamily: font,
     letterSpacing: -0.4,
   },
-  cardHighlightTag: {
+  cardNegotiable: {
+    fontFamily: font,
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#14263E",
+    backgroundColor: "#FFF2C4",
     borderRadius: 999,
-    paddingHorizontal: 9,
+    paddingHorizontal: 8,
     paddingVertical: 3,
   },
-  cardTagBlue: {
-    backgroundColor: "#FFF1C0",
-  },
-  cardTagBlueText: {
-    color: "#14263E",
-    fontSize: 10.5,
-    fontWeight: "800",
-    fontFamily: font,
-  },
-  cardTagGreen: {
-    backgroundColor: "#ECFDF5",
-  },
-  cardTagGreenText: {
-    color: "#0B8A3E",
-    fontSize: 10.5,
-    fontWeight: "800",
-    fontFamily: font,
-  },
-  cardTagAmber: {
-    backgroundColor: "#14263E",
-  },
-  cardTagAmberText: {
-    color: "#FCC61C",
-    fontSize: 10.5,
-    fontWeight: "800",
-    fontFamily: font,
-  },
   cardTitleText: {
-    fontSize: 14.5,
+    fontSize: 15,
+    lineHeight: 20,
     fontWeight: "800",
     color: "#14263E",
     fontFamily: font,
   },
+  cardLocationRow: { flexDirection: "row", alignItems: "center", gap: 4, flexGrow: 1 },
   cardLocationText: {
     fontSize: 12.5,
-    color: "rgba(20, 38, 62, 0.58)",
+    color: "#526174",
     fontFamily: font,
     fontWeight: "500",
     flex: 1,
@@ -6009,7 +5518,6 @@ const exploreStyles = StyleSheet.create({
     fontWeight: "800",
     color: "#14263E",
     fontFamily: font,
-    textTransform: "lowercase",
   },
   cardSpecText: {
     fontSize: 12,
@@ -6018,11 +5526,7 @@ const exploreStyles = StyleSheet.create({
     fontWeight: "700",
     flexShrink: 1,
   },
-  cardSpecDot: {
-    fontSize: 12,
-    color: "rgba(20, 38, 62, 0.35)",
-    fontWeight: "800",
-  },
+  cardArea: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 },
   loadMoreBtn: {
     flexDirection: "row",
     alignItems: "center",
@@ -6093,7 +5597,7 @@ const exploreStyles = StyleSheet.create({
   },
   compareCol: {
     flex: 1,
-    minWidth: 240,
+    minWidth: 210,
     backgroundColor: "#FAF8F2",
     borderRadius: 16,
     borderWidth: 1,
@@ -6104,6 +5608,7 @@ const exploreStyles = StyleSheet.create({
   compareRow: {
     flexDirection: "row",
     justifyContent: "space-between",
+    gap: 8,
     alignItems: "center",
     borderBottomWidth: 1,
     borderBottomColor: "rgba(20, 38, 62, 0.08)",
@@ -6115,6 +5620,8 @@ const exploreStyles = StyleSheet.create({
     fontFamily: font,
   },
   compareVal: {
+    flexShrink: 1,
+    textAlign: "right",
     fontSize: 12,
     fontWeight: "800",
     color: "#14263E",

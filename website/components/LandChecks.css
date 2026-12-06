@@ -1,0 +1,21 @@
+.land-checks { color: #14263e; margin-bottom: 24px; }
+.land-checks h2 { margin: 0 0 12px; font-size: clamp(24px, 3vw, 32px); }
+.land-checks ol { counter-reset: land-check; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0 0 12px; padding: 0; gap: 10px; list-style: none; }
+.land-checks li { position: relative; counter-increment: land-check; padding: 15px 15px 15px 50px; background: #fff; border: 1px solid #dce3eb; border-radius: 14px; }
+.land-checks li::before { content: counter(land-check); position: absolute; top: 14px; left: 13px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #fff0b9; font-size: 13px; font-weight: 800; }
+.land-checks h3 { margin: 0 0 6px; font-size: 16px; }
+.land-checks p { margin: 0 0 7px; line-height: 1.5; font-size: 14px; color: #526174; white-space: pre-line; overflow-wrap: anywhere; }
+.land-checks a { color: inherit; font-size: 13px; font-weight: 700; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.land-checks-market { padding: 16px; border-radius: 14px; background: #14263e; color: #fff; }
+.land-checks-market header { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; margin-bottom: 8px; color: #ffe18a; font-size: 13px; }
+.land-checks-market p { color: #e5eaf1; }
+@media (max-width: 640px) { .land-checks ol { grid-template-columns: minmax(0, 1fr); } }
+
+@media (max-width: 639px) {
+  .land-checks { margin-bottom: 16px; }
+  .land-checks ol { gap: 8px; }
+  .land-checks li { padding: 12px 12px 12px 43px; }
+  .land-checks li::before { top: 11px; left: 10px; width: 24px; height: 24px; }
+  .land-checks p { font-size: 13px; }
+  .land-checks a { display: inline-flex; align-items: center; min-height: 44px; }
+}

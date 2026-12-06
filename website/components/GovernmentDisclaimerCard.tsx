@@ -13,7 +13,7 @@ interface GovernmentDisclaimerCardProps {
   includeSurveySource?: boolean;
   includeReraSource?: boolean;
   showEstimatesNote?: boolean;
-  variant?: "default" | "showcase";
+  variant?: "default" | "showcase" | "reference";
 }
 
 /** Website non-government entity disclaimer and clickable official .gov.in source links. */
@@ -86,22 +86,23 @@ export default function GovernmentDisclaimerCard({
     );
   }
 
+  const reference = variant === "reference";
   return (
-    <View style={[styles.card, compact && styles.cardCompact]} accessible>
+    <View style={[styles.card, compact && styles.cardCompact, reference && styles.referenceCard]} accessible>
       <View style={styles.headerRow}>
-        <View style={styles.iconWrap}>
-          <MaterialIcons name="info-outline" size={18} color="#92400E" />
+        <View style={[styles.iconWrap, reference && styles.referenceIcon]}>
+          <MaterialIcons name="info-outline" size={18} color={reference ? "#14263E" : "#92400E"} />
         </View>
-        <Text style={styles.title}>{GOVERNMENT_DISCLAIMER.title[lang]}</Text>
+        <Text style={[styles.title, reference && styles.referenceTitle]}>{GOVERNMENT_DISCLAIMER.title[lang]}</Text>
       </View>
 
-      <Text style={styles.body}>{GOVERNMENT_DISCLAIMER.body[lang]}</Text>
+      <Text style={[styles.body, reference && styles.referenceBody]}>{GOVERNMENT_DISCLAIMER.body[lang]}</Text>
 
       {showEstimatesNote && (
-        <Text style={styles.note}>{GOVERNMENT_DISCLAIMER.estimatesNote[lang]}</Text>
+        <Text style={[styles.note, reference && styles.referenceNote]}>{GOVERNMENT_DISCLAIMER.estimatesNote[lang]}</Text>
       )}
 
-      <View style={styles.sourcesSection}>
+      <View style={[styles.sourcesSection, reference && styles.referenceSourcesSection]}>
         <Text style={styles.sourcesHeading}>
           {lang === "hi"
             ? "आधिकारिक सरकारी जानकारी स्रोत (.gov.in):"
@@ -114,12 +115,12 @@ export default function GovernmentDisclaimerCard({
               accessibilityRole="link"
               accessibilityLabel={`${source.label[lang]} (${source.url})`}
               onPress={() => openSource(source.url)}
-              style={({ pressed }) => [styles.sourceLinkRow, pressed && styles.pressed]}
+              style={({ pressed }) => [styles.sourceLinkRow, reference && styles.referenceLink, pressed && styles.pressed]}
             >
               <MaterialIcons name="open-in-new" size={15} color="#0A45B5" />
               <View style={styles.sourceTextWrap}>
                 <Text style={styles.sourceLabel}>{source.label[lang]}</Text>
-                <Text style={styles.sourceUrl}>{source.url}</Text>
+                <Text style={[styles.sourceUrl, reference && styles.referenceUrl]}>{reference ? new URL(source.url).hostname : source.url}</Text>
               </View>
             </Pressable>
           ))}
@@ -138,6 +139,21 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 10,
   },
+  referenceCard: {
+    backgroundColor: "#FFFFFF",
+    borderColor: "#DFE5ED",
+    borderTopColor: "#E8B62D",
+    borderTopWidth: 3,
+    padding: 16,
+    borderRadius: 16,
+  },
+  referenceIcon: { backgroundColor: "#FFF2C4" },
+  referenceTitle: { color: "#14263E", fontSize: 14.5 },
+  referenceBody: { color: "#34435A" },
+  referenceNote: { color: "#526174" },
+  referenceSourcesSection: { borderTopColor: "#E6EBF0" },
+  referenceLink: { backgroundColor: "#F8F7F2", borderColor: "#E8E4D9" },
+  referenceUrl: { color: "#465A75", textDecorationLine: "none" },
   cardCompact: {
     padding: 14,
     gap: 8,
