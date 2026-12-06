@@ -25,7 +25,7 @@ const navy = "#14263E";
 const yellow = "#FCC61C";
 const muted = "#536174";
 
-export default function RoleDashboard({ role, title, subtitle, sections = [], workspace }: {
+export default function RoleDashboard({ role, title, subtitle: _subtitle, sections = [], workspace }: {
   role: UserRole; title: string; subtitle: string; sections?: Section[]; workspace?: React.ReactElement;
 }) {
   const router = useRouter();
@@ -77,7 +77,6 @@ export default function RoleDashboard({ role, title, subtitle, sections = [], wo
               <View style={styles.rolePill}><View style={styles.roleDot} /><Text style={styles.roleText}>{localizedRole}</Text></View>
             </View>}
             <Text accessibilityRole="header" style={styles.title}>{title}</Text>
-            <Text style={styles.subtitle}>{subtitle}</Text>
           </>}
         </View>
       </View>
@@ -178,14 +177,14 @@ export default function RoleDashboard({ role, title, subtitle, sections = [], wo
                 <MaterialIcons name={section.route ? "north-east" : "schedule"} size={17} color={muted} />
               </View>
               <Text style={styles.cardTitle}>{section.title}</Text>
-              <Text style={styles.cardDescription}>{section.description}</Text>
+
             </TouchableOpacity>
           ))}
         </View>
       ) : (
       <View style={styles.grid}>{sections.map((section, index) => <TouchableOpacity key={section.title} accessibilityRole="button" accessibilityState={{ disabled: !section.route }} style={[styles.card, { width: cardWidth }, index === 0 && styles.primaryCard, !section.route && styles.disabledCard]} disabled={!section.route} onPress={() => section.route && router.push(section.route)}>
         <View style={styles.cardTop}><View style={[styles.iconBox, index === 0 && styles.primaryIcon]}><MaterialIcons name={icons[index % icons.length]} size={24} color={navy} /></View><Text style={styles.cardIndex}>{String(index + 1).padStart(2, "0")}</Text></View>
-        <Text style={styles.cardTitle}>{section.title}</Text><Text style={styles.cardDescription}>{section.description}</Text>
+        <Text style={styles.cardTitle}>{section.title}</Text>
         <View style={styles.cardBottom}><Text style={styles.cardAction}>{section.route ? tx("Open workspace", "कार्यक्षेत्र खोलें") : tx("Coming later", "जल्द उपलब्ध होगा")}</Text><View style={styles.arrowCircle}><MaterialIcons name={section.route ? "north-east" : "schedule"} size={18} color="#111827" /></View></View>
       </TouchableOpacity>)}</View>
       )}

@@ -846,7 +846,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
                         <Text style={styles.helperText}>
                           {missing.length > 0
                             ? `${tx("To approve:", "मंज़ूर करने के लिए:")} ${missing.join(" · ")}.`
-                            : tx("All set — pick an action below.", "सब तैयार है — नीचे से एक विकल्प चुनें।")}
+                            : tx("All set: pick an action below.", "सब तैयार है: नीचे से एक विकल्प चुनें।")}
                         </Text>
                       );
                     })()}

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Malikse",
     "slug": "malikse-app",
-    "owner": "nikhilkr0035",
+    "owner": "ankush8852",
     "version": "3.1.4",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
@@ -10,7 +10,11 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "com.devoxa.malikse",
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Allow MalikSe to use your location to center property map searches and pin listing locations.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -45,6 +49,13 @@
       "expo-secure-store",
       "expo-web-browser",
       "expo-font",
+      "expo-image",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow MalikSe to use your location to center property map searches and pin listing locations."
+        }
+      ],
       [
         "expo-notifications",
         {
@@ -67,7 +78,7 @@
         }
       },
       "eas": {
-        "projectId": "c144cce3-b103-4049-9e6c-db24224e1302"
+        "projectId": "734b8761-bc51-4f10-8d77-9f3e3aa3c540"
       }
     }
   }

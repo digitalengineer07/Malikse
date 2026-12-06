@@ -319,16 +319,7 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
         ? tx("New request", "नया अनुरोध")
         : admin
           ? tx("Support inbox", "सहायता इनबॉक्स")
-          : tx("Contact support", "सहायता से संपर्क करें");
-  const description = staffChat
-    ? (admin ? tx("Read and reply to messages from verifiers.", "वेरिफायर के संदेश पढ़ें और जवाब दें।") : tx("Discuss verification work with the admin team.", "जांच से जुड़े काम पर एडमिन टीम से बात करें।"))
-    : ticketId
-      ? tx("Read the conversation and follow up here.", "पूरी बातचीत पढ़ें और यहाँ आगे जवाब भेजें।")
-      : creating && !admin
-        ? tx("Tell us what you need help with.", "बताएं कि आपको किस विषय में मदद चाहिए।")
-        : admin
-          ? tx("Review requests, reply, and track what still needs attention.", "सभी अनुरोध देखें, जवाब दें और लंबित मामलों पर ध्यान दें।")
-          : tx("Get help with your account, listings, or property conversations.", "अपने खाते, लिस्टिंग या प्रॉपर्टी चैट से जुड़ी मदद पाएं।");
+          : tx("Support", "सहायता से संपर्क करें");
   const refresh = () => setRevision(value => value + 1);
   const canRetryList = !ticketId && !creating;
   const headerBadgeText = staffChat
@@ -371,7 +362,6 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
           <View style={styles.heroTitleRow}>
             <View style={styles.heroTitleCopy}>
               <Text accessibilityRole="header" style={styles.headerTitle}>{title}</Text>
-              <Text style={styles.headerDescription}>{description}</Text>
             </View>
             <View pointerEvents="none" style={styles.heroEmblem}>
               <MaterialIcons name={headerIcon} size={23} color="#FCC61C" />
@@ -417,7 +407,7 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
           {currentTicket.requester && <Text style={styles.meta}>{tx("Requester:", "भेजने वाले:")} {currentTicket.requester.name} · {localizeRole(currentTicket.requester.role, language)}</Text>}
           {Boolean(admin && currentTicket.requester?._id) && (
             <SupportAction
-              title={tx("View user profile & contacts", "यूज़र प्रोफ़ाइल और संपर्क देखें")}
+              title={tx("Profile & contact", "प्रोफ़ाइल और संपर्क")}
               icon="person-outline"
               secondary
               onPress={() =>
@@ -460,12 +450,12 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
           )}
           {Boolean(admin && currentTicket.referenceKind === "property" && currentTicket.referenceId) && (
             <View style={{ gap: 8 }}>
-              <SupportAction title={tx("Open linked property", "जुड़ी प्रॉपर्टी खोलें")} secondary onPress={() => router.push({
+              <SupportAction title={tx("View property", "प्रॉपर्टी देखें")} secondary onPress={() => router.push({
                 pathname: "/verification/[id]", params: { id: currentTicket.referenceId! },
               })} />
               {currentTicket.referenceSummary?.status === "verified" && (
                 <SupportAction
-                  title={tx("Unpublish reported listing", "रिपोर्ट की गई लिस्टिंग हटाएं")}
+                  title={tx("Unpublish listing", "लिस्टिंग हटाएं")}
                   secondary
                   disabled={busy}
                   onPress={() => void run(async () => {
@@ -518,7 +508,7 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
             maxLength={2000}
             editable={!busy}
           />
-          <SupportAction title={tx("Send reply", "जवाब भेजें")} icon="send" disabled={busy || loading || !body.trim()} onPress={submit} />
+          <SupportAction title={tx("Reply", "जवाब भेजें")} icon="send" disabled={busy || loading || !body.trim()} onPress={submit} />
           <SupportAction title={staffChat ? tx("Close conversation", "बातचीत बंद करें") : tx("Mark as resolved", "हल हो गया चिह्नित करें")} secondary disabled={busy || loading} onPress={() => void run(async () => {
             await api.post(`/support/${ticketId}/resolve`, undefined, { params: { channel } });
             setRevision(value => value + 1);
@@ -619,7 +609,7 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
               </Text>
             </Pressable>
           )}
-          <View style={styles.filterGrid}>{inboxFilters.map(({ id, icon, hint }) => {
+          <View style={styles.filterGrid}>{inboxFilters.map(({ id, icon }) => {
             const selected = id === filter;
             return (
               <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected }}
@@ -630,7 +620,6 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
                   {selected && <MaterialIcons name="check" size={18} color="#14263E" />}
                 </View>
                 <Text style={styles.label}>{id === "all" ? tx("All requests", "सभी अनुरोध") : statusLabel(id, admin, language)}</Text>
-                <Text style={styles.tileHint}>{tx(hint[0], hint[1])}</Text>
               </Pressable>
             );
           })}</View>
@@ -654,7 +643,7 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
           </View>
           {row.updatedAt && formatAppDate(row.updatedAt, language, true) !== "—" && <Text style={styles.meta}>{tx("Updated", "अपडेट:")} {formatAppDate(row.updatedAt, language, true)}</Text>}
         </Pressable>)}
-        {!!cursor && <SupportAction title={tx("Load more requests", "और अनुरोध देखें")} secondary disabled={busy || loading} onPress={() => void run(async () => {
+        {!!cursor && <SupportAction title={tx("Load more", "और देखें")} secondary disabled={busy || loading} onPress={() => void run(async () => {
           const request = listRequest.current;
           const response = await api.get<TicketSummary[]>("/support", { params: { channel, limit: 20, cursor, status: filter === "all" ? undefined : filter, ...(admin && !staffChat && reportsOnly ? { reportsOnly: 1 } : {}) } });
           if (request !== listRequest.current) return;
@@ -716,7 +705,7 @@ const styles = StyleSheet.create({
   heroTitleGroup: { paddingTop: 12, borderTopWidth: 1, borderTopColor: "rgba(255,255,255,0.16)", gap: 10 },
   heroTitleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
   heroTitleCopy: { flex: 1, minWidth: 0, gap: 4 },
-  headerTitle: { color: "#fff", fontFamily: "Fraunces", fontSize: 29, lineHeight: 35 },
+  headerTitle: { color: "#fff", fontFamily: "Fraunces", fontSize: 24, lineHeight: 30 },
   headerDescription: { color: "rgba(255,255,255,0.82)", fontFamily: "Manrope", fontSize: 13.5, lineHeight: 19 },
   heroEmblem: {
     width: 46,

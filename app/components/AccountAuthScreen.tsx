@@ -184,9 +184,8 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
             </View>
             <View style={[styles.titleGroup, !register && accountHeaderStyle.titleGroup]}>
               <Text accessibilityRole="header" style={[styles.heading, !register && accountHeaderStyle.heading]}>
-                {register ? label("Create your account", "अपना खाता बनाएं") : label("Sign in", "साइन इन करें")}
+                {register ? label("Create account", "खाता बनाएं") : label("Sign in", "साइन इन करें")}
               </Text>
-              {!register && <Text style={styles.heroHint}>{label("Use your registered mobile number or email.", "अपना पंजीकृत मोबाइल नंबर या ईमेल इस्तेमाल करें।")}</Text>}
             </View>
           </View>
         </View>
@@ -206,14 +205,14 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
             <TextInput accessibilityLabel={label("Full name", "पूरा नाम")} style={styles.input} value={name} onChangeText={setName} editable={!loading} autoComplete="name" autoCapitalize="words" placeholder={label("Enter your full name", "अपना पूरा नाम दर्ज करें")} placeholderTextColor="#536174" />
           </View>}
           {(register ? registerMethod === "email" : loginMethod === "email") && <View style={[styles.field, compactLogin && styles.compactField]}>
-            <Text style={styles.label}>{label("Email address", "ईमेल पता")}</Text>
-            <TextInput accessibilityLabel={label("Email address", "ईमेल पता")} style={styles.input} value={register ? email : loginEmail} onChangeText={register ? setEmail : setLoginEmail} editable={!loading} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" placeholder="name@example.com" placeholderTextColor="#536174" />
+            <Text style={styles.label}>{label("Email", "ईमेल")}</Text>
+            <TextInput accessibilityLabel={label("Email", "ईमेल")} style={styles.input} value={register ? email : loginEmail} onChangeText={register ? setEmail : setLoginEmail} editable={!loading} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" placeholder="name@example.com" placeholderTextColor="#536174" />
           </View>}
           {(register || loginMethod === "mobile") && <View style={[styles.field, compactLogin && styles.compactField]}>
-            <Text style={styles.label}>{register && registerMethod === "email" ? label("Mobile number (optional)", "मोबाइल नंबर (वैकल्पिक)") : label("Mobile number", "मोबाइल नंबर")}</Text>
+            <Text style={styles.label}>{register && registerMethod === "email" ? label("Mobile (optional)", "मोबाइल नंबर (वैकल्पिक)") : label("Mobile", "मोबाइल नंबर")}</Text>
             <View style={styles.phoneRow}>
               <Text style={styles.prefix}>+91</Text>
-              <TextInput accessibilityLabel={label("Mobile number", "मोबाइल नंबर")} style={styles.phoneInput} value={mobile} onChangeText={setMobile} editable={!loading} keyboardType="phone-pad" autoComplete="tel-national" maxLength={10} placeholder={label("10-digit mobile number", "10 अंकों का मोबाइल नंबर")} placeholderTextColor="#536174" />
+              <TextInput accessibilityLabel={label("Mobile", "मोबाइल नंबर")} style={styles.phoneInput} value={mobile} onChangeText={setMobile} editable={!loading} keyboardType="phone-pad" autoComplete="tel-national" maxLength={10} placeholder={label("10-digit mobile number", "10 अंकों का मोबाइल नंबर")} placeholderTextColor="#536174" />
             </View>
           </View>}
           <View style={[styles.field, compactLogin && styles.compactField]}>
@@ -231,7 +230,7 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
           </View>}
           </>}
           {register && challenge && <View style={styles.field}>
-            <Text accessibilityRole="header" style={styles.verificationHeading}>{label("Verify your contact", "अपना संपर्क सत्यापित करें")}</Text>
+            <Text accessibilityRole="header" style={styles.verificationHeading}>{label("Verify contact", "अपना संपर्क सत्यापित करें")}</Text>
             <Text style={styles.description}>
               {label("Enter the code sent to", "इस पते या नंबर पर भेजा गया कोड दर्ज करें")}{" "}
               <Text style={styles.destination}>{challenge.channel === "email" ? challenge.identifier : `+91 ${challenge.identifier}`}</Text>

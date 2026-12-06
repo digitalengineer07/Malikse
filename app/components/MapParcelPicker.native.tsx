@@ -42,6 +42,7 @@ export default function MapParcelPicker({ initialPoints, onParcelChange, locatio
   const [mode, setMode] = useState<"pin" | "boundary" | null>(null);
   const [zoomRequest, setZoomRequest] = useState<{ delta: number }>();
   const google = Platform.OS === "android" && (isRunningInExpoGo() || Constants.expoConfig?.extra?.androidGoogleMapsConfigured === true);
+  const canSearchGoogle = Platform.OS === "ios" || google;
   const canSearchGoogleAddresses = useAuthStore(state => state.user?.role === "user");
   const points = initialPoints ?? [];
   const setPin = (point: MapPoint) => {
@@ -76,7 +77,7 @@ export default function MapParcelPicker({ initialPoints, onParcelChange, locatio
     setError("");
     try {
       let googleError: "access" | "unavailable" | undefined;
-      if (google && canSearchGoogleAddresses && term.length >= 3) {
+      if (canSearchGoogle && canSearchGoogleAddresses && term.length >= 3) {
         session.current ??= randomUUID();
         const addresses = await api.post<GoogleAddress[]>("/parcel-places/autocomplete", {
           input: term, sessionToken: session.current,
