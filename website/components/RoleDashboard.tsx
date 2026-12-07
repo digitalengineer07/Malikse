@@ -175,7 +175,7 @@ export default function RoleDashboard({
   if (authState !== "AUTHENTICATED" || user?.role !== role) {
     return (
       <View style={styles.screen}>
-        <AppHeader showNavLinks={false} showPostPropertyBtn={false} showHomeButton showBack={false} />
+        <AppHeader showBack={false} />
         <View style={styles.accessWrap}>
           <View style={styles.accessPanel}>
             <View style={styles.goldIconTile}>
@@ -212,7 +212,7 @@ export default function RoleDashboard({
     ] as const;
 
     return <>
-      <AppHeader showBack={false} showNavLinks showPostPropertyBtn={false} />
+      <AppHeader showBack={false} />
       <div className="admin-workspace" data-testid="marketplace-page-scroll">
         <section className="whero" aria-labelledby="workspace-title">
           <div className="wrap">

@@ -273,7 +273,7 @@ function UsersDirectory() {
 }
 
 export default function ManageUsersScreen() {
-  return <StaffShell pageTitle="User accounts" showPostPropertyBtn={false}
+  return <StaffShell pageTitle="User accounts"
     accessDescription="Use your admin account to manage user accounts and review identity verification.">
     <UsersDirectory />
   </StaffShell>;

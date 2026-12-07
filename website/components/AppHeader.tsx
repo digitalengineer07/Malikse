@@ -74,7 +74,7 @@ export default function AppHeader(props: AppHeaderProps) {
       style={[
         styles.headerWrapper,
         !isDesktop && styles.headerWrapperMobile,
-        { paddingTop: Math.max(insets.top, isDesktop ? 12 : 10) },
+        { paddingTop: Math.max(insets.top, isDesktop ? 16 : 12) },
       ]}
     >
       <View style={styles.header}>
@@ -285,7 +285,7 @@ export default function AppHeader(props: AppHeaderProps) {
           <View
             style={[
               styles.mobilePopoverCard,
-              { top: Math.max(insets.top, 10) + 54 },
+              { top: Math.max(insets.top, 12) + 62 },
             ]}
           >
             <ScrollView showsVerticalScrollIndicator={false} bounces={false} contentContainerStyle={styles.mobilePopoverScroll}>
@@ -426,7 +426,7 @@ const styles = StyleSheet.create({
     width: "100%",
     paddingTop: 8,
     paddingHorizontal: 24,
-    paddingBottom: 8,
+    paddingBottom: 16,
     backgroundColor: "#14263E",
     borderBottomWidth: 1,
     borderBottomColor: "rgba(255, 255, 255, 0.1)",
@@ -440,13 +440,13 @@ const styles = StyleSheet.create({
   },
   headerWrapperMobile: {
     paddingHorizontal: 14,
-    paddingBottom: 8,
+    paddingBottom: 12,
   },
   header: {
     width: "100%",
     maxWidth: 1180,
     alignSelf: "center",
-    minHeight: 48,
+    minHeight: 56,
     paddingHorizontal: 0,
     paddingVertical: 2,
     backgroundColor: "transparent",
@@ -476,9 +476,9 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   logoIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
+    width: 42,
+    height: 42,
+    borderRadius: 12,
     backgroundColor: "#FCC61C",
     overflow: "hidden",
     alignItems: "center",
@@ -493,8 +493,8 @@ const styles = StyleSheet.create({
     }),
   },
   logoIconMobile: {
-    width: 30,
-    height: 30,
+    width: 36,
+    height: 36,
     borderRadius: 9,
   },
   brandTextCol: {
@@ -502,11 +502,11 @@ const styles = StyleSheet.create({
   },
   brandTitle: {
     fontFamily: fontDisplay,
-    fontSize: 22,
+    fontSize: 25,
     fontWeight: "600",
     color: "#FFFFFF",
     letterSpacing: -0.25,
-    lineHeight: 24,
+    lineHeight: 27,
   },
   brandTitleMobile: {
     fontSize: 20,
@@ -514,7 +514,7 @@ const styles = StyleSheet.create({
   },
   brandTagline: {
     fontFamily: fontMono,
-    fontSize: 9.5,
+    fontSize: 10,
     fontWeight: "700",
     color: "rgba(255, 255, 255, 0.62)",
     letterSpacing: 0.9,
@@ -526,16 +526,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 3,
     backgroundColor: "rgba(255, 255, 255, 0.07)",
-    paddingVertical: 3,
-    paddingHorizontal: 5,
-    borderRadius: 22,
+    paddingVertical: 4,
+    paddingHorizontal: 6,
+    borderRadius: 26,
     borderWidth: 1,
     borderColor: "rgba(255, 255, 255, 0.1)",
   },
   topNavItem: {
-    paddingVertical: 6,
-    paddingHorizontal: 13,
-    borderRadius: 18,
+    paddingVertical: 9,
+    paddingHorizontal: 16,
+    borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -552,7 +552,7 @@ const styles = StyleSheet.create({
   },
   topNavText: {
     fontFamily: font,
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: "700",
     color: "rgba(255, 255, 255, 0.82)",
     letterSpacing: -0.1,
@@ -571,8 +571,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 5,
     backgroundColor: "#FCC61C",
-    paddingVertical: 7,
-    paddingHorizontal: 15,
+    paddingVertical: 11,
+    paddingHorizontal: 18,
     borderRadius: 999,
     ...Platform.select({
       web: {
@@ -585,7 +585,7 @@ const styles = StyleSheet.create({
   },
   topPostBtnText: {
     fontFamily: font,
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: "800",
     color: "#14263E",
     letterSpacing: -0.1,
@@ -595,9 +595,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 7,
     backgroundColor: "rgba(255, 255, 255, 0.1)",
-    paddingVertical: 3,
-    paddingLeft: 3,
-    paddingRight: 10,
+    paddingVertical: 4,
+    paddingLeft: 4,
+    paddingRight: 12,
     borderRadius: 999,
     borderWidth: 1,
     borderColor: "rgba(255, 255, 255, 0.18)",
@@ -607,9 +607,9 @@ const styles = StyleSheet.create({
     borderColor: "#FCC61C",
   },
   avatarSmall: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     backgroundColor: "#FCC61C",
     alignItems: "center",
     justifyContent: "center",
@@ -621,10 +621,10 @@ const styles = StyleSheet.create({
   },
   topProfileName: {
     fontFamily: font,
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: "700",
     color: "#FFFFFF",
-    maxWidth: 90,
+    maxWidth: 96,
   },
   topNavItemCompact: {
     paddingVertical: 5,
@@ -639,9 +639,9 @@ const styles = StyleSheet.create({
     color: "#14263E",
   },
   menuToggleBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
+    width: 40,
+    height: 40,
+    borderRadius: 12,
     backgroundColor: "rgba(255, 255, 255, 0.12)",
     borderWidth: 1,
     borderColor: "rgba(255, 255, 255, 0.2)",

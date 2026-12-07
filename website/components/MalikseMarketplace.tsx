@@ -374,7 +374,7 @@ export function MarketplaceShell({
       style={s.root}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <AppHeader showBack={back} />
+      <AppHeader showBack={false} />
 
       <ScrollView
         testID="marketplace-page-scroll"

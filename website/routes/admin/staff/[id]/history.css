@@ -25,7 +25,7 @@ overflow-wrap:anywhere;
 .tab i{font-style:normal;min-width:24px;height:24px;border-radius:99px;background:var(--soft);display:grid;place-items:center;font-size:12.5px;padding:0 6px}
 .tab[aria-pressed=true]{background:var(--navy);color:var(--sun);border-color:var(--navy)}.tab[aria-pressed=true] i{background:var(--sun);color:var(--navy)}
 .split{margin-top:20px;display:grid;grid-template-columns:340px minmax(0,1fr);gap:28px;align-items:start}
-.plist{position:sticky;top:100px;padding:22px}
+.plist{position:sticky;top:112px;padding:22px}
 .plist h3{margin:0 0 14px;font-size:22px}
 .fl{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
 .fl button{height:38px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:#fff;font-weight:800;font-size:13.5px}
@@ -87,7 +87,7 @@ overflow-wrap:anywhere;
 .hact{display:flex;gap:10px;flex-wrap:wrap;position:relative;z-index:1}
 .hact .pb{height:48px;padding:0 22px}
 .kp4{margin-top:26px!important}
-.nav2{position:sticky;top:76px;z-index:15;padding:10px 0 12px;margin-bottom:6px;display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
+.nav2{position:sticky;top:98px;z-index:15;padding:10px 0 12px;margin-bottom:6px;display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
 .nav2 a{flex:none;height:40px;padding:0 16px;border-radius:99px;border:1px solid var(--line);background:#fff;font-weight:800;font-size:14px;display:inline-flex;align-items:center}
 .nav2 a:hover,.nav2 a.on{background:var(--navy);color:var(--sun);border-color:var(--navy)}
 .blkx{scroll-margin-top:140px;margin-top:20px}
@@ -154,7 +154,7 @@ overflow-wrap:anywhere;
  .chk{margin-top:18px}
  .action-copy{position:relative;z-index:1}
  .selected-property{min-width:0}
- .split{scroll-margin-top:100px}
+ .split{scroll-margin-top:112px}
  .ring svg circle{fill:none;stroke-linecap:round}
  .review-panel:not(:has(.property-activity)){background:none;border:0;box-shadow:none;padding:0}
  .review-panel:not(:has(.property-activity)) > h3{display:none}

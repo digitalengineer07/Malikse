@@ -305,7 +305,7 @@
 
   .bar {
     position: sticky;
-    top: 76px;
+    top: 98px;
     z-index: 20;
     margin-top: 34px;
     background: var(--cream);

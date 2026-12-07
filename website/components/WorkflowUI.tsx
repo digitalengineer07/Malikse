@@ -37,7 +37,7 @@ export function WorkflowScreen({
   return (
     <View style={{ flex: 1, backgroundColor }}>
       <AppHeader
-        showBack={showBack}
+        showBack={false}
         onBackPress={onBackPress}
         fallbackRoute={fallbackRoute}
         showNavLinks={showNavLinks}

@@ -18,7 +18,7 @@ export function StaffShell({
   const returnTo = location.pathname + location.search + location.hash;
 
   return <div style={{ background: "#f7f4ec", minHeight: "100%" }}>
-    <AppHeader showBack={false} showPostPropertyBtn={showPostPropertyBtn} />
+    <AppHeader showBack={false} />
     <main className="staff-page">
       {hasAdminAccess ? children : authState === "LOADING" ? <p className="page-status" role="status">Loading your account…</p> :
         <div className="wrap staff-access">
