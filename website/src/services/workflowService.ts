@@ -8,6 +8,7 @@ export type Listing = {
   bedrooms?: number;
   bathrooms?: number;
   furnishing?: string;
+  createdAt?: string;
   firstPublishedAt?: string;
   updatedAt?: string;
   soldAt?: string;
