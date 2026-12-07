@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { MaterialIcons } from "@/web/icons";
 import type { Listing } from "../src/services/workflowService";
@@ -179,19 +180,30 @@ function HeroGallery({ photos, title }: { photos: string[]; title: string }) {
   const [index, setIndex] = useState(0);
   const [failed, setFailed] = useState<string[]>([]);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
 
   const safeIndex = Math.min(index, Math.max(photos.length - 1, 0));
   const url = photos[safeIndex];
 
   useEffect(() => {
+    setZoomed(false);
+  }, [safeIndex, lightboxOpen]);
+
+  useEffect(() => {
     if (!lightboxOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setLightboxOpen(false);
       else if (event.key === "ArrowLeft") setIndex(i => Math.max(0, i - 1));
       else if (event.key === "ArrowRight") setIndex(i => Math.min(photos.length - 1, i + 1));
+      else if (event.key === "z" || event.key === "Z") setZoomed(v => !v);
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [lightboxOpen, photos.length]);
 
   if (!photos.length) {
@@ -310,63 +322,192 @@ function HeroGallery({ photos, title }: { photos: string[]; title: string }) {
         </div>
       )}
 
-      {lightboxOpen && (
-        <div
-          className="vw-lightbox"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`${title} photo viewer`}
-          onClick={() => setLightboxOpen(false)}
-        >
-          <div className="vw-lightbox-inner" onClick={e => e.stopPropagation()}>
-            <header className="vw-lightbox-bar">
-              <span>
-                {title} · Photo {safeIndex + 1} of {photos.length}
-              </span>
-              <button
-                type="button"
-                className="vw-lightbox-close"
-                onClick={() => setLightboxOpen(false)}
-                aria-label="Close photo viewer"
-              >
-                <MaterialIcons name="close" size={20} color="currentColor" />
-                Close
-              </button>
-            </header>
-            <div className="vw-lightbox-stage">
-              <PropertyImage
-                source={{ uri: url }}
-                accessibilityLabel={`${title}, full size photo ${safeIndex + 1}`}
-                resizeMode="contain"
-                style={{ width: "100%", height: "100%" }}
-              />
-            </div>
-            {photos.length > 1 && (
-              <footer className="vw-lightbox-controls">
-                <button
-                  type="button"
-                  disabled={safeIndex === 0}
-                  onClick={() => setIndex(i => Math.max(0, i - 1))}
-                >
-                  <MaterialIcons name="arrow-back" size={16} color="currentColor" />
-                  Previous
-                </button>
-                <span aria-live="polite">
-                  {safeIndex + 1} / {photos.length}
-                </span>
-                <button
-                  type="button"
-                  disabled={safeIndex === photos.length - 1}
-                  onClick={() => setIndex(i => Math.min(photos.length - 1, i + 1))}
-                >
-                  Next
-                  <MaterialIcons name="arrow-forward" size={16} color="currentColor" />
-                </button>
+      {lightboxOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="vw-lightbox"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${title} photo viewer`}
+            onClick={() => setLightboxOpen(false)}
+          >
+            <div className="vw-lightbox-card" onClick={e => e.stopPropagation()}>
+              <header className="vw-lightbox-head">
+                <div className="vw-lightbox-head-left">
+                  <span className="vw-lightbox-badge" aria-hidden="true">
+                    <MaterialIcons name="photo-camera" size={20} color="currentColor" />
+                  </span>
+                  <div className="vw-lightbox-titles">
+                    <div className="vw-lightbox-title-row">
+                      <h3>{title}</h3>
+                      <span className="vw-lightbox-pill">
+                        {safeIndex + 1} of {photos.length}
+                      </span>
+                    </div>
+                    <p className="vw-lightbox-sub">
+                      Listing photo preview · Click image to {zoomed ? "fit frame" : "zoom in"}
+                    </p>
+                  </div>
+                </div>
+                <div className="vw-lightbox-actions">
+                  <button
+                    type="button"
+                    className={`vw-lightbox-tool ${zoomed ? "is-active" : ""}`}
+                    disabled={failed.includes(url)}
+                    onClick={() => setZoomed(v => !v)}
+                  >
+                    <MaterialIcons
+                      name={zoomed ? "zoom-out" : "zoom-in"}
+                      size={17}
+                      color="currentColor"
+                    />
+                    <span>{zoomed ? "100% Fit" : "Zoom 1.75×"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="vw-lightbox-close"
+                    onClick={() => setLightboxOpen(false)}
+                    aria-label="Close photo viewer"
+                    title="Close (Esc)"
+                  >
+                    <MaterialIcons name="close" size={20} color="currentColor" />
+                  </button>
+                </div>
+              </header>
+
+              <div className={`vw-lightbox-stage ${zoomed ? "is-zoomed" : ""}`}>
+                {photos.length > 1 && !zoomed && (
+                  <>
+                    <button
+                      type="button"
+                      className="vw-lightbox-arrow is-prev"
+                      aria-label="Previous photo"
+                      disabled={safeIndex === 0}
+                      onClick={e => {
+                        e.stopPropagation();
+                        setIndex(i => Math.max(0, i - 1));
+                      }}
+                    >
+                      <MaterialIcons name="chevron-left" size={24} color="currentColor" />
+                    </button>
+                    <button
+                      type="button"
+                      className="vw-lightbox-arrow is-next"
+                      aria-label="Next photo"
+                      disabled={safeIndex === photos.length - 1}
+                      onClick={e => {
+                        e.stopPropagation();
+                        setIndex(i => Math.min(photos.length - 1, i + 1));
+                      }}
+                    >
+                      <MaterialIcons name="chevron-right" size={24} color="currentColor" />
+                    </button>
+                  </>
+                )}
+                <div className="vw-lightbox-viewport site-scrollbar">
+                  <div
+                    className="vw-lightbox-canvas"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={zoomed ? "Zoom out photo" : "Zoom in photo"}
+                    onClick={() => !failed.includes(url) && setZoomed(v => !v)}
+                    onKeyDown={e => {
+                      if ((e.key === "Enter" || e.key === " ") && !failed.includes(url)) {
+                        e.preventDefault();
+                        setZoomed(v => !v);
+                      }
+                    }}
+                  >
+                    {failed.includes(url) ? (
+                      <div className="vw-lightbox-empty">
+                        <MaterialIcons name="broken-image" size={28} color="currentColor" />
+                        <strong>Photo unavailable</strong>
+                        <span>This image could not be loaded.</span>
+                      </div>
+                    ) : (
+                      <PropertyImage
+                        source={{ uri: url }}
+                        accessibilityLabel={`${title}, full size photo ${safeIndex + 1}`}
+                        resizeMode="contain"
+                        style={{ width: "100%", height: "100%" }}
+                        onError={() => setFailed(old => (old.includes(url) ? old : [...old, url]))}
+                      />
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <footer className="vw-lightbox-foot">
+                {photos.length > 1 ? (
+                  <>
+                    <div className="vw-lightbox-thumbs" role="tablist" aria-label="All property photos">
+                      {photos.map((p, i) => (
+                        <button
+                          key={p + i}
+                          type="button"
+                          role="tab"
+                          aria-selected={i === safeIndex}
+                          aria-label={`Show photo ${i + 1}`}
+                          className={`vw-lightbox-thumb ${i === safeIndex ? "is-active" : ""}`}
+                          onClick={() => setIndex(i)}
+                        >
+                          <PropertyImage
+                            source={{ uri: p }}
+                            thumbnailWidth={180}
+                            accessibilityLabel={`${title} thumbnail ${i + 1}`}
+                            resizeMode="cover"
+                            style={{ width: "100%", height: "100%" }}
+                          />
+                        </button>
+                      ))}
+                    </div>
+                    <div className="vw-lightbox-nav">
+                      <button
+                        type="button"
+                        disabled={safeIndex === 0}
+                        onClick={() => setIndex(i => Math.max(0, i - 1))}
+                      >
+                        <MaterialIcons name="arrow-back" size={16} color="currentColor" />
+                        <span>Previous</span>
+                      </button>
+                      <span className="vw-lightbox-counter" aria-live="polite">
+                        {safeIndex + 1} / {photos.length}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={safeIndex === photos.length - 1}
+                        onClick={() => setIndex(i => Math.min(photos.length - 1, i + 1))}
+                      >
+                        <span>Next</span>
+                        <MaterialIcons name="arrow-forward" size={16} color="currentColor" />
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="vw-lightbox-meta">
+                      <span className="vw-lightbox-chip">
+                        {zoomed ? "175% Zoomed" : "100% Fit"}
+                      </span>
+                      <span className="vw-lightbox-hint">
+                        Press Esc or click outside to close
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="vw-lightbox-done"
+                      onClick={() => setLightboxOpen(false)}
+                    >
+                      Close preview
+                    </button>
+                  </>
+                )}
               </footer>
-            )}
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

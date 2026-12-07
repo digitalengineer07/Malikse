@@ -579,79 +579,432 @@
 }
 
 .vw-lightbox {
+  --navy: #14263e;
+  --navy-soft: #1c3556;
+  --sun: #fcc61c;
+  --sun-hover: #ffd64f;
+  --soft: #fff1c0;
+  --cream: #f7f4ec;
+  --surface: #ffffff;
+  --line: rgba(20, 38, 62, 0.1);
+  --line-strong: rgba(20, 38, 62, 0.16);
+  --muted: #526478;
+
   position: fixed;
   inset: 0;
-  z-index: 1200;
-  background: rgba(10, 20, 34, 0.92);
-  backdrop-filter: blur(8px);
+  z-index: 2200;
+  background: rgba(20, 38, 62, 0.58);
+  backdrop-filter: blur(6px);
   display: grid;
   place-items: center;
-  padding: clamp(14px, 3vw, 28px);
+  padding: clamp(12px, 2.5vw, 28px);
+  font-family: Manrope, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 
-.vw-lightbox-inner {
-  width: min(1060px, 100%);
-  height: min(88vh, 760px);
+.vw-lightbox *,
+.vw-lightbox *::before,
+.vw-lightbox *::after {
+  box-sizing: border-box;
+}
+
+.vw-lightbox :focus-visible {
+  outline: 3px solid #b28200;
+  outline-offset: 2px;
+}
+
+@keyframes vw-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.vw-lightbox-card {
+  width: min(880px, 100%);
+  height: min(84dvh, 700px);
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  color: #fff;
+  gap: 16px;
+  padding: clamp(16px, 2.2vw, 24px);
+  border-radius: 24px;
+  overflow: hidden;
+  background: var(--surface);
+  color: var(--navy);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 1px 0 rgba(20, 38, 62, 0.04), 0 28px 64px -16px rgba(20, 38, 62, 0.42);
+  animation: vw-modal-in 0.2s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
-.vw-lightbox-bar,
-.vw-lightbox-controls {
+.vw-lightbox-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  font-size: 14px;
-  font-weight: 700;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
 }
 
-.vw-lightbox-close,
-.vw-lightbox-controls button {
+.vw-lightbox-head-left {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+}
+
+.vw-lightbox-badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  background: var(--soft);
+  color: var(--navy);
+}
+
+.vw-lightbox-titles {
+  min-width: 0;
+}
+
+.vw-lightbox-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.vw-lightbox-titles h3 {
+  margin: 0;
+  font-family: Fraunces, Georgia, serif;
+  font-variation-settings: "opsz" 72, "SOFT" 40;
+  font-size: clamp(19px, 2.1vw, 23px);
+  font-weight: 600;
+  line-height: 1.18;
+  color: var(--navy);
+  overflow-wrap: anywhere;
+}
+
+.vw-lightbox-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--soft);
+  border: 1px solid #dfc36a;
+  color: var(--navy);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.vw-lightbox-sub {
+  margin: 3px 0 0;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--muted);
+}
+
+.vw-lightbox-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vw-lightbox-tool {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-height: 38px;
   padding: 0 14px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
+  border: 1px solid var(--line-strong);
+  background: var(--cream);
+  color: var(--navy);
   font: inherit;
   font-size: 13px;
-  font-weight: 750;
+  font-weight: 800;
   cursor: pointer;
 }
 
-.vw-lightbox-close:hover,
-.vw-lightbox-controls button:hover:enabled {
-  background: var(--sun);
-  color: var(--navy);
-  border-color: var(--sun);
+.vw-lightbox-tool:hover:enabled,
+.vw-lightbox-tool.is-active {
+  background: var(--soft);
+  border-color: #d6ba5f;
 }
 
-.vw-lightbox-controls button:disabled {
-  opacity: 0.35;
+.vw-lightbox-tool:disabled {
+  opacity: 0.4;
   cursor: not-allowed;
+}
+
+.vw-lightbox-close {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--cream);
+  color: var(--navy);
+  cursor: pointer;
+}
+
+.vw-lightbox-close:hover {
+  background: var(--navy);
+  border-color: var(--navy);
+  color: var(--sun);
 }
 
 .vw-lightbox-stage {
   position: relative;
   flex: 1;
   min-height: 0;
+  display: flex;
   border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--cream);
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.12);
 }
 
-.vw-lightbox-stage > * {
+.vw-lightbox-viewport {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: clamp(10px, 1.6vw, 18px);
+  overflow: hidden;
+  display: flex;
+}
+
+.vw-lightbox-stage.is-zoomed .vw-lightbox-viewport {
+  overflow: auto;
+  padding: 0;
+}
+
+.vw-lightbox-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  flex: none;
+  margin: auto;
+  cursor: zoom-in;
+}
+
+.vw-lightbox-stage.is-zoomed .vw-lightbox-canvas {
+  width: 175%;
+  height: 175%;
+  cursor: zoom-out;
+}
+
+.vw-lightbox-canvas > * {
   position: absolute !important;
   inset: 0;
   width: 100% !important;
   height: 100% !important;
+}
+
+.vw-lightbox-empty {
+  position: static !important;
+  width: auto !important;
+  height: auto !important;
+  margin: auto;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.vw-lightbox-empty strong {
+  color: var(--navy);
+  font-size: 15px;
+}
+
+.vw-lightbox-empty span {
+  font-size: 13px;
+}
+
+.vw-lightbox-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--navy);
+  box-shadow: 0 8px 20px -10px rgba(20, 38, 62, 0.35);
+  cursor: pointer;
+}
+
+.vw-lightbox-arrow.is-prev {
+  left: 14px;
+}
+
+.vw-lightbox-arrow.is-next {
+  right: 14px;
+}
+
+.vw-lightbox-arrow:active {
+  transform: translateY(-50%) scale(0.96) !important;
+}
+
+.vw-lightbox-arrow:hover:enabled {
+  background: var(--soft);
+  border-color: var(--sun);
+}
+
+.vw-lightbox-arrow:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.vw-lightbox-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 2px;
+  color: var(--navy);
+}
+
+.vw-lightbox-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.vw-lightbox-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--cream);
+  border: 1px solid var(--line);
+  color: var(--navy);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.vw-lightbox-thumbs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 2px;
+}
+
+.vw-lightbox-thumb {
+  position: relative;
+  flex: none;
+  width: 56px;
+  height: 40px;
+  padding: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 2px solid var(--line-strong);
+  background: var(--cream);
+  cursor: pointer;
+  opacity: 0.72;
+}
+
+.vw-lightbox-thumb > * {
+  position: absolute !important;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.vw-lightbox-thumb:hover,
+.vw-lightbox-thumb.is-active {
+  opacity: 1;
+  border-color: var(--navy);
+  box-shadow: 0 0 0 2px var(--sun);
+}
+
+.vw-lightbox-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.vw-lightbox-nav button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: var(--cream);
+  color: var(--navy);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.vw-lightbox-done {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid var(--navy);
+  background: var(--navy);
+  color: var(--sun);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.vw-lightbox-done:hover {
+  background: var(--navy-soft);
+}
+
+.vw-lightbox-nav button:hover:enabled {
+  background: var(--soft);
+  border-color: #d6ba5f;
+}
+
+.vw-lightbox-nav button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.vw-lightbox-counter {
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--navy);
+}
+
+.vw-lightbox-hint {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
 }
 
 /* ---------- Main Workspace Container & Floating KPI Strip ---------- */
@@ -749,13 +1102,15 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 4px;
-  margin-inline: -4px;
+  padding: 8px 10px;
+  margin-inline: 0;
+  border-radius: 999px;
   overflow-x: auto;
   scrollbar-width: none;
-  background: rgba(247, 244, 236, 0.92);
-  backdrop-filter: blur(10px);
-  border-bottom: 1px solid rgba(20, 38, 62, 0.07);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--line);
+  box-shadow: 0 12px 24px -20px rgba(20, 38, 62, 0.45);
 }
 
 .vw-subnav::-webkit-scrollbar {
@@ -2590,7 +2945,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .vw-shell * {
+  .vw-shell *,
+  .vw-lightbox,
+  .vw-lightbox * {
     transition: none !important;
     animation: none !important;
   }
@@ -2635,6 +2992,31 @@
 
   .vw-subnav {
     top: 64px;
+    border-radius: 18px;
+  }
+
+  .vw-lightbox-card {
+    padding: 14px;
+    gap: 12px;
+    height: min(90dvh, 720px);
+    border-radius: 20px;
+  }
+
+  .vw-lightbox-head {
+    padding-bottom: 12px;
+  }
+
+  .vw-lightbox-arrow {
+    width: 38px;
+    height: 38px;
+  }
+
+  .vw-lightbox-arrow.is-prev {
+    left: 10px;
+  }
+
+  .vw-lightbox-arrow.is-next {
+    right: 10px;
   }
 }
 
