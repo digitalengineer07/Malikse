@@ -1,10 +1,13 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { MaterialIcons } from "@/web/icons";
 import api from "../../src/services/authService";
 import type { Listing } from "../../src/services/workflowService";
 import { StaffShell } from "../staff/StaffShell";
+import QueueStatusFilter from "./QueueStatusFilter";
 import "./VerificationQueue.css";
+
+export const QUEUE_PAGE_SIZE = 20;
 
 type QueueProps = {
   listings: Listing[];
@@ -12,10 +15,14 @@ type QueueProps = {
   filter: string;
   onFilter: (value: string) => void;
   loading: boolean;
-  busy: boolean;
+  search: string;
+  appliedSearch: string;
+  onSearch: (value: string) => void;
+  page: number;
+  pageCount: number;
+  onPageChange: (page: number) => void;
   error: string;
   refresh: () => void;
-  loadMore?: () => void;
   revision: number;
 };
 
@@ -98,19 +105,60 @@ function PropertyRow({ item, status }: { item: Listing; status: string }) {
   </article>;
 }
 
+function QueuePagination({ page, pageCount, disabled, onPageChange }: {
+  page: number; pageCount: number; disabled: boolean; onPageChange: (target: number) => void;
+}) {
+  const [jump, setJump] = useState(String(page));
+  const destination = Number(jump);
+  const canJump = Number.isInteger(destination) && destination >= 1 && destination <= pageCount;
+  const middle = Math.max(3, Math.min(pageCount - 2, page));
+  const numbers = pageCount <= 4 ? Array.from({ length: pageCount }, (_, index) => index + 1)
+    : page <= 2 ? [1, 2, 3, pageCount]
+    : page >= pageCount - 1 ? [1, pageCount - 2, pageCount - 1, pageCount]
+    : [1, middle, pageCount];
+  return <nav className="card vq-pager" aria-label="Property queue pages">
+    <form onSubmit={event => { event.preventDefault(); if (!disabled && canJump) onPageChange(destination); }}>
+      <label><span>Go to page</span>
+        {pageCount <= 200 ? <select aria-label="Go to page" value={jump} disabled={disabled} onChange={event => setJump(event.target.value)}>
+          {Array.from({ length: pageCount }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
+        </select> : <input aria-label="Go to page" type="number" inputMode="numeric" min={1} max={pageCount} step={1} value={jump}
+          disabled={disabled} onChange={event => setJump(event.target.value)} />}
+      </label>
+      <button type="submit" className="vq-page-go" disabled={disabled || !canJump} aria-label="Go to selected page">Go</button>
+    </form>
+    <div className="vq-page-nav">
+      <button type="button" className="vq-page-arrow" aria-label="Previous page" disabled={disabled || page <= 1}
+        onClick={() => onPageChange(page - 1)}><MaterialIcons name="chevron-left" size={21} color="currentColor" /></button>
+      <div className="vq-page-numbers">{numbers.map((n, i) => <React.Fragment key={n}>
+        {i > 0 && numbers[i - 1] + 1 < n && <span aria-hidden="true">…</span>}
+        <button type="button" aria-label={`Page ${n}`} aria-current={page === n ? "page" : undefined}
+          disabled={disabled} onClick={() => onPageChange(n)}>{n}</button>
+      </React.Fragment>)}</div>
+      <button type="button" className="vq-page-arrow" aria-label="Next page" disabled={disabled || page >= pageCount}
+        onClick={() => onPageChange(page + 1)}><MaterialIcons name="chevron-right" size={21} color="currentColor" /></button>
+    </div>
+  </nav>;
+}
+
 export default function VerificationQueue(props: QueueProps) {
-  const { listings, labels, filter, onFilter, loading, error, busy, refresh, loadMore } = props;
-  const [query, setQuery] = useState("");
-  const term = query.trim().toLowerCase();
-  const matches = term ? listings.filter(item =>
-    [item.title, propertyLocation(item), item.location?.pincode, item._id, item.type]
-      .some(value => String(value ?? "").toLowerCase().includes(term))) : listings;
+  const { listings, labels, filter, onFilter, error, refresh, page, pageCount,
+    search, appliedSearch, onSearch, onPageChange } = props;
+  const loading = props.loading || search.trim() !== appliedSearch;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const first = (page - 1) * QUEUE_PAGE_SIZE + 1;
+  const last = first + listings.length - 1;
+  function move(target: number) {
+    if (page === target) return;
+    onPageChange(target);
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView({ block: "start", behavior: "instant" });
+  }
   return <StaffShell showPostPropertyBtn pageTitle="Property verification tracking">
     <div className="verification-queue">
       <header className="whero"><div className="wrap">
         <div className="vq-actions">
           <Link className="back" to="/admin/dashboard"><MaterialIcons name="arrow-back" size={17} color="currentColor" />Admin dashboard</Link>
-          <button className="btn-sun" disabled={loading || busy} onClick={refresh}>
+          <button className="btn-sun" disabled={loading} onClick={refresh}>
             <MaterialIcons name="refresh" size={19} color="currentColor" />Refresh
           </button>
         </div>
@@ -120,36 +168,32 @@ export default function VerificationQueue(props: QueueProps) {
       <div className="wrap">
         <QueueTotals filter={filter} onFilter={onFilter} revision={props.revision} />
         <div className="vq-heading">
-          <h2 className="disp">Property queue</h2>
+          <h2 className="disp" ref={heading} tabIndex={-1}>Property queue</h2>
           <VerificationSteps />
         </div>
         <div className="card vq-tools">
           <label><MaterialIcons name="search" size={22} color="currentColor" />
-            <input type="search" aria-label="Search loaded properties by name, location or ID"
-              placeholder="Search loaded properties" value={query} onChange={e => setQuery(e.target.value)} />
+            <input type="search" aria-label="Search properties by name, location or ID" maxLength={120}
+              placeholder="Search properties by name, location or ID" value={search} onChange={e => onSearch(e.target.value)} />
           </label>
-          <label><MaterialIcons name="filter-list" size={20} color="currentColor" />
-            <select aria-label="Filter status" value={filter} onChange={e => onFilter(e.target.value)}>
-              {Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{key === "all" ? "All statuses" : label}</option>)}
-            </select><MaterialIcons name="expand-more" size={19} color="currentColor" />
-          </label>
+          <QueueStatusFilter value={filter} labels={labels} onChange={onFilter} />
         </div>
         <div className="vq-results" aria-live="polite">
-          <span>{loading ? "Loading properties…" : term ? matches.length + (matches.length === 1 ? " match in " : " matches in ") + listings.length + " loaded" :
-            listings.length.toLocaleString("en-IN") + (listings.length === 1 ? " property" : " properties") + (loadMore ? " loaded" : "")}</span>
-          {(filter !== "all" || query) && <button onClick={() => { setQuery(""); if (filter !== "all") onFilter("all"); }}>Reset filters</button>}
+          <span>{loading ? "Loading properties…" : error ? "" : listings.length
+            ? `Properties ${first.toLocaleString("en-IN")}–${last.toLocaleString("en-IN")}` : "0 properties"}</span>
+          {(filter !== "all" || search) && <button onClick={() => { onSearch(""); if (filter !== "all") onFilter("all"); }}>Reset filters</button>}
         </div>
         {error && <div role="alert" className="card vq-message">{error}
-          <button className="btn-sun" disabled={busy || loading} onClick={listings.length > 0 && loadMore ? loadMore : refresh}>Retry</button></div>}
-        {loading && !listings.length ? [0,1,2].map(n => <div key={n} className="card vq-placeholder" />) :
-          matches.map(item => <PropertyRow key={item._id} item={item} status={labels[item.status] || item.status || "—"} />)}
-        {!loading && !error && !matches.length && <div className="card vq-message">
+          <button className="btn-sun" disabled={loading} onClick={refresh}>Retry</button></div>}
+        {loading ? [0,1,2].map(n => <div key={n} className="card vq-placeholder" />) :
+          listings.map(item => <PropertyRow key={item._id} item={item} status={labels[item.status] || item.status || "—"} />)}
+        {!loading && !error && !listings.length && <div className="card vq-message">
           <MaterialIcons name="search" size={30} color="currentColor" />
-          <strong>{term ? "No matches in the loaded properties" : filter === "all" ? "No properties yet" : "No properties in this queue"}</strong>
-          {term && <button className="btn-ghost" onClick={() => setQuery("")}>Clear search</button>}
+          <strong>{appliedSearch ? "No matching properties" : filter === "all" ? "No properties yet" : "No properties in this queue"}</strong>
+          {appliedSearch && <button className="btn-ghost" onClick={() => onSearch("")}>Clear search</button>}
         </div>}
-        {loadMore && !error && <button className="btn-navy vq-more" disabled={busy || loading} onClick={loadMore}>
-          {busy ? "Loading…" : "Load more properties"}</button>}
+        {(listings.length > 0 || page > 1) && <QueuePagination key={`${page}-${pageCount}-${filter}-${appliedSearch}`}
+          page={page} pageCount={pageCount} disabled={loading} onPageChange={move} />}
       </div>
     </div>
   </StaffShell>;

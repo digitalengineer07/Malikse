@@ -43,6 +43,10 @@ export function createApp(isReady = () => mongoose.connection.readyState === 1) 
   app.use("/deals", dealRoutes);
   app.use("/verification/kyc", kycVerificationRoutes);
   app.use("/verification", advisorRoutes);
+  app.use("/api/admin", (req, res, next) => {
+    if (req.path === "/staff" || req.path.startsWith("/staff/")) return adminRoutes(req, res, next);
+    next();
+  });
   app.use("/admin", adminRoutes);
   app.use("/website-insights", websiteInsightsRoutes);
   app.use("/users/kyc", kycRoutes);

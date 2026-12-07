@@ -5,10 +5,10 @@ export default function AdminDashboard() {
     <RoleDashboard
       role="admin"
       title="Admin dashboard"
-      subtitle="Manage staff accounts, user verifications, and the property review pipeline."
+      subtitle="Track verification, manage your team and review customer requests."
       sections={[
         {
-          title: "Advisors and Verifiers",
+          title: "Staff directory",
           description: "Register new staff members, inspect workloads, and manage active access.",
           route: "/admin/staff",
           icon: "badge",
@@ -20,13 +20,13 @@ export default function AdminDashboard() {
           icon: "group",
         },
         {
-          title: "Properties and verification history",
+          title: "Property reviews",
           description: "Track submissions, reviewer decisions, corrections, and pending assignments.",
           route: "/admin/properties",
           icon: "fact-check",
         },
         {
-          title: "Moderation & Support Queue",
+          title: "Moderation and support",
           description: "Review reported listings, conversations, user reports, and customer support tickets.",
           route: "/support",
           icon: "support-agent",

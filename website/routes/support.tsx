@@ -123,7 +123,7 @@ export default function SupportPage() {
   const isAdmin = user?.role === "admin";
   const [adminTickets, setAdminTickets] = useState<any[]>([]);
   const [adminTicketsLoading, setAdminTicketsLoading] = useState(false);
-  const [adminReportsOnly, setAdminReportsOnly] = useState(true);
+  const [adminReportsOnly, setAdminReportsOnly] = useState(() => searchParams.get("tickets") !== "all");
   const [adminStatusFilter, setAdminStatusFilter] = useState<"all" | "open" | "awaiting_reply" | "resolved">("open");
   const [activeAdminTicket, setActiveAdminTicket] = useState<any | null>(null);
   const [adminReplyBody, setAdminReplyBody] = useState("");

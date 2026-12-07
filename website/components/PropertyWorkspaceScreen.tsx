@@ -1,6 +1,6 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Linking, Modal, ScrollView, Text, View } from "react-native";
-import Image from "./PropertyImage";
+import { ListingOverview, WorkspaceCard, WorkspaceLayout } from "./VerificationWorkspaceLayout";
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from "@/web/navigation";
 import * as Location from "@/web/location";
 import { Action, Check, Field, ui, WorkflowScreen } from "./WorkflowUI";
@@ -8,7 +8,6 @@ import { useAuthStore } from "../src/store/authStore";
 import { actorId, Listing, statusLabels, workflowService } from "../src/services/workflowService";
 import { documentService } from "../src/services/documentService";
 import api from "../src/services/authService";
-import MiniMapPreview from "./MiniMapPreview";
 import PublicPropertyDetails from "./PublicPropertyDetails";
 import OfferSheet from "./OfferSheet";
 import { inquiryService } from "../src/services/inquiryService";
@@ -62,6 +61,13 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
   // Account changes and successful mutations must invalidate the loaded private record.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, publicView, authState, user?.id, user?.role, revision]));
+  const canReassign = user?.role === "admin" && !!property &&
+    ["pending", "advisor_verified", "verified", "correction_required"].includes(property.status);
+  useEffect(() => {
+    if (!loading && canReassign && window.location.hash === "#assignment") {
+      document.getElementById("assignment")?.scrollIntoView({ block: "start" });
+    }
+  }, [loading, canReassign]);
   if (!publicView && !hydrated) return <ActivityIndicator />;
   if (!publicView && (!user || authState !== "AUTHENTICATED")) return <Redirect href="/login" />;
   const run = async (action: () => Promise<unknown>) => {
@@ -103,65 +109,31 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
     }} /></ScrollView></View></Modal>}
     {!!offerResult && <Text style={ui.text}>{offerResult}</Text>}
   </PublicPropertyDetails>;
-  return <WorkflowScreen title={publicView ? "Property details" : "Verification workspace"}>
-    <Action title="Refresh" secondary onPress={() => setRevision(value => value + 1)} disabled={busy} />
+  if (publicView) return <WorkflowScreen title="Property details">
+    <Action title="Refresh" secondary onPress={() => setRevision(value => value + 1)} disabled={busy || loading} />
     {!!error && <Text accessibilityRole="alert" style={ui.error}>{error}</Text>}
     {loading && <ActivityIndicator color={AppTheme.colors.primary} />}
+  </WorkflowScreen>;
+  return <WorkspaceLayout role={user!.role} property={property} loading={loading} busy={busy} error={error}
+    refresh={() => setRevision(value => value + 1)}>
     {!loading && property && <>
-      <View style={ui.card}>
-        <Text style={ui.heading}>{property.title || `${property.type} in ${property.location.district}`}</Text>
-        <Text style={ui.text}>{statusLabels[property.status]}</Text>
-        <Text style={ui.heading}>₹{property.price.toLocaleString("en-IN")}</Text>
-        <Text style={ui.text}>{property.type} · {property.location.district}, {property.location.state}</Text>
-        <Text style={ui.text}>Total: {property.totalArea} sq.ft · Sellable: {property.sellableArea} sq.ft · {property.negotiable ? "Negotiable" : "Fixed price"}</Text>
-        {!!property.description && <Text style={ui.text}>{property.description}</Text>}
-        <Text style={ui.text}>Boundary: {property.boundary || "Not provided"} · Road width: {property.roadWidth ?? "Not provided"}</Text>
-        <Text style={ui.text}>Loan: {property.disclosures?.hasLoan ? "Yes" : "No"} · Dispute: {property.disclosures?.hasDispute ? "Yes" : "No"} · Possession: {property.disclosures?.possessionStatus || "Not provided"}</Text>
-        <Text style={ui.muted}>GPS: {property.location.lat}, {property.location.lng}</Text>
-        <MiniMapPreview property={{ id: property._id, type: property.type, status: property.status, price: property.price, location: property.location, parcelPoints: property.parcelPoints }} />
-        {!!property.parcelPoints?.length && <Text style={ui.muted}>Recorded boundary: {property.parcelPoints.map(point => `${point.lat}, ${point.lng}`).join(" → ")}</Text>}
-        <Action title="Open location in maps" secondary onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${property.location.lat},${property.location.lng}`).catch(() => setError("Could not open maps"))} />
-        {property.media?.photos?.map((url, index) => <Image key={index} source={{ uri: url }} style={{ width: "100%", height: 220 }} thumbnailWidth={900} />)}
-        {property.media?.videos?.map((url, index) => <Action key={index} title={`View property video ${index + 1}`} secondary onPress={() => Linking.openURL(url).catch(() => setError("Could not open video"))} />)}
-        {publicView && <Text style={ui.muted}>Approved by the assigned Advisor or Verifier. This is not a guarantee of legal title.</Text>}
-        {publicView && (!user || user.role === "user") && <Action title="Make an offer" onPress={() => {
-          if (!user || authState !== "AUTHENTICATED") router.push("/login");
-          else if (!user.isVerifiedIdentity) router.push("/kyc");
-          else setShowOffer(true);
-        }} />}
-        {publicView && showOffer && <OfferSheet propertyId={id} askingPrice={property.price} onCancel={() => setShowOffer(false)} onSubmit={async amount => {
-          setError("");
-          await inquiryService.submitInquiry({ propertyId: id, message: "I would like to make an offer.", offerAmount: amount }); setShowOffer(false); setOfferResult("Your offer was submitted.");
-        }} />}
-        {!!offerResult && <Text style={ui.text}>{offerResult}</Text>}
-      </View>
-      {!publicView && <>
-        <View style={ui.card}>
-          <Text style={ui.heading}>Seller and property records</Text>
-          {property.ownerId && typeof property.ownerId === "object" && (
-            <Text style={ui.text}>{property.ownerId.name} · {property.ownerId.mobile}</Text>
-          )}
-          <Text style={ui.text}>Block: {property.location.block || "—"} · Mauza: {property.location.mauza || "—"} · Police station: {property.location.policeStation || "—"}</Text>
-          <Text style={ui.text}>Khata: {property.khata || "—"} · Khesra: {property.khesra || "—"} · Holding: {property.holdingNumber || "—"}</Text>
-          <Text style={ui.text}>Advisor: {property.assignedAdvisorId && typeof property.assignedAdvisorId === "object" ? property.assignedAdvisorId.name : property.assignedAdvisorId || "Awaiting assignment"}</Text>
-          <Text style={ui.text}>Verifier: {property.assignedVerifierId && typeof property.assignedVerifierId === "object" ? property.assignedVerifierId.name : property.assignedVerifierId || "Awaiting assignment"}</Text>
-          <Text style={ui.heading}>Documents (optional)</Text>
-          {docs.length === 0 && <Text style={ui.muted}>No documents uploaded.</Text>}
-          {user?.role === "admin" && staffCursor && <Action title="Load more staff choices" secondary onPress={async () => { try { const response = await api.get("/admin/staff", { params: { cursor: staffCursor } }); setStaff(old => [...old, ...response.data]); setStaffCursor(response.data.nextCursor); } catch { setError("Could not load staff"); } }} />}
+      <ListingOverview property={property} documents={<>
+        {!docs.length && <p className="vw-empty">No documents uploaded.</p>}
           {docCursor && <Action title="More documents" secondary onPress={async () => { try { const rows = await documentService.getDocuments(id, docCursor); setDocs(old => [...old, ...rows]); setDocCursor((rows as any).nextCursor); } catch { setError("Could not load documents"); } }} />}
           {docs.map(doc => <Action key={doc._id || doc.id} title={`${doc.type}: ${doc.fileName}`} secondary onPress={async () => { try { const url = await documentService.getDownloadLink(doc._id || doc.id); await Linking.openURL(url); } catch { setError("Could not open document. Please try again."); } }} />)}
-        </View>
+      </>} />
+      <div className="vw-workflow">
         {property.rejectionReason && <Text style={ui.error}>Review feedback: {property.rejectionReason}</Text>}
         {user?.role === "user" && ["draft", "correction_required"].includes(property.status) && <Action title="Edit and submit for review" onPress={() => router.push({ pathname: "/listing/create", params: { id } })} />}
-        {[property.advisorReview, property.verifierReview].filter(Boolean).map(report => <View key={report!.role} style={ui.card}>
-          <Text style={ui.heading}>{report!.role === "advisor" ? "Advisor" : "Verifier"} report · {report!.decision}</Text>
+        {[property.advisorReview, property.verifierReview].filter(Boolean).map(report =>
+          <WorkspaceCard key={report!.role} icon="assignment" title={(report!.role === "advisor" ? "Advisor" : "Verifier") + " report"}>
+          <strong>{report!.decision}</strong>
           <Text style={ui.text}>{report!.notes}</Text>
           <Text style={ui.muted}>Signed: {report!.signature} · {new Date(report!.submittedAt).toLocaleString()}</Text>
           {Object.entries(report!.checklist || {}).map(([key, value]) => <Text key={key} style={ui.text}>{value ? "✓" : "—"} {checks[key] || key}</Text>)}
           {report!.gpsCheckIn && <Text style={ui.text}>Site check-in: {report!.gpsCheckIn.lat}, {report!.gpsCheckIn.lng} · {new Date(report!.gpsCheckIn.timestamp).toLocaleString()}</Text>}
-        </View>)}
-        {canReview && <View style={ui.card}>
-          <Text style={ui.heading}>{user?.role === "advisor" ? "Advisor inspection" : "Verifier inspection"}</Text>
+        </WorkspaceCard>)}
+        {canReview && <WorkspaceCard icon="fact-check" title={user?.role === "advisor" ? "Advisor inspection" : "Verifier inspection"}>
           {keys.map(key => <Check key={key} label={checks[key]} checked={!!checklist[key]} onPress={() => setChecklist(previous => ({ ...previous, [key]: !previous[key] }))} />)}
           {["advisor", "verifier"].includes(user?.role || "") && <><Action title="Capture site GPS check-in (if visited)" secondary disabled={busy} onPress={captureGps} />{gps && <Text style={ui.text}>{gps.lat}, {gps.lng}</Text>}</>}
           <Field label="Report notes / correction or rejection reason" value={notes} onChangeText={setNotes} multiline />
@@ -175,24 +147,23 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
             return <Text style={ui.muted}>All set — pick an action below.</Text>;
           })()}
           <View style={ui.row}>{(["approve", "correction", "reject"] as const).map(decision => <Action key={decision} title={decision === "approve" ? "Approve and publish" : decision === "correction" ? "Request corrections" : "Reject"} disabled={busy || signature.trim().length < 2 || notes.trim().length < 5 || (decision === "approve" && keys.some(key => !checklist[key]))} secondary={decision !== "approve"} onPress={() => run(() => workflowService.review(id, { decision, notes, signature, checklist, gpsCheckIn: gps }))} />)}</View>
-        </View>}
-        {user?.role === "admin" && ["pending", "advisor_verified", "verified", "correction_required"].includes(property.status) && <View style={ui.card}>
-          <Text style={ui.heading}>Assign / reassign reviewer</Text>
+        </WorkspaceCard>}
+        {canReassign && <WorkspaceCard id="assignment" icon="assignment-ind" title="Assign or reassign reviewer">
           {!staff.some(person => person.isActive !== false && ["advisor", "verifier"].includes(person.role)) && <Text style={ui.muted}>Create an account for this reviewer role first.</Text>}
           {staff.filter(person => ["advisor", "verifier"].includes(person.role)).map(person => <Action key={person.id} title={`${person.name} (${person.mobile})`} secondary disabled={busy} onPress={() => run(() => workflowService.assign(id, person.id))} />)}
+          {user?.role === "admin" && staffCursor && <Action title="Load more staff choices" secondary onPress={async () => { try { const response = await api.get("/admin/staff", { params: { cursor: staffCursor } }); setStaff(old => [...old, ...response.data]); setStaffCursor(response.data.nextCursor); } catch { setError("Could not load staff"); } }} />}
           <Action title="Manage staff accounts" secondary onPress={() => router.push("/admin/staff")} />
-        </View>}
-        <View style={ui.card}>
-          <Text style={ui.heading}>Verification history</Text>
+        </WorkspaceCard>}
+        <WorkspaceCard title="Verification history" icon="history">
           {!property.verificationHistory?.length && <Text style={ui.muted}>No recorded review events yet.</Text>}
-          {property.verificationHistory?.map((event, index) => <View key={index} style={{ gap: 4 }}>
+          {property.verificationHistory?.map((event, index) => <div key={index} className="vw-event">
             <Text style={ui.text}>{event.action} · {event.role} · {new Date(event.at).toLocaleString()}</Text>
             <Text style={ui.muted}>{statusLabels[event.fromStatus]} → {statusLabels[event.toStatus]}</Text>
             <Text selectable style={ui.muted}>Actor: {event.actorId}{event.staffId ? ` · Assigned: ${event.staffId}` : ""}</Text>
             {event.report && <Text style={ui.text}>{event.report.signature}: {event.report.notes}</Text>}
-          </View>)}
-        </View>
-      </>}
+          </div>)}
+        </WorkspaceCard>
+      </div>
     </>}
-  </WorkflowScreen>;
+  </WorkspaceLayout>;
 }

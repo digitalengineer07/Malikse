@@ -1,11 +1,11 @@
 import BiharCorridors from "../components/BiharCorridors";
 import LandChecks from "../components/LandChecks";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import "./InsightsNextSteps.css";
 import BiharAreaConverter from "../components/BiharAreaConverter";
 import { FONT_BODY, FONT_DISPLAY } from "../constants/typography";
 import { AppTheme } from "../constants/theme";
-import React, { useState } from "react";
+import React from "react";
 import {
   View,
   Text,
@@ -27,7 +27,15 @@ export default function InsightsScreen() {
   const isDesktop = width >= 860;
   const isMobile = width < 640;
 
-  const [activeMainTab, setActiveMainTab] = useState<"rates" | "calculator" | "legal">("rates");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get("tab");
+  const activeMainTab = tab === "calculator" || tab === "legal" ? tab : "rates";
+  const setActiveMainTab = (next: "rates" | "calculator" | "legal") => {
+    const params = new URLSearchParams(searchParams);
+    if (next === "rates") params.delete("tab");
+    else params.set("tab", next);
+    setSearchParams(params, { replace: true, preventScrollReset: true });
+  };
   return (
     <View style={styles.screen}>
       {/* Universal Brand AppHeader matching all other pages */}

@@ -51,7 +51,8 @@ export default function AppHeader(props: AppHeaderProps) {
   const isMessagesActive = pathname === "/messages";
   const isSavedActive = pathname === "/saved";
   const isMyListingsActive = pathname === "/my-properties" || pathname?.startsWith("/my-properties");
-  const isDashboardActive = pathname === "/dashboard" || pathname?.startsWith("/dashboard");
+  const dashboardPath = user?.role ? dashboardRoutes[user.role] : "/dashboard";
+  const isDashboardActive = pathname === dashboardPath || pathname?.startsWith(dashboardPath + "/");
   const isProfileActive = pathname === "/profile";
 
   const { hasListings, checkUserListings } = useUserListingsStore();

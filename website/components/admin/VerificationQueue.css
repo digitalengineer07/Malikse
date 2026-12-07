@@ -99,7 +99,7 @@
   }
   .vq-tools label:first-child { flex: 1; min-width: 0; background: var(--cream); color: var(--slate); }
   .vq-tools label:focus-within { box-shadow: 0 0 0 3px var(--sun); background: white; }
-  .vq-tools input, .vq-tools select {
+  .vq-tools input {
     border: none;
     outline: none;
     min-width: 0;
@@ -110,11 +110,33 @@
     height: 48px;
   }
   .vq-tools input::placeholder { color: var(--slate); font-weight: 500; }
-  .vq-tools label:last-child { width: 268px; padding: 0; }
-  .vq-tools label:last-child > :is(:first-child,:last-child) { position: absolute; pointer-events: none; }
-  .vq-tools label:last-child > :first-child { left: 16px; }
-  .vq-tools label:last-child > :last-child { right: 16px; }
-  .vq-tools select { appearance: none; cursor: pointer; padding: 0 40px 0 46px; font-weight: 800; font-size: 14px; }
+  .vq-filter { position: relative; width: 268px; max-width: 100%; }
+  .vq-filter-trigger {
+    width: 100%; min-height: 50px; display: flex; align-items: center; gap: 10px;
+    padding: 7px 14px 7px 9px; border-radius: 99px; border: 1px solid #14263e26;
+    background: white; color: var(--navy); text-align: left; font-weight: 800; font-size: 14px;
+  }
+  .vq-filter-icon { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--soft); }
+  .vq-filter-trigger > :last-child { margin-inline-start: auto; flex: none; }
+  .vq-filter-trigger:hover, .vq-filter-trigger[aria-expanded=true] { border-color: var(--navy); }
+  .vq-filter-trigger[aria-expanded=true] > :last-child { transform: rotate(180deg); }
+  .vq-filter-list {
+    position: absolute; z-index: 8; inset-inline-end: 0; top: calc(100% + 7px);
+    box-sizing: border-box; width: 100%; overflow-y: auto; overscroll-behavior: contain;
+    padding: 6px; background: white; color: var(--navy); border: 1px solid #14263e20;
+    border-radius: 19px; box-shadow: 0 16px 38px -14px #14263e55;
+    scrollbar-width: thin; scrollbar-color: #b6ad91 transparent;
+  }
+  .vq-filter-list[data-above=true] { top: auto; bottom: calc(100% + 7px); }
+  .vq-filter-list [role=group] + [role=group] { border-top: 1px solid var(--line); margin-top: 5px; }
+  .vq-filter-caption { padding: 8px 12px 4px; color: var(--slate); font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+  .vq-filter-list [role=option] {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px;
+    padding: 6px 12px; border: 1px solid transparent; border-radius: 12px; font-size: 14px; font-weight: 650; cursor: pointer;
+  }
+  .vq-filter-list [role=option]:hover { background: var(--cream); }
+  .vq-filter-list [role=option][data-active=true] { border-color: #b49a45; background: var(--soft); }
+  .vq-filter-list [role=option][aria-selected=true] { background: var(--navy); color: var(--sun); font-weight: 800; }
   .vq-results { min-height: 52px; font-size: 14px; color: var(--slate); font-weight: 700; padding: 0 6px; }
   .vq-results button { min-height: 40px; border: 0; background: transparent; font-weight: 800; color: var(--navy); text-decoration: underline; }
   .vq-row {
@@ -157,7 +179,42 @@
   .vq-note b { margin-right: 8px; }
   .vq-message { padding: 36px 18px; display: grid; justify-items: center; text-align: center; gap: 14px; }
   .vq-placeholder { height: 124px; margin-bottom: 14px; background: linear-gradient(105deg, white 35%, #f1f3f5 50%, white 65%); background-size: 300% 100%; }
-  .vq-more { display: flex; margin: 28px auto 0; }
+  .vq-heading h2 { scroll-margin-top: 90px; }
+  .vq-pager {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
+    gap: 12px 20px; margin-top: 22px; padding: 14px 20px; color: var(--navy);
+  }
+  .vq-page-nav, .vq-page-numbers, .vq-pager form, .vq-pager label { display: flex; align-items: center; gap: 8px; }
+  .vq-pager button, .vq-pager select, .vq-pager input { min-height: 42px; font: inherit; font-size: 14px; font-weight: 800; }
+  .vq-page-arrow, .vq-page-go {
+    display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0;
+    border-radius: 50%; border: 1px solid var(--navy); background: var(--navy); color: var(--sun);
+  }
+  .vq-page-numbers { border-radius: 99px; background: var(--cream); padding: 3px; gap: 2px; }
+  .vq-page-numbers button {
+    min-width: 42px; padding: 0 6px; background: transparent; color: var(--navy);
+    border: 1px solid transparent; border-radius: 99px; font-variant-numeric: tabular-nums;
+  }
+  .vq-page-numbers button[aria-current=page] { background: var(--sun); border-color: var(--navy); }
+  .vq-page-numbers > span { color: var(--slate); font-weight: 700; padding: 0 3px; }
+  .vq-pager label { font-size: 14px; font-weight: 700; }
+  .vq-pager select, .vq-pager input {
+    max-width: 90px; min-width: 64px; padding: 0 10px; border: 1px solid #14263e33;
+    border-radius: 99px; background: white; color: var(--navy); text-align: center;
+  }
+  .vq-page-go { background: var(--sun); color: var(--navy); border-color: var(--sun); text-transform: uppercase; }
+  .vq-page-arrow:enabled:hover, .vq-page-go:enabled:hover { background: var(--navy2); color: white; }
+  .vq-page-numbers button:enabled:hover { border-color: var(--navy); }
+  .vq-pager button:disabled { opacity: .5; cursor: default; }
+  .vq-page-arrow:disabled { background: #edf0f2; color: var(--slate); border-color: var(--line); opacity: 1; }
+  @media (max-width: 640px) {
+    .vq-pager { justify-content: center; padding: 12px 6px; }
+    .vq-page-nav { flex-wrap: wrap; justify-content: center; gap: 4px; }
+    .vq-page-numbers { gap: 0; padding: 2px; }
+    .vq-page-numbers button, .vq-page-arrow { min-width: 40px; min-height: 40px; height: 40px; }
+    .vq-page-arrow { width: 40px; }
+    .vq-pager form { justify-content: center; flex-basis: 100%; }
+  }
 
   @media (prefers-reduced-motion: no-preference) {
     .vq-row, .vq-totals button, .vq-link { transition: transform .2s, border-color .2s, background-color .2s; }
@@ -178,7 +235,7 @@
     .whero p { font-size: 16px; }
     .vq-totals { margin-top: -44px; }
     .vq-tools { flex-direction: column; padding: 12px; gap: 10px; }
-    .vq-tools label:last-child { width: 100%; }
+    .vq-filter { width: 100%; }
     .vq-row { grid-template-columns: minmax(0,1fr) auto; padding: 16px; gap: 14px 8px; }
     .vq-info { grid-column: 1/-1; gap: 12px; }
     .vq-price, .vq-info { grid-row: auto; }
