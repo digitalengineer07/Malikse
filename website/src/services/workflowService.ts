@@ -32,7 +32,15 @@ export type Review = { actorId: string; role: string; decision: string; notes: s
 export const statusLabels: Record<string, string> = { draft: "Draft", queued: "Submission queued for processing", pending: "Pending assigned staff verification", advisor_verified: "Legacy review pending", correction_required: "Corrections required", rejected: "Rejected", verified: "Fully verified · Published", sold: "Sold" };
 export const actorId = (actor: Listing["assignedAdvisorId"]) => typeof actor === "string" ? actor : actor?._id;
 export const workflowService = {
-  async queue(role: string, cursor?: string): Promise<Listing[]> { return (await api.get(role === "admin" ? "/admin/properties" : role === "user" ? "/properties/mine" : "/verification/my-tasks", { params: { cursor } })).data; },
+  async queue(role: string, cursor?: string, filter = "all"): Promise<Listing[]> {
+    const path = role === "admin" ? "/admin/properties" : role === "user" ? "/properties/mine" : "/verification/my-tasks";
+    const params: { cursor?: string; status?: string; view?: string } = { cursor };
+    if (role === "admin" && filter !== "all") {
+      if (["awaiting", "advisor_queue", "verifier_queue", "recent", "history"].includes(filter)) params.view = filter;
+      else params.status = filter;
+    }
+    return (await api.get(path, { params })).data;
+  },
   async detail(id: string, publicView = false): Promise<Listing> { return (await api.get(`/properties/${id}${publicView ? "" : "/workspace"}`)).data; },
   async claim(id: string) { return (await api.post(`/verification/${id}/claim`)).data; },
   async review(id: string, body: object) { return (await api.post(`/verification/${id}/report`, body)).data; },

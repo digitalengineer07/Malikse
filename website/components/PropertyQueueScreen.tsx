@@ -1,3 +1,4 @@
+import { useSearchParams } from "react-router-dom";
 import React, { useCallback, useState } from "react";
 import {
   ActivityIndicator,
@@ -21,6 +22,7 @@ import { actorId, Listing, statusLabels, workflowService } from "../src/services
 import { dashboardRoutes } from "../src/utils/accountRoutes";
 import AppHeader from "./AppHeader";
 import WebFooter from "./WebFooter";
+import VerificationQueue from "./admin/VerificationQueue";
 
 const leftWatermarkAsset = { uri: new URL("../assets/malikse-left-bottom-watermark.png", import.meta.url).href };
 const rightWatermarkAsset = { uri: new URL("../assets/malikse-right-bottom-watermark.png", import.meta.url).href };
@@ -44,6 +46,11 @@ function resolveAssetUri(asset: any): string {
 
 const statusShortLabels: Record<string, string> = {
   all: "All",
+  awaiting: "Awaiting review",
+  advisor_queue: "Advisor review",
+  verifier_queue: "Verifier review",
+  recent: "Verified in the last 7 days",
+  history: "Review history",
   draft: "Draft",
   queued: "Queued",
   pending: "Pending Advisor",
@@ -69,7 +76,15 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
   const [nextCursor, setNextCursor] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [filter, setFilter] = useState("all");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const view = searchParams.get("view") || "all";
+  const [localFilter, setLocalFilter] = useState("all");
+  const filter = role === "admin" ? (Object.hasOwn(statusShortLabels, view) ? view : "all") : localFilter;
+  const setFilter = (value: string) => {
+    if (role === "admin") setSearchParams(value === "all" ? {} : { view: value });
+    else setLocalFilter(value);
+  };
+  const serverFilter = role === "admin" ? filter : "all";
   const [revision, setRevision] = useState(0);
   const [dropdownOpen, setDropdownOpen] = useState(false);
 
@@ -86,7 +101,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
 
       const refresh = () =>
         workflowService
-          .queue(role)
+          .queue(role, undefined, serverFilter)
           .then((data) => {
             if (!active) return;
             setProperties(data);
@@ -101,6 +116,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
           .catch((cause) => {
             if (active) {
               setProperties([]);
+              setNextCursor(undefined);
               setError(cause.response?.data?.message || "Could not load properties");
             }
           })
@@ -113,7 +129,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
         active = false;
         clearTimeout(timer);
       };
-    }, [user?.id, user?.role, authState, role, revision, setListingsCount])
+    }, [user?.id, user?.role, authState, role, revision, serverFilter, setListingsCount])
   );
 
   if (!hydrated) {
@@ -143,9 +159,10 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
 
   const loadMore = async () => {
     if (busy || !nextCursor) return;
+    setError("");
     setBusy(true);
     try {
-      const rows = await workflowService.queue(role, nextCursor);
+      const rows = await workflowService.queue(role, nextCursor, serverFilter);
       setProperties((old) => [...old, ...rows]);
       setNextCursor((rows as any).nextCursor);
     } catch {
@@ -154,6 +171,13 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
       setBusy(false);
     }
   };
+
+  if (role === "admin") {
+    return <VerificationQueue listings={properties} filter={filter} onFilter={setFilter}
+      labels={statusShortLabels} error={error} loading={loading} busy={busy}
+      revision={revision} refresh={() => setRevision(value => value + 1)}
+      loadMore={nextCursor ? loadMore : undefined} />;
+  }
 
   const filtered = properties.filter((property) => filter === "all" || property.status === filter);
   const filterOptions = [
@@ -166,7 +190,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
     "rejected",
     "verified",
   ].filter(
-    (status) => role === "user" || role === "admin" || !["draft", "queued"].includes(status)
+    (status) => role === "user" || !["draft", "queued"].includes(status)
   );
 
   const getStatusBadgeStyle = (status: string) => {
@@ -192,15 +216,11 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
       ? language === "hi"
         ? "मेरी लिस्टिंग"
         : "My listings"
-      : role === "admin"
-      ? "Property verification tracking"
       : `${role === "advisor" ? "Advisor" : "Verifier"} review queue`;
 
   const roleBadgeText =
     role === "user"
       ? "SELLER LISTINGS"
-      : role === "admin"
-      ? "ADMIN AUDIT"
       : `${role.toUpperCase()} QUEUE`;
 
   const countsByStatus = {
@@ -676,7 +696,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                         }
                       >
                         <Text style={styles.cardActionSecondaryText}>
-                          {role === "user" || role === "admin"
+                          {role === "user"
                             ? "Details and history"
                             : "Open review"}
                         </Text>

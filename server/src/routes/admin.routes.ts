@@ -1,3 +1,4 @@
+import { SupportTicket } from "../models/SupportTicket.model";
 import { Notification } from "../models/Notification.model";
 import { enabledOwnerStages } from "../services/marketplace";
 import { readPage, readAggregatePage, readNamedPage, listFields } from "../services/pagination";
@@ -215,12 +216,62 @@ router.get("/dashboard/summary", authGuard, roleGuard("admin"), async (req, res)
   }
 });
 
+function recentApprovalFilter() {
+  const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  return { verificationHistory: { $elemMatch: { action: "approve", toStatus: "verified", at: { $gte: since } } } };
+}
+
+const reviewStatuses = ["pending", "advisor_verified"];
+const verifierQueue = { $or: [{ status: "advisor_verified" }, { status: "pending", assignedVerifierId: { $ne: null } }] };
+const advisorQueue = { status: "pending", assignedVerifierId: null };
+const pendingIdentityFilter = { role: "user", kycStatus: { $in: ["pending", "submitted"] } };
+
+router.get("/dashboard/website-summary", authGuard, roleGuard("admin"), async (_req, res) => {
+  try {
+    const [properties, pendingKyc, tickets] = await Promise.all([
+      Property.aggregate([
+        ...enabledOwnerStages(),
+        { $facet: {
+          advisor: [{ $match: advisorQueue }, { $count: "count" }],
+          verifier: [{ $match: verifierQueue }, { $count: "count" }],
+          verified: [{ $match: { status: "verified" } }, { $count: "count" }],
+          recent: [{ $match: recentApprovalFilter() }, { $count: "count" }],
+        } },
+      ]).option({ maxTimeMS: 5000 }),
+      User.countDocuments(pendingIdentityFilter).maxTimeMS(5000),
+      SupportTicket.aggregate([
+        { $match: { status: "open", channel: { $ne: "verifier_chat" } } },
+        { $group: { _id: null, open: { $sum: 1 }, reports: { $sum: { $cond: [
+          { $in: ["$referenceKind", ["property", "conversation", "user"]] }, 1, 0,
+        ] } } } },
+      ]).option({ maxTimeMS: 5000 }),
+    ]);
+    const [counts] = properties;
+    res.set("Cache-Control", "private, no-store").json({
+      properties: { advisorPending: counts.advisor[0]?.count ?? 0, verifierPending: counts.verifier[0]?.count ?? 0, verified: counts.verified[0]?.count ?? 0 },
+      verification: { pendingKyc, recentVerified: properties[0].recent[0]?.count ?? 0 },
+      support: { open: tickets[0]?.open ?? 0, reports: tickets[0]?.reports ?? 0 },
+    });
+  } catch {
+    res.status(503).json({ message: "Dashboard counts are temporarily unavailable." });
+  }
+});
+
 // GET /admin/properties (for queues)
 router.get("/properties", authGuard, roleGuard("admin"), async (req, res) => {
   try {
     const { status } = req.query;
     if (status !== undefined && (typeof status !== "string" || !["draft", "queued", "pending", "advisor_verified", "correction_required", "rejected", "verified", "sold"].includes(status))) return res.status(400).json({ message: "Invalid property status" });
-    const query: any = status ? { status } : {};
+    const view = req.query.view;
+    if (view !== undefined && (status !== undefined || !["awaiting", "advisor_queue", "verifier_queue", "recent", "history"].includes(String(view)) || typeof view !== "string")) {
+      return res.status(400).json({ message: "Invalid property view" });
+    }
+    const query = view === "recent" ? recentApprovalFilter()
+      : view === "awaiting" ? { status: { $in: reviewStatuses } }
+      : view === "advisor_queue" ? advisorQueue
+      : view === "verifier_queue" ? verifierQueue
+      : view === "history" ? { "verificationHistory.action": { $in: ["approve", "reject", "correction", "moderated"] } }
+      : status ? { status } : {};
 
     const properties = await readAggregatePage(Property, [
       { $match: query }, ...enabledOwnerStages(true),

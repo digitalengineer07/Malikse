@@ -1,0 +1,122 @@
+.saved-page {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  margin-inline: auto;
+  color: #14263e;
+}
+.saved-page-header h1 { margin: 0; font-size: clamp(26px, 3.7vw, 42px); line-height: 1.15; }
+.saved-page-header p, .saved-page-intro p { margin: 5px 0 0; line-height: 1.5; }
+.saved-page-header p { color: #526174; font-size: 14px; }
+.saved-page-intro {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-width: 0;
+  border: 1px solid #e3e7ed;
+  border-radius: 20px;
+  background: #fff;
+  text-align: center;
+  box-shadow: 0 14px 30px -24px #14263e50;
+}
+.saved-page-intro::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: url("../assets/footer-skyline-watermark.png") right bottom / min(48%, 430px) auto no-repeat;
+  filter: grayscale(1) sepia(1);
+  opacity: 0.16;
+  mask-image: linear-gradient(90deg, transparent 43%, #000 76%);
+}
+.saved-page-intro-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 560px;
+  margin-inline: auto;
+  padding: clamp(22px, 4vw, 40px) 16px;
+}
+.saved-page-illustration {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 74px;
+  height: 65px;
+}
+.saved-page-illustration::before {
+  content: "";
+  position: absolute;
+  width: 43px;
+  height: 49px;
+  border: 1px solid #e6bf57;
+  border-radius: 9px;
+  background: #fff2c4;
+  transform: translate(-9px, 1px) rotate(-13deg);
+}
+.saved-page-illustration-sheet {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 45px;
+  height: 50px;
+  margin-left: 10px;
+  border: 1px solid #cbd6e1;
+  border-radius: 9px;
+  background: #fff;
+  transform: rotate(7deg);
+  box-shadow: 0 5px 10px #14263e15;
+}
+.saved-page-illustration-heart {
+  position: absolute;
+  right: 1px;
+  bottom: 2px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #fcc61c;
+}
+.saved-page-intro h2 { margin: 12px 0 0; font-size: clamp(22px, 3vw, 32px); line-height: 1.18; }
+.saved-page-intro p { color: #526174; font-size: 14px; }
+.saved-page-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 15px; }
+.saved-page-actions a {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px;
+  border-radius: 999px; border: 1px solid #14263e; background: #14263e; color: #ffe18a;
+  font-size: 13px; font-weight: 800; text-decoration: none;
+}
+.saved-page-actions a:hover { background: #203b5d; }
+.saved-page-actions .saved-page-secondary { background: #fff; border-color: #d5dce5; color: #14263e; }
+.saved-page-actions .saved-page-secondary:hover { background: #fff8e0; border-color: #d9ae3d; }
+.saved-page-toolbar {
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 14px;
+  padding-bottom: 9px; border-bottom: 1px solid #dedfdc; font-size: 14px;
+}
+.saved-page-toolbar label { display: flex; align-items: center; gap: 8px; }
+.saved-page-toolbar select { min-height: 44px; max-width: 100%; padding: 6px 8px; border: 1px solid #d5dce5; border-radius: 10px; background: #fff; color: #14263e; font: inherit; }
+.saved-page :is(a, select):focus-visible { outline: 2px solid #956800; outline-offset: 2px; }
+@media (max-width: 639px) {
+  .saved-page { gap: 12px; }
+  .saved-page-intro { border-radius: 15px; }
+  .saved-page-intro::before {
+    background-size: min(80%, 290px) auto;
+    opacity: 0.1;
+    mask-image: linear-gradient(135deg, transparent 44%, #000 86%);
+  }
+}
+
+
+.saved-compare { padding: 0 12px; border: 1px solid #dce3eb; border-radius: 14px; background: #fff; }
+.saved-compare summary { padding: 12px 0; cursor: pointer; font-size: 14px; font-weight: 800; }
+.saved-compare-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; padding-bottom: 12px; }
+.saved-compare-card { min-width: 0; padding: 12px; background: #f8f6ee; border-radius: 9px; font-size: 13px; }
+.saved-compare-card label { display: grid; gap: 5px; font-weight: 700; }
+.saved-compare-card select { min-width: 0; min-height: 44px; padding: 5px; border: 1px solid #cbd6e1; border-radius: 7px; background: #fff; color: inherit; font: inherit; }
+.saved-compare-card dl { margin: 8px 0; }
+.saved-compare-card dl div { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px solid #e4e0d5; }
+.saved-compare-card dd { margin: 0; text-align: right; font-weight: 700; overflow-wrap: anywhere; }
+.saved-compare-card a { color: inherit; font-weight: 700; }
+@media (max-width: 480px) { .saved-compare-grid { grid-template-columns: minmax(0, 1fr); } }
