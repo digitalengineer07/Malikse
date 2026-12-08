@@ -12,6 +12,19 @@ export interface AuthRequest extends Request {
 import { ACCESS_SECRET, publicUser } from "../services/security";
 import { generateUniqueAdvisorCode } from "../services/advisorCodeService";
 
+// Concurrent requests from one session share the account read. The entry is
+// removed as soon as the query settles, so account changes take effect on the
+// next request without a stale authorization cache.
+const accountLookups = new Map<string, Promise<any>>();
+function accountForSession(id: string): Promise<any> {
+  const pending = accountLookups.get(id);
+  if (pending) return pending;
+  const lookup = User.findById(id).select("sessionVersion role passwordHash googleId isSuspended isActive name mobile email advisorCode assignedDistricts isVerifiedIdentity kycStatus demoKycComplete createdAt blockedUsers termsAcceptedAt").lean().exec();
+  accountLookups.set(id, lookup);
+  void lookup.finally(() => { if (accountLookups.get(id) === lookup) accountLookups.delete(id); }).catch(() => {});
+  return lookup;
+}
+
 /**
  * Verifies the Bearer JWT in the Authorization header.
  * Attaches `req.user` on success.
@@ -32,7 +45,7 @@ export async function authenticateRequest(header: string | undefined, requestId?
     return { status: 401, message: "Session expired or invalid. Please sign in again." };
   }
   try {
-    const user = await User.findById(decoded.id).select("sessionVersion role passwordHash googleId isSuspended isActive name mobile email advisorCode assignedDistricts isVerifiedIdentity kycStatus demoKycComplete createdAt blockedUsers termsAcceptedAt").lean();
+    const user = await accountForSession(decoded.id);
     if (!user) {
       return { status: 401, message: "Account session not found. Please sign in again." };
     }
