@@ -5,6 +5,7 @@ import { performanceMetrics } from "../services/performanceMetrics";
 
 export interface AuthRequest extends Request {
   user?: { id: string; role: string };
+  wishlistIds?: string[];
   account?: ReturnType<typeof publicUser>;
   sessionVersion?: number;
 }
@@ -16,12 +17,14 @@ import { generateUniqueAdvisorCode } from "../services/advisorCodeService";
 // removed as soon as the query settles, so account changes take effect on the
 // next request without a stale authorization cache.
 const accountLookups = new Map<string, Promise<any>>();
-function accountForSession(id: string): Promise<any> {
-  const pending = accountLookups.get(id);
+function accountForSession(id: string, includeWishlist: boolean): Promise<any> {
+  // Share reads only when callers need the same fields.
+  const key = includeWishlist ? id + ":wishlist" : id;
+  const pending = accountLookups.get(key);
   if (pending) return pending;
-  const lookup = User.findById(id).select("sessionVersion role passwordHash googleId isSuspended isActive name mobile email advisorCode assignedDistricts isVerifiedIdentity kycStatus demoKycComplete createdAt blockedUsers termsAcceptedAt").lean().exec();
-  accountLookups.set(id, lookup);
-  void lookup.finally(() => { if (accountLookups.get(id) === lookup) accountLookups.delete(id); }).catch(() => {});
+  const lookup = User.findById(id).select("sessionVersion role passwordHash googleId isSuspended isActive name mobile email advisorCode assignedDistricts isVerifiedIdentity kycStatus demoKycComplete createdAt blockedUsers termsAcceptedAt" + (includeWishlist ? " wishlist" : "")).lean().exec();
+  accountLookups.set(key, lookup);
+  void lookup.finally(() => { if (accountLookups.get(key) === lookup) accountLookups.delete(key); }).catch(() => {});
   return lookup;
 }
 
@@ -29,7 +32,7 @@ function accountForSession(id: string): Promise<any> {
  * Verifies the Bearer JWT in the Authorization header.
  * Attaches `req.user` on success.
  */
-export async function authenticateRequest(header: string | undefined, requestId?: string) {
+export async function authenticateRequest(header: string | undefined, requestId?: string, includeWishlist = false) {
   if (!header || !header.startsWith("Bearer ")) {
     return { status: 401, message: "Authentication required. Please sign in as a verified owner to continue." };
   }
@@ -45,7 +48,7 @@ export async function authenticateRequest(header: string | undefined, requestId?
     return { status: 401, message: "Session expired or invalid. Please sign in again." };
   }
   try {
-    const user = await accountForSession(decoded.id);
+    const user = await accountForSession(decoded.id, includeWishlist);
     if (!user) {
       return { status: 401, message: "Account session not found. Please sign in again." };
     }
@@ -68,7 +71,7 @@ export async function authenticateRequest(header: string | undefined, requestId?
         console.warn("[auth.middleware] Auto-generating advisor code warning:", err?.message);
       }
     }
-    return { user: { id: user._id.toString(), role: user.role }, account: publicUser(user), sessionVersion: user.sessionVersion ?? 0 };
+    return { user: { id: user._id.toString(), role: user.role }, wishlistIds: includeWishlist ? (user.wishlist ?? []).map(String) as string[] : undefined, account: publicUser(user), sessionVersion: user.sessionVersion ?? 0 };
   } catch (error) {
     const cause = error as { name?: string; code?: string | number };
     console.warn(JSON.stringify({
@@ -79,14 +82,22 @@ export async function authenticateRequest(header: string | undefined, requestId?
   }
 }
 
-export async function authGuard(req: AuthRequest, res: Response, next: NextFunction) {
-  const result = await authenticateRequest(req.headers.authorization, res.locals.requestId);
-  if (result.status === 503) res.setHeader("Retry-After", "2");
-  if (result.status) return res.status(result.status).json({ message: result.message });
-  req.user = result.user;
-  req.account = result.account;
-  req.sessionVersion = result.sessionVersion;
-  next();
+export const authGuard = createAuthGuard(false);
+export const wishlistAuthGuard = createAuthGuard(true);
+
+function createAuthGuard(includeWishlist: boolean) {
+  return async (req: AuthRequest, res: Response, next: NextFunction) => {
+    const started = performance.now();
+    const result = await authenticateRequest(req.headers.authorization, res.locals.requestId, includeWishlist);
+    res.locals.authMs = Math.round((performance.now() - started) * 10) / 10;
+    if (result.status === 503) res.setHeader("Retry-After", "2");
+    if (result.status) return res.status(result.status).json({ message: result.message });
+    req.user = result.user;
+    req.wishlistIds = result.wishlistIds;
+    req.account = result.account;
+    req.sessionVersion = result.sessionVersion;
+    next();
+  };
 }
 
 /**

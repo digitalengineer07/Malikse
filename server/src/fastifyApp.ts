@@ -10,7 +10,9 @@ import { authenticateRequest } from "./middleware/auth.middleware";
 import { runtimeConfiguration } from "./middleware/runtime.middleware";
 import { Property } from "./models/Property.model";
 import { User } from "./models/User.model";
-import { publishedFilter } from "./services/marketplace";
+import { readDeal } from "./routes/deal.routes";
+import { inquiryAssignment, inquiryReadStore, readInbox, readInquiry, syncInquiryStaff } from "./routes/inquiry.routes";
+import { OfferError, publishedFilter } from "./services/marketplace";
 import { cursorFor, listFields, pageInput } from "./services/pagination";
 import { performanceMetrics } from "./services/performanceMetrics";
 import { locationSuggestions } from "./services/propertyLocationSuggestions";
@@ -135,6 +137,73 @@ export function createFastifyApp(isReady?: () => boolean, waitForStartup?: () =>
       const status = error.statusCode === 413 ? 413 : error.statusCode === 400 ? 400 : 500;
       reply.code(status).send({ message: status === 413 ? "Request exceeds the size limit" : status === 400 ? "Invalid request body" : "An unexpected server error occurred", requestId: request.id });
     });
+    const nativeRead = { config: { nativePropertyRead: true } };
+
+    // These routes share the existing per-account budget with chat message reads.
+    async function readActor(request: FastifyRequest, reply: FastifyReply, chat: boolean) {
+      const auth = await authenticateRequest(request.headers.authorization, request.id);
+      if (!auth.user) {
+        if (auth.status === 503) reply.header("Retry-After", "2");
+        reply.code(auth.status || 401).send({ message: auth.message });
+        return;
+      }
+      if (chat && request.method === "GET") {
+        const { totalHits, resetTime } = await inquiryReadStore.increment(auth.user.id);
+        const seconds = Math.max(1, Math.ceil(((resetTime?.getTime() ?? Date.now() + 60_000) - Date.now()) / 1000));
+        reply.header("RateLimit", `"180-in-1min"; r=${Math.max(0, 180 - totalHits)}; t=${seconds}`);
+        if (totalHits > 180) {
+          reply.header("Retry-After", seconds).code(429).send({ message: "Chat refresh limit reached" });
+          return;
+        }
+      }
+      return { user: auth.user, account: auth.account };
+    }
+
+    // Register the static inbox paths explicitly so they take precedence over :id.
+    for (const [suffix, party] of [["", "both"], ["/sent", "buyerId"], ["/received", "staffId"]]) {
+      native.get<{ Querystring: Record<string, unknown> }>(`/inquiries${suffix}`, nativeRead, async (request, reply) => {
+        const actor = await readActor(request, reply, true);
+        if (!actor) return reply;
+        try {
+          const page = await readInbox({ ...actor, query: request.query }, suffix || "/", party);
+          return reply.header("X-Next-Cursor", page.nextCursor).send(page.items);
+        } catch {
+          return reply.code(500).send({ error: "Could not load conversations" });
+        }
+      });
+    }
+
+    native.get<{ Params: { id: string } }>("/inquiries/:id", nativeRead, async (request, reply) => {
+      const actor = await readActor(request, reply, true);
+      if (!actor) return reply;
+      const { id } = request.params;
+      if (!isValidObjectId(id)) return reply.code(400).send({ error: "Invalid inquiry ID" });
+      try {
+        const { inquiry, staff } = await inquiryAssignment(id, actor.user.id);
+        await syncInquiryStaff(inquiry, staff);
+        const peer = String(inquiry.buyerId) === actor.user.id ? staff._id : inquiry.buyerId;
+        const value = await readInquiry(actor, id, String(peer));
+        if (!value) return reply.code(404).send({ error: "Inquiry not found" });
+        return reply.send(value);
+      } catch (error) {
+        if (error instanceof OfferError) return reply.code(error.status).send({ error: error.message });
+        return reply.code(500).send({ error: "Could not load inquiry" });
+      }
+    });
+
+    native.get<{ Params: { id: string } }>("/deals/:id", nativeRead, async (request, reply) => {
+      const actor = await readActor(request, reply, false);
+      if (!actor) return reply;
+      const { id } = request.params;
+      if (!isValidObjectId(id)) return reply.code(400).send({ message: "Invalid deal ID" });
+      try {
+        return reply.send(await readDeal(id, actor.user));
+      } catch (error) {
+        if (error instanceof OfferError) return reply.code(error.status).send({ message: error.message });
+        return reply.code(500).send({ message: "Could not update the deal. Please retry" });
+      }
+    });
+
     for (const route of [
       { path: "/properties/search", read: getPublicSearchResponse, busy: "Search is busy. Please try again shortly.", mongo: /Mongo|MongooseServerSelection/ },
       { path: "/properties/regions", read: regionCounts, busy: "Area counts are busy. Please try again shortly.", mongo: /Mongo|Mongoose/ },
@@ -199,4 +268,5 @@ export function createFastifyApp(isReady?: () => boolean, waitForStartup?: () =>
   });
   return app;
 }
+
 

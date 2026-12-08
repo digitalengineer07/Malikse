@@ -92,7 +92,8 @@ router.post("/", authGuard, roleGuard("user"), uploadCapacity, async (req: any, 
 
 router.get("/", authGuard, async (req: any, res) => {
   try {
-    const property = await Property.findById(req.query.propertyId);
+    const property = await Property.findById(req.query.propertyId)
+      .select("ownerId assignedAdvisorId assignedVerifierId");
     if (!property || !canReadProperty(property, req.user)) return res.status(403).json({ message: "Document access denied" });
     const docs = await readPage(PropertyDocument.find({ propertyId: property._id }), req, res);
     res.json(docs.map(doc => {
