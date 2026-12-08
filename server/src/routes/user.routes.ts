@@ -76,13 +76,13 @@ router.get("/:userId/details", authGuard, roleGuard("advisor", "verifier", "admi
     const propertyQuery: Record<string, unknown> = isAdmin
       ? { ownerId: target._id }
       : {
-          ownerId: target._id,
-          $or: [
-            { status: { $in: ["verified", "sold"] } },
-            { assignedAdvisorId: req.user!.id },
-            { assignedVerifierId: req.user!.id },
-          ],
-        };
+        ownerId: target._id,
+        $or: [
+          { status: { $in: ["verified", "sold"] } },
+          { assignedAdvisorId: req.user!.id },
+          { assignedVerifierId: req.user!.id },
+        ],
+      };
     const dealQuery: Record<string, unknown> = isAdmin
       ? { $or: [{ buyerId: target._id }, { ownerId: target._id }] }
       : { buyerId: target._id, staffId: req.user!.id };
@@ -184,10 +184,10 @@ router.get("/wishlist", wishlistAuthGuard, async (req: AuthRequest, res) => {
     const found = await wishlistPage(key, async () => {
       if (!ids.length) return [];
       return Property.aggregate([
-      { $match: { ...publishedFilter, _id: { $in: ids.map(id => new Types.ObjectId(id)) } } },
-      ...enabledOwnerStages(),
-      { $project: Object.fromEntries(publicFields.split(" ").map(field => [field, 1])) },
-    ]).read(replicaReadPreference()).option({ maxTimeMS: 5000 }).exec();
+        { $match: { ...publishedFilter, _id: { $in: ids.map(id => new Types.ObjectId(id)) } } },
+        ...enabledOwnerStages(),
+        { $project: Object.fromEntries(publicFields.split(" ").map(field => [field, 1])) },
+      ]).read(replicaReadPreference()).option({ maxTimeMS: 5000 }).exec();
     });
     logSlowUserRead("/users/wishlist", res, { propertyQueryMs: elapsedMs(propertyStarted) });
     const byId = new Map(found.map(row => [String(row._id), row]));

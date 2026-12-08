@@ -10,6 +10,8 @@ import { authenticateRequest } from "./middleware/auth.middleware";
 import { runtimeConfiguration } from "./middleware/runtime.middleware";
 import { Property } from "./models/Property.model";
 import { User } from "./models/User.model";
+import { googleSignInConfig } from "./routes/auth.routes";
+import { isTrustedCookieOrigin } from "./services/browserSession";
 import { readDeal } from "./routes/deal.routes";
 import { inquiryAssignment, inquiryReadStore, readInbox, readInquiry, syncInquiryStaff } from "./routes/inquiry.routes";
 import { OfferError, publishedFilter } from "./services/marketplace";
@@ -158,6 +160,21 @@ export function createFastifyApp(isReady?: () => boolean, waitForStartup?: () =>
       }
       return { user: auth.user, account: auth.account };
     }
+
+    const authReads = {
+      ...nativeRead,
+      preHandler: async (request: FastifyRequest, reply: FastifyReply) => {
+        if (request.headers["x-session-mode"] === "cookie" && !isTrustedCookieOrigin(request.headers.origin)) {
+          return reply.code(403).send({ message: "Browser session origin denied" });
+        }
+      },
+    };
+    native.get("/auth/google/config", authReads, async () => googleSignInConfig());
+    native.get("/auth/me", authReads, async (request, reply) => {
+      const actor = await readActor(request, reply, false);
+      if (!actor) return reply;
+      return reply.send(actor.account);
+    });
 
     // Register the static inbox paths explicitly so they take precedence over :id.
     for (const [suffix, party] of [["", "both"], ["/sent", "buyerId"], ["/received", "staffId"]]) {

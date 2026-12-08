@@ -3,8 +3,10 @@ import { publicUser } from "./security";
 const cookieName = "malikse_refresh";
 export const cookieSession = (req: Request) => req.get("X-Session-Mode") === "cookie";
 export function trustedCookieOrigin(req: Request) {
+  return isTrustedCookieOrigin(req.get("origin"));
+}
+export function isTrustedCookieOrigin(origin: string | undefined) {
   const allowed = (process.env.CORS_ORIGINS || "https://malikse.com").split(",").map(v => v.trim());
-  const origin = req.get("origin");
   if (!origin) return false;
   if (allowed.includes(origin)) return true;
   if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return true;

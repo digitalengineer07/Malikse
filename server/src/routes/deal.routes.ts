@@ -5,7 +5,7 @@ import { isValidObjectId, Types } from "mongoose";
 import { Deal } from "../models/Deal.model";
 import { Property } from "../models/Property.model";
 import { publicFields } from "../services/propertyWorkflow";
-import { OfferError, assignedStaff } from "../services/marketplace";
+import { OfferError } from "../services/marketplace";
 import { createOffer, changeDeal } from "../services/dealWorkflow";
 import { authGuard, roleGuard } from "../middleware/auth.middleware";
 const router = Router();
@@ -74,21 +74,42 @@ export async function readDeal(id: string, actor: { id: string; role: string }) 
   const [row] = await Deal.aggregate([
     { $match: { _id: new Types.ObjectId(id) } },
     { $lookup: {
-      from: Property.collection.name, localField: "propertyId", foreignField: "_id",
-      pipeline: [{ $project: propertyDetailFields }], as: "properties",
-    } },
+        from: Property.collection.name, localField: "propertyId", foreignField: "_id",
+        pipeline: [{ $project: propertyDetailFields }], as: "properties",
+      } },
     { $lookup: {
-      from: User.collection.name, localField: "buyerId", foreignField: "_id",
-      pipeline: [{ $project: { name: 1 } }], as: "buyers",
+        from: User.collection.name, localField: "buyerId", foreignField: "_id",
+        pipeline: [{ $project: { name: 1 } }], as: "buyers",
+      } },
+    // Resolve the active assignee in the same database command as the deal.
+    { $lookup: {
+      from: User.collection.name,
+      let: {
+        verifier: { $arrayElemAt: ["$properties.assignedVerifierId", 0] },
+        advisor: { $arrayElemAt: ["$properties.assignedAdvisorId", 0] },
+      },
+      pipeline: [
+        { $match: {
+          isActive: { $ne: false },
+          isSuspended: { $ne: true },
+          $expr: { $and: [
+            { $eq: ["$_id", { $ifNull: ["$$verifier", "$$advisor"] }] },
+            { $eq: ["$role", { $cond: ["$$verifier", "verifier", "advisor"] }] },
+          ] },
+        } },
+        { $project: { name: 1, role: 1 } },
+      ],
+      as: "assignees",
     } },
   ]);
   if (!row) throw new OfferError(404, "Deal not found");
-  const { properties, buyers, ...deal } = row;
+  const { properties, buyers, assignees, ...deal } = row;
   const property = properties[0];
   const buyer = buyers[0] ?? null;
   if (!property)
     throw new OfferError(404, "Property not found");
-  const staff = await assignedStaff(property);
+  const staff = assignees[0];
+  if (!staff) throw new OfferError(409, "Assigned staff is unavailable. Please try again after reassignment");
   if (
     ![String(deal.buyerId), String(staff._id)].includes(actor.id) &&
     actor.role !== "admin"
