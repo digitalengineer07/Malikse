@@ -1,3 +1,4 @@
+import { sharePending } from "../services/sharePending";
 import { sendNotifications } from "../services/transientNotifications";
 import { scanDocumentBytes } from "../services/documentScanner";
 import { FileCleanup } from "../models/FileCleanup.model";
@@ -91,11 +92,17 @@ const upload = multer({
   limits: { fileSize: 5 * 1024 * 1024, files: 3, fields: 14, parts: 18 },
 });
 
+const kycSnapshot = sharePending<Awaited<ReturnType<typeof readKyc>>>();
+
+function readKyc(id: string) {
+  return User.findById(id).select(
+    "kycStatus kycDocuments kycDetails kycSubmittedAt kycAssignedVerifierId kycDecision identityReview isVerifiedIdentity demoKycComplete",
+  ).exec();
+}
+
 router.get("/", async (req: any, res) => {
   try {
-    const user = await User.findById(req.user.id).select(
-      "kycStatus kycDocuments kycDetails kycSubmittedAt kycAssignedVerifierId kycDecision identityReview isVerifiedIdentity demoKycComplete",
-    );
+    const user = await kycSnapshot(req.user.id, () => readKyc(req.user.id));
     res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("Pragma", "no-cache");
     if (!user) return res.sendStatus(404);
