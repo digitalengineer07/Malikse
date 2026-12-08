@@ -1,8 +1,8 @@
+import { notifyAfterCommit, sendNotifications } from "../services/transientNotifications";
 import { enabledOwnerStages } from "../services/marketplace";
 import { readAggregatePage, listFields } from "../services/pagination";
 import { Router } from "express";
 import mongoose, { isValidObjectId, Types } from "mongoose";
-import { Notification } from "../models/Notification.model";
 import { Property } from "../models/Property.model";
 import { User } from "../models/User.model";
 import { authGuard, roleGuard } from "../middleware/auth.middleware";
@@ -54,7 +54,7 @@ router.post("/:propertyId/claim", async (req: any, res) => {
       const staffLabel = advisorUser?.advisorCode
         ? `Advisor ${advisorUser.name || ""} (${advisorUser.advisorCode})`.trim()
         : (advisor ? "an Advisor" : "a Verifier");
-      void Notification.create([
+      void sendNotifications([
         {
           recipient: property.ownerId,
           title: "Advisor Assigned to Your Property",
@@ -95,19 +95,19 @@ router.post("/:propertyId/report", async (req: any, res) => {
     const session = await mongoose.startSession();
     let updated;
     try {
-      updated = await session.withTransaction(async () => {
+      updated = await notifyAfterCommit(action => session.withTransaction(action), async (_session, notify) => {
         const result = await transition(property, changes, historyEvent(req.user, property.status, status, decision, { report }), session);
         if (!result) return null;
         const name = Array.from(property.title || "Your property").slice(0, 140).join("");
         const title = status === "verified" ? "Property verified" : status === "rejected" ? "Property review declined" : "Updates needed on your property";
-        await Notification.create([{
+        notify([{
           recipient: property.ownerId, title,
           body: status === "verified" ? `${name} is verified and published.` : `Review the latest feedback for ${name} in My Properties.`,
           data: { kind: status === "verified" ? "property" : "listings", id },
         }, ...(status === "verified" && !property.firstPublishedAt ? [{
           recipient: property.ownerId, title: property.type === "land" ? "New plot listed" : "New property listed",
           body: name, data: { kind: "property", id }, listingBroadcast: true,
-        }] : [])], { session, ordered: true });
+        }] : [])]);
         return result;
       });
     } finally {

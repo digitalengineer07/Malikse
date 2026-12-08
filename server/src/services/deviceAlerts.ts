@@ -22,7 +22,20 @@ async function expoRequest(path: "send" | "getReceipts", payload: unknown) {
   return response.json() as Promise<{ data?: unknown }>;
 }
 
-export async function deliverDeviceAlert(job: InstanceType<typeof Notification>) {
+export type DeviceAlertJob = Pick<InstanceType<typeof Notification>,
+  "_id" | "recipient" | "data" | "title" | "body" | "messageId" | "readAt" | "createdAt" |
+  "acceptedTokens" | "permanentTokens" | "leaseUntil">;
+
+export async function deliverDeviceAlert(
+  job: DeviceAlertJob,
+  recordTransientDelivery?: (accepted: string[], permanent: string[]) => Promise<void>,
+) {
+  const recordDelivery = recordTransientDelivery ?? (async (accepted: string[], permanent: string[]) => {
+    await Notification.updateOne(
+      { _id: job._id, leaseUntil: job.leaseUntil },
+      { $addToSet: { acceptedTokens: { $each: accepted }, permanentTokens: { $each: permanent } } },
+    );
+  });
   const target = job.data;
   if (!target || !["inquiry", "deal", "listings", "property"].includes(target.kind)
     || typeof target.id !== "string" || !isObjectIdOrHexString(target.id)
@@ -39,7 +52,7 @@ export async function deliverDeviceAlert(job: InstanceType<typeof Notification>)
   const content = await deviceAlertContent(job);
   if (!content) return;
   const ttl = Math.max(0, lifetime - Math.floor((Date.now() - job.createdAt.getTime()) / 1000));
-  await sendFirebasePush(job, allDevices.filter(device => device.provider === "fcm"), ttl, content);
+  await sendFirebasePush(job, allDevices.filter(device => device.provider === "fcm"), ttl, content, recordDelivery);
   const devices = allDevices.filter(device => device.provider !== "fcm");
   if (!devices.length) return;
   const { data } = await expoRequest("send", devices.map(device => ({
@@ -72,11 +85,8 @@ export async function deliverDeviceAlert(job: InstanceType<typeof Notification>)
       retry = true;
     }
   }
-  if (accepted.length || permanent.length) await Notification.updateOne(
-    { _id: job._id, leaseUntil: job.leaseUntil },
-    { $addToSet: { acceptedTokens: { $each: accepted }, permanentTokens: { $each: permanent } } },
-  );
-  if (receipts.length) await PushReceipt.insertMany(receipts, { ordered: false });
+  if (accepted.length || permanent.length) await recordDelivery(accepted, permanent);
+  if (!recordTransientDelivery && receipts.length) await PushReceipt.insertMany(receipts, { ordered: false });
   if (retry) throw new Error("Expo deferred one or more devices");
 }
 

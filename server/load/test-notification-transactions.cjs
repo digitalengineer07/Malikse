@@ -24,6 +24,24 @@ live.subscribeLive = async (receive, disconnected, connected) => {
   broadcast = receive; connected(); return () => {};
 };
 const { startRealtimeSocket, realtimeTicket } = require('../dist/services/realtimeSocket');
+const Module = require('node:module');
+const load = Module._load;
+const enqueued = [];
+let failQueue = false;
+process.env.QUEUE_REDIS_URL = 'redis://test.invalid';
+Module._load = function(name, ...args) {
+  if (name === 'ioredis') return class { on() {} };
+  if (name === 'bullmq') return { Queue: class {
+    on() {}
+    async addBulk(jobs) {
+      if (failQueue) throw Error('Injected queue failure');
+      enqueued.push(...jobs.map(job => job.data));
+    }
+  } };
+  return load.call(this, name, ...args);
+};
+require('../dist/services/transientNotifications');
+Module._load = load;
 const { messaging } = require('../dist/routes/messaging.routes');
 let database, server, base, stopSocket;
 let buyer, staff, property, inquiry;
@@ -56,28 +74,30 @@ async function send(key, text = 'Hello') {
   return fetch(`${base}/chat/${inquiry._id}/message`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text, clientMessageId: key }) });
 }
-test('message replay creates one message and one durable notification', async () => {
+test('message replay creates one message and one delivery job and no notification row', async () => {
   const key = 'replay-message-00000001';
   assert.equal((await send(key)).status, 200);
   assert.equal((await send(key)).status, 200);
   assert.equal((await Inquiry.findById(inquiry._id)).messages.length, 1);
-  assert.equal(await Notification.countDocuments({ 'data.id': String(inquiry._id) }), 1);
-  const item = await Notification.findOne({ 'data.id': String(inquiry._id) });
-  assert.equal(item.eventVersion, 1); assert.ok(item.messageCreatedAt);
+  assert.equal(await Notification.countDocuments({}), 0);
+  assert.equal(enqueued.length, 1);
+  assert.equal(enqueued[0].recipient, String(staff));
+  assert.ok(enqueued[0].messageId);
   assert.equal((await send(key, 'Different payload')).status, 409);
 });
-test('notification failure rolls back the message transaction', async () => {
-  const original = Notification.insertMany;
-  Notification.insertMany = async () => { throw Error('Injected outbox failure'); };
-  try { assert.equal((await send('rollback-message-00001')).status, 500); }
-  finally { Notification.insertMany = original; }
-  assert.equal((await Inquiry.findById(inquiry._id)).messages.length, 1);
+test('queue failure leaves the committed chat message available', async () => {
+  failQueue = true;
+  try { assert.equal((await send('queue-failure-message-01')).status, 200); }
+  finally { failQueue = false; }
+  assert.equal((await Inquiry.findById(inquiry._id)).messages.length, 2);
+  assert.equal(await Notification.countDocuments({}), 0);
 });
 test('concurrent duplicate sends remain idempotent', async () => {
   const results = await Promise.all(Array.from({ length: 5 }, () => send('parallel-message-00001')));
   assert.ok(results.every(result => result.status === 200));
-  assert.equal((await Inquiry.findById(inquiry._id)).messages.length, 2);
-  assert.equal(await Notification.countDocuments({ 'data.id': String(inquiry._id) }), 2);
+  assert.equal((await Inquiry.findById(inquiry._id)).messages.length, 3);
+  assert.equal(await Notification.countDocuments({}), 0);
+  assert.equal(enqueued.length, 2);
 });
 test('reading through a watermark never clears newer notifications or another recipient', async () => {
   await Notification.deleteMany({});
@@ -149,8 +169,8 @@ test('sale notifies owner, winning buyer and every conversation participant once
   ]);
   await changeDeal(String(saleDeal), { id: String(staff), role: 'advisor' }, { status: 'completed' });
   const recipients = [owner, winner, interested, previousStaff, staff];
-  const alerts = await Notification.find({ recipient: { $in: recipients },
-    'data.eventType': { $in: ['property.sold', 'deal.closed'] } }).lean();
+  const saleAlerts = () => enqueued.filter(alert => ['property.sold', 'deal.closed'].includes(alert.data.eventType));
+  const alerts = saleAlerts();
   assert.equal(alerts.length, recipients.length);
   for (const recipient of recipients) {
     const own = alerts.filter(alert => String(alert.recipient) === String(recipient));
@@ -159,7 +179,7 @@ test('sale notifies owner, winning buyer and every conversation participant once
     assert.match(own[0].body, /sold/);
   }
   await changeDeal(String(saleDeal), { id: String(staff), role: 'advisor' }, { status: 'completed' });
-  assert.equal(await Notification.countDocuments({ _id: { $in: alerts.map(alert => alert._id) } }), 5);
+  assert.equal(saleAlerts().length, 5);
   assert.equal(await Notification.countDocuments({ recipient: { $in: recipients },
-    'data.eventType': { $in: ['property.sold', 'deal.closed'] } }), 5);
+    'data.eventType': { $in: ['property.sold', 'deal.closed'] } }), 0);
 });

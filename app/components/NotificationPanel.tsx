@@ -9,13 +9,14 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppTheme, marketplaceBackground } from "../constants/theme";
 import api from "../src/services/authService";
 import { useAuthStore } from "../src/store/authStore";
-import { refreshNotificationCount, useNotificationStore } from "../src/store/notificationStore";
+import { readLiveNotification, refreshNotificationCount, useNotificationStore } from "../src/store/notificationStore";
 import { useL } from "../src/i18n/localize";
 
 type NotificationItem = {
   id: string;
   title: string;
   senderName?: string;
+  transient?: boolean;
   body: string;
   createdAt: string;
   readAt?: string;
@@ -139,6 +140,7 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language }:
   const { tx } = useL();
   const router = useRouter();
   const unread = useNotificationStore(state => state.userId === userId ? state.unread : 0);
+  const transientItems = useNotificationStore(state => state.liveItems);
   const [page, setPage] = useState<NotificationPage>();
   const [loading, setLoading] = useState(false);
   const [opening, setOpening] = useState(false);
@@ -171,7 +173,7 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language }:
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     const stop = onLiveEvent(event => {
-      if (event.type === "notification" && event.item) {
+      if (event.type === "notification" && event.item && !event.item.transient) {
         const item = event.item;
         liveItems.current.set(item.id, item);
         if (liveItems.current.size > 100) liveItems.current.delete(liveItems.current.keys().next().value!);
@@ -208,7 +210,9 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language }:
   async function open(item: NotificationItem) {
     setOpening(true);
     try {
-      if (!item.readAt) {
+      if (item.transient) {
+        readLiveNotification(item.id);
+      } else if (!item.readAt) {
         await api.patch(`/push/notifications/${item.id}/read`);
         const readAt = new Date().toISOString();
         setPage(current => current && { ...current, items: current.items.map(row => row.id === item.id ? { ...row, readAt } : row) });
@@ -231,7 +235,8 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language }:
     }
   }
 
-  const visibleItems = page?.items.filter(item => !unreadOnly || !item.readAt) ?? [];
+  const visibleItems: NotificationItem[] = [...transientItems, ...(page?.items ?? [])]
+    .filter(item => !unreadOnly || !item.readAt);
   const lastItem = visibleItems[visibleItems.length - 1];
   return <ScrollView style={{ backgroundColor: lastItem?.readAt ? cardSolid : marketplaceBackground }}
     contentContainerStyle={[styles.scroll, { paddingBottom: bottomInset + 12 }]}>

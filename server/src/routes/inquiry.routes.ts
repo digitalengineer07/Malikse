@@ -1,3 +1,4 @@
+import { notifyAfterCommit } from "../services/transientNotifications";
 import { User } from "../models/User.model";
 import { createHash } from "node:crypto";
 import { rateLimit } from "express-rate-limit";
@@ -16,7 +17,6 @@ import mongoose, { isValidObjectId, Types, PipelineStage } from "mongoose";
 import { pageInput, cursorFor } from "../services/pagination";
 import { replicaReadPreference } from "../services/readReplica";
 import { createNotification } from "../services/notificationMessage";
-import { Notification } from "../models/Notification.model";
 
 import { Property } from "../models/Property.model";
 import { createOffer, changeDeal, closeInquiryDeal } from "../services/dealWorkflow";
@@ -125,7 +125,7 @@ router.post("/", async (req: AuthRequest, res) => {
           .json({ error: "This request key belongs to a standalone offer" });
       return res.status(201).json(inquiry);
     }
-    const inquiry = await mongoose.connection.transaction(async session => {
+    const inquiry = await notifyAfterCommit(action => mongoose.connection.transaction(action), async (session: mongoose.ClientSession, notify) => {
       const current = await Property.findById(property._id).session(session);
       if (!current || current.status !== "verified" || String((await assignedStaff(current, session))._id) !== String(staff._id))
         throw new OfferError(409, "Property changed; refresh and retry");
@@ -133,10 +133,10 @@ router.post("/", async (req: AuthRequest, res) => {
         propertyId, buyerId: req.user!.id, staffId: staff._id,
         message: message.trim(), buyerReadAt: new Date(),
       }], { session });
-      await Notification.create([{
+      notify([{
         recipient: staff._id, messageCreatedAt: created.createdAt, title: "New property inquiry", body: "Someone sent an inquiry about your property.",
         data: { kind: "inquiry", id: String(created._id), actorId: req.user!.id, eventType: "chat.inquiry.created" },
-      }], { session });
+      }]);
       return created;
     });
     res.status(201).json(inquiry);

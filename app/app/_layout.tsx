@@ -17,7 +17,7 @@ import { hydrateResume } from "../src/store/resumeStore";
 import { hydrateLanguage } from "../src/store/languageStore";
 import { preloadStartupResources } from "../src/services/startupPreload";
 import { cachedMapAssets, preloadMapAssets } from "../src/services/mapAssets";
-import { refreshNotificationCount, scheduleNotificationCount } from "../src/store/notificationStore";
+import { receiveLiveNotification, refreshNotificationCount, scheduleNotificationCount } from "../src/store/notificationStore";
 import { initializeAndroidNotificationChannels, observePushOpens, registerPushDevice } from "../src/services/pushNotifications";
 import { resumeChatDelivery } from "../src/features/chat/chatDelivery";
 
@@ -86,7 +86,11 @@ export default function RootLayout() {
     void refreshNotificationCount();
     if (!userId || !authenticated) return;
     const stopEvents = onLiveEvent(event => {
-      if (event.type === "sync" || event.type === "notification" || event.type === "inbox.changed") scheduleNotificationCount();
+      if (event.type === "notification" && event.item?.transient) {
+        receiveLiveNotification(userId, event.item);
+      } else if (event.type === "sync" || event.type === "notification" || event.type === "inbox.changed") {
+        scheduleNotificationCount();
+      }
     });
     const stopSession = startLiveSession(userId);
     return () => { stopEvents(); stopSession(); };

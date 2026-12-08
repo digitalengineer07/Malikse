@@ -113,6 +113,18 @@ test('queue dispatch and push handlers are idempotent; failures remain retryable
     assert.equal(sends, 1);
     item.readAt = new Date(); await workers.get('dispatch').process(task); await workers.get('dispatch').process(task);
     assert.equal(events.filter(event => event.type === 'inbox.changed').length, 1);
+    const transient = {
+      data: { id: String(new mongoose.Types.ObjectId()), recipient: buyer, title: 'Test alert',
+        body: 'Transient body', data: { kind: 'inquiry', id: staff }, createdAt: Date.now() },
+      async updateData(data) { this.data = data; },
+    };
+    Notification.findById = Notification.updateOne = () => { throw Error('Unexpected notification database access'); };
+    fail = true;
+    await assert.rejects(workers.get('transient').process(transient));
+    fail = false;
+    await workers.get('transient').process(transient);
+    assert.equal(events.filter(event => event.item?.transient).length, 1);
+    assert.equal(sends, 2);
   } finally {
     await stop?.(); Module._load = saved.load;
     Notification.findById = saved.findById; Notification.updateOne = saved.updateOne;

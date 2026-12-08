@@ -10,6 +10,7 @@ import { processFileCleanup } from "./services/fileCleanup";
 import { freePort } from "./services/freePort";
 import { mongoPoolOptions } from "./services/mongoPool";
 import { monitorPool } from "./services/performanceMetrics";
+import { closeNotificationProducer } from "./services/transientNotifications";
 import { closeLiveRedis } from "./services/realtime";
 import { startRealtimeSocket } from "./services/realtimeSocket";
 import { closeRedis } from "./services/redis";
@@ -110,6 +111,7 @@ startListening(PORT).then(() => {
     await stopNotifications();
     closeLiveRedis();
     await Promise.all([app.close(), stopWorker(), stopDeletionWorker(), stopAlertReceipts(), stopFileCleanup()]);
+    await closeNotificationProducer();
     await regionStartup;
     await stopRegionCounts();
     await mongoose.disconnect();

@@ -6,6 +6,8 @@ import { User } from "../models/User.model";
 import { publishLive, closeLiveRedis } from "./realtime";
 import { deliverDeviceAlert } from "./deviceAlerts";
 import { expandListingBroadcast } from "./notificationQueue";
+import { closeNotificationProducer } from "./transientNotifications";
+import { startTransientNotificationWorker } from "./transientNotificationWorker";
 
 // Notifications are the durable outbox. Redis jobs contain IDs only and can be rebuilt.
 export async function startNotificationJobs() {
@@ -15,6 +17,7 @@ export async function startNotificationJobs() {
   connection.on("error", () => {});
   const prefix = "{malikse-notifications}";
   const options = { connection, prefix };
+  const transient = startTransientNotificationWorker(connection);
   const defaults = { attempts: 8, backoff: { type: "exponential", delay: 2000, jitter: 0.5 },
     removeOnComplete: true, removeOnFail: { age: 7 * 86400, count: 10000 } };
   const dispatch = new Queue("dispatch", { ...options, defaultJobOptions: defaults });
@@ -164,8 +167,9 @@ export async function startNotificationJobs() {
   return async () => {
     stopping = true; clearInterval(timer); clearTimeout(restart); clearTimeout(userRestart);
     await Promise.all([stream?.close(), userStream?.close(), scanning]);
-    await Promise.all([dispatcher.close(), sender.close(), fanout.close()]);
+    await Promise.all([dispatcher.close(), sender.close(), fanout.close(), transient.close()]);
     await Promise.all([dispatch.close(), push.close(), broadcasts.close()]);
+    await closeNotificationProducer();
     connection.disconnect(); closeLiveRedis();
   };
 }
