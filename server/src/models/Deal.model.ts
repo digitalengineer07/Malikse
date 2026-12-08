@@ -39,6 +39,7 @@ const DealSchema = new Schema<IDeal>(
 );
 
 DealSchema.index({ buyerId: 1, createdAt: -1 }, { name: "deal_buyer_newest" });
+DealSchema.index({ buyerId: 1, createdAt: -1, _id: -1 }, { name: "deal_buyer_cursor" });
 DealSchema.index({ ownerId: 1, createdAt: -1 }, { name: "deal_owner_newest" });
 DealSchema.index({ status: 1 }, { name: "deal_status" });
 

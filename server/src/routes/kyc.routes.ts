@@ -122,12 +122,12 @@ router.get("/", async (req: any, res) => {
       isClaimedByVerifier,
       ...(demoComplete
         ? {
-            isVerifiedIdentity: true,
-            kycStatus: "approved",
-            identityReview: {
-              notes: "Demo KYC complete. Identity has not been verified; demo uploads are not retained.",
-            },
-          }
+          isVerifiedIdentity: true,
+          kycStatus: "approved",
+          identityReview: {
+            notes: "Demo KYC complete. Identity has not been verified; demo uploads are not retained.",
+          },
+        }
         : {}),
       demoOnly: demoComplete,
       identityVerificationMode: kycDemoMode() ? "demo" : "staff",

@@ -54,10 +54,10 @@ export async function inquiryAssignment(id: string, actorId: string) {
     { $match: { _id: new Types.ObjectId(id), staffId: { $exists: true } } },
     { $project: { buyerId: 1, staffId: 1, propertyId: 1, status: 1 } },
     { $lookup: {
-      from: Property.collection.name, localField: "propertyId", foreignField: "_id",
-      pipeline: [{ $project: { status: 1, assignedAdvisorId: 1, assignedVerifierId: 1 } }],
-      as: "properties",
-    } },
+        from: Property.collection.name, localField: "propertyId", foreignField: "_id",
+        pipeline: [{ $project: { status: 1, assignedAdvisorId: 1, assignedVerifierId: 1 } }],
+        as: "properties",
+      } },
   ]);
   if (!inquiry) throw new OfferError(404, "Conversation not found");
   const property = inquiry.properties[0];
@@ -186,10 +186,10 @@ export async function readInbox(req: ReadActor & { query: Record<string, unknown
       ...(req.user!.role === "user"
         ? party === "staffId" ? { staffId: actor } : { buyerId: actor }
         : party === "both"
-        ? { $or: [{ buyerId: actor }, staffMembership] }
-        : party === "staffId"
-          ? staffMembership
-          : { buyerId: actor }),
+          ? { $or: [{ buyerId: actor }, staffMembership] }
+          : party === "staffId"
+            ? staffMembership
+            : { buyerId: actor }),
     };
     // The first six conversations are always read from the primary. The
     // boundary comes from the primary too, so a secondary never serves them.

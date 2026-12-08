@@ -550,13 +550,14 @@ function googleClientAudiences(): string[] {
   );
 }
 
-router.get("/google/config", (_req, res) => {
+export function googleSignInConfig() {
   const audiences = googleClientAudiences();
+  return { enabled: audiences.length > 0, clientId: audiences[0] || null };
+}
+
+router.get("/google/config", (_req, res) => {
   res.setHeader("Cache-Control", "no-store");
-  res.json({
-    enabled: audiences.length > 0,
-    clientId: audiences[0] || null,
-  });
+  res.json(googleSignInConfig());
 });
 
 router.post("/google", async (req, res) => {
