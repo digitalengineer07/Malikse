@@ -26,7 +26,7 @@ export function createApp(isReady = () => mongoose.connection.readyState === 1) 
   app.use(express.json({ limit: "100kb" }));
   app.use(express.urlencoded({ extended: false, limit: "100kb", parameterLimit: 100 }));
   app.use(validatePagination);
-  app.get("/health", (_req, res) => res.json({ status: "ok", service: "MalikSe API 2.0" }));
+  app.get("/health", (_req, res) => res.json({ status: "ok", service: "MalikSe API 3.0" }));
   app.get("/ready", (_req, res) => {
     const ready = isReady();
     res.status(ready ? 200 : 503).json({ status: ready ? "ready" : "unavailable" });

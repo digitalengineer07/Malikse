@@ -162,13 +162,15 @@ for (const [route, party, other] of [
       const sort = { [sortField]: -1, _id: -1 } as const;
       const { limit, filter } = pageInput(req.query, sortField);
       const actor = new Types.ObjectId(req.user!.id);
-      const assigned = await Property.find({
+      const assigned = req.user!.role === "user" ? [] : await Property.find({
         $or: [{ assignedAdvisorId: actor }, { assignedVerifierId: actor }],
       }).distinct("_id");
       const staffMembership = { propertyId: { $in: assigned } };
       const membership = {
         staffId: { $exists: true },
-        ...(party === "both"
+        ...(req.user!.role === "user"
+          ? party === "staffId" ? { staffId: actor } : { buyerId: actor }
+          : party === "both"
           ? { $or: [{ buyerId: actor }, staffMembership] }
           : party === "staffId"
             ? staffMembership

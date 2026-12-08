@@ -26,7 +26,7 @@ const failure = (res: any, error: any) =>
     });
 router.get("/", async (req: any, res) => {
   try {
-    const assigned = await Property.find({
+    const assigned = req.user.role === "user" ? [] : await Property.find({
       $or: [
         { assignedAdvisorId: req.user.id },
         { assignedVerifierId: req.user.id },
@@ -35,9 +35,9 @@ router.get("/", async (req: any, res) => {
     const filter =
       req.user.role === "admin"
         ? {}
-        : {
-            $or: [{ buyerId: req.user.id }, { propertyId: { $in: assigned } }],
-          };
+        : req.user.role === "user"
+          ? { buyerId: req.user.id }
+          : { $or: [{ buyerId: req.user.id }, { propertyId: { $in: assigned } }] };
     res.json(
       await readPage(Deal.find(filter)
         .select("-ownerId")
