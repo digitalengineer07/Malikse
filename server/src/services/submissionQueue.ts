@@ -1,5 +1,5 @@
+import { sendNotifications } from "./transientNotifications";
 import { createHash, randomUUID } from "crypto";
-import { Notification } from "../models/Notification.model";
 import { IProperty, Property } from "../models/Property.model";
 import { User } from "../models/User.model";
 import { historyEvent, listingFields, resolvePropertyStaff, transition, validateListing } from "./propertyWorkflow";
@@ -74,7 +74,7 @@ export async function processNextSubmission(): Promise<boolean> {
         ? `A client entered your Advisor ID for listing "${propertyTitle}". Review and verify this property.`
         : `New listing "${propertyTitle}" (${property.location?.district || "Area"}) has been assigned to you for verification.`;
 
-      await Notification.create([
+      await sendNotifications([
         {
           recipient: property.ownerId,
           title: sellerTitle,

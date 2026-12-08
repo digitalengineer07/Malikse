@@ -20,7 +20,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MaterialIcons } from "@expo/vector-icons";
 import { useIsFocused, useRouter } from "expo-router";
 import { useAuthStore } from "../../store/authStore";
-import { scheduleNotificationCount, useNotificationStore } from "../../store/notificationStore";
+import { readLiveChatNotifications, scheduleNotificationCount, useNotificationStore } from "../../store/notificationStore";
 import { chatApi, transcriptRetryAt } from "./chatApi";
 import { outboxFor } from "./chatDelivery";
 import { ChatBubble } from "./ChatBubble";
@@ -313,6 +313,7 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
           chatApi.markRead(inquiryId, latestIncoming.createdAt)
             .then(() => {
               ownReadThrough.current = Math.max(ownReadThrough.current, Date.parse(latestIncoming.createdAt));
+              readLiveChatNotifications(inquiryId, latestIncoming.createdAt);
               scheduleNotificationCount();
             })
             .catch(() => { if (unreadClearedThrough.current === readKey) unreadClearedThrough.current = ""; });

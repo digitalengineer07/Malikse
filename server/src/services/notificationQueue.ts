@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { notifyAfterCommit } from "./transientNotifications";
 import { Notification } from "../models/Notification.model";
 import { Property } from "../models/Property.model";
 import { User } from "../models/User.model";
@@ -7,7 +8,7 @@ import { publishedFilter } from "./marketplace";
 export async function expandListingBroadcast(job: InstanceType<typeof Notification>) {
   const session = await mongoose.startSession();
   try {
-    await session.withTransaction(async () => {
+    await notifyAfterCommit(action => session.withTransaction(action), async (_session, notify) => {
       const lease = { _id: job._id, leaseUntil: job.leaseUntil };
       const published = await Property.exists({
         ...publishedFilter, _id: job.data.id, status: "verified", "badges.fullyVerified": true,
@@ -26,9 +27,9 @@ export async function expandListingBroadcast(job: InstanceType<typeof Notificati
         $unset: { leaseUntil: 1 },
       }, { session });
       if (!progress.modifiedCount || !recipients.length) return;
-      await Notification.insertMany(recipients.map(({ _id }) => ({
-        recipient: _id, title: job.title, body: job.body, data: { ...job.data, listingAnnouncement: true },
-      })), { session });
+      notify(recipients.map(({ _id }) => ({
+        recipient: _id, title: job.title ?? "", body: job.body ?? "", data: { ...job.data, listingAnnouncement: true },
+      })));
     });
   } finally {
     await session.endSession();

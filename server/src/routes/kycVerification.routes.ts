@@ -1,9 +1,9 @@
+import { sendNotifications } from "../services/transientNotifications";
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import mongoose, { isValidObjectId } from "mongoose";
 import { authGuard, roleGuard } from "../middleware/auth.middleware";
 import { DocumentDownload } from "../models/DocumentDownload.model";
-import { Notification } from "../models/Notification.model";
 import { User } from "../models/User.model";
 import {
   KYC_CHECKLIST_KEYS,
@@ -279,7 +279,7 @@ router.post("/:userId/claim", actionLimit, async (req: any, res) => {
     }
 
     try {
-      void Notification.create([
+      void sendNotifications([
         {
           recipient: updated._id,
           title: "KYC Under Active Review",
@@ -475,7 +475,7 @@ router.post("/:userId/decision", actionLimit, async (req: any, res) => {
           : "Your KYC verification request was declined. Check reviewer feedback for details.";
 
     try {
-      void Notification.create([
+      void sendNotifications([
         {
           recipient: updated._id,
           title: notifTitle,

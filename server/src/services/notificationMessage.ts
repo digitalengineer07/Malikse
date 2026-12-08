@@ -1,4 +1,5 @@
-import { Notification } from "../models/Notification.model";
+import { sendNotifications } from "./transientNotifications";
+import type { DeviceAlertJob } from "./deviceAlerts";
 import { isObjectIdOrHexString, Types } from "mongoose";
 import { Inquiry } from "../models/Inquiry.model";
 
@@ -23,10 +24,10 @@ export async function findNotificationMessage(
 }
 
 export function createNotification(recipient: string, title: string, body: string, data: { kind: string; id: string }) {
-  void Notification.create({ recipient, title, body, data }).catch(() => console.error("[Notifications] Could not save notification"));
+  void sendNotifications([{ recipient, title, body, data }]);
 }
 
-export async function deviceAlertContent(job: InstanceType<typeof Notification>) {
+export async function deviceAlertContent(job: DeviceAlertJob) {
   if (!job.messageId) return { title: job.title || "MalikSe property update", body: job.body || "Open MalikSe to view the update." };
   const message = await findNotificationMessage(String(job.recipient), job.data, job.messageId);
   if (!message) return;

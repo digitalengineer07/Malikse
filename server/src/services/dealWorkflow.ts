@@ -1,5 +1,5 @@
+import { notifyAfterCommit } from "./transientNotifications";
 import { markRegionCountsDirty } from "./regionCountStore";
-import { Notification } from "../models/Notification.model";
 import { invalidatePublicResponses } from "./publicCacheGeneration";
 import mongoose, { type ClientSession, type Types } from "mongoose";
 import { Deal } from "../models/Deal.model";
@@ -60,7 +60,7 @@ export async function createOffer(
   const session = await mongoose.startSession();
   let deal: any;
   try {
-    await session.withTransaction(async () => {
+    await notifyAfterCommit(action => session.withTransaction(action), async (_session, notify) => {
       // Writes serialize offer creation with a concurrent deletion request.
       for (const id of [buyerId, property.ownerId]) {
         const account = await User.updateOne({ _id: id, isActive: { $ne: false }, isSuspended: { $ne: true }, deletionRequestedAt: { $exists: false } }, { $inc: { __v: 1 } }, { session });
@@ -116,23 +116,20 @@ export async function createOffer(
         );
       const listingName = Array.from(property.title || "the listing").slice(0, 140).join("");
       const offerBody = `A buyer made an offer on ${listingName}.`;
-      await Notification.create(
-        [
-          {
-            recipient: staff._id,
-            title: "New offer",
-            body: offerBody,
-            data: { kind: "deal", id: String(deal._id) },
-          },
-          {
-            recipient: property.ownerId,
-            title: "New offer on your property",
-            body: offerBody,
-            data: { kind: "listings", id: String(property._id) },
-          },
-        ],
-        { session, ordered: true },
-      );
+      notify([
+        {
+          recipient: staff._id,
+          title: "New offer",
+          body: offerBody,
+          data: { kind: "deal", id: String(deal._id) },
+        },
+        {
+          recipient: property.ownerId,
+          title: "New offer on your property",
+          body: offerBody,
+          data: { kind: "listings", id: String(property._id) },
+        },
+      ]);
     });
   } finally {
     await session.endSession();
@@ -151,7 +148,7 @@ export async function changeDeal(
   let result: any;
   let chatsToWake: Array<{ id: string; buyerId: string; staffId: string }> = [];
   try {
-    await session.withTransaction(async () => {
+    await notifyAfterCommit(action => session.withTransaction(action), async (_session, notify) => {
       const deal = await Deal.findById(id).session(session);
       if (!deal) throw new OfferError(404, "Deal not found");
       const property = await Property.findById(deal.propertyId).session(
@@ -295,23 +292,20 @@ export async function changeDeal(
           { $set: { status } },
           { session },
         );
-      await Notification.create(
-        [
-          {
-            recipient: deal.buyerId,
-            title: status === "completed" ? "Property sold" : "Deal update",
-            body: status === "completed" ? "Your purchase is complete. The property has been marked sold." : `Your deal is now ${status}.`,
-            data: { kind: "deal", id, eventType: status === "completed" ? "deal.closed" : "deal.updated" },
-          },
-          {
-            recipient: staff._id,
-            title: status === "completed" ? "Property sold" : "Deal update",
-            body: status === "completed" ? "The property has been sold and the deal is complete." : `The deal is now ${status}.`,
-            data: { kind: "deal", id, eventType: status === "completed" ? "deal.closed" : "deal.updated" },
-          },
-        ],
-        { session, ordered: true },
-      );
+      notify([
+        {
+          recipient: deal.buyerId,
+          title: status === "completed" ? "Property sold" : "Deal update",
+          body: status === "completed" ? "Your purchase is complete. The property has been marked sold." : `Your deal is now ${status}.`,
+          data: { kind: "deal", id, eventType: status === "completed" ? "deal.closed" : "deal.updated" },
+        },
+        {
+          recipient: staff._id,
+          title: status === "completed" ? "Property sold" : "Deal update",
+          body: status === "completed" ? "The property has been sold and the deal is complete." : `The deal is now ${status}.`,
+          data: { kind: "deal", id, eventType: status === "completed" ? "deal.closed" : "deal.updated" },
+        },
+      ]);
       if (status === "completed") {
         const closedAt = new Date();
         const others = await Deal.find({
@@ -349,7 +343,7 @@ export async function changeDeal(
           }
         }
         if (allNotifications.length) {
-          await Notification.create(allNotifications, { session, ordered: true });
+          notify(allNotifications);
         }
         await Deal.updateMany(
           {
@@ -434,7 +428,7 @@ export async function closeInquiryDeal(
   let result: any;
   let chatsToWake: Array<{ id: string; buyerId: string; staffId: string }> = [];
   try {
-    await session.withTransaction(async () => {
+    await notifyAfterCommit(action => session.withTransaction(action), async (_session, notify) => {
       const inquiry = await Inquiry.findById(inquiryId).session(session);
       if (!inquiry) throw new OfferError(404, "Conversation not found");
       const property = await Property.findById(inquiry.propertyId).session(session);
@@ -515,23 +509,20 @@ export async function closeInquiryDeal(
           { $set: { dealId: deal._id, status: "accepted", staffId: staff._id } },
           { session },
         );
-        await Notification.create(
-          [
-            {
-              recipient: deal.buyerId,
-              title: "Deal update",
-              body: "Your deal is now accepted.",
-              data: { kind: "deal", id: String(deal._id) },
-            },
-            {
-              recipient: staff._id,
-              title: "Deal update",
-              body: "The deal is now accepted.",
-              data: { kind: "deal", id: String(deal._id) },
-            },
-          ],
-          { session, ordered: true },
-        );
+        notify([
+          {
+            recipient: deal.buyerId,
+            title: "Deal update",
+            body: "Your deal is now accepted.",
+            data: { kind: "deal", id: String(deal._id) },
+          },
+          {
+            recipient: staff._id,
+            title: "Deal update",
+            body: "The deal is now accepted.",
+            data: { kind: "deal", id: String(deal._id) },
+          },
+        ]);
         result = updatedDeal;
         return;
       }
@@ -573,23 +564,20 @@ export async function closeInquiryDeal(
         { $set: { dealId: newDealId, status: "accepted", staffId: staff._id } },
         { session },
       );
-      await Notification.create(
-        [
-          {
-            recipient: inquiry.buyerId,
-            title: "Deal update",
-            body: "Your deal is now accepted.",
-            data: { kind: "deal", id: String(newDealId) },
-          },
-          {
-            recipient: staff._id,
-            title: "Deal update",
-            body: "The deal is now accepted.",
-            data: { kind: "deal", id: String(newDealId) },
-          },
-        ],
-        { session, ordered: true },
-      );
+      notify([
+        {
+          recipient: inquiry.buyerId,
+          title: "Deal update",
+          body: "Your deal is now accepted.",
+          data: { kind: "deal", id: String(newDealId) },
+        },
+        {
+          recipient: staff._id,
+          title: "Deal update",
+          body: "The deal is now accepted.",
+          data: { kind: "deal", id: String(newDealId) },
+        },
+      ]);
       result = created;
     });
   } finally {

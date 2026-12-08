@@ -1,3 +1,4 @@
+import { sendNotifications } from "../services/transientNotifications";
 import { scanDocumentBytes } from "../services/documentScanner";
 import { FileCleanup } from "../models/FileCleanup.model";
 import { uploadCapacity } from "../middleware/uploadCapacity";
@@ -7,7 +8,6 @@ import multer from "multer";
 import mongoose from "mongoose";
 import sharp from "sharp";
 import { authGuard, roleGuard } from "../middleware/auth.middleware";
-import { Notification } from "../models/Notification.model";
 import { User } from "../models/User.model";
 import { randomBytes } from "crypto";
 import { DocumentDownload } from "../models/DocumentDownload.model";
@@ -296,14 +296,13 @@ router.post("/", roleGuard("user"), rateLimit({ windowMs: 60000, limit: 5, keyGe
           .lean();
         if (verifiers.length > 0) {
           const applicantName = (kycDetails?.fullName || saved.name || "Member").slice(0, 60);
-          void Notification.create(
+          void sendNotifications(
             verifiers.map((v) => ({
               recipient: v._id,
               title: "New KYC Verification Request",
               body: `${applicantName} submitted identity details for verification review.`,
               data: { kind: "verifier_kyc", id: String(saved._id) },
             })),
-            { ordered: false }
           ).catch(() => {});
         }
       } catch {}
