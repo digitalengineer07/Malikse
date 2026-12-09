@@ -20,7 +20,7 @@ type NotificationItem = {
   body: string;
   createdAt: string;
   readAt?: string;
-  target: { kind: "inquiry" | "deal" | "property" | "listings"; id: string } | null;
+  target: { kind: "inquiry" | "deal" | "property" | "listings" | "site_visit"; id: string } | null;
 };
 type NotificationPage = { items: NotificationItem[]; nextCursor: string | null };
 const navy = "#14263E";
@@ -48,6 +48,7 @@ const rowIcons = {
   deal: "handshake",
   property: "home-work",
   listings: "assignment",
+  site_visit: "event-available",
 } as const;
 
 function initials(name?: string) {
@@ -227,6 +228,8 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language }:
         router.push(`/property/${item.target.id}` as Href);
       } else if (item.target?.kind === "listings") {
         router.push("/my-properties" as Href);
+      } else if (item.target?.kind === "site_visit") {
+        router.push(`/visits/${item.target.id}` as Href);
       }
     } catch {
       setError(tx("Couldn’t open this notification. Tap it to try again.", "यह सूचना खुल नहीं सकी। फिर से टैप करें।"));

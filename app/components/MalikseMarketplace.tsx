@@ -83,6 +83,7 @@ import MapParcelPicker, { LatLngPoint } from "./MapParcelPicker";
 import NotificationBell from "./NotificationBell";
 import PropertyImage from "./PropertyImage";
 import SearchAddressDropdown from "./SearchAddressDropdown";
+import SiteVisitBookingModal from "./SiteVisitBookingModal";
 import VerifiedPropertyMap from "./VerifiedPropertyMap";
 const C = {
   bg: "#F7F4EC",
@@ -2612,6 +2613,7 @@ export function PropertyDetailScreen() {
   const userRole = useAuthStore(state => state.user?.role);
   const termsAcceptedAt = useAuthStore(state => state.user?.termsAcceptedAt);
   const [termsConfirmed, setTermsConfirmed] = useState(false);
+  const [visitModalOpen, setVisitModalOpen] = useState(false);
   const wishlist = useData(userId && id ? `/users/wishlist/${id}` : null, [userId]);
   const saved = Boolean(wishlist.data?.isWishlisted);
   useEffect(() => {
@@ -2820,7 +2822,38 @@ export function PropertyDetailScreen() {
           <View style={s.panel}>
             <Text style={s.h2}>{tx("Location", "लोकेशन")}</Text>
             <View style={s.map}><VerifiedPropertyMap properties={[p]} onSelect={() => { }} /></View>
+            {p.status === "verified" && (
+              <View style={{ marginTop: 12, padding: 14, borderRadius: 16, backgroundColor: C.bg, borderWidth: 1, borderColor: C.line, gap: 10 }}>
+                <View style={s.row}>
+                  <Icon name="pin-drop" size={22} color={C.ink} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={s.cardTitle}>
+                      {tx("Verify physical location on-site", "मौके पर जाकर लोकेशन सत्यापित करें")}
+                    </Text>
+                    <Text style={s.small}>
+                      {tx(
+                        "Book a site visit (06:00 AM – 06:00 PM IST) with your assigned Advisor. KYC verification required.",
+                        "अपनी असाइन की गई टीम के साथ सुबह 06:00 से शाम 06:00 IST के बीच साइट विज़िट बुक करें (KYC ज़रूरी)।"
+                      )}
+                    </Text>
+                  </View>
+                </View>
+                <Button
+                  title={tx("Book Site Visit", "साइट विज़िट बुक करें")}
+                  onPress={() => setVisitModalOpen(true)}
+                />
+              </View>
+            )}
           </View>
+          {p && (
+            <SiteVisitBookingModal
+              visible={visitModalOpen}
+              propertyId={String(p._id || id)}
+              propertyTitle={label(p, language)}
+              propertyLocation={`${p.location?.district || ""}, ${p.location?.state || ""}`}
+              onClose={() => setVisitModalOpen(false)}
+            />
+          )}
           <View style={s.panel}>
             <Text style={s.h2}>{tx("Make an offer", "ऑफ़र भेजें")}</Text>
             <Text style={s.muted}>

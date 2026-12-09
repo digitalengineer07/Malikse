@@ -1,3 +1,4 @@
+import { type Href } from "expo-router";
 import RoleDashboard from "../components/RoleDashboard";
 import { useAuthStore } from "../src/store/authStore";
 import { useL } from "../src/i18n/localize";
@@ -25,6 +26,7 @@ export default function UserDashboard() {
       { title: tx("Identity verification (KYC)", "पहचान (KYC) सत्यापन"), description: kycDescription, route: "/kyc" },
       { title: tx("My listings", "मेरी लिस्टिंग"), description: tx("Track your properties and their verification status.", "अपनी प्रॉपर्टी और उनकी जांच स्थिति देखें।"), route: "/my-properties" },
       { title: tx("Offers and transactions", "ऑफ़र और डील"), description: tx("Manage your inquiries and offers.", "अपनी पूछताछ और ऑफ़र संभालें।"), route: "/messages" },
+      { title: tx("Site visits", "साइट विज़िट"), description: tx("Track scheduled property visits and verify on-site location (06 AM – 06 PM IST).", "बुक की गई प्रॉपर्टी विज़िट और ऑन-साइट लोकेशन सत्यापन देखें (06 AM – 06 PM IST)।"), route: "/visits" as Href },
     ]}
   />;
 }

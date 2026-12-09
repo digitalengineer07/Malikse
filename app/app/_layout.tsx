@@ -147,6 +147,7 @@ export default function RootLayout() {
       if (kind === "inquiry") router.navigate({ pathname: "/(tabs)/messages", params: { inquiryId: id } });
       else if (kind === "deal") router.navigate(`/deal/${id}` as Href);
       else if (kind === "property") router.navigate(`/property/${id}` as Href);
+      else if (kind === "site_visit") router.navigate(`/visits/${id}` as Href);
       else router.navigate("/my-properties" as Href);
     }, () => { if (isCurrent()) scheduleNotificationCount(); })
       .then(stop => { if (active) dispose = stop; else stop(); })
@@ -169,6 +170,8 @@ export default function RootLayout() {
         <Stack.Screen name="listing/create" options={{ headerShown: false }} />
         <Stack.Screen name="dashboard" options={{ headerShown: false }} />
         <Stack.Screen name="deal/[id]" options={{ headerShown: false }} />
+        <Stack.Screen name="visits/index" options={{ headerShown: false }} />
+        <Stack.Screen name="visits/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="kyc" options={{ headerShown: false }} />
         <Stack.Screen name="insights" options={{ headerShown: false }} />
         <Stack.Screen name="advisor" options={{ headerShown: false }} />
