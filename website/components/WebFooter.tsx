@@ -31,6 +31,9 @@ export default function WebFooter() {
   const { trackView } = useAppPromo();
 
   useEffect(() => {
+    if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 767px)").matches) {
+      return;
+    }
     trackView("footer");
   }, [trackView]);
 

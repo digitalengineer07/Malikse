@@ -1,7 +1,6 @@
 import { useCallback } from "react";
 import { create } from "zustand";
 import {
-  APP_BAR_DISMISS_KEY,
   APP_PROMO_DISMISS_TTL_MS,
   APP_SHEET_DISMISS_KEY,
   IOS_STATUS,
@@ -87,7 +86,7 @@ interface AppPromoStoreState {
 }
 
 export const useAppPromoStore = create<AppPromoStoreState>((set) => ({
-  topBarDismissed: isDismissedWithinTtl(APP_BAR_DISMISS_KEY),
+  topBarDismissed: false,
   sheetDismissed: isDismissedWithinTtl(APP_SHEET_DISMISS_KEY),
   topBarMountedVisible: false,
   notifyModalOpen: false,
@@ -123,7 +122,6 @@ export function useAppPromo(pathname = "/") {
     !isSheetHiddenRoute(pathname);
 
   const dismissTopBar = useCallback(() => {
-    writeDismissTimestamp(APP_BAR_DISMISS_KEY);
     setTopBarDismissed(true);
     setTopBarMountedVisible(false);
     trackAppPromoEvent("app_promo_dismiss", { placement: "topbar" });

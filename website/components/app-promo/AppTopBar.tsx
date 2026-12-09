@@ -18,24 +18,23 @@ export default function AppTopBar() {
     isIos,
     showTopBar,
     dismissTopBar,
-    openNotifyModal,
     setTopBarMountedVisible,
     trackView,
     trackClick,
   } = useAppPromo(pathname);
 
   const isIosLive = IOS_STATUS === "live" && Boolean(IOS_APP_STORE_URL);
-  const canRender = showTopBar && (!isIos || !isIosLive || Boolean(IOS_APP_STORE_URL));
+  const showIosLiveBanner = isIos && isIosLive;
 
   useEffect(() => {
-    setTopBarMountedVisible(canRender);
-    if (canRender) {
+    setTopBarMountedVisible(showTopBar);
+    if (showTopBar) {
       trackView("topbar");
     }
     return () => setTopBarMountedVisible(false);
-  }, [canRender, setTopBarMountedVisible, trackView]);
+  }, [showTopBar, setTopBarMountedVisible, trackView]);
 
-  if (!canRender) return null;
+  if (!showTopBar) return null;
 
   return (
     <div className="ap-topbar" role="region" aria-label="App promotion">
@@ -45,32 +44,19 @@ export default function AppTopBar() {
             <img src={appIcon} alt="" width={40} height={40} />
           </span>
 
-          {isIos ? (
-            isIosLive ? (
-              <>
-                <span className="ap-topbar-title">MalikSe is now on iPhone</span>
-                <a
-                  className="ap-topbar-cta"
-                  href={getAppStoreUrl("topbar")}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => trackClick("topbar", "ios")}
-                >
-                  Download on App Store
-                </a>
-              </>
-            ) : (
-              <>
-                <span className="ap-topbar-title">MalikSe iPhone app · Coming soon</span>
-                <button
-                  type="button"
-                  className="ap-topbar-cta"
-                  onClick={() => openNotifyModal("topbar")}
-                >
-                  Notify me
-                </button>
-              </>
-            )
+          {showIosLiveBanner ? (
+            <>
+              <span className="ap-topbar-title">MalikSe is now on iOS</span>
+              <a
+                className="ap-topbar-cta"
+                href={getAppStoreUrl("topbar")}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => trackClick("topbar", "ios")}
+              >
+                Download on App Store
+              </a>
+            </>
           ) : (
             <>
               <span className="ap-topbar-title">MalikSe is now on Android</span>

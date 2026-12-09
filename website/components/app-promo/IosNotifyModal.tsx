@@ -83,7 +83,7 @@ export default function IosNotifyModal() {
         source: notifySource || "website",
       });
       trackNotifySubmit(notifySource || "website");
-      setSuccessMsg("You're on the list! We'll email you when the iPhone app launches.");
+      setSuccessMsg("You're on the list! We'll email you when the iOS app launches.");
       setEmail("");
     } catch (err) {
       if (axios.isAxiosError(err)) {
@@ -130,7 +130,7 @@ export default function IosNotifyModal() {
           </button>
         </div>
 
-        <h2 id="ios-notify-title">Get notified when iPhone app launches</h2>
+        <h2 id="ios-notify-title">Get notified when the iOS app launches</h2>
         <p>
           Leave your email and we&apos;ll send a single message as soon as MalikSe arrives on the App Store.
         </p>

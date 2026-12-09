@@ -64,21 +64,21 @@ export default function AppBadges({
           onClick={() => trackClick(placement, "ios")}
         >
           <MaterialIcons name="phone-iphone" size={18} color="#14263E" />
-          <span>Download for iPhone</span>
+          <span>Download for iOS</span>
         </a>
       ) : (
         <div className={`ap-ios-capsule ${isIos ? "is-ios-primary" : ""}`}>
           <span
             className="ap-ios-pill"
-            aria-label="iPhone app, coming soon"
-            title="MalikSe for iPhone is in development"
+            aria-label="iOS app, coming soon"
+            title="MalikSe for iOS is in development"
           >
             <MaterialIcons
               name="phone-iphone"
               size={16}
               color={variant === "dark" ? "#FFFFFF" : "#14263E"}
             />
-            <span>iPhone app</span>
+            <span>iOS app</span>
             <span className="ap-ios-tag">Coming soon</span>
           </span>
 
