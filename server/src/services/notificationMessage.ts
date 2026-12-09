@@ -17,7 +17,7 @@ export async function findNotificationMessage(
 ) {
   if (data?.kind !== "inquiry" || !isObjectIdOrHexString(data.id) || !messageId) return;
   const inquiry = await Inquiry.findOne({
-    _id: data.id,
+    _id: data.id as string | Types.ObjectId,
     $or: [{ buyerId: recipient }, { staffId: recipient }],
   }, { messages: { $elemMatch: { _id: messageId } } }).lean();
   return inquiry?.messages?.[0];

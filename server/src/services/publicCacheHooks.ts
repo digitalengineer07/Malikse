@@ -25,16 +25,15 @@ export function publicCacheHooks(schema: Schema, options: { account?: boolean } 
   // with a stack, since model hooks may run concurrently.
   const modelEnds: Array<() => void> = [];
   for (const op of ["save", "updateOne", "updateMany", "findOneAndUpdate", "replaceOne", "findOneAndReplace", "deleteOne", "deleteMany", "findOneAndDelete"] as const) {
-    (schema as any).pre(op, function(this: any, next: (e?: Error) => void) {
+    (schema as any).pre(op, async function(this: any) {
       if (relevant(this, op)) pending.set(this, beginPublicMutation());
-      next();
     });
-    (schema as any).post(op, function(this: any, _result: unknown, next: () => void) { pending.get(this)?.(); pending.delete(this); next(); });
+    (schema as any).post(op, async function(this: any) { pending.get(this)?.(); pending.delete(this); });
     (schema as any).post(op, function(this: any, error: Error, _result: unknown, next: (e: Error) => void) { pending.get(this)?.(); pending.delete(this); next(error); });
   }
   for (const op of ["insertMany", "bulkWrite"]) {
-    (schema as any).pre(op, function(next: () => void) { modelEnds.push(beginPublicMutation()); next(); });
-    (schema as any).post(op, function(_result: unknown, next: () => void) { modelEnds.pop()?.(); next(); });
+    (schema as any).pre(op, async function() { modelEnds.push(beginPublicMutation()); });
+    (schema as any).post(op, async function() { modelEnds.pop()?.(); });
     (schema as any).post(op, function(error: Error, _result: unknown, next: (e: Error) => void) { modelEnds.pop()?.(); next(error); });
   }
 }

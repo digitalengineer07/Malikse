@@ -73,7 +73,7 @@ router.post("/properties/:id/assign", authGuard, roleGuard("admin"), async (req:
   } catch (error: any) { res.status(400).json({ message: error.message }); }
 });
 
-const staffAccountFilter = { role: { $in: ["advisor", "verifier"] }, passwordHash: { $exists: true, $ne: "" } };
+const staffAccountFilter = { role: { $in: ["advisor", "verifier"] as ("advisor" | "verifier")[] }, passwordHash: { $exists: true, $ne: "" } };
 const staffAccountFields = "name mobile email role advisorCode assignedDistricts isActive createdAt";
 function staffAccountDto(person: any) {
   return {
@@ -287,7 +287,7 @@ function recentApprovalFilter() {
 const reviewStatuses = ["pending", "advisor_verified"];
 const verifierQueue = { $or: [{ status: "advisor_verified" }, { status: "pending", assignedVerifierId: { $ne: null } }] };
 const advisorQueue = { status: "pending", assignedVerifierId: null };
-const pendingIdentityFilter = { role: "user", kycStatus: { $in: ["pending", "submitted"] } };
+const pendingIdentityFilter: any = { role: "user", kycStatus: { $in: ["pending", "submitted"] } };
 
 router.get("/dashboard/website-summary", authGuard, roleGuard("admin"), async (_req, res) => {
   try {
@@ -409,7 +409,7 @@ router.get("/users", authGuard, roleGuard("admin"), async (req, res) => {
     const term = search.trim();
     const regex = new RegExp(escapeSearchText(term), "i");
     const digits = term.replace(/[\s()+-]/g, "").replace(/^91(?=\d{10}$)/, "");
-    const matching = {
+    const matching: any = {
       role: "user",
       $and: [filters[filter as keyof typeof filters], ...(term ? [{ $or: [
         { name: regex }, { email: regex }, { mobile: /^\d+$/.test(digits) ? new RegExp(digits) : regex },

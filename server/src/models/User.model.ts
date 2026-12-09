@@ -153,7 +153,7 @@ UserSchema.index({ isSuspended: 1 }, { name: "user_suspension" });
 UserSchema.index({ isActive: 1 }, { name: "user_active" });
 UserSchema.index({ role: 1, createdAt: -1, _id: -1 }, { name: "user_role_cursor" });
 
-UserSchema.pre("save", function (this: any, next: (err?: any) => void) {
+UserSchema.pre("save", function (this: any) {
   if (this.mobile === "" || this.mobile === null) {
     this.mobile = undefined;
   }
@@ -163,7 +163,6 @@ UserSchema.pre("save", function (this: any, next: (err?: any) => void) {
   if (this.advisorCode === "" || this.advisorCode === null) {
     this.advisorCode = undefined;
   }
-  next();
 });
 
 UserSchema.plugin(publicCacheHooks, { account: true });

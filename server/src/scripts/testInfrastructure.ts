@@ -24,7 +24,7 @@ async function main() {
   try {
     await Promise.all([Property.createIndexes(), SearchCache.createIndexes()]);
     const seller = await User.create({ name: "Seller", mobile: "9200000000", role: "user", demoKycComplete: true, passwordHash: "fixture" });
-    const advisors = await User.create([1, 2, 3].map(i => ({ name: `Advisor ${i}`, mobile: `920000000${i}`, role: "advisor", passwordHash: "fixture" })));
+    const advisors = await User.create([1, 2, 3].map(i => ({ name: `Advisor ${i}`, mobile: `920000000${i}`, role: "advisor" as const, passwordHash: "fixture" })));
     const verifier = await User.create({ name: "Verifier", mobile: "9200000004", role: "verifier", passwordHash: "fixture" });
     await User.create({ name: "Inactive", mobile: "9200000005", role: "advisor", isActive: false, passwordHash: "fixture" });
     await User.create({ name: "Suspended", mobile: "9200000006", role: "advisor", isSuspended: true, passwordHash: "fixture" });
@@ -39,7 +39,7 @@ async function main() {
     assert.equal((await AssignmentCursor.findById("advisor"))!.sequence, 30);
     console.log("PASS: concurrent round-robin distribution, independent roles, inactive exclusion and correction continuity");
 
-    const input = { ownerId: seller._id, type: "land", title: "Garden parcel", location: { state: "Bihar", district: "Patna", lat: 25.6, lng: 85.1 }, price: 100000, totalArea: 1000, sellableArea: 900, media: { photos: ["https://example.test/photo.jpg"] }, status: "draft" };
+    const input = { ownerId: seller._id, type: "land" as const, title: "Garden parcel", location: { state: "Bihar", district: "Patna", lat: 25.6, lng: 85.1 }, price: 100000, totalArea: 1000, sellableArea: 900, media: { photos: ["https://example.test/photo.jpg"] }, status: "draft" as const };
     const draft = await Property.create(input);
     const token = generateTokens(seller).accessToken;
     const submit = () => fetch(`${base}/properties/${draft._id}/submit`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify({ consent: true }) });
@@ -80,7 +80,7 @@ async function main() {
     await User.updateOne({ _id: seller._id }, { $set: { isSuspended: false } });
     console.log("PASS: atomic queue acceptance, duplicate rejection, edit locking, competing workers, expired lease recovery and bounded retries");
 
-    const published = await Property.create({ ...input, status: "verified", badges: { fullyVerified: true }, advisorReview: { decision: "approve" }, verifierReview: { decision: "approve" } });
+    const published = await Property.create({ ...input, status: "verified" as const, badges: { fullyVerified: true }, advisorReview: { decision: "approve" as const }, verifierReview: { decision: "approve" as const } });
     const first = await searchProperties({ location: "Patna", type: "land", budgetMin: "1" });
     assert.equal(first.cacheHit, false); assert.equal(first.results.length, 1);
     const hit = await searchProperties({ location: "Patna", type: "land", minPrice: "01" });
@@ -99,7 +99,7 @@ async function main() {
     await SearchCache.updateMany({}, { $set: { expiresAt: new Date(0) } });
     for (const entry of searchMemory.values()) entry.expires = 0;
     assert.equal((await searchProperties({ location: "Patna", type: "land", minPrice: "1" })).cacheHit, false);
-    const more = await Property.create([1, 2, 3].map(i => ({ ...input, title: `Page fixture ${i}`, status: "verified", badges: { fullyVerified: true }, advisorReview: { decision: "approve" }, verifierReview: { decision: "approve" } })));
+    const more = await Property.create([1, 2, 3].map(i => ({ ...input, title: `Page fixture ${i}`, status: "verified" as const, badges: { fullyVerified: true }, advisorReview: { decision: "approve" as const }, verifierReview: { decision: "approve" as const } })));
     await Property.updateMany({ _id: { $in: more.map(p => p._id) } }, { $set: { createdAt: new Date("2025-01-01") } }, { timestamps: false });
     const pageOne = await searchProperties({ page: "1", limit: "2" });
     const pageTwo = await searchProperties({ page: "2", limit: "2" });
