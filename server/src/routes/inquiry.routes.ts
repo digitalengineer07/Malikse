@@ -410,7 +410,7 @@ router.put("/:id/status", async (req: AuthRequest, res) => {
     const inquiry = await Inquiry.findOneAndUpdate(
       { _id: req.params.id, staffId: req.user?.id },
       { $set: { status } },
-      { new: true },
+      { returnDocument: "after" },
     )
       .select({ messages: { $slice: -1 } })
       .lean();

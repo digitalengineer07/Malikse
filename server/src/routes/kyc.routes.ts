@@ -220,7 +220,7 @@ router.post("/", roleGuard("user"), rateLimit({ windowMs: 60000, limit: 5, keyGe
             deletionRequestedAt: { $exists: false },
           },
           { $set: { demoKycComplete: true } },
-          { new: true }
+          { returnDocument: "after" }
         );
         if (!saved) return res.status(409).json({ message: "Account changed; refresh and retry" });
         return res.status(200).json({
@@ -287,7 +287,7 @@ router.post("/", roleGuard("user"), rateLimit({ windowMs: 60000, limit: 5, keyGe
             },
           },
         },
-        { new: true }
+        { returnDocument: "after" }
       );
       if (!saved) throw new Error("KYC changed; refresh and retry");
 

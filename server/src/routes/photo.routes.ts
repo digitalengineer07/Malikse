@@ -41,11 +41,20 @@ router.get("/:filename", async (req, res) => {
     const file = await bucket.find({ filename }).next();
     const references = { "media.photos": { $regex: `/property-photos/${filename.replace('.', '\\.')}$` } };
     const properties = await Property.find({ ...references, ...(file?.metadata?.propertyId ? { _id: file.metadata.propertyId } : {}) })
-      .select("ownerId assignedAdvisorId assignedVerifierId status badges advisorReview.decision verifierReview.decision").limit(101).maxTimeMS(5000);
+      .select("ownerId assignedAdvisorId assignedVerifierId status reservedDealId badges advisorReview.decision verifierReview.decision").limit(101).maxTimeMS(5000);
     if (!properties.length || properties.length > 100) return res.sendStatus(404);
     const owners = new Set((await User.find({ _id: { $in: properties.map(property => property.ownerId) }, isSuspended: { $ne: true }, isActive: { $ne: false } })
       .select("_id").lean().maxTimeMS(5000)).map(owner => String(owner._id)));
-    const privateProperties = properties.filter(property => !(property.status === "verified" && property.badges?.fullyVerified && (property.advisorReview?.decision === "approve" || property.verifierReview?.decision === "approve") && owners.has(String(property.ownerId))));
+    // Only fully verified, approved, unreserved listings have public photos; in-review/draft/sold/reserved remain private.
+    const privateProperties = properties.filter(property => !(
+      property.status === "verified" &&
+      property.badges?.fullyVerified &&
+      !property.reservedDealId &&
+      (property.advisorReview?.decision === "approve" || property.verifierReview?.decision === "approve") &&
+      property.advisorReview?.decision !== "reject" &&
+      property.verifierReview?.decision !== "reject" &&
+      owners.has(String(property.ownerId))
+    ));
 
     if (privateProperties.length) {
       const auth = await authenticateRequest(req.headers.authorization);

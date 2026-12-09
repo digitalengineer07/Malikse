@@ -201,7 +201,7 @@ export default function PublicPropertyDetails({
                   thumbnailWidth={1200}
                   isPublic
                   style={StyleSheet.absoluteFill}
-                  resizeMode="cover"
+                  resizeMode="contain"
                   accessibilityLabel={`Property photo ${activePhoto + 1}`}
                 />
               ) : (

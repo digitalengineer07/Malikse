@@ -208,7 +208,7 @@ router.post("/register", rateLimit({ windowMs: 60000, limit: 15, standardHeaders
       _id: challengeKey,
       $and: [{ $or: [{ resendAt: { $lte: now } }, { resendAt: { $exists: false } }] },
         { $or: [{ lockUntil: { $lte: now } }, { lockUntil: { $exists: false } }] }],
-    }, { $set: { challengeId, lockUntil: new Date(Date.now() + 30000), resendAt: new Date(Date.now() + 60000), expiresAt: now, attempts: 0 } }, { new: true });
+    }, { $set: { challengeId, lockUntil: new Date(Date.now() + 30000), resendAt: new Date(Date.now() + 60000), expiresAt: now, attempts: 0 } }, { returnDocument: "after" });
     if (!pending) {
       const existing = await Registration.findById(challengeKey).lean();
       const retryAfterSeconds = Math.max(1, Math.ceil(
@@ -342,7 +342,7 @@ router.post("/register/resend", rateLimit({ windowMs: 60000, limit: 5, standardH
   try {
     locked = await Registration.findOneAndUpdate({ challengeId, deleteAt: { $gt: now }, passwordHash: { $exists: true },
       resendAt: { $lte: now }, lockUntil: { $lte: now },
-    }, { $set: { lockUntil: new Date(Date.now() + 30000), resendAt: new Date(Date.now() + 60000), expiresAt: now } }, { new: true });
+    }, { $set: { lockUntil: new Date(Date.now() + 30000), resendAt: new Date(Date.now() + 60000), expiresAt: now } }, { returnDocument: "after" });
     if (!locked) return res.status(429).json({ message: "Registration expired or resend is not available yet. Please wait or start again.", retryAfterSeconds: 60 });
     const nextChallenge = randomUUID();
     const stub = process.env.NODE_ENV === "test" ? process.env.OTP_STUB_CODE?.trim() : undefined;
@@ -402,7 +402,7 @@ router.post("/register/verify", rateLimit({ windowMs: 60000, limit: 20, standard
     }, {
       $inc: { attempts: 1 },
       $set: { lockUntil: new Date(Date.now() + 5000) }
-    }, { new: true });
+    }, { returnDocument: "after" });
 
     if (!pending || !pending.otpHash) {
       return res.status(400).json({ message: "OTP expired, busy, or attempts exhausted. Please resend when available." });
@@ -851,7 +851,7 @@ router.post(
           },
           $unset: { resetGrantHash: "" },
         },
-        { new: true }
+        { returnDocument: "after" }
       );
 
       if (!pending) {
@@ -920,7 +920,7 @@ router.post(
       const claimed = await PasswordReset.findOneAndUpdate(
         { _id: existing._id, challengeId: existing.challengeId, resendAt: { $lte: now }, lockUntil: { $lte: now } },
         { $set: { challengeId: newChallengeId, expiresAt: now, lockUntil: new Date(Date.now() + 30000), resendAt: new Date(Date.now() + 60000) }, $unset: { resetGrantHash: "" } },
-        { new: true }
+        { returnDocument: "after" }
       );
       if (!claimed) return res.json(resetResponse());
       const delivery = await deliverResetOtp(user, existing.identifier.includes("@") ? "email" : "mobile", code);
@@ -968,7 +968,7 @@ router.post(
       const pending = await PasswordReset.findOneAndUpdate(
         { challengeId, expiresAt: { $gt: now }, lockUntil: { $lte: now }, attempts: { $lt: 5 }, resetGrantHash: { $exists: false } },
         { $inc: { attempts: 1 }, $set: { lockUntil } },
-        { new: true },
+        { returnDocument: "after" },
       );
       if (!pending) return res.status(400).json({ message: "Code expired or maximum attempts reached. Request a new code." });
       locked = true;
@@ -1036,7 +1036,7 @@ router.post(
           ...(!usingGrant && { $inc: { attempts: 1 } }),
           $set: { lockUntil },
         },
-        { new: true }
+        { returnDocument: "after" }
       );
 
       if (!pending || !pending.otpHash) {

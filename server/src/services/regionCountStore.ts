@@ -3,6 +3,7 @@ import { RegionCount, RegionCountState } from "../models/RegionCount.model";
 import { Property } from "../models/Property.model";
 import { User } from "../models/User.model";
 import { invalidatePublicResponses, publicBusy } from "./publicCacheGeneration";
+import { publishedFilter } from "./marketplace";
 
 const id = "public-regions-v1";
 let timer: NodeJS.Timeout | undefined;
@@ -47,15 +48,20 @@ async function rebuild() {
   const state = await RegionCountState.findOneAndUpdate({
     _id: id, $expr: { $ne: ["$revision", "$builtRevision"] },
     $or: [{ leaseUntil: { $lte: new Date() } }, { leaseUntil: { $exists: false } }],
-  }, { $set: { leaseToken: token, leaseUntil: new Date(Date.now() + 60_000) } }, { new: true }).lean();
-  if (!state) { schedule();return; }
+  }, { $set: { leaseToken: token, leaseUntil: new Date(Date.now() + 60_000) } }, { returnDocument: "after" }).lean();
+  if (!state) {
+    // Only keep polling when counts are still dirty and another replica holds the lease.
+    const current = await RegionCountState.findById(id).select("revision builtRevision").lean();
+    if (current && current.revision !== current.builtRevision) schedule();
+    return;
+  }
   const generation = randomUUID();
   let published = false;
   try {
     // Recount only in this background job, never in the map's request handler.
     // First collapse listings by owner/location/type to keep the owner join small.
     const buckets = await Property.aggregate([
-      { $match: { status: "verified", reservedDealId: null, "badges.fullyVerified": true, $or: [{ "advisorReview.decision": "approve" }, { "verifierReview.decision": "approve" }] } },
+      { $match: publishedFilter },
       { $group: { _id: { owner: "$ownerId", state: "$location.state", district: "$location.district", pincode: { $ifNull: ["$location.pincode", ""] }, type: "$type" }, count: { $sum: 1 }, latSum: { $sum: "$location.lat" }, lngSum: { $sum: "$location.lng" } } },
       { $lookup: { from: User.collection.name, localField: "_id.owner", foreignField: "_id", pipeline: [{ $match: { isSuspended: { $ne: true }, isActive: { $ne: false } } }, { $project: { _id: 1 } }], as: "owner" } },
       { $match: { "owner.0": { $exists: true } } },
@@ -96,7 +102,7 @@ async function rebuild() {
   } finally {
     if (!published) await RegionCount.deleteMany({ generation });
     await RegionCountState.updateOne({ _id: id, leaseToken: token }, { $unset: { leaseToken: 1, leaseUntil: 1 } });
-    schedule();
+    if (!published) schedule();
   }
 }
 

@@ -78,7 +78,7 @@ router.post("/challenge", challengeLimit, authGuard, async (req: AuthRequest, re
         },
         $unset: { resetGrantHash: "" },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
     if (!pending) {
       return res.status(429).json({
@@ -173,7 +173,7 @@ router.post("/", requestLimit, authGuard, async (req: AuthRequest, res) => {
           attempts: { $lt: 5 },
         },
         { $inc: { attempts: 1 }, $set: { lockUntil: new Date(Date.now() + 5000) } },
-        { new: true }
+        { returnDocument: "after" }
       );
       if (!pending || !pending.otpHash) {
         return res.status(401).json({ message: "Verification code expired or attempts exhausted. Request a new code." });

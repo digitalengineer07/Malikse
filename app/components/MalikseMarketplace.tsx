@@ -357,7 +357,8 @@ function useAction() {
     try { await fn(); } catch (e) { setError(errorText(e)); }
     finally { setBusy(false); }
   }, []);
-  return { busy, error, run };
+  const clearError = useCallback(() => setError(""), []);
+  return { busy, error, clearError, run };
 }
 
 function ErrorBox({ text }: any) {
@@ -887,70 +888,70 @@ export function HomeScreen() {
           )}
         </View>
       ) : <>
-      {homeBusy && <View style={s.panel}>
-        <Text accessibilityRole="alert" style={s.body}>{localizeHomeMessage(homeFeedBusyMessage, language)}</Text>
-        <Button title={tx("Retry listings", "फिर से लोड करें")} secondary disabled={refreshingHome} onPress={() => void refreshHome()} />
-      </View>}
-      {[
-        [
-          "recommended",
-          tx("Recommended for You", "आपके लिए खास सुझाव"),
-          tx("Inspired by your searches and wishlist", "आपकी खोज और पसंदीदा प्रॉपर्टी के अनुसार"),
-          personal,
-        ],
-        ["recent", tx("New Properties", "नई प्रॉपर्टी"), tx("Recently verified and published", "हाल ही में जांची और प्रकाशित"), recent],
-        [
-          "trending",
-          tx("Trending Properties", "लोकप्रिय प्रॉपर्टी"),
-          tx("Popular with property seekers this week", "इस सप्ताह लोगों की पहली पसंद"),
-          trending,
-        ],
-      ].map(([key, title, , feed]: any) => {
-        const listings = (feed.data || []).filter((p: any) => !type || p.type === type).slice(0, 6);
-        const carousel = key === "recommended" && width < 650;
-        return (
-          <View key={key} style={{ gap: 14 }}>
-            <View style={s.between}>
-              <View style={{ flex: 1 }}>
-                <Text style={s.h2}>{title}</Text>
+        {homeBusy && <View style={s.panel}>
+          <Text accessibilityRole="alert" style={s.body}>{localizeHomeMessage(homeFeedBusyMessage, language)}</Text>
+          <Button title={tx("Retry listings", "फिर से लोड करें")} secondary disabled={refreshingHome} onPress={() => void refreshHome()} />
+        </View>}
+        {[
+          [
+            "recommended",
+            tx("Recommended for You", "आपके लिए खास सुझाव"),
+            tx("Inspired by your searches and wishlist", "आपकी खोज और पसंदीदा प्रॉपर्टी के अनुसार"),
+            personal,
+          ],
+          ["recent", tx("New Properties", "नई प्रॉपर्टी"), tx("Recently verified and published", "हाल ही में जांची और प्रकाशित"), recent],
+          [
+            "trending",
+            tx("Trending Properties", "लोकप्रिय प्रॉपर्टी"),
+            tx("Popular with property seekers this week", "इस सप्ताह लोगों की पहली पसंद"),
+            trending,
+          ],
+        ].map(([key, title, , feed]: any) => {
+          const listings = (feed.data || []).filter((p: any) => !type || p.type === type).slice(0, 6);
+          const carousel = key === "recommended" && width < 650;
+          return (
+            <View key={key} style={{ gap: 14 }}>
+              <View style={s.between}>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.h2}>{title}</Text>
+                </View>
+                <Pressable onPress={() => router.push({ pathname: "/search", params: { type } })}>
+                  <Text style={s.link}>{tx("View all →", "सभी देखें →")}</Text>
+                </Pressable>
               </View>
-              <Pressable onPress={() => router.push({ pathname: "/search", params: { type } })}>
-                <Text style={s.link}>{tx("View all →", "सभी देखें →")}</Text>
-              </Pressable>
+              {feed.error === homeFeedBusyMessage && !listings.length ? null : (feed.loading || (feed === personal && storedPrefs?.scope !== scope)) && !listings.length ? (
+                <ActivityIndicator color={C.blue} />
+              ) : feed.error && !listings.length ? (
+                <ErrorBox text={feed.error} />
+              ) : !listings.length ? (
+                <Empty
+                  title={type ? tx("No listings in this category", "इस श्रेणी में अभी प्रॉपर्टी नहीं है") : tx("Properties are on their way", "प्रॉपर्टी जल्द आ रही हैं")}
+                  text={type ? tx("Choose another property type to see more listings.", "और प्रॉपर्टी देखने के लिए दूसरा प्रकार चुनें।") : tx("Verified listings will appear here as they become available.", "सत्यापित प्रॉपर्टी उपलब्ध होते ही यहाँ दिखेंगी।")}
+                />
+              ) : (
+                <ScrollView horizontal={carousel} scrollEnabled={carousel} showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={carousel ? { gap: 14 } : s.grid}>
+                  {listings.map((p: any) => (
+                    <View
+                      key={p._id}
+                      style={{
+                        width:
+                          width > 1000 ? "31.8%" : width > 650 ? "48.5%" :
+                            key === "recommended" ? Math.min(width - 64, 320) :
+                              key === "trending" && width >= 360 ? "47.5%" : "100%",
+                      }}
+                    >
+                      <PropertyCard
+                        property={p}
+                        compact={key === "recent" && width < 650}
+                      />
+                    </View>
+                  ))}
+                </ScrollView>
+              )}
             </View>
-            {feed.error === homeFeedBusyMessage && !listings.length ? null : (feed.loading || (feed === personal && storedPrefs?.scope !== scope)) && !listings.length ? (
-              <ActivityIndicator color={C.blue} />
-            ) : feed.error && !listings.length ? (
-              <ErrorBox text={feed.error} />
-            ) : !listings.length ? (
-              <Empty
-                title={type ? tx("No listings in this category", "इस श्रेणी में अभी प्रॉपर्टी नहीं है") : tx("Properties are on their way", "प्रॉपर्टी जल्द आ रही हैं")}
-                text={type ? tx("Choose another property type to see more listings.", "और प्रॉपर्टी देखने के लिए दूसरा प्रकार चुनें।") : tx("Verified listings will appear here as they become available.", "सत्यापित प्रॉपर्टी उपलब्ध होते ही यहाँ दिखेंगी।")}
-              />
-            ) : (
-              <ScrollView horizontal={carousel} scrollEnabled={carousel} showsHorizontalScrollIndicator={false}
-                contentContainerStyle={carousel ? { gap: 14 } : s.grid}>
-                {listings.map((p: any) => (
-                  <View
-                    key={p._id}
-                    style={{
-                      width:
-                        width > 1000 ? "31.8%" : width > 650 ? "48.5%" :
-                          key === "recommended" ? Math.min(width - 64, 320) :
-                            key === "trending" && width >= 360 ? "47.5%" : "100%",
-                    }}
-                  >
-                    <PropertyCard
-                      property={p}
-                      compact={key === "recent" && width < 650}
-                    />
-                  </View>
-                ))}
-              </ScrollView>
-            )}
-          </View>
-        );
-      })}
+          );
+        })}
       </>}
       <View style={[s.panel, { backgroundColor: C.sunSoft }]}>
         <View style={{ flex: 1 }}>
@@ -1593,9 +1594,9 @@ export function SearchScreen() {
           text={
             nearby?.label
               ? tx(
-                  `No verified properties within 25 km of ${nearby.label} match your current filters.`,
-                  `${nearby.label} के 25 किमी के भीतर अभी ऐसी कोई सत्यापित प्रॉपर्टी नहीं है।`
-                )
+                `No verified properties within 25 km of ${nearby.label} match your current filters.`,
+                `${nearby.label} के 25 किमी के भीतर अभी ऐसी कोई सत्यापित प्रॉपर्टी नहीं है।`
+              )
               : tx("Try a different location or budget.", "कोई दूसरा इलाका या बजट आज़माएं।")
           }
           action={
@@ -2038,11 +2039,11 @@ export function ProfileScreen() {
             onPress={() => router.push("/about" as any)}
           />
           <View style={[s.row, { justifyContent: "center", gap: 14, paddingTop: 4 }]}>
-            <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(websiteUrl("/privacy-policy")).catch(() => {})}>
+            <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(websiteUrl("/privacy-policy")).catch(() => { })}>
               <Text style={[s.small, { textDecorationLine: "underline", color: C.ink }]}>{tx("Privacy Policy", "प्राइवेसी पॉलिसी")}</Text>
             </Pressable>
             <Text style={s.small}>·</Text>
-            <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(websiteUrl("/terms-and-conditions")).catch(() => {})}>
+            <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(websiteUrl("/terms-and-conditions")).catch(() => { })}>
               <Text style={[s.small, { textDecorationLine: "underline", color: C.ink }]}>{tx("Terms & Conditions", "नियम एवं शर्तें")}</Text>
             </Pressable>
           </View>
@@ -2234,7 +2235,7 @@ export function KycScreen() {
       setDocumentNumber("");
       setDeclarationAccepted(false);
       await feed.refresh();
-      void authService.getMe().catch(() => {});
+      void authService.getMe().catch(() => { });
     });
   };
 
@@ -2279,23 +2280,23 @@ export function KycScreen() {
           <Text style={s.body}>
             {isApproved
               ? tx(
-                  "Your identity details and documents were checked and approved by an authorized MalikSe verifier.",
-                  "आपकी पहचान के विवरण और कागज़ात अधिकृत MalikSe वेरिफायर द्वारा जांच और स्वीकृत किए गए हैं।"
-                )
+                "Your identity details and documents were checked and approved by an authorized MalikSe verifier.",
+                "आपकी पहचान के विवरण और कागज़ात अधिकृत MalikSe वेरिफायर द्वारा जांच और स्वीकृत किए गए हैं।"
+              )
               : isPending
                 ? feed.data?.isClaimedByVerifier
                   ? tx(
-                      "A MalikSe verifier has claimed your file and is verifying your submitted details against your documents.",
-                      "एक MalikSe वेरिफायर ने आपकी फ़ाइल ली है और आपके कागज़ात की जांच कर रहे हैं।"
-                    )
+                    "A MalikSe verifier has claimed your file and is verifying your submitted details against your documents.",
+                    "एक MalikSe वेरिफायर ने आपकी फ़ाइल ली है और आपके कागज़ात की जांच कर रहे हैं।"
+                  )
                   : tx(
-                      "Your KYC record is in the verifier review queue. Selling, posting properties, and making offers will unlock once approved.",
-                      "आपका KYC रिकॉर्ड वेरिफायर समीक्षा कतार में है। स्वीकृति के बाद ही प्रॉपर्टी पोस्ट करना और ऑफ़र भेजना अनलॉक होगा।"
-                    )
+                    "Your KYC record is in the verifier review queue. Selling, posting properties, and making offers will unlock once approved.",
+                    "आपका KYC रिकॉर्ड वेरिफायर समीक्षा कतार में है। स्वीकृति के बाद ही प्रॉपर्टी पोस्ट करना और ऑफ़र भेजना अनलॉक होगा।"
+                  )
                 : tx(
-                    "Your details and documents are encrypted in transit (HTTPS/TLS), inspected strictly by authorized MalikSe verifiers to prevent fraud, never shared for ads, and can be deleted anytime via Profile.",
-                    "आपके विवरण और कागज़ात HTTPS/TLS से सुरक्षित भेजे जाते हैं, धोखाधड़ी रोकने के लिए केवल अधिकृत MalikSe वेरिफायर द्वारा देखे जाते हैं, और प्रोफ़ाइल से कभी भी हटाए जा सकते हैं।"
-                  )}
+                  "Your details and documents are encrypted in transit (HTTPS/TLS), inspected strictly by authorized MalikSe verifiers to prevent fraud, never shared for ads, and can be deleted anytime via Profile.",
+                  "आपके विवरण और कागज़ात HTTPS/TLS से सुरक्षित भेजे जाते हैं, धोखाधड़ी रोकने के लिए केवल अधिकृत MalikSe वेरिफायर द्वारा देखे जाते हैं, और प्रोफ़ाइल से कभी भी हटाए जा सकते हैं।"
+                )}
           </Text>
           {(needsCorrection || isRejected) && (
             <View style={{ padding: 12, borderRadius: 14, backgroundColor: "#FFF5F5", borderWidth: 1, borderColor: "#EAC3CA", gap: 4 }}>
@@ -2364,7 +2365,7 @@ export function KycScreen() {
                 secondary
                 onPress={() => {
                   void feed.refresh();
-                  void authService.getMe().catch(() => {});
+                  void authService.getMe().catch(() => { });
                 }}
               />
             )}
@@ -2577,7 +2578,7 @@ export function KycScreen() {
           <Button
             title={tx("Continue", "आगे बढ़ें")}
             onPress={() => {
-              void authService.getMe().catch(() => {});
+              void authService.getMe().catch(() => { });
               router.replace(
                 (typeof params.returnTo === "string" &&
                   params.returnTo.startsWith("/") &&
@@ -2675,7 +2676,7 @@ export function PropertyDetailScreen() {
               <Icon name={termsConfirmed ? "check-box" : "check-box-outline-blank"} size={18} color={termsConfirmed ? C.ink : "#64748B"} />
               <Text style={[s.small, { flex: 1, color: C.ink }]}>
                 {tx("I accept MalikSe's ", "मैं MalikSe के ")}
-                <Text style={{ textDecorationLine: "underline", fontWeight: "700" }} onPress={() => void Linking.openURL(websiteUrl("/terms-and-conditions")).catch(() => {})}>
+                <Text style={{ textDecorationLine: "underline", fontWeight: "700" }} onPress={() => void Linking.openURL(websiteUrl("/terms-and-conditions")).catch(() => { })}>
                   {tx("Terms & Conditions", "नियम एवं शर्तें")}
                 </Text>
                 {tx(" before messaging or making an offer.", " संदेश या ऑफ़र से पहले स्वीकार करता/करती हूँ।")}
@@ -2701,7 +2702,7 @@ export function PropertyDetailScreen() {
           <View
             style={[
               s.photo,
-              { height: 340, borderRadius: 24, overflow: "hidden" },
+              { height: 340, borderRadius: 24, overflow: "hidden", backgroundColor: "#0F172A" },
             ]}
           >
             <PropertyImage
@@ -2709,7 +2710,7 @@ export function PropertyDetailScreen() {
               fallbackSource={getFallbackPropertyPhotoSource(p, activePhoto)}
               isPublic
               style={StyleSheet.absoluteFill}
-              resizeMode="cover"
+              resizeMode="contain"
             />
             {photos.length > 0 && <Text style={s.photoCounter}>{activePhoto + 1} / {photos.length} {tx("photos", "फ़ोटो")}</Text>}
             <View style={s.imageTags}>
@@ -2850,7 +2851,7 @@ export function PropertyDetailScreen() {
                 <Icon name={termsConfirmed ? "check-box" : "check-box-outline-blank"} size={20} color={termsConfirmed ? C.ink : "#64748B"} />
                 <Text style={[s.muted, { flex: 1 }]}>
                   {tx("I agree to MalikSe's ", "मैं MalikSe की ")}
-                  <Text style={{ textDecorationLine: "underline", fontWeight: "700", color: C.ink }} onPress={() => void Linking.openURL(websiteUrl("/terms-and-conditions")).catch(() => {})}>
+                  <Text style={{ textDecorationLine: "underline", fontWeight: "700", color: C.ink }} onPress={() => void Linking.openURL(websiteUrl("/terms-and-conditions")).catch(() => { })}>
                     {tx("Terms & Conditions", "नियम एवं शर्तें")}
                   </Text>
                   {tx(" before messaging.", " संदेश भेजने से पहले स्वीकार करता/करती हूँ।")}
@@ -3026,8 +3027,8 @@ function PostSection({ number, title, children }: { number?: number; title: stri
 }
 
 const postDocumentOptions = [
-  { type: "Registry", titleEn: "Sale deed / title document", titleHi: "रजिस्ट्री / मालिकाना कागज़", subEn: "Optional · PDF, JPG or PNG", subHi: "वैकल्पिक · PDF, JPG या PNG" },
-  { type: "Utility or Tax Bill", titleEn: "Electricity or tax bill", titleHi: "बिजली बिल या रसीद", subEn: "Optional · Supporting proof", subHi: "वैकल्पिक · सहायक प्रमाण" },
+  { type: "Registry", titleEn: "Sale deed / title document", titleHi: "रजिस्ट्री / मालिकाना कागज़", subEn: "Optional · PDF, JPG/JPEG or PNG (max 20 MB)", subHi: "वैकल्पिक · PDF, JPG/JPEG या PNG (अधिकतम 20 MB)" },
+  { type: "Utility or Tax Bill", titleEn: "Electricity or tax bill", titleHi: "बिजली बिल या रसीद", subEn: "Optional · PDF, JPG/JPEG or PNG (max 20 MB)", subHi: "वैकल्पिक · PDF, JPG/JPEG या PNG (अधिकतम 20 MB)" },
 ] as const;
 type PostDocumentType = (typeof postDocumentOptions)[number]["type"];
 type PostDocument = { asset: DocumentPicker.DocumentPickerAsset; type: PostDocumentType };
@@ -3159,6 +3160,7 @@ export function PostScreen() {
       });
   }, [canPost, params.id, editorUserId, runAction]);
   const pick = async (documentType?: PostDocumentType) => {
+    const lang = useLanguageStore.getState().language;
     const result = await DocumentPicker.getDocumentAsync({
       type: documentType
         ? ["application/pdf", "image/jpeg", "image/png"]
@@ -3166,18 +3168,144 @@ export function PostScreen() {
       multiple: true,
       copyToCacheDirectory: true,
     });
-    if (result.canceled) return;
+    if (result.canceled || !result.assets?.length) return;
     if (documentType) {
-      setDocuments(current => [
-        ...current.filter(document => document.type !== documentType),
-        ...result.assets.map(asset => ({ asset, type: documentType })),
-      ]);
+      const retained = documents.filter(document => document.type !== documentType);
+      const existingBytes = retained.reduce((sum, item) => sum + (item.asset.size || 0), 0);
+      let nextBytes = existingBytes;
+      const accepted: PostDocument[] = [];
+      for (const asset of result.assets) {
+        const mime = (asset.mimeType || "").toLowerCase();
+        const name = (asset.name || "").toLowerCase();
+        const validType = ["application/pdf", "image/jpeg", "image/jpg", "image/png"].includes(mime) || /\.(pdf|jpe?g|png)$/i.test(name);
+        if (!validType) {
+          throw new Error(localizeTx(lang, `"${asset.name}" is not supported. Documents must be PDF, JPG/JPEG, or PNG.`, `"${asset.name}" समर्थित नहीं है। कागज़ात केवल PDF, JPG/JPEG या PNG होने चाहिए।`));
+        }
+        if ((asset.size || 0) > 20 * 1024 * 1024) {
+          throw new Error(localizeTx(lang, `"${asset.name}" exceeds the 20 MB per-file document limit.`, `"${asset.name}" 20 MB प्रति फ़ाइल सीमा से बड़ा है।`));
+        }
+        if (retained.length + accepted.length >= 20) {
+          throw new Error(localizeTx(lang, "You can attach up to 20 ownership documents per property.", "प्रति प्रॉपर्टी अधिकतम 20 कागज़ात ही जोड़े जा सकते हैं।"));
+        }
+        nextBytes += asset.size || 0;
+        if (nextBytes > 180 * 1024 * 1024) {
+          throw new Error(localizeTx(lang, "Total documents size cannot exceed 180 MB per property.", "सभी कागज़ात का कुल आकार 180 MB से अधिक नहीं हो सकता।"));
+        }
+        accepted.push({ asset, type: documentType });
+      }
+      setDocuments([...retained, ...accepted]);
       return;
     }
+    const existingCount = (form.media?.photos?.length || 0) + photos.length;
+    const accepted: DocumentPicker.DocumentPickerAsset[] = [];
+    for (const asset of result.assets) {
+      const mime = (asset.mimeType || "").toLowerCase();
+      const name = (asset.name || "").toLowerCase();
+      const validType = ["image/jpeg", "image/jpg", "image/png", "image/webp"].includes(mime) || /\.(jpe?g|png|webp)$/i.test(name);
+      if (!validType) {
+        throw new Error(localizeTx(lang, `"${asset.name}" is not supported. Photos must be JPG/JPEG, PNG, or WebP.`, `"${asset.name}" समर्थित नहीं है। फ़ोटो केवल JPG/JPEG, PNG या WebP होनी चाहिए।`));
+      }
+      if ((asset.size || 0) > 10 * 1024 * 1024) {
+        throw new Error(localizeTx(lang, `"${asset.name}" exceeds the 10 MB per-photo size limit.`, `"${asset.name}" 10 MB प्रति फ़ोटो सीमा से बड़ा है।`));
+      }
+      if (existingCount + accepted.length >= 10) {
+        throw new Error(localizeTx(lang, "You can upload up to 10 property photos per listing.", "एक लिस्टिंग में अधिकतम 10 फ़ोटो ही जोड़ी जा सकती हैं।"));
+      }
+      accepted.push(asset);
+    }
     setPhotos(current => {
-      const unique = new Map([...current, ...result.assets].map(asset => [asset.uri, asset]));
+      const unique = new Map([...current, ...accepted].map(asset => [asset.uri, asset]));
       return [...unique.values()].slice(0, Math.max(0, 10 - (form.media?.photos?.length || 0)));
     });
+  };
+  const validateStep = (targetStep: number): string => {
+    const lang = useLanguageStore.getState().language;
+    if (targetStep === 1) {
+      if (!["land", "flat", "house", "shop", "office"].includes(form.type)) {
+        return localizeTx(lang, "Select a property type before continuing.", "आगे बढ़ने से पहले प्रॉपर्टी का प्रकार चुनें।");
+      }
+      const title = String(form.title ?? "").trim();
+      if (!title) {
+        return localizeTx(lang, "Enter a mandatory Property Title before continuing.", "आगे बढ़ने से पहले प्रॉपर्टी का शीर्षक दर्ज करें।");
+      }
+      if (title.length > 500) {
+        return localizeTx(lang, "Title must be 500 characters or fewer.", "शीर्षक 500 अक्षरों से अधिक नहीं हो सकता।");
+      }
+      const price = Number(form.price);
+      if (!String(form.price ?? "").trim() || !Number.isFinite(price) || price <= 0) {
+        return localizeTx(lang, "Enter a valid Price greater than ₹0.", "₹0 से अधिक सही कीमत दर्ज करें।");
+      }
+      const totalArea = Number(form.totalArea);
+      if (!String(form.totalArea ?? "").trim() || !Number.isFinite(totalArea) || totalArea <= 0) {
+        return localizeTx(lang, "Enter a valid Total Area greater than 0 sq ft.", "0 से अधिक सही क्षेत्रफल (वर्गफ़ीट) दर्ज करें।");
+      }
+      if (form.description && String(form.description).length > 10000) {
+        return localizeTx(lang, "Description must be 10,000 characters or fewer.", "विवरण 10,000 अक्षरों से अधिक नहीं हो सकता।");
+      }
+    }
+    if (targetStep === 2) {
+      const pin = String(form.pincode ?? "").trim();
+      if (!/^[1-9]\d{5}$/.test(pin)) {
+        return localizeTx(lang, "Enter a valid 6-digit Indian Pincode before continuing.", "आगे बढ़ने से पहले सही 6 अंकों का पिनकोड दर्ज करें।");
+      }
+      if (!String(form.state ?? "").trim() || !String(form.district ?? "").trim()) {
+        return localizeTx(lang, "Enter both State and City / district before continuing.", "आगे बढ़ने से पहले राज्य और शहर / ज़िला दोनों दर्ज करें।");
+      }
+      const lat = Number(form.lat);
+      const lng = Number(form.lng);
+      if (!String(form.lat ?? "").trim() || !String(form.lng ?? "").trim() || !Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lng) || Math.abs(lng) > 180) {
+        return localizeTx(lang, "Set valid GPS coordinates (map pin or Latitude/Longitude) before continuing.", "आगे बढ़ने से पहले नक्शे पर लोकेशन या सही GPS कोऑर्डिनेट सेट करें।");
+      }
+      if (points.length > 0 && points.length < 3) {
+        return localizeTx(lang, "Complete the map boundary with at least 3 points, or clear it.", "सीमा पूरी करने के लिए कम से कम 3 बिंदु चुनें, या इसे साफ़ करें।");
+      }
+      if (points.length > 500) {
+        return localizeTx(lang, "Map boundary cannot exceed 500 points.", "नक्शे की सीमा 500 बिंदुओं से अधिक नहीं हो सकती।");
+      }
+      if (form.boundary && String(form.boundary).length > 2000) {
+        return localizeTx(lang, "Boundary notes must be 2,000 characters or fewer.", "सीमा की जानकारी 2,000 अक्षरों से अधिक नहीं हो सकती।");
+      }
+      if (String(form.roadWidth ?? "").trim() && (!Number.isFinite(Number(form.roadWidth)) || Number(form.roadWidth) < 0)) {
+        return localizeTx(lang, "Road width must be 0 or a positive number.", "सड़क की चौड़ाई 0 या सकारात्मक संख्या होनी चाहिए।");
+      }
+    }
+    if (targetStep === 3) {
+      const totalArea = Number(form.totalArea);
+      const sellable = Number(String(form.sellableArea ?? "").trim() ? form.sellableArea : form.totalArea);
+      if (!Number.isFinite(sellable) || sellable <= 0) {
+        return localizeTx(lang, "Enter a valid Sellable Area greater than 0 sq ft.", "0 से अधिक बिक्री क्षेत्रफल (वर्गफ़ीट) दर्ज करें।");
+      }
+      if (Number.isFinite(totalArea) && sellable > totalArea) {
+        return localizeTx(lang, "Sellable area cannot exceed total area.", "बिक्री क्षेत्रफल कुल क्षेत्रफल से अधिक नहीं हो सकता।");
+      }
+      if (form.possessionStatus && String(form.possessionStatus).length > 200) {
+        return localizeTx(lang, "Possession status must be 200 characters or fewer.", "कब्ज़े की स्थिति 200 अक्षरों से कम होनी चाहिए।");
+      }
+    }
+    if (targetStep === 4) {
+      const totalPhotos = (form.media?.photos?.length || 0) + photos.length;
+      if (totalPhotos < 1) {
+        return localizeTx(lang, "Upload at least 1 property photo (JPG/JPEG, PNG, or WebP, max 10 MB) before continuing.", "आगे बढ़ने से पहले कम से कम 1 प्रॉपर्टी फ़ोटो (JPG/JPEG, PNG या WebP, अधिकतम 10 MB) जोड़ें।");
+      }
+      if (totalPhotos > 10) {
+        return localizeTx(lang, "You can upload up to 10 property photos.", "अधिकतम 10 प्रॉपर्टी फ़ोटो ही जोड़ी जा सकती हैं।");
+      }
+    }
+    return "";
+  };
+  const goToNextStep = () => {
+    const err = validateStep(step);
+    if (err) {
+      void action.run(async () => {
+        throw new Error(err);
+      });
+      return;
+    }
+    if (step === 3 && !String(form.sellableArea ?? "").trim()) {
+      setForm((f: any) => ({ ...f, sellableArea: f.totalArea }));
+    }
+    action.clearError();
+    setStep(step + 1);
   };
   const uploadKeys = useRef(new Map<string, string>());
   const uploadKey = (uri: string) => {
@@ -3188,6 +3316,10 @@ export function PostScreen() {
     action.run(async () => {
       const lang = useLanguageStore.getState().language;
       if (!canPost) throw new Error(localizeTx(lang, "A verified buyer/seller account is required to post property.", "प्रॉपर्टी जोड़ने के लिए सत्यापित खरीदार/विक्रेता खाता ज़रूरी है।"));
+      for (const sNum of [1, 2, 3, 4]) {
+        const err = validateStep(sNum);
+        if (err) throw new Error(err);
+      }
       if (!consent)
         throw new Error(localizeTx(lang, "Accept the declaration before submitting.", "जमा करने से पहले घोषणा पर सही का निशान लगाएं।"));
       if (points.length > 0 && points.length < 3)
@@ -3214,7 +3346,7 @@ export function PostScreen() {
         },
         price: Number(form.price),
         totalArea: Number(form.totalArea),
-        sellableArea: Number(form.sellableArea),
+        sellableArea: Number(String(form.sellableArea ?? "").trim() || form.totalArea),
         boundary: form.boundary || undefined,
         roadWidth: form.roadWidth ? Number(form.roadWidth) : undefined,
         parcelPoints: points.length ? points : undefined,
@@ -3314,77 +3446,77 @@ export function PostScreen() {
     const isAdmin = user.role === "admin";
     const staffMeta = isAdmin
       ? {
-          subtitle: tx(
-            "Sellers submit properties here; use your admin console to assign reviewers and approve listings.",
-            "यहाँ विक्रेता प्रॉपर्टी जोड़ते हैं; आप एडमिन पैनल से समीक्षक चुनने और मंज़ूरी का काम संभालते हैं।"
-          ),
-          shortcutIcon: "fact-check" as const,
-          shortcutTitle: tx("Verification queue", "सत्यापन कतार"),
-          shortcutHint: tx("Assign advisors and review listing approvals", "एडवाइज़र जोड़ें और पेंडिंग व मंज़ूर प्रॉपर्टी देखें"),
-          shortcutRoute: "/admin/properties",
-          roleBadge: tx("Admin access", "एडमिन एक्सेस"),
-          badgeIcon: "admin-panel-settings" as const,
-          cardTitle: tx("Seller accounts create listings", "प्रॉपर्टी जोड़ने के लिए विक्रेता खाता चाहिए"),
-          cardBody: tx(
-            "Only verified customer accounts can submit property listings so ownership details stay accurate before publishing.",
-            "प्रकाशन से पहले मालिकाना जानकारी सही रखने के लिए नई प्रॉपर्टी केवल सत्यापित ग्राहक खाते से ही जोड़ी जा सकती है।"
-          ),
-          highlights: [
-            {
-              icon: "fact-check" as const,
-              text: tx(
-                "Assign advisors, check documents, and approve listings",
-                "एडवाइज़र नियुक्त करें, दस्तावेज़ जांचें और सही प्रॉपर्टी प्रकाशित करें"
-              ),
-            },
-            {
-              icon: "person-outline" as const,
-              text: tx(
-                "Switch to a verified customer account if you need to test posting",
-                "लिस्टिंग जोड़कर देखने के लिए सत्यापित ग्राहक खाते से साइन इन करें"
-              ),
-            },
-          ],
-          primaryTitle: tx("Admin dashboard", "एडमिन डैशबोर्ड"),
-          primaryRoute: dashboardRoutes.admin,
-          secondaryTitle: tx("Manage users", "यूज़र खाते"),
-          secondaryRoute: "/admin/users",
-        }
+        subtitle: tx(
+          "Sellers submit properties here; use your admin console to assign reviewers and approve listings.",
+          "यहाँ विक्रेता प्रॉपर्टी जोड़ते हैं; आप एडमिन पैनल से समीक्षक चुनने और मंज़ूरी का काम संभालते हैं।"
+        ),
+        shortcutIcon: "fact-check" as const,
+        shortcutTitle: tx("Verification queue", "सत्यापन कतार"),
+        shortcutHint: tx("Assign advisors and review listing approvals", "एडवाइज़र जोड़ें और पेंडिंग व मंज़ूर प्रॉपर्टी देखें"),
+        shortcutRoute: "/admin/properties",
+        roleBadge: tx("Admin access", "एडमिन एक्सेस"),
+        badgeIcon: "admin-panel-settings" as const,
+        cardTitle: tx("Seller accounts create listings", "प्रॉपर्टी जोड़ने के लिए विक्रेता खाता चाहिए"),
+        cardBody: tx(
+          "Only verified customer accounts can submit property listings so ownership details stay accurate before publishing.",
+          "प्रकाशन से पहले मालिकाना जानकारी सही रखने के लिए नई प्रॉपर्टी केवल सत्यापित ग्राहक खाते से ही जोड़ी जा सकती है।"
+        ),
+        highlights: [
+          {
+            icon: "fact-check" as const,
+            text: tx(
+              "Assign advisors, check documents, and approve listings",
+              "एडवाइज़र नियुक्त करें, दस्तावेज़ जांचें और सही प्रॉपर्टी प्रकाशित करें"
+            ),
+          },
+          {
+            icon: "person-outline" as const,
+            text: tx(
+              "Switch to a verified customer account if you need to test posting",
+              "लिस्टिंग जोड़कर देखने के लिए सत्यापित ग्राहक खाते से साइन इन करें"
+            ),
+          },
+        ],
+        primaryTitle: tx("Admin dashboard", "एडमिन डैशबोर्ड"),
+        primaryRoute: dashboardRoutes.admin,
+        secondaryTitle: tx("Manage users", "यूज़र खाते"),
+        secondaryRoute: "/admin/users",
+      }
       : {
-          subtitle: tx(
-            "Listings come from verified owners; complete assigned inspections from your workspace.",
-            "प्रॉपर्टी सत्यापित मालिक जोड़ते हैं; अपने डैशबोर्ड से सौंपी गई जांचें पूरी करें।"
-          ),
-          shortcutIcon: "verified-user" as const,
-          shortcutTitle: tx("Assigned reviews", "सौंपी गई जांचें"),
-          shortcutHint: tx("Open Verifier dashboard", "वेरिफायर डैशबोर्ड खोलें"),
-          shortcutRoute: dashboardRoutes.verifier,
-          roleBadge: tx("Verifier access", "वेरिफायर एक्सेस"),
-          badgeIcon: "verified-user" as const,
-          cardTitle: tx("Seller accounts create listings", "प्रॉपर्टी जोड़ने के लिए विक्रेता खाता चाहिए"),
-          cardBody: tx(
-            "New listings are submitted by verified customer accounts before reaching your verification queue.",
-            "आपकी जांच कतार में आने से पहले नई प्रॉपर्टी सत्यापित ग्राहक खाते से जोड़ी जाती है।"
-          ),
-          highlights: [
-            {
-              icon: "fact-check" as const,
-              text: tx(
-                "Review documents, site GPS check-ins, and advisor reports",
-                "कागज़ात, साइट GPS चेक-इन और एडवाइज़र रिपोर्ट जांचें"
-              ),
-            },
-            {
-              icon: "person-outline" as const,
-              text: tx(
-                "Use a verified customer account to create a new listing",
-                "नई प्रॉपर्टी जोड़ने के लिए सत्यापित ग्राहक खाते का उपयोग करें"
-              ),
-            },
-          ],
-          primaryTitle: tx("Verifier dashboard", "वेरिफायर डैशबोर्ड"),
-          primaryRoute: dashboardRoutes.verifier,
-        };
+        subtitle: tx(
+          "Listings come from verified owners; complete assigned inspections from your workspace.",
+          "प्रॉपर्टी सत्यापित मालिक जोड़ते हैं; अपने डैशबोर्ड से सौंपी गई जांचें पूरी करें।"
+        ),
+        shortcutIcon: "verified-user" as const,
+        shortcutTitle: tx("Assigned reviews", "सौंपी गई जांचें"),
+        shortcutHint: tx("Open Verifier dashboard", "वेरिफायर डैशबोर्ड खोलें"),
+        shortcutRoute: dashboardRoutes.verifier,
+        roleBadge: tx("Verifier access", "वेरिफायर एक्सेस"),
+        badgeIcon: "verified-user" as const,
+        cardTitle: tx("Seller accounts create listings", "प्रॉपर्टी जोड़ने के लिए विक्रेता खाता चाहिए"),
+        cardBody: tx(
+          "New listings are submitted by verified customer accounts before reaching your verification queue.",
+          "आपकी जांच कतार में आने से पहले नई प्रॉपर्टी सत्यापित ग्राहक खाते से जोड़ी जाती है।"
+        ),
+        highlights: [
+          {
+            icon: "fact-check" as const,
+            text: tx(
+              "Review documents, site GPS check-ins, and advisor reports",
+              "कागज़ात, साइट GPS चेक-इन और एडवाइज़र रिपोर्ट जांचें"
+            ),
+          },
+          {
+            icon: "person-outline" as const,
+            text: tx(
+              "Use a verified customer account to create a new listing",
+              "नई प्रॉपर्टी जोड़ने के लिए सत्यापित ग्राहक खाते का उपयोग करें"
+            ),
+          },
+        ],
+        primaryTitle: tx("Verifier dashboard", "वेरिफायर डैशबोर्ड"),
+        primaryRoute: dashboardRoutes.verifier,
+      };
     return (
       <MarketplaceShell
         title={tx("Post property", "प्रॉपर्टी जोड़ें")}
@@ -3480,962 +3612,980 @@ export function PostScreen() {
       ) : undefined}
       step={step}
       footer={canPost && !done ? (
-        <View style={s.between}>
-          <Button
-            title={tx("Back", "पीछे")}
-            secondary
-            disabled={step === 1 || action.busy}
-            onPress={() => setStep(step - 1)}
-          />
-          <Button
-            title={
-              action.busy
-                ? tx("Submitting…", "जमा हो रहा है…")
-                : step === 5
-                  ? tx("Submit for verification", "जांच के लिए जमा करें")
-                  : tx("Continue →", "आगे बढ़ें →")
-            }
-            disabled={action.busy || (step === 5 && !consent)}
-            onPress={() => (step === 5 ? submit() : setStep(step + 1))}
-          />
-        </View>
-      ) : undefined}
-      headerContent={canPost && !done ? (
-        <View style={s.progress}>
-          {[
-            tx("Basics", "मूल बातें"),
-            tx("Location", "लोकेशन"),
-            tx("Details", "विवरण"),
-            tx("Uploads", "फ़ोटो/कागज़"),
-            tx("Review", "समीक्षा"),
-          ].map((label, index) => {
-            const number = index + 1;
-            const complete = number < step;
-            const reached = number <= step;
-            return (
-              <React.Fragment key={number}>
-                {index > 0 && <View style={[s.progressLine, reached && { backgroundColor: C.sun }]} />}
-                <View style={s.progressStep} accessibilityLabel={complete ? `${label}, ${tx("completed", "पूरा")}` : label} accessibilityState={{ selected: step === number }}>
-                  <View style={[s.progressCircle, reached && s.progressReached]}>
-                    {complete ? <Icon name="check" size={17} /> :
-                      <Text style={[s.progressNumber, reached && { color: C.ink }]}>{number}</Text>}
-                  </View>
-                  <Text style={[s.progressLabel, reached && { color: C.sun }]}>{label}</Text>
-                </View>
-              </React.Fragment>
-            );
-          })}
-        </View>
-      ) : undefined}
-    >
-      <Protected kyc guest={{
-        title: tx("Add a property", "अपनी प्रॉपर्टी जोड़ना शुरू करें"),
-        text: tx("Sign in or create an account to add your property details and submit your listing for verification.", "प्रॉपर्टी की जानकारी जोड़ने और जांच के लिए जमा करने के लिए साइन इन या नया खाता बनाएं।"),
-        icon: "real-estate-agent",
-      }}>
-        {done ? (
-          <Empty
-            title={tx("Submitted for review", "जांच के लिए जमा हो गया")}
-            text={tx("Your assigned Advisor or Verifier will review your property. Track updates in My Listings.", "आपकी टीम जल्द ही प्रॉपर्टी की जांच करेगी। ताज़ा स्थिति 'मेरी लिस्टिंग' में देखें।")}
-            action={
-              <Button
-                title={tx("My listings", "मेरी लिस्टिंग")}
-                onPress={() => router.replace("/my-properties")}
-              />
-            }
-          />
-        ) : (
-          <>
-            <ErrorBox text={action.error} />
-            {step === 1 && (
-              <>
-                <PostSection number={1} title={tx("Property type", "प्रॉपर्टी का प्रकार")}>
-                  <View style={s.postPurpose} accessibilityLabel={tx("Listing purpose", "लिस्टिंग का उद्देश्य")}>
-                    <View accessible accessibilityLabel={tx("Sell", "बेचना")} accessibilityState={{ selected: true }}
-                      style={[s.postPurposeOption, s.postPurposeSelected]}>
-                      <Text style={s.postPurposeText}>{tx("Sell", "बेचें")}</Text>
-                    </View>
-                    <View accessible accessibilityLabel={tx("Rent out, unavailable", "किराए पर, अभी उपलब्ध नहीं")} accessibilityState={{ disabled: true }}
-                      style={s.postPurposeOption}>
-                      <Text style={s.postPurposeUnavailable}>{tx("Rent out", "किराए पर")}</Text>
-                      <Text style={s.small}>{tx("Unavailable", "उपलब्ध नहीं")}</Text>
-                    </View>
-                  </View>
-                  <View style={s.postTypeGrid}>
-                    {[
-                      { id: "flat", title: tx("Apartment", "फ्लैट"), icon: "apartment" },
-                      { id: "house", title: tx("House", "घर"), icon: "home" },
-                      { id: null, title: tx("Villa", "विला"), icon: "park" },
-                      { id: "land", title: tx("Plot", "ज़मीन / प्लॉट"), icon: "map" },
-                      { id: "shop", title: tx("Commercial", "व्यावसायिक"), icon: "people-outline" },
-                      { id: null, title: tx("PG / Room", "PG / कमरा"), icon: "hotel" },
-                    ].map(({ id, title, icon }) => {
-                      const disabled = id === null;
-                      const selected = !disabled && (form.type === id || (id === "shop" && form.type === "office"));
-                      return <Pressable
-                        key={title}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected, disabled }}
-                        disabled={disabled}
-                        style={[s.postTypeTile, selected && s.postTypeTileSelected]}
-                        onPress={() => {
-                          if (id && !selected) set("type")(id);
-                        }}
-                      >
-                        <Icon name={icon} color={selected ? C.sun : disabled ? C.muted : C.ink} size={26} />
-                        <Text style={[s.postTypeLabel, selected && { color: C.sun }, disabled && { color: C.muted }]}>{title}</Text>
-                        {disabled && <Text style={s.small}>{tx("Unavailable", "उपलब्ध नहीं")}</Text>}
-                      </Pressable>;
-                    })}
-                  </View>
-                  {["shop", "office"].includes(form.type) && (
-                    <View style={s.wrap} accessibilityLabel={tx("Commercial property type", "व्यावसायिक प्रॉपर्टी का प्रकार")}>
-                      <Button title={tx("Shop", "दुकान")} secondary={form.type !== "shop"} onPress={() => set("type")("shop")} />
-                      <Button title={tx("Office", "ऑफिस")} secondary={form.type !== "office"} onPress={() => set("type")("office")} />
-                    </View>
-                  )}
-                </PostSection>
-                <PostSection number={2} title={tx("Property details", "प्रॉपर्टी की जानकारी")}>
-                  <Field
-                    title={tx("Title", "शीर्षक")}
-                    uppercaseLabel
-                    value={form.title}
-                    onChangeText={set("title")}
-                  />
-                  <View style={s.row}>
-                    <Field uppercaseLabel numeric title={tx("Price (₹)", "कीमत (₹)")} value={form.price} onChangeText={set("price")} />
-                    <Field uppercaseLabel numeric title={tx("Area (sq ft)", "क्षेत्रफल (वर्गफ़ीट)")} value={form.totalArea} onChangeText={set("totalArea")} />
-                  </View>
-                  {["flat", "house"].includes(form.type) && <>
-                    {[["bedrooms", tx("Bedrooms", "बेडरूम")], ["bathrooms", tx("Bathrooms", "बाथरूम")]].map(([key, title]) => (
-                      <View key={key} style={[s.between, s.postCounter]}>
-                        <Text style={s.cardTitle}>{title}</Text>
-                        <View style={s.row}>
-                          <Pressable accessibilityRole="button" accessibilityLabel={tx(`Decrease ${key}`, `${title} कम करें`)} disabled={!form[key]}
-                            style={s.postCounterButton} onPress={() => set(key)(Math.max(0, Number(form[key]) - 1))}>
-                            <Icon name="remove" size={18} />
-                          </Pressable>
-                          <Text style={s.postCounterValue}>{form[key] ?? "—"}</Text>
-                          <Pressable accessibilityRole="button" accessibilityLabel={tx(`Increase ${key}`, `${title} बढ़ाएं`)} disabled={form[key] >= 99}
-                            style={[s.postCounterButton, s.postPurposeSelected]} onPress={() => set(key)(Math.min(99, (form[key] ?? 0) + 1))}>
-                            <Icon name="add" color={C.sun} size={18} />
-                          </Pressable>
-                        </View>
-                      </View>
-                    ))}
-                    <Text style={[s.fieldLabel, s.postFieldLabel]}>{tx("Furnishing", "फर्नीचर स्थिति")}</Text>
-                    <View style={s.wrap}>
-                      {[
-                        { value: "unfurnished", label: tx("Unfurnished", "बिना फर्नीचर") },
-                        { value: "semi-furnished", label: tx("Semi-furnished", "आधा फर्नीचर") },
-                        { value: "fully furnished", label: tx("Fully furnished", "पूरा फर्नीचर") },
-                      ].map(option => {
-                        const selected = form.furnishing === option.value;
-                        return <Pressable key={option.value} accessibilityRole="button" accessibilityState={{ selected }}
-                          onPress={() => set("furnishing")(option.value)}
-                          style={[s.typeChip, selected && s.postPurposeSelected]}>
-                          <Text style={[s.cardTitle, selected && { color: C.sun }]}>{option.label}</Text>
-                        </Pressable>;
-                      })}
-                    </View>
-                  </>}
-                  <Field
-                    title={tx("Description", "विवरण")}
-                    uppercaseLabel
-                    value={form.description}
-                    onChangeText={set("description")}
-                    multiline
-                  />
-                </PostSection>
-              </>
-            )}
-            {step === 2 && (
-              <>
-                <PostSection number={3} title={tx("Location", "लोकेशन")}>
-                  <Field uppercaseLabel title={tx("Street address", "गली / सोसाइटी का पता")} value={form.streetAddress || ""} onChangeText={set("streetAddress")} />
-                  <View style={s.row}>
-                    <Field uppercaseLabel title={tx("Locality", "इलाका / प्रखंड")} value={form.block} onChangeText={set("block")} />
-                    <Field uppercaseLabel numeric title={tx("Pincode", "पिनकोड")} value={form.pincode} onChangeText={set("pincode")} />
-                  </View>
-                  <View style={s.row}>
-                    <Field uppercaseLabel title={tx("State", "राज्य")} value={form.state} onChangeText={set("state")} />
-                    <Field uppercaseLabel title={tx("City / district", "शहर / ज़िला")} value={form.district} onChangeText={set("district")} />
-                  </View>
-                </PostSection>
-                <PostSection title={tx("Map & boundary", "नक्शा और सीमा")}>
-                  <Text style={s.muted}>{tx("Search for the property area or use optional foreground GPS once when tapped while on site (never tracked in background).", "प्रॉपर्टी का इलाका खोजें या साइट पर होने पर एक बार वैकल्पिक GPS लोकेशन उपयोग करें (बैकग्राउंड में ट्रैक नहीं होती)।")}</Text>
-                  <Button secondary title={tx("Use my location", "मेरी लोकेशन लें")} icon="my-location" disabled={action.busy}
-                    onPress={() => action.run(async () => {
-                      const point = await currentMapLocation();
-                      setPropertyLocation(point);
-                      setParcelFocus({ ...point, zoom: 17 });
-                    })}
-                  />
-                  <MapParcelPicker initialPoints={points} onParcelChange={onParcelChange} areaSqFt={form.totalArea}
-                    locationFocus={parcelFocus} showLocate={false} onLocationSet={setPropertyLocation}
-                    selectedLocation={selectedLocation} initialSearch={form.pincode || form.district || ""} />
-                  {points.length > 0 && <Text style={s.small}>{points.length} {tx(points.length === 1 ? "corner marked" : "corners marked", "कोने चिह्नित किए गए")}</Text>}
-                  <Pressable accessibilityRole="button" accessibilityState={{ expanded: showCoordinates }}
-                    style={s.postCoordinates} onPress={() => setShowCoordinates(current => !current)}>
-                    <Icon name="place" size={20} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={s.cardTitle}>{tx("GPS coordinates", "GPS कोऑर्डिनेट")}</Text>
-                      <Text style={s.small}>{form.lat && form.lng ? tx("Location set · edit manually", "लोकेशन सेट है · चाहें तो बदलें") : tx("Enter coordinates", "कोऑर्डिनेट दर्ज करें")}</Text>
-                    </View>
-                    <Icon name={showCoordinates ? "expand-less" : "expand-more"} size={20} />
-                  </Pressable>
-                  {showCoordinates && (
-                    <View style={s.row}>
-                      <Field uppercaseLabel title={tx("Latitude", "अक्षांश")} value={form.lat} onChangeText={set("lat")} numeric />
-                      <Field uppercaseLabel title={tx("Longitude", "देशांतर")} value={form.lng} onChangeText={set("lng")} numeric />
-                    </View>
-                  )}
-                  <Field uppercaseLabel title={tx("Boundary notes (optional)", "सीमा की जानकारी (वैकल्पिक)")} value={form.boundary} onChangeText={set("boundary")} multiline />
-                  <Field uppercaseLabel title={tx("Road width (ft)", "सड़क की चौड़ाई (फीट)")} value={form.roadWidth} onChangeText={set("roadWidth")} numeric />
-                </PostSection>
-              </>
-            )}
-            {step === 3 && (
-              <PostSection title={tx("More details", "अतिरिक्त जानकारी")}>
-                <Field uppercaseLabel numeric title={tx("Sellable area (sq ft)", "बिक्री क्षेत्रफल (वर्गफ़ीट)")} value={form.sellableArea} onChangeText={set("sellableArea")} />
-                {[
-                  ["negotiable", tx("Negotiable price", "कीमत पर बातचीत हो सकती है")],
-                  ["hasLoan", tx("Existing loan", "प्रॉपर्टी पर कोई चालू लोन है")],
-                  ["hasDispute", tx("Property dispute", "प्रॉपर्टी पर कोई विवाद है")],
-                ].map(([key, title]) => (
-                  <Pressable
-                    key={key}
-                    style={s.row}
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: form[key] }}
-                    onPress={() => set(key)(!form[key])}
-                  >
-                    <Icon
-                      name={form[key] ? "check-box" : "check-box-outline-blank"}
-                    />
-                    <Text style={s.body}>{title}</Text>
-                  </Pressable>
-                ))}
-                <Field
-                  uppercaseLabel
-                  title={tx("Possession status", "कब्ज़े की स्थिति")}
-                  value={form.possessionStatus}
-                  onChangeText={set("possessionStatus")}
+            <View style={{ gap: 8 }}>
+              <ErrorBox text={action.error} />
+              <View style={s.between}>
+                <Button
+                  title={tx("Back", "पीछे")}
+                  secondary
+                  disabled={step === 1 || action.busy}
+                  onPress={() => { action.clearError(); setStep(step - 1); }}
                 />
-              </PostSection>
-            )}
-            {step === 4 && (
-              <>
-                <PostSection number={4} title={tx("Photos", "फ़ोटो")}>
-                  <View style={s.postTypeGrid}>
-                    <Pressable accessibilityRole="button" accessibilityLabel={tx("Add photo", "फ़ोटो जोड़ें")}
-                      style={[s.postMediaTile, s.postMediaAdd]} disabled={action.busy || form.media.photos.length + photos.length >= 10}
-                      onPress={() => action.run(() => pick())}>
-                      <Icon name="photo-camera" size={26} />
-                      <Text style={s.cardTitle}>{tx("Add photo", "फ़ोटो जोड़ें")}</Text>
-                    </Pressable>
-                    {form.media.photos.map((uri: string, index: number) => (
-                      <View key={uri} style={s.postMediaTile}>
-                        <PropertyImage
-                          source={{ uri }}
-                          fallbackSource={getFallbackPropertyPhotoSource(form, index)}
-                          style={StyleSheet.absoluteFill}
-                        />
-                        {index === 0 && <Text style={s.postCover}>{tx("Cover", "मुख्य फ़ोटो")}</Text>}
-                      </View>
-                    ))}
-                    {photos.map((photo, index) => (
-                      <View key={photo.uri} style={s.postMediaTile}>
-                        <Image source={{ uri: photo.uri }} style={StyleSheet.absoluteFill} />
-                        {index === 0 && !form.media.photos.length && <Text style={s.postCover}>{tx("Cover", "मुख्य फ़ोटो")}</Text>}
-                        <Pressable accessibilityRole="button" accessibilityLabel={`${tx("Remove", "हटाएं")} ${photo.name}`}
-                          disabled={action.busy} style={s.postPhotoRemove}
-                          onPress={() => setPhotos(current => current.filter(item => item.uri !== photo.uri))}>
-                          <Icon name="close" color="white" size={18} />
-                        </Pressable>
-                      </View>
-                    ))}
-                  </View>
-                  <Text style={s.muted}>{tx("Add 1+ photos. First photo is the cover.", "कम से कम 1 फ़ोटो जोड़ें। पहली फ़ोटो कवर होगी।")}</Text>
-                </PostSection>
-                <PostSection number={5} title={tx("Documents", "कागज़ात")}>
-                  {postDocumentOptions.map(({ type, titleEn, titleHi, subEn, subHi }) => {
-                    const selected = documents.filter(document => document.type === type);
-                    return (
-                      <View key={type} style={[s.row, s.postCounter]}>
-                        <View style={s.postDocumentIcon}><Icon name="description" size={22} /></View>
-                        <View style={{ flex: 1 }}>
-                          <Text style={s.cardTitle}>{language === "hi" ? titleHi : titleEn}</Text>
-                          {selected.length ? selected.map(({ asset }) => (
-                            <Text key={asset.uri} style={s.small}>
-                              {asset.name}{asset.size != null ? ` · ${(asset.size / 1048576).toFixed(2)} MB` : ""}
-                            </Text>
-                          )) : <Text style={s.muted}>{language === "hi" ? subHi : subEn}</Text>}
-                          {selected.length > 0 && <Text style={[s.small, { color: C.green }]}>{tx("Ready to upload", "अपलोड के लिए तैयार")}</Text>}
-                        </View>
-                        <Button title={selected.length ? tx("Replace", "बदलें") : tx("Upload", "अपलोड करें")} disabled={action.busy} onPress={() => action.run(() => pick(type))} />
-                      </View>
-                    );
-                  })}
-                  <View style={s.row}>
-                    <Icon name="lock-outline" color={C.muted} size={18} />
-                    <Text style={[s.muted, { flex: 1 }]}>{tx("Ownership documents are private and used for verification.", "मालिकाना कागज़ात निजी रहते हैं और केवल सत्यापन के लिए इस्तेमाल होते हैं।")}</Text>
-                  </View>
-                </PostSection>
-              </>
-            )}
-            {step === 5 && (
-              <PostSection title={tx("Review & submit", "समीक्षा और जमा करें")}>
-                <View style={s.listingReviewSummary}>
-                  <View style={s.listingReviewHeader}>
-                    <Text accessibilityRole="header" style={[s.cardTitle, s.listingReviewLabel]}>{tx("Listing preview", "लिस्टिंग की झलक")}</Text>
-                    <Tag style={s.listingReviewType}>{localizePropertyType(form.type, language)}</Tag>
-                  </View>
-                  <Text style={[s.price, s.listingReviewTitle]}>{form.title.trim() || tx("Add a listing title", "लिस्टिंग का शीर्षक जोड़ें")}</Text>
-                  {[
-                    [tx("Price", "कीमत"), Number(form.price) > 0 ? money(Number(form.price), language) : tx("Add price", "कीमत जोड़ें"), 1],
-                    [tx("Location", "जगह"), [form.district, form.state].filter((part: string) => part?.trim()).join(", ") || tx("Add location", "जगह जोड़ें"), 2],
-                    [tx("Total area", "कुल क्षेत्रफल"), Number(form.totalArea) > 0 ? `${form.totalArea} ${tx("sq ft", "वर्गफ़ीट")}` : tx("Add area", "क्षेत्रफल जोड़ें"), 1],
-                    [tx("Photos", "फ़ोटो"), form.media.photos.length + photos.length || tx("Add photos", "फ़ोटो जोड़ें"), 4],
-                  ].map(([field, value, editStep]) => (
-                    <Pressable
-                      key={field}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${tx("Edit", "बदलें")} ${field}. ${value}`}
-                      disabled={action.busy}
-                      onPress={() => setStep(Number(editStep))}
-                      style={s.listingReviewRow}
-                    >
-                      <Text style={[s.small, s.listingReviewLabel]}>{field}</Text>
-                      <Text style={[s.cardTitle, s.listingReviewValue]}>{value}</Text>
-                      <Icon name="chevron-right" color={C.ink} size={18} />
-                    </Pressable>
-                  ))}
-                  {(points.length >= 3 || Boolean(form.boundary)) && (
-                    <Text style={s.small}>
-                      {points.length >= 3 ? tx("Map boundary marked", "नक्शे पर सीमा चिह्नित") : tx("Boundary", "चौहद्दी")}
-                      {form.boundary ? ` · ${form.boundary}` : ""}
-                    </Text>
-                  )}
-                  <Pressable accessibilityRole="button" disabled={action.busy} onPress={() => setStep(1)} style={s.listingReviewEdit}>
-                    <Text style={s.link}>{tx("Edit details", "जानकारी बदलें")}</Text>
-                  </Pressable>
-                </View>
-                <Pressable
-                  accessibilityRole="link"
-                  style={[s.row, s.listingReviewGuide]}
-                  onPress={() => {
-                    setReviewLinkError(false);
-                    void Linking.openURL(websiteUrl(`/listing-review-terms?lang=${language === "hi" ? "hi" : "en"}`))
-                      .catch(() => setReviewLinkError(true));
-                  }}
-                >
-                  <Icon name="fact-check" color={C.ink} size={22} />
-                  <View style={{ flex: 1, gap: 4 }}>
-                    <Text style={s.cardTitle}>{tx("Listing review terms", "लिस्टिंग समीक्षा की शर्तें")}</Text>
-                  </View>
-                  <Icon name="open-in-new" color={C.ink} size={18} />
-                </Pressable>
-                {reviewLinkError && (
-                  <ErrorBox text={tx("Could not open the listing review terms. Try again.", "लिस्टिंग समीक्षा की शर्तें नहीं खुलीं। फिर कोशिश करें।")} />
-                )}
-                <Field
-                  uppercaseLabel
-                  title={tx("Advisor ID (Optional)", "एडवाइज़र ID (वैकल्पिक)")}
-                  placeholder="e.g. ADV-482910"
-                  value={form.requestedAdvisorId}
-                  onChangeText={onAdvisorIdChange}
+                <Button
+                  title={
+                    action.busy
+                      ? tx("Submitting…", "जमा हो रहा है…")
+                      : step === 5
+                        ? tx("Submit for verification", "जांच के लिए जमा करें")
+                        : tx("Continue →", "आगे बढ़ें →")
+                  }
+                  disabled={action.busy || (step === 5 && !consent)}
+                  onPress={() => (step === 5 ? submit() : goToNextStep())}
                 />
-                {advisorStatus.loading ? (
-                  <View style={[s.row, { marginTop: 6, gap: 6 }]}>
-                    <ActivityIndicator size="small" color={C.blue} />
-                    <Text style={[s.small, { color: C.muted }]}>{tx("Verifying Advisor ID...", "एडवाइज़र ID जांच रहे हैं...")}</Text>
-                  </View>
-                ) : advisorStatus.valid ? (
-                  <View style={[s.row, { marginTop: 6, padding: 10, backgroundColor: "#EBF7EE", borderRadius: 8, gap: 6 }]}>
-                    <Icon name="check-circle" color={C.green} size={18} />
-                    <Text style={[s.small, { color: C.green, fontWeight: "600", flex: 1 }]}>
-                      {tx("✓ Verified Advisor:", "✓ सत्यापित एडवाइज़र:")} {advisorStatus.name}
-                    </Text>
-                  </View>
-                ) : form.requestedAdvisorId?.trim() ? (
-                  <View style={[s.row, { marginTop: 6, padding: 10, backgroundColor: "#FDF4E7", borderRadius: 8, gap: 6 }]}>
-                    <Icon name="error-outline" color="#B45309" size={18} />
-                    <Text style={[s.small, { color: "#B45309", flex: 1 }]}>
-                      {advisorStatus.message || tx("Advisor not found. Leave blank to auto-assign.", "एडवाइज़र नहीं मिला। अपने आप टीम जुड़ने के लिए खाली छोड़ दें।")}
-                    </Text>
-                  </View>
-                ) : (
-                  <View style={[s.row, { marginTop: 6, padding: 10, backgroundColor: "#F0F5FA", borderRadius: 8, gap: 6 }]}>
-                    <Icon name="bolt" color={C.blue} size={18} />
-                    <Text style={[s.small, { color: C.blue, flex: 1 }]}>
-                      {tx(
-                        "Leave blank and MalikSe will assign an available Advisor or Verifier.",
-                        "खाली छोड़ने पर MalikSe किसी उपलब्ध एडवाइज़र या वेरिफ़ायर को समीक्षा सौंपेगा।"
-                      )}
-                    </Text>
-                  </View>
-                )}
-                <Pressable
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: consent }}
-                  style={s.row}
-                  onPress={() => setConsent(!consent)}
-                >
-                  <Icon
-                    name={consent ? "check-box" : "check-box-outline-blank"}
-                  />
-                  <Text style={[s.body, { flex: 1 }]}>
-                    {tx(
-                      "I am authorized to list this property, accept MalikSe's Terms & Conditions and Privacy Policy, and confirm that all details and disclosures are accurate.",
-                      "मुझे इस प्रॉपर्टी को लिस्ट करने का अधिकार है, मैं MalikSe के नियम एवं शर्तें और प्राइवेसी पॉलिसी स्वीकार करता/करती हूँ, और दी गई सभी जानकारियां सही हैं।"
-                    )}
-                  </Text>
-                </Pressable>
-              </PostSection>
-            )}
-            {Boolean(draftId) && (
-              <Text style={s.small}>
-                {tx(
-                  `Draft saved: ${draftId}. Uploads are retained if submission needs to be retried.`,
-                  `ड्राफ्ट सेव: ${draftId}। जरूरत पड़ने पर दोबारा कोशिश करने पर अपलोड सुरक्षित रहेंगे।`
-                )}
-              </Text>
-            )}
-          </>
-        )}
-      </Protected>
-      {!canPost && (
-        <View style={s.panel}>
-          <Text accessibilityRole="header" style={s.h2}>{tx("What you’ll need", "क्या ज़रूरी होगा")}</Text>
-          {([
-            ["place", tx("Property address and location", "प्रॉपर्टी का पता और लोकेशन")],
-            ["photo-camera", tx("Clear photos and property details", "साफ़ फ़ोटो और प्रॉपर्टी की जानकारी")],
-            ["description", tx("Ownership documents for verification", "सत्यापन के लिए मालिकाना कागज़ात")],
-          ] as const).map(([icon, text]) => (
-            <View key={icon} style={s.row}>
-              <View style={s.postPrepIcon}><Icon name={icon} size={19} color={C.ink} /></View>
-              <Text style={[s.body, { flex: 1 }]}>{text}</Text>
+              </View>
             </View>
-          ))}
-        </View>
-      )}
-    </MarketplaceShell>
-  );
+      ) : undefined}
+            headerContent={canPost && !done ? (
+              <View style={s.progress}>
+                {[
+                  tx("Basics", "मूल बातें"),
+                  tx("Location", "लोकेशन"),
+                  tx("Details", "विवरण"),
+                  tx("Uploads", "फ़ोटो/कागज़"),
+                  tx("Review", "समीक्षा"),
+                ].map((label, index) => {
+                  const number = index + 1;
+                  const complete = number < step;
+                  const reached = number <= step;
+                  return (
+                    <React.Fragment key={number}>
+                      {index > 0 && <View style={[s.progressLine, reached && { backgroundColor: C.sun }]} />}
+                      <View style={s.progressStep} accessibilityLabel={complete ? `${label}, ${tx("completed", "पूरा")}` : label} accessibilityState={{ selected: step === number }}>
+                        <View style={[s.progressCircle, reached && s.progressReached]}>
+                          {complete ? <Icon name="check" size={17} /> :
+                            <Text style={[s.progressNumber, reached && { color: C.ink }]}>{number}</Text>}
+                        </View>
+                        <Text style={[s.progressLabel, reached && { color: C.sun }]}>{label}</Text>
+                      </View>
+                    </React.Fragment>
+                  );
+                })}
+              </View>
+            ) : undefined}
+    >
+            <Protected kyc guest={{
+              title: tx("Add a property", "अपनी प्रॉपर्टी जोड़ना शुरू करें"),
+              text: tx("Sign in or create an account to add your property details and submit your listing for verification.", "प्रॉपर्टी की जानकारी जोड़ने और जांच के लिए जमा करने के लिए साइन इन या नया खाता बनाएं।"),
+              icon: "real-estate-agent",
+            }}>
+              {done ? (
+                <Empty
+                  title={tx("Submitted for review", "जांच के लिए जमा हो गया")}
+                  text={tx("Your assigned Advisor or Verifier will review your property. Track updates in My Listings.", "आपकी टीम जल्द ही प्रॉपर्टी की जांच करेगी। ताज़ा स्थिति 'मेरी लिस्टिंग' में देखें।")}
+                  action={
+                    <Button
+                      title={tx("My listings", "मेरी लिस्टिंग")}
+                      onPress={() => router.replace("/my-properties")}
+                    />
+                  }
+                />
+              ) : (
+          <>
+                  <ErrorBox text={action.error} />
+                  <Text style={s.small}>
+                    {tx("* Mandatory fields. Complete each step before continuing.", "* अनिवार्य फ़ील्ड। आगे बढ़ने के लिए प्रत्येक चरण पूरा करें।")}
+                  </Text>
+                  {step === 1 && (
+                          <>
+                            <PostSection number={1} title={tx("Property type *", "प्रॉपर्टी का प्रकार *")}>
+                              <View style={s.postPurpose} accessibilityLabel={tx("Listing purpose", "लिस्टिंग का उद्देश्य")}>
+                                <View accessible accessibilityLabel={tx("Sell", "बेचना")} accessibilityState={{ selected: true }}
+                                  style={[s.postPurposeOption, s.postPurposeSelected]}>
+                                  <Text style={s.postPurposeText}>{tx("Sell", "बेचें")}</Text>
+                                </View>
+                                <View accessible accessibilityLabel={tx("Rent out, unavailable", "किराए पर, अभी उपलब्ध नहीं")} accessibilityState={{ disabled: true }}
+                                  style={s.postPurposeOption}>
+                                  <Text style={s.postPurposeUnavailable}>{tx("Rent out", "किराए पर")}</Text>
+                                  <Text style={s.small}>{tx("Unavailable", "उपलब्ध नहीं")}</Text>
+                                </View>
+                              </View>
+                              <View style={s.postTypeGrid}>
+                                {[
+                                  { id: "flat", title: tx("Apartment", "फ्लैट"), icon: "apartment" },
+                                  { id: "house", title: tx("House", "घर"), icon: "home" },
+                                  { id: null, title: tx("Villa", "विला"), icon: "park" },
+                                  { id: "land", title: tx("Plot", "ज़मीन / प्लॉट"), icon: "map" },
+                                  { id: "shop", title: tx("Commercial", "व्यावसायिक"), icon: "people-outline" },
+                                  { id: null, title: tx("PG / Room", "PG / कमरा"), icon: "hotel" },
+                                ].map(({ id, title, icon }) => {
+                                  const disabled = id === null;
+                                  const selected = !disabled && (form.type === id || (id === "shop" && form.type === "office"));
+                                  return <Pressable
+                                    key={title}
+                                    accessibilityRole="button"
+                                    accessibilityState={{ selected, disabled }}
+                                    disabled={disabled}
+                                    style={[s.postTypeTile, selected && s.postTypeTileSelected]}
+                                    onPress={() => {
+                                      if (id && !selected) set("type")(id);
+                                    }}
+                                  >
+                                    <Icon name={icon} color={selected ? C.sun : disabled ? C.muted : C.ink} size={26} />
+                                    <Text style={[s.postTypeLabel, selected && { color: C.sun }, disabled && { color: C.muted }]}>{title}</Text>
+                                    {disabled && <Text style={s.small}>{tx("Unavailable", "उपलब्ध नहीं")}</Text>}
+                                  </Pressable>;
+                                })}
+                              </View>
+                              {["shop", "office"].includes(form.type) && (
+                                <View style={s.wrap} accessibilityLabel={tx("Commercial property type", "व्यावसायिक प्रॉपर्टी का प्रकार")}>
+                                  <Button title={tx("Shop", "दुकान")} secondary={form.type !== "shop"} onPress={() => set("type")("shop")} />
+                                  <Button title={tx("Office", "ऑफिस")} secondary={form.type !== "office"} onPress={() => set("type")("office")} />
+                                </View>
+                              )}
+                            </PostSection>
+                            <PostSection number={2} title={tx("Property details", "प्रॉपर्टी की जानकारी")}>
+                              <Field
+                                title={tx("Title * (max 500 chars)", "शीर्षक * (अधिकतम 500 अक्षर)")}
+                                uppercaseLabel
+                                value={form.title}
+                                onChangeText={set("title")}
+                              />
+                              <View style={s.row}>
+                                <Field uppercaseLabel numeric title={tx("Price (₹) * (> 0)", "कीमत (₹) * (> 0)")} value={form.price} onChangeText={set("price")} />
+                                <Field uppercaseLabel numeric title={tx("Total area (sq ft) * (> 0)", "कुल क्षेत्रफल (वर्गफ़ीट) * (> 0)")} value={form.totalArea} onChangeText={(v: string) => setForm((f: any) => ({ ...f, totalArea: v, sellableArea: (!f.sellableArea || f.sellableArea === f.totalArea) ? v : f.sellableArea }))} />
+                              </View>
+                              {["flat", "house"].includes(form.type) && <>
+                                {[["bedrooms", tx("Bedrooms", "बेडरूम")], ["bathrooms", tx("Bathrooms", "बाथरूम")]].map(([key, title]) => (
+                                  <View key={key} style={[s.between, s.postCounter]}>
+                                    <Text style={s.cardTitle}>{title}</Text>
+                                    <View style={s.row}>
+                                      <Pressable accessibilityRole="button" accessibilityLabel={tx(`Decrease ${key}`, `${title} कम करें`)} disabled={!form[key]}
+                                        style={s.postCounterButton} onPress={() => set(key)(Math.max(0, Number(form[key]) - 1))}>
+                                        <Icon name="remove" size={18} />
+                                      </Pressable>
+                                      <Text style={s.postCounterValue}>{form[key] ?? "—"}</Text>
+                                      <Pressable accessibilityRole="button" accessibilityLabel={tx(`Increase ${key}`, `${title} बढ़ाएं`)} disabled={form[key] >= 99}
+                                        style={[s.postCounterButton, s.postPurposeSelected]} onPress={() => set(key)(Math.min(99, (form[key] ?? 0) + 1))}>
+                                        <Icon name="add" color={C.sun} size={18} />
+                                      </Pressable>
+                                    </View>
+                                  </View>
+                                ))}
+                                <Text style={[s.fieldLabel, s.postFieldLabel]}>{tx("Furnishing", "फर्नीचर स्थिति")}</Text>
+                                <View style={s.wrap}>
+                                  {[
+                                    { value: "unfurnished", label: tx("Unfurnished", "बिना फर्नीचर") },
+                                    { value: "semi-furnished", label: tx("Semi-furnished", "आधा फर्नीचर") },
+                                    { value: "fully furnished", label: tx("Fully furnished", "पूरा फर्नीचर") },
+                                  ].map(option => {
+                                    const selected = form.furnishing === option.value;
+                                    return <Pressable key={option.value} accessibilityRole="button" accessibilityState={{ selected }}
+                                      onPress={() => set("furnishing")(option.value)}
+                                      style={[s.typeChip, selected && s.postPurposeSelected]}>
+                                      <Text style={[s.cardTitle, selected && { color: C.sun }]}>{option.label}</Text>
+                                    </Pressable>;
+                                  })}
+                                </View>
+                              </>}
+                              <Field
+                                title={tx("Description (optional · max 10,000 chars)", "विवरण (वैकल्पिक · अधिकतम 10,000 अक्षर)")}
+                                uppercaseLabel
+                                value={form.description}
+                                onChangeText={set("description")}
+                                multiline
+                              />
+                            </PostSection>
+                          </>
+            )}
+                          {step === 2 && (
+                      <>
+                              <PostSection number={3} title={tx("Location", "लोकेशन")}>
+                                <Field uppercaseLabel title={tx("Street address (optional)", "गली / सोसाइटी का पता (वैकल्पिक)")} value={form.streetAddress || ""} onChangeText={set("streetAddress")} />
+                                <View style={s.row}>
+                                  <Field uppercaseLabel title={tx("Locality (optional)", "इलाका / प्रखंड (वैकल्पिक)")} value={form.block} onChangeText={set("block")} />
+                                  <Field uppercaseLabel numeric title={tx("Pincode * (6 digits)", "पिनकोड * (6 अंक)")} value={form.pincode} onChangeText={set("pincode")} />
+                                </View>
+                                <View style={s.row}>
+                                  <Field uppercaseLabel title={tx("State *", "राज्य *")} value={form.state} onChangeText={set("state")} />
+                                  <Field uppercaseLabel title={tx("City / district *", "शहर / ज़िला *")} value={form.district} onChangeText={set("district")} />
+                                </View>
+                              </PostSection>
+                                  <PostSection title={tx("Map & boundary *", "नक्शा और सीमा *")}>
+                                    <Text style={s.muted}>{tx("Search for the property area or use optional foreground GPS once when tapped while on site (never tracked in background).", "प्रॉपर्टी का इलाका खोजें या साइट पर होने पर एक बार वैकल्पिक GPS लोकेशन उपयोग करें (बैकग्राउंड में ट्रैक नहीं होती)।")}</Text>
+                                    <Button secondary title={tx("Use my location", "मेरी लोकेशन लें")} icon="my-location" disabled={action.busy}
+                                      onPress={() => action.run(async () => {
+                                        const point = await currentMapLocation();
+                                        setPropertyLocation(point);
+                                        setParcelFocus({ ...point, zoom: 17 });
+                                      })}
+                                    />
+                                    <MapParcelPicker initialPoints={points} onParcelChange={onParcelChange} areaSqFt={form.totalArea}
+                                      locationFocus={parcelFocus} showLocate={false} onLocationSet={setPropertyLocation}
+                                      selectedLocation={selectedLocation} initialSearch={form.pincode || form.district || ""} />
+                                    {points.length > 0 && <Text style={s.small}>{points.length} {tx(points.length === 1 ? "corner marked" : "corners marked", "कोने चिह्नित किए गए")}</Text>}
+                                    <Pressable accessibilityRole="button" accessibilityState={{ expanded: showCoordinates }}
+                                      style={s.postCoordinates} onPress={() => setShowCoordinates(current => !current)}>
+                                      <Icon name="place" size={20} />
+                                      <View style={{ flex: 1 }}>
+                                        <Text style={s.cardTitle}>{tx("GPS coordinates *", "GPS कोऑर्डिनेट *")}</Text>
+                                        <Text style={s.small}>{form.lat && form.lng ? tx("Location set · edit manually", "लोकेशन सेट है · चाहें तो बदलें") : tx("Required · tap map or enter coordinates", "अनिवार्य · नक्शे पर चुनें या कोऑर्डिनेट दर्ज करें")}</Text>
+                                      </View>
+                                      <Icon name={showCoordinates ? "expand-less" : "expand-more"} size={20} />
+                                    </Pressable>
+                                    {showCoordinates && (
+                                      <View style={s.row}>
+                                        <Field uppercaseLabel title={tx("Latitude * (-90 to 90)", "अक्षांश * (-90 से 90)")} value={form.lat} onChangeText={set("lat")} numeric />
+                                        <Field uppercaseLabel title={tx("Longitude * (-180 to 180)", "देशांतर * (-180 से 180)")} value={form.lng} onChangeText={set("lng")} numeric />
+                                      </View>
+                                    )}
+                                    <Field uppercaseLabel title={tx("Boundary notes (optional · max 2,000 chars)", "सीमा की जानकारी (वैकल्पिक · अधिकतम 2,000 अक्षर)")} value={form.boundary} onChangeText={set("boundary")} multiline />
+                                    <Field uppercaseLabel title={tx("Road width (ft · optional)", "सड़क की चौड़ाई (फीट · वैकल्पिक)")} value={form.roadWidth} onChangeText={set("roadWidth")} numeric />
+                                  </PostSection>
+                                </>
+            )}
+                                {step === 3 && (
+                                  <PostSection title={tx("More details", "अतिरिक्त जानकारी")}>
+                                    <Field uppercaseLabel numeric title={tx("Sellable area (sq ft) * (≤ total area)", "बिक्री क्षेत्रफल (वर्गफ़ीट) * (≤ कुल क्षेत्रफल)")} value={form.sellableArea} onChangeText={set("sellableArea")} />
+                                    {[
+                                      ["negotiable", tx("Negotiable price", "कीमत पर बातचीत हो सकती है")],
+                                      ["hasLoan", tx("Existing loan", "प्रॉपर्टी पर कोई चालू लोन है")],
+                                      ["hasDispute", tx("Property dispute", "प्रॉपर्टी पर कोई विवाद है")],
+                                    ].map(([key, title]) => (
+                                      <Pressable
+                                        key={key}
+                                        style={s.row}
+                                        accessibilityRole="checkbox"
+                                        accessibilityState={{ checked: form[key] }}
+                                        onPress={() => set(key)(!form[key])}
+                                      >
+                                        <Icon
+                                          name={form[key] ? "check-box" : "check-box-outline-blank"}
+                                        />
+                                        <Text style={s.body}>{title}</Text>
+                                      </Pressable>
+                                    ))}
+                                    <Field
+                                      uppercaseLabel
+                                      title={tx("Possession status", "कब्ज़े की स्थिति")}
+                                      value={form.possessionStatus}
+                                      onChangeText={set("possessionStatus")}
+                                    />
+                                  </PostSection>
+                                )}
+                                {step === 4 && (
+                          <>
+                                        <PostSection number={4} title={tx("Photos *", "फ़ोटो *")}>
+                                          <Text style={s.small}>
+                                            {tx(
+                                              "Mandatory: 1–10 photos · Accepted formats: JPG / JPEG, PNG, WebP only · Max size: 10 MB per photo. First photo is the cover.",
+                                              "अनिवार्य: 1–10 फ़ोटो · मान्य फ़ॉर्मैट: केवल JPG / JPEG, PNG, WebP · अधिकतम आकार: 10 MB प्रति फ़ोटो। पहली फ़ोटो मुख्य होगी।"
+                                            )}
+                                          </Text>
+                                          <View style={s.postTypeGrid}>
+                                            <Pressable accessibilityRole="button" accessibilityLabel={tx("Add photo", "फ़ोटो जोड़ें")}
+                                              style={[s.postMediaTile, s.postMediaAdd]} disabled={action.busy || form.media.photos.length + photos.length >= 10}
+                                              onPress={() => action.run(() => pick())}>
+                                              <Icon name="photo-camera" size={26} />
+                                              <Text style={s.cardTitle}>{tx("Add photo", "फ़ोटो जोड़ें")}</Text>
+                                            </Pressable>
+                                            {form.media.photos.map((uri: string, index: number) => (
+                                              <View key={uri} style={s.postMediaTile}>
+                                                <PropertyImage
+                                                  source={{ uri }}
+                                                  fallbackSource={getFallbackPropertyPhotoSource(form, index)}
+                                                  style={StyleSheet.absoluteFill}
+                                                />
+                                                {index === 0 && <Text style={s.postCover}>{tx("Cover", "मुख्य फ़ोटो")}</Text>}
+                                              </View>
+                                            ))}
+                                            {photos.map((photo, index) => (
+                                              <View key={photo.uri} style={s.postMediaTile}>
+                                                <Image source={{ uri: photo.uri }} style={StyleSheet.absoluteFill} />
+                                                {index === 0 && !form.media.photos.length && <Text style={s.postCover}>{tx("Cover", "मुख्य फ़ोटो")}</Text>}
+                                                <Pressable accessibilityRole="button" accessibilityLabel={`${tx("Remove", "हटाएं")} ${photo.name}`}
+                                                  disabled={action.busy} style={s.postPhotoRemove}
+                                                  onPress={() => setPhotos(current => current.filter(item => item.uri !== photo.uri))}>
+                                                  <Icon name="close" color="white" size={18} />
+                                                </Pressable>
+                                              </View>
+                                            ))}
+                                          </View>
+                                          <Text style={s.muted}>{tx("Uploaded photos: 1–10 · JPG/JPEG, PNG, WebP · Max 10 MB each.", "अपलोड फ़ोटो: 1–10 · JPG/JPEG, PNG, WebP · अधिकतम 10 MB प्रति फ़ोटो।")}</Text>
+                                        </PostSection>
+                                            <PostSection number={5} title={tx("Documents (Optional)", "कागज़ात (वैकल्पिक)")}>
+                                              <Text style={s.small}>
+                                                {tx(
+                                                  "Optional: Up to 20 files (180 MB total) · Accepted formats: PDF, JPG / JPEG, PNG only · Max size: 20 MB per file.",
+                                                  "वैकल्पिक: अधिकतम 20 फ़ाइलें (कुल 180 MB) · मान्य फ़ॉर्मैट: केवल PDF, JPG / JPEG, PNG · अधिकतम आकार: 20 MB प्रति फ़ाइल।"
+                                                )}
+                                              </Text>
+                                              {postDocumentOptions.map(({ type, titleEn, titleHi, subEn, subHi }) => {
+                                                const selected = documents.filter(document => document.type === type);
+                                                return (
+                                                  <View key={type} style={[s.row, s.postCounter]}>
+                                                    <View style={s.postDocumentIcon}><Icon name="description" size={22} /></View>
+                                                    <View style={{ flex: 1 }}>
+                                                      <Text style={s.cardTitle}>{language === "hi" ? titleHi : titleEn}</Text>
+                                                      {selected.length ? selected.map(({ asset }) => (
+                                                        <Text key={asset.uri} style={s.small}>
+                                                          {asset.name}{asset.size != null ? ` · ${(asset.size / 1048576).toFixed(2)} MB` : ""}
+                                                        </Text>
+                                                      )) : <Text style={s.muted}>{language === "hi" ? subHi : subEn}</Text>}
+                                                      {selected.length > 0 && <Text style={[s.small, { color: C.green }]}>{tx("Ready to upload", "अपलोड के लिए तैयार")}</Text>}
+                                                    </View>
+                                                    <Button title={selected.length ? tx("Replace", "बदलें") : tx("Upload", "अपलोड करें")} disabled={action.busy} onPress={() => action.run(() => pick(type))} />
+                                                  </View>
+                                                );
+                                              })}
+                                              <View style={s.row}>
+                                                <Icon name="lock-outline" color={C.muted} size={18} />
+                                                <Text style={[s.muted, { flex: 1 }]}>{tx("Ownership documents are private and used for verification.", "मालिकाना कागज़ात निजी रहते हैं और केवल सत्यापन के लिए इस्तेमाल होते हैं।")}</Text>
+                                              </View>
+                                            </PostSection>
+                                          </>
+            )}
+                                          {step === 5 && (
+                                            <PostSection title={tx("Review & submit", "समीक्षा और जमा करें")}>
+                                              <View style={s.listingReviewSummary}>
+                                                <View style={s.listingReviewHeader}>
+                                                  <Text accessibilityRole="header" style={[s.cardTitle, s.listingReviewLabel]}>{tx("Listing preview", "लिस्टिंग की झलक")}</Text>
+                                                  <Tag style={s.listingReviewType}>{localizePropertyType(form.type, language)}</Tag>
+                                                </View>
+                                                <Text style={[s.price, s.listingReviewTitle]}>{form.title.trim() || tx("Add a listing title", "लिस्टिंग का शीर्षक जोड़ें")}</Text>
+                                                {[
+                                                  [tx("Price", "कीमत"), Number(form.price) > 0 ? money(Number(form.price), language) : tx("Add price", "कीमत जोड़ें"), 1],
+                                                  [tx("Location", "जगह"), [form.district, form.state].filter((part: string) => part?.trim()).join(", ") || tx("Add location", "जगह जोड़ें"), 2],
+                                                  [tx("Total area", "कुल क्षेत्रफल"), Number(form.totalArea) > 0 ? `${form.totalArea} ${tx("sq ft", "वर्गफ़ीट")}` : tx("Add area", "क्षेत्रफल जोड़ें"), 1],
+                                                  [tx("Photos", "फ़ोटो"), form.media.photos.length + photos.length || tx("Add photos", "फ़ोटो जोड़ें"), 4],
+                                                ].map(([field, value, editStep]) => (
+                                                  <Pressable
+                                                    key={field}
+                                                    accessibilityRole="button"
+                                                    accessibilityLabel={`${tx("Edit", "बदलें")} ${field}. ${value}`}
+                                                    disabled={action.busy}
+                                                    onPress={() => setStep(Number(editStep))}
+                                                    style={s.listingReviewRow}
+                                                  >
+                                                    <Text style={[s.small, s.listingReviewLabel]}>{field}</Text>
+                                                    <Text style={[s.cardTitle, s.listingReviewValue]}>{value}</Text>
+                                                    <Icon name="chevron-right" color={C.ink} size={18} />
+                                                  </Pressable>
+                                                ))}
+                                                {(points.length >= 3 || Boolean(form.boundary)) && (
+                                                  <Text style={s.small}>
+                                                    {points.length >= 3 ? tx("Map boundary marked", "नक्शे पर सीमा चिह्नित") : tx("Boundary", "चौहद्दी")}
+                                                    {form.boundary ? ` · ${form.boundary}` : ""}
+                                                  </Text>
+                                                )}
+                                                <Pressable accessibilityRole="button" disabled={action.busy} onPress={() => setStep(1)} style={s.listingReviewEdit}>
+                                                  <Text style={s.link}>{tx("Edit details", "जानकारी बदलें")}</Text>
+                                                </Pressable>
+                                              </View>
+                                              <Pressable
+                                                accessibilityRole="link"
+                                                style={[s.row, s.listingReviewGuide]}
+                                                onPress={() => {
+                                                  setReviewLinkError(false);
+                                                  void Linking.openURL(websiteUrl(`/listing-review-terms?lang=${language === "hi" ? "hi" : "en"}`))
+                                                    .catch(() => setReviewLinkError(true));
+                                                }}
+                                              >
+                                                <Icon name="fact-check" color={C.ink} size={22} />
+                                                <View style={{ flex: 1, gap: 4 }}>
+                                                  <Text style={s.cardTitle}>{tx("Listing review terms", "लिस्टिंग समीक्षा की शर्तें")}</Text>
+                                                </View>
+                                                <Icon name="open-in-new" color={C.ink} size={18} />
+                                              </Pressable>
+                                              {reviewLinkError && (
+                                                <ErrorBox text={tx("Could not open the listing review terms. Try again.", "लिस्टिंग समीक्षा की शर्तें नहीं खुलीं। फिर कोशिश करें।")} />
+                                              )}
+                                              <Field
+                                                uppercaseLabel
+                                                title={tx("Advisor ID (Optional)", "एडवाइज़र ID (वैकल्पिक)")}
+                                                placeholder="e.g. ADV-482910"
+                                                value={form.requestedAdvisorId}
+                                                onChangeText={onAdvisorIdChange}
+                                              />
+                                              {advisorStatus.loading ? (
+                                                <View style={[s.row, { marginTop: 6, gap: 6 }]}>
+                                                  <ActivityIndicator size="small" color={C.blue} />
+                                                  <Text style={[s.small, { color: C.muted }]}>{tx("Verifying Advisor ID...", "एडवाइज़र ID जांच रहे हैं...")}</Text>
+                                                </View>
+                                              ) : advisorStatus.valid ? (
+                                                <View style={[s.row, { marginTop: 6, padding: 10, backgroundColor: "#EBF7EE", borderRadius: 8, gap: 6 }]}>
+                                                  <Icon name="check-circle" color={C.green} size={18} />
+                                                  <Text style={[s.small, { color: C.green, fontWeight: "600", flex: 1 }]}>
+                                                    {tx("✓ Verified Advisor:", "✓ सत्यापित एडवाइज़र:")} {advisorStatus.name}
+                                                  </Text>
+                                                </View>
+                                              ) : form.requestedAdvisorId?.trim() ? (
+                                                <View style={[s.row, { marginTop: 6, padding: 10, backgroundColor: "#FDF4E7", borderRadius: 8, gap: 6 }]}>
+                                                  <Icon name="error-outline" color="#B45309" size={18} />
+                                                  <Text style={[s.small, { color: "#B45309", flex: 1 }]}>
+                                                    {advisorStatus.message || tx("Advisor not found. Leave blank to auto-assign.", "एडवाइज़र नहीं मिला। अपने आप टीम जुड़ने के लिए खाली छोड़ दें।")}
+                                                  </Text>
+                                                </View>
+                                              ) : (
+                                                <View style={[s.row, { marginTop: 6, padding: 10, backgroundColor: "#F0F5FA", borderRadius: 8, gap: 6 }]}>
+                                                  <Icon name="bolt" color={C.blue} size={18} />
+                                                  <Text style={[s.small, { color: C.blue, flex: 1 }]}>
+                                                    {tx(
+                                                      "Leave blank and MalikSe will assign an available Advisor or Verifier.",
+                                                      "खाली छोड़ने पर MalikSe किसी उपलब्ध एडवाइज़र या वेरिफ़ायर को समीक्षा सौंपेगा।"
+                                                    )}
+                                                  </Text>
+                                                </View>
+                                              )}
+                                              <Pressable
+                                                accessibilityRole="checkbox"
+                                                accessibilityState={{ checked: consent }}
+                                                style={s.row}
+                                                onPress={() => setConsent(!consent)}
+                                              >
+                                                <Icon
+                                                  name={consent ? "check-box" : "check-box-outline-blank"}
+                                                />
+                                                <Text style={[s.body, { flex: 1 }]}>
+                                                  {tx(
+                                                    "* I am authorized to list this property, accept MalikSe's Terms & Conditions and Privacy Policy, and confirm that all details and disclosures are accurate.",
+                                                    "* मुझे इस प्रॉपर्टी को लिस्ट करने का अधिकार है, मैं MalikSe के नियम एवं शर्तें और प्राइवेसी पॉलिसी स्वीकार करता/करती हूँ, और दी गई सभी जानकारियां सही हैं।"
+                                                  )}
+                                                </Text>
+                                              </Pressable>
+                                            </PostSection>
+                                          )}
+                                          {Boolean(draftId) && (
+                                            <Text style={s.small}>
+                                              {tx(
+                                                `Draft saved: ${draftId}. Uploads are retained if submission needs to be retried.`,
+                                                `ड्राफ्ट सेव: ${draftId}। जरूरत पड़ने पर दोबारा कोशिश करने पर अपलोड सुरक्षित रहेंगे।`
+                                              )}
+                                            </Text>
+                                          )}
+                                        </>
+        )}
+                                      </Protected>
+                                      {!canPost && (
+                                        <View style={s.panel}>
+                                          <Text accessibilityRole="header" style={s.h2}>{tx("What you’ll need", "क्या ज़रूरी होगा")}</Text>
+                                          {([
+                                            ["place", tx("Property address and location", "प्रॉपर्टी का पता और लोकेशन")],
+                                            ["photo-camera", tx("Clear photos and property details", "साफ़ फ़ोटो और प्रॉपर्टी की जानकारी")],
+                                            ["description", tx("Ownership documents for verification", "सत्यापन के लिए मालिकाना कागज़ात")],
+                                          ] as const).map(([icon, text]) => (
+                                            <View key={icon} style={s.row}>
+                                              <View style={s.postPrepIcon}><Icon name={icon} size={19} color={C.ink} /></View>
+                                              <Text style={[s.body, { flex: 1 }]}>{text}</Text>
+                                            </View>
+                                          ))}
+                                        </View>
+                                      )}
+                                    </MarketplaceShell>
+                                    );
 }
-const font = "Manrope";
-const fontDisplay = "Fraunces";
-const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: C.bg },
-  header: { flexDirection: "row", alignItems: "center", gap: 10 },
-  heroInner: { width: "100%", maxWidth: 1140, alignSelf: "center", gap: brandHeader.gap },
-  heroBrandGroup: { gap: brandHeader.gap },
-  compactHeroInner: { gap: 10 },
-  heroIcon: {
-    width: 42, height: 42, borderRadius: 21, alignItems: "center",
-    justifyContent: "center", backgroundColor: "rgba(255,255,255,0.15)",
-    borderWidth: 1, borderColor: "rgba(255,255,255,0.20)",
+                                    const font = "Manrope";
+                                    const fontDisplay = "Fraunces";
+                                    const s = StyleSheet.create({
+                                      root: {flex: 1, backgroundColor: C.bg },
+                                    header: {flexDirection: "row", alignItems: "center", gap: 10 },
+                                    heroInner: {width: "100%", maxWidth: 1140, alignSelf: "center", gap: brandHeader.gap },
+                                    heroBrandGroup: {gap: brandHeader.gap },
+                                    compactHeroInner: {gap: 10 },
+                                    heroIcon: {
+                                      width: 42, height: 42, borderRadius: 21, alignItems: "center",
+                                    justifyContent: "center", backgroundColor: "rgba(255,255,255,0.15)",
+                                    borderWidth: 1, borderColor: "rgba(255,255,255,0.20)",
   },
-  scroll: { paddingBottom: 108 },
-  scrollWithArtwork: { flexGrow: 1, paddingBottom: 0 },
-  fitArtworkToViewport: { flex: 1 },
-  wishlistGuestToolbar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 },
-  wishlistHeaderBrowse: {
-    minHeight: 44, maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 7,
-    paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14, backgroundColor: C.sun,
+                                    scroll: {paddingBottom: 108 },
+                                    scrollWithArtwork: {flexGrow: 1, paddingBottom: 0 },
+                                    fitArtworkToViewport: {flex: 1 },
+                                    wishlistGuestToolbar: {flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 },
+                                    wishlistHeaderBrowse: {
+                                      minHeight: 44, maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: 7,
+                                    paddingHorizontal: 12, paddingVertical: 8, borderRadius: 14, backgroundColor: C.sun,
   },
-  wishlistSaveTip: { flexGrow: 1, flexBasis: 104, maxWidth: 158, flexDirection: "row", alignItems: "center", gap: 6 },
-  wishlistSaveTipText: { flexShrink: 1, color: "#E7EDF5", fontFamily: font, fontSize: 12, lineHeight: 17 },
-  wishlistToolbar: {
-    flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between",
-    gap: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: "#FFFFFF26",
+                                    wishlistSaveTip: {flexGrow: 1, flexBasis: 104, maxWidth: 158, flexDirection: "row", alignItems: "center", gap: 6 },
+                                    wishlistSaveTipText: {flexShrink: 1, color: "#E7EDF5", fontFamily: font, fontSize: 12, lineHeight: 17 },
+                                    wishlistToolbar: {
+                                      flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between",
+                                    gap: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: "#FFFFFF26",
   },
-  wishlistSummary: { flexDirection: "row", alignItems: "center", gap: 7, maxWidth: "100%" },
-  wishlistSummaryText: { flexShrink: 1, fontFamily: "ManropeBold", fontSize: 13, color: "#fff" },
-  wishlistSort: {
-    minHeight: 44, maxWidth: "100%", paddingHorizontal: 13, paddingVertical: 8,
-    flexDirection: "row", alignItems: "center", gap: 7, borderRadius: 22, backgroundColor: "#fff",
+                                    wishlistSummary: {flexDirection: "row", alignItems: "center", gap: 7, maxWidth: "100%" },
+                                    wishlistSummaryText: {flexShrink: 1, fontFamily: "ManropeBold", fontSize: 13, color: "#fff" },
+                                    wishlistSort: {
+                                      minHeight: 44, maxWidth: "100%", paddingHorizontal: 13, paddingVertical: 8,
+                                    flexDirection: "row", alignItems: "center", gap: 7, borderRadius: 22, backgroundColor: "#fff",
   },
-  wishlistBrowse: { backgroundColor: C.sunSoft },
-  wishlistSortText: { flexShrink: 1, fontFamily: "ManropeBold", fontSize: 13, color: C.ink },
-  wishlistArtwork: { flex: 1, minHeight: 0, alignItems: "center", justifyContent: "center" },
-  wishlistWatermarkFrame: { width: "86%", maxWidth: 335, height: "95%" },
-  watermarkFrame: { width: "72%", maxWidth: 280, aspectRatio: 1.2 },
-  watermarkImage: { width: "100%", height: "100%" },
-  advisorPostCard: { padding: 18, gap: 12, backgroundColor: "#FFFDF7" },
-  advisorPostShortcut: {
-    flexDirection: "row", alignItems: "center", gap: 12, padding: 11,
-    borderRadius: 18, backgroundColor: C.sunSoft,
+                                    wishlistBrowse: {backgroundColor: C.sunSoft },
+                                    wishlistSortText: {flexShrink: 1, fontFamily: "ManropeBold", fontSize: 13, color: C.ink },
+                                    wishlistArtwork: {flex: 1, minHeight: 0, alignItems: "center", justifyContent: "center" },
+                                    wishlistWatermarkFrame: {width: "86%", maxWidth: 335, height: "95%" },
+                                    watermarkFrame: {width: "72%", maxWidth: 280, aspectRatio: 1.2 },
+                                    watermarkImage: {width: "100%", height: "100%" },
+                                    advisorPostCard: {padding: 18, gap: 12, backgroundColor: "#FFFDF7" },
+                                    advisorPostShortcut: {
+                                      flexDirection: "row", alignItems: "center", gap: 12, padding: 11,
+                                    borderRadius: 18, backgroundColor: C.sunSoft,
   },
-  advisorPostShortcutCopy: { flex: 1, minWidth: 0, gap: 2 },
-  advisorPostShortcutTitle: { color: C.ink, fontFamily: "ManropeExtraBold", fontSize: 15 },
-  advisorPostShortcutHint: { color: C.muted, fontFamily: font, fontSize: 12 },
-  advisorPostIcon: {
-    width: 44, height: 44, borderRadius: 14, backgroundColor: C.sun,
-    alignItems: "center", justifyContent: "center",
+                                    advisorPostShortcutCopy: {flex: 1, minWidth: 0, gap: 2 },
+                                    advisorPostShortcutTitle: {color: C.ink, fontFamily: "ManropeExtraBold", fontSize: 15 },
+                                    advisorPostShortcutHint: {color: C.muted, fontFamily: font, fontSize: 12 },
+                                    advisorPostIcon: {
+                                      width: 44, height: 44, borderRadius: 14, backgroundColor: C.sun,
+                                    alignItems: "center", justifyContent: "center",
   },
-  advisorPostTitle: { fontFamily: fontDisplay, fontSize: 22, lineHeight: 27, color: C.ink },
-  advisorPostDescription: { fontFamily: font, fontSize: 14, lineHeight: 20, color: C.muted },
-  advisorPostArtwork: { minHeight: 152, maxHeight: 265, marginTop: 10 },
-  staffPostCard: { padding: 18, gap: 12, backgroundColor: "#FFFDF7" },
-  staffPostTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
-  staffPostBadgeIcon: {
-    width: 42, height: 42, borderRadius: 14, backgroundColor: C.sunSoft,
-    alignItems: "center", justifyContent: "center",
+                                    advisorPostTitle: {fontFamily: fontDisplay, fontSize: 22, lineHeight: 27, color: C.ink },
+                                    advisorPostDescription: {fontFamily: font, fontSize: 14, lineHeight: 20, color: C.muted },
+                                    advisorPostArtwork: {minHeight: 152, maxHeight: 265, marginTop: 10 },
+                                    staffPostCard: {padding: 18, gap: 12, backgroundColor: "#FFFDF7" },
+                                    staffPostTop: {flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+                                    staffPostBadgeIcon: {
+                                      width: 42, height: 42, borderRadius: 14, backgroundColor: C.sunSoft,
+                                    alignItems: "center", justifyContent: "center",
   },
-  staffRoleChip: {
-    paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, backgroundColor: C.sunSoft,
-    borderWidth: 1, borderColor: "rgba(20, 38, 62, 0.1)",
+                                    staffRoleChip: {
+                                      paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, backgroundColor: C.sunSoft,
+                                    borderWidth: 1, borderColor: "rgba(20, 38, 62, 0.1)",
   },
-  staffRoleChipText: { fontFamily: "ManropeExtraBold", fontSize: 11.5, color: C.ink },
-  staffPostPoints: {
-    gap: 10, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "rgba(20, 38, 62, 0.12)",
+                                    staffRoleChipText: {fontFamily: "ManropeExtraBold", fontSize: 11.5, color: C.ink },
+                                    staffPostPoints: {
+                                      gap: 10, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "rgba(20, 38, 62, 0.12)",
   },
-  staffPostPointText: { flex: 1, lineHeight: 17 },
-  staffPostActions: { flexDirection: "row", flexWrap: "wrap", gap: 10, paddingTop: 2 },
-  staffPostActionBtn: { flexGrow: 1, flexBasis: 138 },
-  staffPostArtwork: { minHeight: 165, maxHeight: 250, marginTop: 6, opacity: 0.94 },
-  postWatermarkFrame: { flex: 1, minHeight: 0, width: "86%", maxWidth: 420, alignSelf: "center" },
-  postPrepIcon: { width: 36, height: 36, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: "#FFF1C0" },
-  bodyOverlayHost: { position: "relative" },
-  belowHeaderOverlay: {
-    position: "absolute",
-    top: -8,
-    left: 20,
-    right: 20,
-    maxWidth: 1140,
-    alignSelf: "center",
-    zIndex: 500,
-    elevation: 24,
+                                    staffPostPointText: {flex: 1, lineHeight: 17 },
+                                    staffPostActions: {flexDirection: "row", flexWrap: "wrap", gap: 10, paddingTop: 2 },
+                                    staffPostActionBtn: {flexGrow: 1, flexBasis: 138 },
+                                    staffPostArtwork: {minHeight: 165, maxHeight: 250, marginTop: 6, opacity: 0.94 },
+                                    postWatermarkFrame: {flex: 1, minHeight: 0, width: "86%", maxWidth: 420, alignSelf: "center" },
+                                    postPrepIcon: {width: 36, height: 36, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: "#FFF1C0" },
+                                    bodyOverlayHost: {position: "relative" },
+                                    belowHeaderOverlay: {
+                                      position: "absolute",
+                                    top: -8,
+                                    left: 20,
+                                    right: 20,
+                                    maxWidth: 1140,
+                                    alignSelf: "center",
+                                    zIndex: 500,
+                                    elevation: 24,
   },
-  content: { width: "100%", maxWidth: 1180, alignSelf: "center", padding: 20, gap: 18 },
-  row: { flexDirection: "row", alignItems: "center", gap: 10 },
-  between: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
+                                    content: {width: "100%", maxWidth: 1180, alignSelf: "center", padding: 20, gap: 18 },
+                                    row: {flexDirection: "row", alignItems: "center", gap: 10 },
+                                    between: {
+                                      flexDirection: "row",
+                                    alignItems: "center",
+                                    justifyContent: "space-between",
+                                    gap: 10,
   },
-  wrap: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  searchControls: { flexDirection: "row", alignItems: "center", gap: 8 },
-  searchInputRow: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", padding: 4, borderRadius: 16, backgroundColor: "#fff" },
-  searchInputText: {
-    flex: 1, minWidth: 0, minHeight: 44, paddingLeft: 10, paddingRight: 4, paddingVertical: 0,
-    color: C.ink, fontFamily: "ManropeBold", fontSize: 15.5, textAlignVertical: "center",
+                                    wrap: {flexDirection: "row", flexWrap: "wrap", gap: 10 },
+                                    searchControls: {flexDirection: "row", alignItems: "center", gap: 8 },
+                                    searchInputRow: {flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", padding: 4, borderRadius: 16, backgroundColor: "#fff" },
+                                    searchInputText: {
+                                      flex: 1, minWidth: 0, minHeight: 44, paddingLeft: 10, paddingRight: 4, paddingVertical: 0,
+                                    color: C.ink, fontFamily: "ManropeBold", fontSize: 15.5, textAlignVertical: "center",
   },
-  searchDisplayButton: { flex: 1, minWidth: 0, minHeight: 44, paddingLeft: 10, paddingRight: 4, justifyContent: "center" },
-  searchDisplayText: { fontFamily: "ManropeBold", fontSize: 15.5, lineHeight: 20, color: C.ink },
-  searchClear: { width: 28, height: 38, marginRight: 2, alignItems: "center", justifyContent: "center", borderRadius: 10 },
-  searchSubmit: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: C.sun },
-  searchNoticeText: { color: "#8C4518", backgroundColor: "#FCEBD9", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12 },
-  searchResultsControls: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8 },
-  searchFilterPanel: { gap: 12 },
-  searchFilterHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
-  searchFilterIcon: { width: 40, height: 40, borderRadius: 13, backgroundColor: "#FFF1C0", alignItems: "center", justifyContent: "center" },
-  searchFilterTitle: { flex: 1, color: C.ink, fontFamily: "Fraunces", fontSize: 21 },
-  searchFilterClose: { width: 44, height: 44, borderRadius: 22, backgroundColor: C.bg, alignItems: "center", justifyContent: "center" },
-  searchFilterChip: { minHeight: 44, borderWidth: 1, borderColor: C.line, paddingHorizontal: 14, borderRadius: 22, alignItems: "center", justifyContent: "center" },
-  searchFilterChipSelected: { backgroundColor: C.ink, borderColor: C.ink },
-  searchFilterChipTextSelected: { color: C.sun },
-  searchMapLoading: { alignItems: "center", justifyContent: "center", zIndex: 1100, backgroundColor: "rgba(20,38,62,0.16)" },
-  searchMapLoadingPill: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 24, backgroundColor: "#fff" },
-  searchMapLoadingText: { color: C.ink, fontFamily: "ManropeBold" },
-  searchMapLocation: { position: "absolute", top: 10, right: 10, zIndex: 1001, width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: C.sun, elevation: 3 },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 14 },
-  h1: {
-    fontFamily: fontDisplay,
-    fontSize: 24,
-    lineHeight: 30,
-    color: C.ink,
-    letterSpacing: -0.4,
-    textShadowColor: "rgba(255, 255, 255, 0.85)",
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 2,
+                                    searchDisplayButton: {flex: 1, minWidth: 0, minHeight: 44, paddingLeft: 10, paddingRight: 4, justifyContent: "center" },
+                                    searchDisplayText: {fontFamily: "ManropeBold", fontSize: 15.5, lineHeight: 20, color: C.ink },
+                                    searchClear: {width: 28, height: 38, marginRight: 2, alignItems: "center", justifyContent: "center", borderRadius: 10 },
+                                    searchSubmit: {width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: C.sun },
+                                    searchNoticeText: {color: "#8C4518", backgroundColor: "#FCEBD9", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12 },
+                                    searchResultsControls: {flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8 },
+                                    searchFilterPanel: {gap: 12 },
+                                    searchFilterHeader: {flexDirection: "row", alignItems: "center", gap: 10 },
+                                    searchFilterIcon: {width: 40, height: 40, borderRadius: 13, backgroundColor: "#FFF1C0", alignItems: "center", justifyContent: "center" },
+                                    searchFilterTitle: {flex: 1, color: C.ink, fontFamily: "Fraunces", fontSize: 21 },
+                                    searchFilterClose: {width: 44, height: 44, borderRadius: 22, backgroundColor: C.bg, alignItems: "center", justifyContent: "center" },
+                                    searchFilterChip: {minHeight: 44, borderWidth: 1, borderColor: C.line, paddingHorizontal: 14, borderRadius: 22, alignItems: "center", justifyContent: "center" },
+                                    searchFilterChipSelected: {backgroundColor: C.ink, borderColor: C.ink },
+                                    searchFilterChipTextSelected: {color: C.sun },
+                                    searchMapLoading: {alignItems: "center", justifyContent: "center", zIndex: 1100, backgroundColor: "rgba(20,38,62,0.16)" },
+                                    searchMapLoadingPill: {flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 24, backgroundColor: "#fff" },
+                                    searchMapLoadingText: {color: C.ink, fontFamily: "ManropeBold" },
+                                    searchMapLocation: {position: "absolute", top: 10, right: 10, zIndex: 1001, width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: C.sun, elevation: 3 },
+                                    grid: {flexDirection: "row", flexWrap: "wrap", gap: 14 },
+                                    h1: {
+                                      fontFamily: fontDisplay,
+                                    fontSize: 24,
+                                    lineHeight: 30,
+                                    color: C.ink,
+                                    letterSpacing: -0.4,
+                                    textShadowColor: "rgba(255, 255, 255, 0.85)",
+                                    textShadowOffset: {width: 0, height: 1 },
+                                    textShadowRadius: 2,
   },
-  h2: {
-    fontFamily: fontDisplay,
-    fontSize: 20,
-    lineHeight: 26,
-    color: C.ink,
-    letterSpacing: -0.3,
-    textShadowColor: "rgba(255, 255, 255, 0.85)",
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 2,
+                                    h2: {
+                                      fontFamily: fontDisplay,
+                                    fontSize: 20,
+                                    lineHeight: 26,
+                                    color: C.ink,
+                                    letterSpacing: -0.3,
+                                    textShadowColor: "rgba(255, 255, 255, 0.85)",
+                                    textShadowOffset: {width: 0, height: 1 },
+                                    textShadowRadius: 2,
   },
-  muted: { fontFamily: font, fontSize: 12.5, lineHeight: 18, color: C.muted, fontWeight: "500" },
-  small: { fontFamily: font, fontSize: 11.5, lineHeight: 16, color: "#536174", fontWeight: "600" },
-  body: { fontFamily: font, fontSize: 13.5, lineHeight: 21, color: C.ink, fontWeight: "500" },
-  fieldLabel: {
-    fontFamily: font,
-    fontSize: 12,
-    fontWeight: "700",
-    color: C.ink,
-    letterSpacing: 0.1,
+                                    muted: {fontFamily: font, fontSize: 12.5, lineHeight: 18, color: C.muted, fontWeight: "500" },
+                                    small: {fontFamily: font, fontSize: 11.5, lineHeight: 16, color: "#536174", fontWeight: "600" },
+                                    body: {fontFamily: font, fontSize: 13.5, lineHeight: 21, color: C.ink, fontWeight: "500" },
+                                    fieldLabel: {
+                                      fontFamily: font,
+                                    fontSize: 12,
+                                    fontWeight: "700",
+                                    color: C.ink,
+                                    letterSpacing: 0.1,
   },
-  button: {
-    minHeight: 44,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 22,
-    backgroundColor: C.sun,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    shadowColor: "#14263E",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 10,
-    elevation: 2,
+                                    button: {
+                                      minHeight: 44,
+                                    paddingHorizontal: 16,
+                                    paddingVertical: 8,
+                                    borderRadius: 22,
+                                    backgroundColor: C.sun,
+                                    flexDirection: "row",
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    gap: 6,
+                                    shadowColor: "#14263E",
+                                    shadowOffset: {width: 0, height: 4 },
+                                    shadowOpacity: 0.25,
+                                    shadowRadius: 10,
+                                    elevation: 2,
   },
-  secondary: {
-    backgroundColor: "#fff",
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.18)",
-    shadowOpacity: 0,
-    elevation: 0,
+                                    secondary: {
+                                      backgroundColor: "#fff",
+                                    borderWidth: 1,
+                                    borderColor: "rgba(20, 38, 62, 0.18)",
+                                    shadowOpacity: 0,
+                                    elevation: 0,
   },
-  dangerButton: { backgroundColor: "#FFF0F2", borderWidth: 1, borderColor: "#EAC3CA", shadowOpacity: 0, elevation: 0 },
-  dangerButtonText: { color: "#A52239" },
-  buttonText: {
-    fontFamily: "ManropeExtraBold",
-    fontSize: 14,
-    color: C.ink,
-    letterSpacing: 0.1,
+                                    dangerButton: {backgroundColor: "#FFF0F2", borderWidth: 1, borderColor: "#EAC3CA", shadowOpacity: 0, elevation: 0 },
+                                    dangerButtonText: {color: "#A52239" },
+                                    buttonText: {
+                                      fontFamily: "ManropeExtraBold",
+                                    fontSize: 14,
+                                    color: C.ink,
+                                    letterSpacing: 0.1,
   },
-  input: {
-    fontFamily: font,
-    minHeight: 50,
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.18)",
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    backgroundColor: "#ffffff",
-    fontSize: 13.5,
-    color: C.ink,
-    shadowColor: "#14263E",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 4,
-    elevation: 1,
+                                    input: {
+                                      fontFamily: font,
+                                    minHeight: 50,
+                                    borderWidth: 1,
+                                    borderColor: "rgba(20, 38, 62, 0.18)",
+                                    borderRadius: 12,
+                                    paddingHorizontal: 14,
+                                    paddingVertical: 8,
+                                    backgroundColor: "#ffffff",
+                                    fontSize: 13.5,
+                                    color: C.ink,
+                                    shadowColor: "#14263E",
+                                    shadowOffset: {width: 0, height: 2 },
+                                    shadowOpacity: 0.03,
+                                    shadowRadius: 4,
+                                    elevation: 1,
   },
-  hero: {
-    paddingHorizontal: 20, paddingBottom: 16, backgroundColor: C.ink,
-    borderBottomLeftRadius: 34, borderBottomRightRadius: 34, overflow: "hidden",
+                                    hero: {
+                                      paddingHorizontal: 20, paddingBottom: 16, backgroundColor: C.ink,
+                                    borderBottomLeftRadius: 34, borderBottomRightRadius: 34, overflow: "hidden",
   },
-  compactHero: { paddingBottom: 13 },
-  smallHero: { paddingHorizontal: 16, paddingBottom: 10 },
-  smallHeroSubtitle: { fontSize: 13, lineHeight: 18 },
-  heroSun: {
-    position: "absolute", width: 178, height: 178, borderRadius: 89,
-    right: -52, top: -58, backgroundColor: C.sun,
+                                    compactHero: {paddingBottom: 13 },
+                                    smallHero: {paddingHorizontal: 16, paddingBottom: 10 },
+                                    smallHeroSubtitle: {fontSize: 13, lineHeight: 18 },
+                                    heroSun: {
+                                      position: "absolute", width: 178, height: 178, borderRadius: 89,
+                                    right: -52, top: -58, backgroundColor: C.sun,
   },
-  heroRay: {
-    position: "absolute", width: 74, height: 210, borderRadius: 40,
-    right: 62, top: 70, backgroundColor: "#1C3556", transform: [{ rotate: "-30deg" }],
+                                    heroRay: {
+                                      position: "absolute", width: 74, height: 210, borderRadius: 40,
+                                    right: 62, top: 70, backgroundColor: "#1C3556", transform: [{rotate: "-30deg" }],
   },
-  illustratedHeroTitle: { flexDirection: "row", alignItems: "center", gap: 8 },
-  heroTitle: { fontFamily: fontDisplay, fontSize: 26, lineHeight: 33, color: "#fff" },
-  heroSubtitle: { fontFamily: font, fontSize: 14, lineHeight: 20, color: "rgba(255,255,255,0.78)" },
-  homeDistrict: {
-    flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 8,
-    minHeight: 44, maxWidth: "100%", paddingHorizontal: 12, paddingVertical: 6,
-    backgroundColor: C.sunSoft, borderRadius: 22,
+                                    illustratedHeroTitle: {flexDirection: "row", alignItems: "center", gap: 8 },
+                                    heroTitle: {fontFamily: fontDisplay, fontSize: 26, lineHeight: 33, color: "#fff" },
+                                    heroSubtitle: {fontFamily: font, fontSize: 14, lineHeight: 20, color: "rgba(255,255,255,0.78)" },
+                                    homeDistrict: {
+                                      flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 8,
+                                    minHeight: 44, maxWidth: "100%", paddingHorizontal: 12, paddingVertical: 6,
+                                    backgroundColor: C.sunSoft, borderRadius: 22,
   },
-  homeDistrictLabel: { fontFamily: "ManropeBold", fontSize: 13, color: C.ink, flexShrink: 1 },
-  tag: {
-    alignSelf: "flex-start",
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 14,
-    backgroundColor: "rgba(255, 255, 255, 0.95)",
-    borderWidth: 1,
-    borderColor: "rgba(10, 69, 181, 0.14)",
-    shadowColor: "#14263E",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 2,
+                                    homeDistrictLabel: {fontFamily: "ManropeBold", fontSize: 13, color: C.ink, flexShrink: 1 },
+                                    tag: {
+                                      alignSelf: "flex-start",
+                                    paddingHorizontal: 9,
+                                    paddingVertical: 4,
+                                    borderRadius: 14,
+                                    backgroundColor: "rgba(255, 255, 255, 0.95)",
+                                    borderWidth: 1,
+                                    borderColor: "rgba(10, 69, 181, 0.14)",
+                                    shadowColor: "#14263E",
+                                    shadowOffset: {width: 0, height: 1 },
+                                    shadowOpacity: 0.04,
+                                    shadowRadius: 2,
   },
-  tagText: { fontFamily: font, fontSize: 11, fontWeight: "700", color: C.blue, letterSpacing: 0.1 },
-  typeChip: {
-    paddingVertical: 7,
-    paddingHorizontal: 13,
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.12)",
-    borderRadius: 20,
-    backgroundColor: "#fff",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    shadowColor: "#14263E",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    elevation: 1,
+                                    tagText: {fontFamily: font, fontSize: 11, fontWeight: "700", color: C.blue, letterSpacing: 0.1 },
+                                    typeChip: {
+                                      paddingVertical: 7,
+                                    paddingHorizontal: 13,
+                                    borderWidth: 1,
+                                    borderColor: "rgba(20, 38, 62, 0.12)",
+                                    borderRadius: 20,
+                                    backgroundColor: "#fff",
+                                    flexDirection: "row",
+                                    alignItems: "center",
+                                    gap: 6,
+                                    shadowColor: "#14263E",
+                                    shadowOffset: {width: 0, height: 2 },
+                                    shadowOpacity: 0.04,
+                                    shadowRadius: 4,
+                                    elevation: 1,
   },
-  panel: {
-    padding: 16,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.08)",
-    backgroundColor: "#fff",
-    gap: 12,
-    shadowColor: "#14263E",
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.08,
-    shadowRadius: 16,
-    elevation: 3,
+                                    panel: {
+                                      padding: 16,
+                                    borderRadius: 22,
+                                    borderWidth: 1,
+                                    borderColor: "rgba(20, 38, 62, 0.08)",
+                                    backgroundColor: "#fff",
+                                    gap: 12,
+                                    shadowColor: "#14263E",
+                                    shadowOffset: {width: 0, height: 6 },
+                                    shadowOpacity: 0.08,
+                                    shadowRadius: 16,
+                                    elevation: 3,
   },
-  card: {
-    backgroundColor: "#fff",
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.08)",
-    borderRadius: 22,
-    overflow: "hidden",
-    shadowColor: "#14263E",
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.08,
-    shadowRadius: 16,
-    elevation: 3,
+                                    card: {
+                                      backgroundColor: "#fff",
+                                    borderWidth: 1,
+                                    borderColor: "rgba(20, 38, 62, 0.08)",
+                                    borderRadius: 22,
+                                    overflow: "hidden",
+                                    shadowColor: "#14263E",
+                                    shadowOffset: {width: 0, height: 6 },
+                                    shadowOpacity: 0.08,
+                                    shadowRadius: 16,
+                                    elevation: 3,
   },
-  photo: { height: 180 },
-  listingReviewGuide: { padding: 14, gap: 12, borderRadius: 16, backgroundColor: C.sunSoft, minHeight: 56 },
-  listingReviewSummary: { padding: 14, gap: 8, borderRadius: 16, backgroundColor: "#F6F3EB", alignItems: "flex-start" },
-  listingReviewHeader: { alignSelf: "stretch", flexDirection: "row", alignItems: "flex-start", gap: 10 },
-  listingReviewType: { maxWidth: "48%", backgroundColor: C.sunSoft },
-  listingReviewTitle: { alignSelf: "stretch", marginBottom: 4 },
-  listingReviewRow: { alignSelf: "stretch", flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 9, minHeight: 44, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "#CFC8B8" },
-  listingReviewLabel: { flex: 1 },
-  listingReviewValue: { flex: 2, textAlign: "right" },
-  listingReviewEdit: { justifyContent: "center", minHeight: 44 },
-  cardMedia: { position: "relative", overflow: "hidden", backgroundColor: "#EEE8D9" },
-  compactCardMedia: { width: "32%", minHeight: 130, flexShrink: 0 },
-  cardMediaImage: { position: "absolute", top: 0, left: 0, width: "100%", height: "100%" },
-  compactCardBody: { flex: 1, minWidth: 0 },
-  placeholder: {
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#EEE8D9",
+                                    photo: {height: 180 },
+                                    listingReviewGuide: {padding: 14, gap: 12, borderRadius: 16, backgroundColor: C.sunSoft, minHeight: 56 },
+                                    listingReviewSummary: {padding: 14, gap: 8, borderRadius: 16, backgroundColor: "#F6F3EB", alignItems: "flex-start" },
+                                    listingReviewHeader: {alignSelf: "stretch", flexDirection: "row", alignItems: "flex-start", gap: 10 },
+                                    listingReviewType: {maxWidth: "48%", backgroundColor: C.sunSoft },
+                                    listingReviewTitle: {alignSelf: "stretch", marginBottom: 4 },
+                                    listingReviewRow: {alignSelf: "stretch", flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 9, minHeight: 44, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "#CFC8B8" },
+                                    listingReviewLabel: {flex: 1 },
+                                    listingReviewValue: {flex: 2, textAlign: "right" },
+                                    listingReviewEdit: {justifyContent: "center", minHeight: 44 },
+                                    cardMedia: {position: "relative", overflow: "hidden", backgroundColor: "#EEE8D9" },
+                                    compactCardMedia: {width: "32%", minHeight: 130, flexShrink: 0 },
+                                    cardMediaImage: {position: "absolute", top: 0, left: 0, width: "100%", height: "100%" },
+                                    compactCardBody: {flex: 1, minWidth: 0 },
+                                    placeholder: {
+                                      alignItems: "center",
+                                    justifyContent: "center",
+                                    backgroundColor: "#EEE8D9",
   },
-  imageTags: { position: "absolute", top: 10, left: 10 },
-  verifiedTickBadge: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    paddingHorizontal: 0,
-    paddingVertical: 0,
-    alignItems: "center",
-    justifyContent: "center",
+                                    imageTags: {position: "absolute", top: 10, left: 10 },
+                                    verifiedTickBadge: {
+                                      width: 26,
+                                    height: 26,
+                                    borderRadius: 13,
+                                    paddingHorizontal: 0,
+                                    paddingVertical: 0,
+                                    alignItems: "center",
+                                    justifyContent: "center",
   },
-  cardBody: { padding: 14, gap: 6 },
-  price: { fontFamily: font, fontSize: 19, lineHeight: 23, fontWeight: "800", color: C.ink, letterSpacing: -0.4 },
-  cardTitle: {
-    fontFamily: "ManropeBold",
-    fontSize: 14.5,
-    lineHeight: 20,
-    color: C.ink,
-    letterSpacing: -0.2,
+                                    cardBody: {padding: 14, gap: 6 },
+                                    price: {fontFamily: font, fontSize: 19, lineHeight: 23, fontWeight: "800", color: C.ink, letterSpacing: -0.4 },
+                                    cardTitle: {
+                                      fontFamily: "ManropeBold",
+                                    fontSize: 14.5,
+                                    lineHeight: 20,
+                                    color: C.ink,
+                                    letterSpacing: -0.2,
   },
-  link: { fontSize: 12.5, fontWeight: "700", color: C.blue },
-  dockArtwork: { position: "absolute", left: 0, right: 0, bottom: 0 },
-  dockWrapper: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 8,
-    alignItems: "center",
-    paddingHorizontal: 12,
-    zIndex: 100,
+                                    link: {fontSize: 12.5, fontWeight: "700", color: C.blue },
+                                    dockArtwork: {position: "absolute", left: 0, right: 0, bottom: 0 },
+                                    dockWrapper: {
+                                      position: "absolute",
+                                    left: 0,
+                                    right: 0,
+                                    bottom: 8,
+                                    alignItems: "center",
+                                    paddingHorizontal: 12,
+                                    zIndex: 100,
   },
-  nav: {
-    width: "100%",
-    maxWidth: 406,
-    minHeight: 52,
-    height: dockHeight,
-    borderRadius: 32,
-    backgroundColor: C.ink,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-around",
-    paddingHorizontal: 6,
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.12)",
-    shadowColor: "#14263E",
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.16,
-    shadowRadius: 20,
-    elevation: 10,
+                                    nav: {
+                                      width: "100%",
+                                    maxWidth: 406,
+                                    minHeight: 52,
+                                    height: dockHeight,
+                                    borderRadius: 32,
+                                    backgroundColor: C.ink,
+                                    flexDirection: "row",
+                                    alignItems: "center",
+                                    justifyContent: "space-around",
+                                    paddingHorizontal: 6,
+                                    borderWidth: 1,
+                                    borderColor: "rgba(255, 255, 255, 0.12)",
+                                    shadowColor: "#14263E",
+                                    shadowOffset: {width: 0, height: 10 },
+                                    shadowOpacity: 0.16,
+                                    shadowRadius: 20,
+                                    elevation: 10,
   },
-  navItem: {
-    flex: 1,
-    maxWidth: 90,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 2,
-    paddingVertical: 4,
-    borderRadius: 18,
+                                    navItem: {
+                                      flex: 1,
+                                    maxWidth: 90,
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    gap: 2,
+                                    paddingVertical: 4,
+                                    borderRadius: 18,
   },
-  navGlyph: { width: 48, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },
-  navText: { fontFamily: "ManropeBold", fontSize: 10.5, color: "#C7A532" },
-  postCircle: {
-    height: 58,
-    width: 58,
-    borderRadius: 29,
-    marginTop: -36,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: C.sun,
-    borderWidth: 5,
-    borderColor: C.bg,
-    shadowColor: "#14263E",
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.40,
-    shadowRadius: 12,
-    elevation: 8,
+                                    navGlyph: {width: 48, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },
+                                    navText: {fontFamily: "ManropeBold", fontSize: 10.5, color: "#C7A532" },
+                                    postCircle: {
+                                      height: 58,
+                                    width: 58,
+                                    borderRadius: 29,
+                                    marginTop: -36,
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    backgroundColor: C.sun,
+                                    borderWidth: 5,
+                                    borderColor: C.bg,
+                                    shadowColor: "#14263E",
+                                    shadowOffset: {width: 0, height: 6 },
+                                    shadowOpacity: 0.40,
+                                    shadowRadius: 12,
+                                    elevation: 8,
   },
-  heartBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: C.bg,
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "rgba(10, 69, 181, 0.10)",
+                                    heartBtn: {
+                                      width: 32,
+                                    height: 32,
+                                    borderRadius: 16,
+                                    backgroundColor: C.bg,
+                                    alignItems: "center",
+                                    justifyContent: "center",
+                                    borderWidth: 1,
+                                    borderColor: "rgba(10, 69, 181, 0.10)",
   },
-  error: {
-    padding: 12,
-    borderRadius: 10,
-    backgroundColor: "#fff0f2",
-    color: "#a8193c",
-    fontSize: 12.5,
-    borderWidth: 1,
-    borderColor: "rgba(225, 29, 72, 0.20)",
-    fontWeight: "600",
+                                    error: {
+                                      padding: 12,
+                                    borderRadius: 10,
+                                    backgroundColor: "#fff0f2",
+                                    color: "#a8193c",
+                                    fontSize: 12.5,
+                                    borderWidth: 1,
+                                    borderColor: "rgba(225, 29, 72, 0.20)",
+                                    fontWeight: "600",
   },
-  map: {
-    height: 380,
-    borderRadius: 18,
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: "rgba(10, 69, 181, 0.14)",
+                                    map: {
+                                      height: 380,
+                                    borderRadius: 18,
+                                    overflow: "hidden",
+                                    borderWidth: 1,
+                                    borderColor: "rgba(10, 69, 181, 0.14)",
   },
-  spec: {
-    minWidth: 130,
-    flex: 1,
-    padding: 12,
-    backgroundColor: "rgba(244, 248, 255, 0.95)",
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "rgba(10, 69, 181, 0.10)",
-    gap: 4,
+                                    spec: {
+                                      minWidth: 130,
+                                    flex: 1,
+                                    padding: 12,
+                                    backgroundColor: "rgba(244, 248, 255, 0.95)",
+                                    borderRadius: 12,
+                                    borderWidth: 1,
+                                    borderColor: "rgba(10, 69, 181, 0.10)",
+                                    gap: 4,
   },
-  kycSummary: { backgroundColor: C.sunSoft },
-  featureIcon: { width: 46, height: 46, borderRadius: 16, backgroundColor: C.sun, alignItems: "center", justifyContent: "center" },
-  uploadTarget: { alignItems: "center", justifyContent: "center", gap: 8, padding: 22, borderRadius: 18, borderWidth: 2, borderStyle: "dashed", borderColor: C.line, backgroundColor: C.bg },
-  documentRow: { flexDirection: "row", alignItems: "center", gap: 8, padding: 10, backgroundColor: C.bg, borderRadius: 12 },
-  photoCounter: { position: "absolute", right: 12, bottom: 12, color: "#fff", backgroundColor: C.ink, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 6, fontFamily: "ManropeBold" },
-  galleryThumb: { width: 82, height: 62, borderRadius: 14, borderWidth: 2, borderColor: C.line, overflow: "hidden" },
-  gallerySave: { position: "absolute", top: 12, right: 12, width: 42, height: 42, borderRadius: 21 },
-  scrollViewport: { flex: 1 },
-  history: {
-    padding: 10,
-    borderLeftWidth: 3,
-    borderColor: C.blue,
-    gap: 3,
+                                    kycSummary: {backgroundColor: C.sunSoft },
+                                    featureIcon: {width: 46, height: 46, borderRadius: 16, backgroundColor: C.sun, alignItems: "center", justifyContent: "center" },
+                                    uploadTarget: {alignItems: "center", justifyContent: "center", gap: 8, padding: 22, borderRadius: 18, borderWidth: 2, borderStyle: "dashed", borderColor: C.line, backgroundColor: C.bg },
+                                    documentRow: {flexDirection: "row", alignItems: "center", gap: 8, padding: 10, backgroundColor: C.bg, borderRadius: 12 },
+                                    photoCounter: {position: "absolute", right: 12, bottom: 12, color: "#fff", backgroundColor: C.ink, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 6, fontFamily: "ManropeBold" },
+                                    galleryThumb: {width: 82, height: 62, borderRadius: 14, borderWidth: 2, borderColor: C.line, overflow: "hidden" },
+                                    gallerySave: {position: "absolute", top: 12, right: 12, width: 42, height: 42, borderRadius: 21 },
+                                    scrollViewport: {flex: 1 },
+                                    history: {
+                                      padding: 10,
+                                    borderLeftWidth: 3,
+                                    borderColor: C.blue,
+                                    gap: 3,
   },
-  progress: { flexDirection: "row", justifyContent: "center", gap: 4 },
-  progressStep: { width: 48, alignItems: "center", gap: 6 },
-  progressLine: { height: 3, flex: 1, maxWidth: 64, marginTop: 18, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.18)" },
-  progressCircle: {
-    height: 36, width: 36, borderRadius: 18, alignItems: "center", justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.14)", borderWidth: 1, borderColor: "rgba(255,255,255,0.22)",
+                                    progress: {flexDirection: "row", justifyContent: "center", gap: 4 },
+                                    progressStep: {width: 48, alignItems: "center", gap: 6 },
+                                    progressLine: {height: 3, flex: 1, maxWidth: 64, marginTop: 18, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.18)" },
+                                    progressCircle: {
+                                      height: 36, width: 36, borderRadius: 18, alignItems: "center", justifyContent: "center",
+                                    backgroundColor: "rgba(255,255,255,0.14)", borderWidth: 1, borderColor: "rgba(255,255,255,0.22)",
   },
-  progressReached: { backgroundColor: C.sun, borderColor: C.sun },
-  progressNumber: { fontFamily: "ManropeExtraBold", color: "#fff" },
-  progressLabel: { fontFamily: "ManropeBold", fontSize: 11, color: "rgba(255,255,255,0.76)", textAlign: "center" },
-  postSection: { padding: 18, borderRadius: 22, gap: 16 },
-  postSectionNumber: { width: 28, height: 28, borderRadius: 14, backgroundColor: C.sun, alignItems: "center", justifyContent: "center" },
-  postSectionNumberText: { color: C.ink, fontFamily: "ManropeExtraBold", fontSize: 14 },
-  postPurpose: { flexDirection: "row", padding: 4, gap: 4, borderRadius: 16, backgroundColor: C.bg },
-  postPurposeOption: { flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, paddingVertical: 4 },
-  postPurposeSelected: { backgroundColor: C.ink },
-  postPurposeText: { color: C.sun, fontFamily: "ManropeExtraBold", fontSize: 14 },
-  postPurposeUnavailable: { color: C.muted, fontFamily: "ManropeBold", fontSize: 14 },
-  postTypeGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  postTypeTile: { width: "31%", minHeight: 86, borderRadius: 16, borderWidth: 1, borderColor: C.line, alignItems: "center", justifyContent: "center", padding: 5, gap: 6, overflow: "hidden" },
-  postTypeTileSelected: { backgroundColor: C.ink, borderColor: C.ink },
-  postTypeLabel: { color: C.ink, fontFamily: "ManropeBold", fontSize: 13, textAlign: "center" },
-  postFieldLabel: { textTransform: "uppercase", letterSpacing: 0.6, color: C.muted, fontFamily: "ManropeExtraBold" },
-  postCoordinates: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: 10, padding: 12, backgroundColor: C.bg, borderRadius: 14 },
-  postCounter: { backgroundColor: C.bg, borderRadius: 16, padding: 12 },
-  postCounterButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: C.line, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
-  postCounterValue: { minWidth: 22, textAlign: "center", color: C.ink, fontFamily: "ManropeExtraBold", fontSize: 16 },
-  postMediaTile: { width: "31%", aspectRatio: 1, borderRadius: 16, overflow: "hidden", backgroundColor: C.bg },
-  postMediaAdd: { borderWidth: 2, borderStyle: "dashed", borderColor: C.line, backgroundColor: "#FFF7DA", alignItems: "center", justifyContent: "center", gap: 6 },
-  postCover: { position: "absolute", left: 5, top: 5, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: C.sun, color: C.ink, fontFamily: "ManropeExtraBold", fontSize: 11 },
-  postPhotoRemove: { position: "absolute", right: 4, top: 4, height: 28, width: 28, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: C.ink },
-  postDocumentIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
-  footer: { backgroundColor: "#fff", borderTopWidth: 1, borderColor: C.line, paddingHorizontal: 20, paddingTop: 12 },
-  profileHero: { paddingBottom: 82 },
-  guestAccountCard: { padding: 20, gap: 14, backgroundColor: "#FFFDF7" },
-  guestAccountHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
-  guestAccountTitle: { flex: 1, fontFamily: fontDisplay, fontSize: 22, lineHeight: 28, color: C.ink },
-  guestAccountIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: C.sunSoft, alignItems: "center", justifyContent: "center" },
-  guestAccountDescription: { fontFamily: font, fontSize: 14, lineHeight: 21, color: C.muted },
-  profileHeaderCopy: { flexShrink: 1, minWidth: 0 },
-  guestProfileHero: { paddingBottom: 24 },
-  spacedBrandGroup: { gap: 16 },
-  profileHeroCaption: { fontSize: 13, lineHeight: 15 },
-  profileContent: { marginTop: -50 },
-  profileEdit: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: C.ink },
-  profileIdentity: { flexDirection: "row", alignItems: "center", gap: 14, marginTop: 8 },
-  profilePortrait: { width: 90, height: 90, borderRadius: 45, borderWidth: 3, borderColor: C.sun, alignItems: "center", justifyContent: "center", backgroundColor: "#244268" },
-  profileInitials: { color: "#fff", fontFamily: fontDisplay, fontSize: 28 },
-  profileDetails: { flex: 1, gap: 3, alignItems: "flex-start" },
-  profileName: { color: "#fff", fontFamily: fontDisplay, fontSize: 24, lineHeight: 30 },
-  profileVerification: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 7, backgroundColor: "#fff", paddingVertical: 6, paddingHorizontal: 11, borderRadius: 22, maxWidth: "100%" },
-  profileStats: { flexDirection: "row", paddingVertical: 16, borderRadius: 22, backgroundColor: "#fff", borderWidth: 1, borderColor: C.line, shadowColor: C.ink, shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.1, shadowRadius: 16, elevation: 3 },
-  profileStat: { flex: 1, alignItems: "center", justifyContent: "center", minHeight: 52, gap: 2 },
-  profileDivider: { borderLeftWidth: 1, borderColor: C.line },
-  profileStatValue: { color: C.ink, fontSize: 23, fontFamily: "ManropeExtraBold" },
-  profileMenu: { backgroundColor: "#fff", borderRadius: 22, borderWidth: 1, borderColor: C.line, overflow: "hidden", shadowColor: C.ink, shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.08, shadowRadius: 14, elevation: 2 },
-  profileMenuTitle: { fontFamily: "ManropeExtraBold", fontSize: 16, color: C.ink, marginBottom: 2 },
-  preferenceRow: { minHeight: 72, flexDirection: "row", alignItems: "center", gap: 12, padding: 14 },
-  preferenceSeparator: { borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.line },
-  preferenceDetails: { paddingHorizontal: 14, paddingBottom: 14 },
-  preferenceIcon: { height: 44, width: 44, borderRadius: 16, backgroundColor: C.sun, alignItems: "center", justifyContent: "center" },
-  profileBadge: { minWidth: 29, minHeight: 29, borderRadius: 16, backgroundColor: C.ink, paddingHorizontal: 8, alignItems: "center", justifyContent: "center" },
-  profileBadgeText: { color: C.sun, fontFamily: "ManropeExtraBold", fontSize: 12 },
-  profileKycBadge: { backgroundColor: C.sunSoft },
-  profileChevron: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: C.bg },
-  profileActionGrid: { gap: 11 },
-  profileActionRow: { flexDirection: "row", gap: 11 },
-  profileActionTile: {
-    flex: 1,
-    minWidth: 0,
-    padding: 14,
-    borderRadius: 20,
-    backgroundColor: "#fff",
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.10)",
-    gap: 12,
-    shadowColor: C.ink,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.07,
-    shadowRadius: 14,
-    elevation: 2,
+                                    progressReached: {backgroundColor: C.sun, borderColor: C.sun },
+                                    progressNumber: {fontFamily: "ManropeExtraBold", color: "#fff" },
+                                    progressLabel: {fontFamily: "ManropeBold", fontSize: 11, color: "rgba(255,255,255,0.76)", textAlign: "center" },
+                                    postSection: {padding: 18, borderRadius: 22, gap: 16 },
+                                    postSectionNumber: {width: 28, height: 28, borderRadius: 14, backgroundColor: C.sun, alignItems: "center", justifyContent: "center" },
+                                    postSectionNumberText: {color: C.ink, fontFamily: "ManropeExtraBold", fontSize: 14 },
+                                    postPurpose: {flexDirection: "row", padding: 4, gap: 4, borderRadius: 16, backgroundColor: C.bg },
+                                    postPurposeOption: {flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, paddingVertical: 4 },
+                                    postPurposeSelected: {backgroundColor: C.ink },
+                                    postPurposeText: {color: C.sun, fontFamily: "ManropeExtraBold", fontSize: 14 },
+                                    postPurposeUnavailable: {color: C.muted, fontFamily: "ManropeBold", fontSize: 14 },
+                                    postTypeGrid: {flexDirection: "row", flexWrap: "wrap", gap: 8 },
+                                    postTypeTile: {width: "31%", minHeight: 86, borderRadius: 16, borderWidth: 1, borderColor: C.line, alignItems: "center", justifyContent: "center", padding: 5, gap: 6, overflow: "hidden" },
+                                    postTypeTileSelected: {backgroundColor: C.ink, borderColor: C.ink },
+                                    postTypeLabel: {color: C.ink, fontFamily: "ManropeBold", fontSize: 13, textAlign: "center" },
+                                    postFieldLabel: {textTransform: "uppercase", letterSpacing: 0.6, color: C.muted, fontFamily: "ManropeExtraBold" },
+                                    postCoordinates: {minHeight: 56, flexDirection: "row", alignItems: "center", gap: 10, padding: 12, backgroundColor: C.bg, borderRadius: 14 },
+                                    postCounter: {backgroundColor: C.bg, borderRadius: 16, padding: 12 },
+                                    postCounterButton: {width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: C.line, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
+                                    postCounterValue: {minWidth: 22, textAlign: "center", color: C.ink, fontFamily: "ManropeExtraBold", fontSize: 16 },
+                                    postMediaTile: {width: "31%", aspectRatio: 1, borderRadius: 16, overflow: "hidden", backgroundColor: C.bg },
+                                    postMediaAdd: {borderWidth: 2, borderStyle: "dashed", borderColor: C.line, backgroundColor: "#FFF7DA", alignItems: "center", justifyContent: "center", gap: 6 },
+                                    postCover: {position: "absolute", left: 5, top: 5, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: C.sun, color: C.ink, fontFamily: "ManropeExtraBold", fontSize: 11 },
+                                    postPhotoRemove: {position: "absolute", right: 4, top: 4, height: 28, width: 28, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: C.ink },
+                                    postDocumentIcon: {width: 40, height: 40, borderRadius: 12, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
+                                    footer: {backgroundColor: "#fff", borderTopWidth: 1, borderColor: C.line, paddingHorizontal: 20, paddingTop: 12 },
+                                    profileHero: {paddingBottom: 82 },
+                                    guestAccountCard: {padding: 20, gap: 14, backgroundColor: "#FFFDF7" },
+                                    guestAccountHeading: {flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
+                                    guestAccountTitle: {flex: 1, fontFamily: fontDisplay, fontSize: 22, lineHeight: 28, color: C.ink },
+                                    guestAccountIcon: {width: 44, height: 44, borderRadius: 14, backgroundColor: C.sunSoft, alignItems: "center", justifyContent: "center" },
+                                    guestAccountDescription: {fontFamily: font, fontSize: 14, lineHeight: 21, color: C.muted },
+                                    profileHeaderCopy: {flexShrink: 1, minWidth: 0 },
+                                    guestProfileHero: {paddingBottom: 24 },
+                                    spacedBrandGroup: {gap: 16 },
+                                    profileHeroCaption: {fontSize: 13, lineHeight: 15 },
+                                    profileContent: {marginTop: -50 },
+                                    profileEdit: {width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: C.ink },
+                                    profileIdentity: {flexDirection: "row", alignItems: "center", gap: 14, marginTop: 8 },
+                                    profilePortrait: {width: 90, height: 90, borderRadius: 45, borderWidth: 3, borderColor: C.sun, alignItems: "center", justifyContent: "center", backgroundColor: "#244268" },
+                                    profileInitials: {color: "#fff", fontFamily: fontDisplay, fontSize: 28 },
+                                    profileDetails: {flex: 1, gap: 3, alignItems: "flex-start" },
+                                    profileName: {color: "#fff", fontFamily: fontDisplay, fontSize: 24, lineHeight: 30 },
+                                    profileVerification: {flexDirection: "row", alignItems: "center", gap: 6, marginTop: 7, backgroundColor: "#fff", paddingVertical: 6, paddingHorizontal: 11, borderRadius: 22, maxWidth: "100%" },
+                                    profileStats: {flexDirection: "row", paddingVertical: 16, borderRadius: 22, backgroundColor: "#fff", borderWidth: 1, borderColor: C.line, shadowColor: C.ink, shadowOffset: {width: 0, height: 8 }, shadowOpacity: 0.1, shadowRadius: 16, elevation: 3 },
+                                    profileStat: {flex: 1, alignItems: "center", justifyContent: "center", minHeight: 52, gap: 2 },
+                                    profileDivider: {borderLeftWidth: 1, borderColor: C.line },
+                                    profileStatValue: {color: C.ink, fontSize: 23, fontFamily: "ManropeExtraBold" },
+                                    profileMenu: {backgroundColor: "#fff", borderRadius: 22, borderWidth: 1, borderColor: C.line, overflow: "hidden", shadowColor: C.ink, shadowOffset: {width: 0, height: 6 }, shadowOpacity: 0.08, shadowRadius: 14, elevation: 2 },
+                                    profileMenuTitle: {fontFamily: "ManropeExtraBold", fontSize: 16, color: C.ink, marginBottom: 2 },
+                                    preferenceRow: {minHeight: 72, flexDirection: "row", alignItems: "center", gap: 12, padding: 14 },
+                                    preferenceSeparator: {borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.line },
+                                    preferenceDetails: {paddingHorizontal: 14, paddingBottom: 14 },
+                                    preferenceIcon: {height: 44, width: 44, borderRadius: 16, backgroundColor: C.sun, alignItems: "center", justifyContent: "center" },
+                                    profileBadge: {minWidth: 29, minHeight: 29, borderRadius: 16, backgroundColor: C.ink, paddingHorizontal: 8, alignItems: "center", justifyContent: "center" },
+                                    profileBadgeText: {color: C.sun, fontFamily: "ManropeExtraBold", fontSize: 12 },
+                                    profileKycBadge: {backgroundColor: C.sunSoft },
+                                    profileChevron: {width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: C.bg },
+                                    profileActionGrid: {gap: 11 },
+                                    profileActionRow: {flexDirection: "row", gap: 11 },
+                                    profileActionTile: {
+                                      flex: 1,
+                                    minWidth: 0,
+                                    padding: 14,
+                                    borderRadius: 20,
+                                    backgroundColor: "#fff",
+                                    borderWidth: 1,
+                                    borderColor: "rgba(20, 38, 62, 0.10)",
+                                    gap: 12,
+                                    shadowColor: C.ink,
+                                    shadowOffset: {width: 0, height: 6 },
+                                    shadowOpacity: 0.07,
+                                    shadowRadius: 14,
+                                    elevation: 2,
   },
-  profileActionDangerTile: { backgroundColor: "#FFFDFD", borderColor: "#EAC3CA" },
-  profileActionPressed: { opacity: 0.85, transform: [{ scale: 0.985 }] },
-  profileActionTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  profileActionIcon: { width: 40, height: 40, borderRadius: 13, backgroundColor: C.sun, alignItems: "center", justifyContent: "center" },
-  profileActionNavyIcon: { backgroundColor: C.ink },
-  profileActionDangerIcon: { backgroundColor: "#FFF0F2" },
-  profileActionCopy: { gap: 2 },
-  profileActionTitle: { fontFamily: "ManropeExtraBold", fontSize: 14.5, lineHeight: 20, color: C.ink },
-  profileActionSub: { fontFamily: font, fontSize: 12, lineHeight: 16, color: C.muted },
-  stat: { flex: 1, minHeight: 52, borderRadius: 12, alignItems: "center", justifyContent: "center" },
-  listingPhoto: { width: 96, height: 104, borderRadius: 16, backgroundColor: C.bg },
+                                    profileActionDangerTile: {backgroundColor: "#FFFDFD", borderColor: "#EAC3CA" },
+                                    profileActionPressed: {opacity: 0.85, transform: [{scale: 0.985 }] },
+                                    profileActionTop: {flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+                                    profileActionIcon: {width: 40, height: 40, borderRadius: 13, backgroundColor: C.sun, alignItems: "center", justifyContent: "center" },
+                                    profileActionNavyIcon: {backgroundColor: C.ink },
+                                    profileActionDangerIcon: {backgroundColor: "#FFF0F2" },
+                                    profileActionCopy: {gap: 2 },
+                                    profileActionTitle: {fontFamily: "ManropeExtraBold", fontSize: 14.5, lineHeight: 20, color: C.ink },
+                                    profileActionSub: {fontFamily: font, fontSize: 12, lineHeight: 16, color: C.muted },
+                                    stat: {flex: 1, minHeight: 52, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+                                    listingPhoto: {width: 96, height: 104, borderRadius: 16, backgroundColor: C.bg },
 });

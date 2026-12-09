@@ -337,6 +337,7 @@ function useAction() {
   return {
     busy,
     error,
+    clearError: () => setError(""),
     run: async (fn: () => Promise<any>) => {
       setBusy(true);
       setError("");
@@ -1535,11 +1536,9 @@ export function HomeScreen() {
 
   const liveSearchResults = useData(
     hasActiveSearch
-      ? `/properties/search?limit=12&q=${encodeURIComponent(homeNearby ? "" : query.trim())}${
-          !homeNearby && activeDistrictParam ? "&district=" + encodeURIComponent(activeDistrictParam) : ""
-        }${type ? "&type=" + type : ""}${
-          homeNearby ? `&nearLat=${homeNearby.lat.toFixed(4)}&nearLng=${homeNearby.lng.toFixed(4)}` : ""
-        }`
+      ? `/properties/search?limit=12&q=${encodeURIComponent(homeNearby ? "" : query.trim())}${!homeNearby && activeDistrictParam ? "&district=" + encodeURIComponent(activeDistrictParam) : ""
+      }${type ? "&type=" + type : ""}${homeNearby ? `&nearLat=${homeNearby.lat.toFixed(4)}&nearLng=${homeNearby.lng.toFixed(4)}` : ""
+      }`
       : null,
     [query, activeDistrictParam, type, homeNearby?.lat, homeNearby?.lng]
   );
@@ -2386,8 +2385,7 @@ export function HomeScreen() {
             title="Search Results"
             badge={`${liveSearchResults.data?.length ?? 0} Found`}
             sub={
-              `${homeNearby?.label ? `Within 25 km of ${homeNearby.label}` : query.trim() ? `Matching "${query.trim()}"` : "All listings"}${
-                !homeNearby && activeDistrictParam ? ` in ${activeDistrictParam}` : ""
+              `${homeNearby?.label ? `Within 25 km of ${homeNearby.label}` : query.trim() ? `Matching "${query.trim()}"` : "All listings"}${!homeNearby && activeDistrictParam ? ` in ${activeDistrictParam}` : ""
               }${type ? ` · ${types.find((t) => t[0] === type)?.[1] || type}` : ""}`
             }
             feed={liveSearchResults}
@@ -5741,8 +5739,11 @@ function SavedPropertyCard({
         accessibilityLabel={`View ${label(p)}`}
       >
         {photoUrl ? (
-          <Image
+          <PropertyImage
             source={{ uri: photoUrl }}
+            fallbackUri={getFallbackPropertyPhotoUrl(p)}
+            thumbnailWidth={400}
+            isPublic={p.status === "verified"}
             style={StyleSheet.absoluteFill}
             resizeMode="cover"
           />
@@ -8181,7 +8182,7 @@ Link: ${url}`;
                   thumbnailWidth={1200}
                   isPublic
                   style={StyleSheet.absoluteFill}
-                  resizeMode="cover"
+                  resizeMode="contain"
                 />
               ) : (
                 <View
@@ -8934,7 +8935,7 @@ export function ChatsScreen() {
         .then((data) => {
           if (active) setDealState(data);
         })
-        .catch(() => {});
+        .catch(() => { });
       return () => {
         active = false;
       };
@@ -8952,7 +8953,7 @@ export function ChatsScreen() {
           setDealState(found);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       active = false;
     };
@@ -9008,7 +9009,7 @@ export function ChatsScreen() {
     } catch (err: any) {
       setDealError(errorText(err));
       if (dealId) {
-        void dealService.getDeal(dealId).then((fresh) => setDealState(fresh)).catch(() => {});
+        void dealService.getDeal(dealId).then((fresh) => setDealState(fresh)).catch(() => { });
       }
     } finally {
       setDealBusy(false);
@@ -9058,37 +9059,37 @@ export function ChatsScreen() {
 
   const tabs: { id: "open" | "all" | "unread" | "closed"; label: string }[] = isAdvisorInbox
     ? [
-        { id: "open", label: "Open chat" },
-        { id: "all", label: "All" },
-        { id: "closed", label: "Deal closed" },
-      ]
+      { id: "open", label: "Open chat" },
+      { id: "all", label: "All" },
+      { id: "closed", label: "Deal closed" },
+    ]
     : [
-        { id: "all", label: "All" },
-        { id: "unread", label: "Unread" },
-        { id: "closed", label: "Closed" },
-      ];
+      { id: "all", label: "All" },
+      { id: "unread", label: "Unread" },
+      { id: "closed", label: "Closed" },
+    ];
 
   const filteredConversations = Array.isArray(feed.data)
     ? feed.data.filter((row: any) => {
-        if (activeTab === "open" && isClosedThread(row)) return false;
-        if (activeTab === "unread" && !row.unread && (!row.unreadCount || row.unreadCount <= 0)) {
-          return false;
-        }
-        if (activeTab === "closed" && !isClosedThread(row)) return false;
+      if (activeTab === "open" && isClosedThread(row)) return false;
+      if (activeTab === "unread" && !row.unread && (!row.unreadCount || row.unreadCount <= 0)) {
+        return false;
+      }
+      if (activeTab === "closed" && !isClosedThread(row)) return false;
 
-        const q = searchQuery.trim().toLowerCase();
-        if (!q) return true;
-        const buyerFlag = identity(row.buyerId) === user?.id;
-        const participant = buyerFlag ? row.staffId : row.buyerId;
-        const participantName = (typeof participant === "object" && participant?.name) || "";
-        const propTitle = row.propertyId?.title || "";
-        const lastMsg = row.messages?.at(-1)?.text || row.message || "";
-        return (
-          participantName.toLowerCase().includes(q) ||
-          propTitle.toLowerCase().includes(q) ||
-          lastMsg.toLowerCase().includes(q)
-        );
-      })
+      const q = searchQuery.trim().toLowerCase();
+      if (!q) return true;
+      const buyerFlag = identity(row.buyerId) === user?.id;
+      const participant = buyerFlag ? row.staffId : row.buyerId;
+      const participantName = (typeof participant === "object" && participant?.name) || "";
+      const propTitle = row.propertyId?.title || "";
+      const lastMsg = row.messages?.at(-1)?.text || row.message || "";
+      return (
+        participantName.toLowerCase().includes(q) ||
+        propTitle.toLowerCase().includes(q) ||
+        lastMsg.toLowerCase().includes(q)
+      );
+    })
     : [];
 
   return (
@@ -10008,13 +10009,37 @@ export function PostScreen() {
       multiple: true,
       copyToCacheDirectory: true,
     });
-    if (!result.canceled && result.assets) {
-      if (doc) {
-        setDocuments((current) => [...current, ...result.assets]);
-      } else {
-        setPhotos((current) => [...current, ...result.assets]);
+    if (result.canceled || !result.assets?.length) return;
+    if (doc) {
+      const existingBytes = documents.reduce((sum, item) => sum + (item.size || 0), 0);
+      let nextBytes = existingBytes;
+      const accepted: DocumentPicker.DocumentPickerAsset[] = [];
+      for (const asset of result.assets) {
+        const mime = (asset.mimeType || "").toLowerCase();
+        const name = (asset.name || "").toLowerCase();
+        const validType = ["application/pdf", "image/jpeg", "image/jpg", "image/png"].includes(mime) || /\.(pdf|jpe?g|png)$/i.test(name);
+        if (!validType) throw new Error(`"${asset.name}" is not supported. Ownership documents must be PDF, JPG/JPEG, or PNG.`);
+        if ((asset.size || 0) > 20 * 1024 * 1024) throw new Error(`"${asset.name}" exceeds the 20 MB per-file document limit.`);
+        if (documents.length + accepted.length >= 20) throw new Error("You can attach up to 20 ownership documents per property.");
+        nextBytes += asset.size || 0;
+        if (nextBytes > 180 * 1024 * 1024) throw new Error("Total ownership documents size cannot exceed 180 MB per property.");
+        accepted.push(asset);
       }
+      setDocuments((current) => [...current, ...accepted]);
+      return;
     }
+    const currentTotal = (form.media?.photos?.length || 0) + photos.length;
+    const accepted: DocumentPicker.DocumentPickerAsset[] = [];
+    for (const asset of result.assets) {
+      const mime = (asset.mimeType || "").toLowerCase();
+      const name = (asset.name || "").toLowerCase();
+      const validType = ["image/jpeg", "image/jpg", "image/png", "image/webp"].includes(mime) || /\.(jpe?g|png|webp)$/i.test(name);
+      if (!validType) throw new Error(`"${asset.name}" is not supported. Property photos must be JPG/JPEG, PNG, or WebP.`);
+      if ((asset.size || 0) > 10 * 1024 * 1024) throw new Error(`"${asset.name}" exceeds the 10 MB per-photo size limit.`);
+      if (currentTotal + accepted.length >= 10) throw new Error("You can upload up to 10 property photos per listing.");
+      accepted.push(asset);
+    }
+    setPhotos((current) => [...current, ...accepted]);
   };
 
   const addSamplePhoto = () => {
@@ -10052,6 +10077,7 @@ export function PostScreen() {
   };
 
   const handleBack = () => {
+    action.clearError();
     if (step > 1) {
       setStep(step - 1);
     } else if (router.canGoBack()) {
@@ -10061,77 +10087,73 @@ export function PostScreen() {
     }
   };
 
+  const validateStep = (targetStep: number): string => {
+    if (targetStep === 1) {
+      if (!["land", "flat", "house", "shop", "office"].includes(form.type)) {
+        return "Please select a property category before continuing.";
+      }
+      const title = form.title?.trim() || "";
+      if (!title) return "Please enter a mandatory Listing Title before continuing.";
+      if (title.length > 500) return "Listing Title must be 500 characters or fewer.";
+      if (form.description && form.description.length > 10000) return "Description must be 10,000 characters or fewer.";
+    }
+    if (targetStep === 2) {
+      const pin = form.pincode?.trim() || "";
+      if (!/^[1-9]\d{5}$/.test(pin)) return "Please enter a valid 6-digit Indian Pincode before continuing.";
+      if (!form.district?.trim()) return "Please enter City / District before continuing.";
+      if (!form.state?.trim()) return "Please enter State before continuing.";
+      const lat = Number(form.lat);
+      const lng = Number(form.lng);
+      if (!String(form.lat ?? "").trim() || !String(form.lng ?? "").trim() || !Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lng) || Math.abs(lng) > 180) {
+        return "Please set valid Latitude (-90 to 90) and Longitude (-180 to 180) coordinates.";
+      }
+      if (points.length > 0 && points.length < 3) return "Complete the map boundary with at least 3 corner points, or clear it.";
+      if (points.length > 500) return "Map boundary cannot exceed 500 points.";
+      if (form.boundary && form.boundary.length > 2000) return "Boundary description must be 2,000 characters or fewer.";
+      if (String(form.roadWidth ?? "").trim() && (!Number.isFinite(Number(form.roadWidth)) || Number(form.roadWidth) < 0)) {
+        return "Road width must be 0 or a positive number in feet.";
+      }
+    }
+    if (targetStep === 3) {
+      const price = Number(form.price);
+      const totalArea = Number(form.totalArea);
+      const effectiveSellable = String(form.sellableArea ?? "").trim() ? Number(form.sellableArea) : totalArea;
+      if (!Number.isFinite(price) || price <= 0) return "Please enter a valid Expected Price greater than ₹0.";
+      if (!Number.isFinite(totalArea) || totalArea <= 0) return "Please enter a valid Total Area greater than 0 sq ft.";
+      if (!Number.isFinite(effectiveSellable) || effectiveSellable <= 0) return "Sellable Area must be greater than 0 sq ft.";
+      if (effectiveSellable > totalArea) return "Sellable Area cannot exceed Total Area.";
+    }
+    if (targetStep === 4) {
+      const totalPhotos = photos.length + (form.media?.photos?.length || 0);
+      if (totalPhotos < 1) return "Please upload at least 1 property photo (JPG/JPEG, PNG, or WebP, max 10 MB) before continuing.";
+      if (totalPhotos > 10) return "You can attach at most 10 property photos.";
+    }
+    return "";
+  };
+
   const goToNextStep = () => {
-    if (step === 1) {
-      if (!form.title || !form.title.trim()) {
-        action.run(async () => {
-          throw new Error("Please enter a property title before continuing.");
-        });
-        return;
-      }
+    const err = validateStep(step);
+    if (err) {
+      void action.run(async () => {
+        throw new Error(err);
+      });
+      return;
     }
-    if (step === 2) {
-      if (!form.district || !form.district.trim()) {
-        action.run(async () => {
-          throw new Error("Please enter your Pincode or City / District before continuing.");
-        });
-        return;
-      }
-      if (!form.lat || !form.lng) {
-        setForm((f: any) => ({ ...f, lat: "25.5941", lng: "85.1376" }));
-      }
+    if (step === 3 && !String(form.sellableArea ?? "").trim()) {
+      setForm((f: any) => ({ ...f, sellableArea: f.totalArea }));
     }
-    if (step === 3) {
-      if (!form.price || Number(form.price) <= 0) {
-        action.run(async () => {
-          throw new Error("Please enter a valid price greater than ₹0.");
-        });
-        return;
-      }
-      if (!form.totalArea || Number(form.totalArea) <= 0) {
-        action.run(async () => {
-          throw new Error("Please enter total area in sq ft.");
-        });
-        return;
-      }
-      if (!form.sellableArea) {
-        setForm((f: any) => ({ ...f, sellableArea: f.totalArea }));
-      } else if (Number(form.sellableArea) > Number(form.totalArea)) {
-        action.run(async () => {
-          throw new Error("Sellable area cannot exceed total area.");
-        });
-        return;
-      }
-    }
-    if (step === 4) {
-      if (!photos.length && (!form.media?.photos || !form.media.photos.length)) {
-        action.run(async () => {
-          throw new Error("Please add at least one property photo before continuing.");
-        });
-        return;
-      }
-    }
+    action.clearError();
     setStep(step + 1);
   };
 
   const submit = () =>
     action.run(async () => {
+      for (const sNum of [1, 2, 3, 4]) {
+        const err = validateStep(sNum);
+        if (err) throw new Error(err);
+      }
       if (!consent)
         throw new Error("Please accept MalikSe's Terms & Conditions and declaration before submitting.");
-      if (points.length > 0 && points.length < 3)
-        throw new Error("Complete the boundary with at least 3 points, or clear it.");
-      if (!form.title || !form.title.trim())
-        throw new Error("Please enter a property title.");
-      if (!form.district || !form.district.trim())
-        throw new Error("Please enter City / District.");
-      if (!form.lat || !form.lng)
-        throw new Error("Please set property location coordinates.");
-      if (!form.price || Number(form.price) <= 0)
-        throw new Error("Please enter a valid price.");
-      if (!form.totalArea || Number(form.totalArea) <= 0)
-        throw new Error("Please enter total area.");
-      if (!photos.length && (!form.media?.photos || !form.media.photos.length))
-        throw new Error("Please add at least one property photo before submitting.");
 
       if (!approved(user)) {
         throw new Error(
@@ -10521,6 +10543,12 @@ export function PostScreen() {
 
           {/* Main Card Container */}
           <View style={postStyles.cardContainer}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "#F8FAFC", borderWidth: 1, borderColor: "#E2E8F0", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 14 }}>
+              <MaterialIcons name="info-outline" size={16} color="#0A45B5" />
+              <Text style={{ fontSize: 12.5, color: "#334155", flex: 1 }}>
+                Fields marked with <Text style={{ color: "#EF4444", fontWeight: "800" }}>*</Text> are mandatory. Complete all required fields on each step to proceed.
+              </Text>
+            </View>
             {/* STEP 1: Property Type & Title */}
             {step === 1 && (
               <View style={{ gap: 20 }}>
@@ -10532,7 +10560,9 @@ export function PostScreen() {
                 </View>
 
                 <View style={{ gap: 8 }}>
-                  <Text style={postStyles.inputLabel}>Property type</Text>
+                  <Text style={postStyles.inputLabel}>
+                    Property type <Text style={{ color: "#EF4444" }}>*</Text>
+                  </Text>
                   <View style={postStyles.categoryGrid}>
                     {postCategories.map((cat) => {
                       const isSelected = form.type === cat.id;
@@ -10608,7 +10638,7 @@ export function PostScreen() {
                       onChangeText={set("title")}
                     />
                     <Text style={postStyles.inputHelperText}>
-                      Include the property type, size, and area.
+                      Required (max 500 characters). Include the property type, size, and area.
                     </Text>
                   </View>
 
@@ -10624,7 +10654,7 @@ export function PostScreen() {
                       multiline
                     />
                     <Text style={postStyles.inputHelperText}>
-                      Add details such as road access, water, electricity, or nearby landmarks.
+                      Optional (max 10,000 characters). Add details such as road access, water, electricity, or nearby landmarks.
                     </Text>
                   </View>
                 </View>
@@ -10736,7 +10766,7 @@ export function PostScreen() {
 
                   {/* Locality / Block */}
                   <View style={{ flex: isDesktop ? 1 : undefined, width: isDesktop ? undefined : "100%", minWidth: isDesktop ? 260 : 0, gap: 6 }}>
-                    <Text style={postStyles.inputLabel}>Locality / Area / Block</Text>
+                    <Text style={postStyles.inputLabel}>Locality / Area / Block (Optional)</Text>
                     <TextInput
                       style={postStyles.customInput}
                       placeholder="e.g. Saguna More, Bailey Road"
@@ -10752,10 +10782,10 @@ export function PostScreen() {
                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
                     <View style={{ gap: 2 }}>
                       <Text style={{ fontWeight: "700", color: "#14263E", fontSize: 15 }}>
-                        GPS Location Coordinates
+                        GPS Location Coordinates <Text style={{ color: "#EF4444" }}>*</Text>
                       </Text>
                       <Text style={{ fontSize: 13, color: "#64748B" }}>
-                        Required for assigned Verifier on-ground plot inspection.
+                        Mandatory (Latitude -90 to 90, Longitude -180 to 180) for on-ground inspection.
                       </Text>
                     </View>
                     <TouchableOpacity
@@ -10818,7 +10848,7 @@ export function PostScreen() {
 
                   <View style={postStyles.formRowTwoCol}>
                     <View style={{ flex: 2, gap: 6 }}>
-                      <Text style={postStyles.inputLabel}>Boundary Description</Text>
+                      <Text style={postStyles.inputLabel}>Boundary Description (Optional · max 2,000 chars)</Text>
                       <TextInput
                         style={postStyles.customInput}
                         placeholder="e.g. North: 30ft Road, South: Plot 42, East: Boundary wall, West: Green belt"
@@ -10828,7 +10858,7 @@ export function PostScreen() {
                       />
                     </View>
                     <View style={{ flex: 1, gap: 6 }}>
-                      <Text style={postStyles.inputLabel}>Road Width (ft)</Text>
+                      <Text style={postStyles.inputLabel}>Road Width (ft · Optional)</Text>
                       <TextInput
                         style={postStyles.customInput}
                         placeholder="e.g. 30"
@@ -10901,7 +10931,9 @@ export function PostScreen() {
                     />
                   </View>
                   <View style={{ flex: 1, gap: 6 }}>
-                    <Text style={postStyles.inputLabel}>Sellable Area (sq ft)</Text>
+                    <Text style={postStyles.inputLabel}>
+                      Sellable Area (sq ft) <Text style={{ color: "#EF4444" }}>*</Text>
+                    </Text>
                     <TextInput
                       style={postStyles.customInput}
                       placeholder="e.g. 1800"
@@ -10910,6 +10942,9 @@ export function PostScreen() {
                       onChangeText={set("sellableArea")}
                       keyboardType="numeric"
                     />
+                    <Text style={{ fontSize: 11, color: "#64748B" }}>
+                      Required (&gt; 0 sq ft, must not exceed Total Area)
+                    </Text>
                   </View>
                 </View>
 
@@ -10981,10 +11016,20 @@ export function PostScreen() {
             {step === 4 && (
               <View style={{ gap: 22 }}>
                 <View style={{ gap: 4 }}>
-                  <Text style={postStyles.cardHeaderTitle}>Property Photos & Ownership Documents</Text>
-                  <Text style={postStyles.cardHeaderSubtitle}>
-                    Upload at least one high-resolution photo. Ownership deeds remain private and reviewed only by assigned staff.
+                  <Text style={postStyles.cardHeaderTitle}>
+                    Property Photos <Text style={{ color: "#EF4444" }}>*</Text> &amp; Ownership Documents
                   </Text>
+                  <Text style={postStyles.cardHeaderSubtitle}>
+                    Upload at least 1 property photo to continue. Ownership deeds remain private and are reviewed only by assigned staff.
+                  </Text>
+                  <View style={{ marginTop: 6, backgroundColor: "#EFF6FF", borderWidth: 1, borderColor: "#BFDBFE", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, gap: 3 }}>
+                    <Text style={{ fontSize: 12.5, fontWeight: "700", color: "#1E3A8A" }}>
+                      Photo Upload Requirements (Mandatory):
+                    </Text>
+                    <Text style={{ fontSize: 12, color: "#1E40AF" }}>
+                      • Accepted formats: JPG / JPEG, PNG, WebP only  ·  Max size: 10 MB per photo  ·  Count: 1 to 10 photos (first photo is cover)
+                    </Text>
+                  </View>
                 </View>
 
                 {/* Photo Action Buttons */}
@@ -11043,6 +11088,9 @@ export function PostScreen() {
                     <Text style={postStyles.cardHeaderSubtitle}>
                       Attach Registry Deed, Mutation Receipt, or Khatiyan LPC to fast-track verification.
                     </Text>
+                    <Text style={{ fontSize: 12, color: "#475569" }}>
+                      Accepted formats: PDF, JPG / JPEG, PNG only · Max size: 20 MB per file · Up to 20 files (180 MB total).
+                    </Text>
                   </View>
 
                   <TouchableOpacity
@@ -11051,7 +11099,7 @@ export function PostScreen() {
                     activeOpacity={0.8}
                   >
                     <MaterialIcons name="upload-file" size={18} color="#14263E" />
-                    <Text style={postStyles.uploadBtnText}>Add Ownership Documents (PDF, JPG)</Text>
+                    <Text style={postStyles.uploadBtnText}>Add Ownership Documents (PDF, JPG, PNG · Max 20 MB)</Text>
                   </TouchableOpacity>
 
                   {documents.map((d, index) => (
@@ -11243,7 +11291,7 @@ export function PostScreen() {
                     color={consent ? "#14263E" : "#94A3B8"}
                   />
                   <Text style={[postStyles.checkboxLabel, { flex: 1, lineHeight: 20 }]}>
-                    I confirm that I am authorized to list this property, accept MalikSe&apos;s Terms &amp; Conditions and Privacy Policy, and that all details, coordinates, and disclosures provided are accurate and truthful.
+                    <Text style={{ color: "#EF4444" }}>* </Text>I confirm that I am authorized to list this property, accept MalikSe&apos;s Terms &amp; Conditions and Privacy Policy, and that all details, coordinates, and disclosures provided are accurate and truthful.
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity accessibilityRole="link" onPress={() => window.open("/listing-review-terms", "_blank", "noopener,noreferrer")}>
