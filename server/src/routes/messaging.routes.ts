@@ -1,3 +1,4 @@
+import { notifyAfterCommit, type NotificationInput } from "../services/transientNotifications";
 import { Router, Response } from "express";
 import { createHash } from "node:crypto";
 import mongoose, { Types } from "mongoose";
@@ -109,7 +110,7 @@ function parseItems(body: {text?: unknown; clientMessageId?: unknown; batch?: un
   });
 }
 
-async function appendMessages(req: AuthRequest, items: SendItem[], session: mongoose.ClientSession) {
+async function appendMessages(req: AuthRequest, items: SendItem[], session: mongoose.ClientSession, notify: (items: NotificationInput[]) => void) {
   const actor = req.user!.id;
   const inquiryId = new Types.ObjectId(req.params.id);
   const senderId = new Types.ObjectId(actor);
@@ -162,11 +163,11 @@ async function appendMessages(req: AuthRequest, items: SendItem[], session: mong
         { runValidators: true, session });
       if (!updated.matchedCount) continue;
       const recipient = buyer ? staff._id : thread.buyerId;
-      await Notification.insertMany(missing.map(message => ({
+      notify(missing.map(message => ({
         recipient, title: chatNotificationTitle(req.account?.name), body: "You have a new property message.",
         messageId: message._id, messageCreatedAt: message.createdAt,
         data: { kind: "inquiry", id: String(inquiryId), actorId: actor, eventType: "chat.message.created" },
-      })), { session, ordered: true });
+      })));
     }
     return { _id: inquiryId, messages: pending.map(message => stored.get(String(message._id)) ?? message), maxBatch: 8 };
   }
@@ -176,7 +177,8 @@ async function appendMessages(req: AuthRequest, items: SendItem[], session: mong
 messaging.post("/:id/message", async (req: AuthRequest, res) => {
   try {
     const items = parseItems(req.body ?? {});
-    const result = await mongoose.connection.transaction(session => appendMessages(req, items, session));
+    const result = await notifyAfterCommit(action => mongoose.connection.transaction(action),
+      (session: mongoose.ClientSession, notify) => appendMessages(req, items, session, notify));
     return res.json(result);
   } catch (error) { return respondError(error, res); }
 });

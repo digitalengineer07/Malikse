@@ -1,8 +1,9 @@
+import { sharePending } from "../services/sharePending";
 import { readPage, listFields, pageInput, cursorFor } from "../services/pagination";
 import express from "express";
 import { User } from "../models/User.model";
 import { Property } from "../models/Property.model";
-import { authGuard, AuthRequest, roleGuard } from "../middleware/auth.middleware";
+import { authGuard, wishlistAuthGuard, AuthRequest, roleGuard } from "../middleware/auth.middleware";
 import { isValidObjectId, Types } from "mongoose";
 import { Deal } from "../models/Deal.model";
 import { publicUser } from "../services/security";
@@ -11,6 +12,13 @@ import { publishedFilter, enabledOwnerStages } from "../services/marketplace";
 import { replicaReadPreference } from "../services/readReplica";
 
 const router = express.Router();
+const elapsedMs = (started: number) => Math.round((performance.now() - started) * 10) / 10;
+function logSlowUserRead(route: string, res: express.Response, stages: Record<string, number>) {
+  const totalMs = (res.locals.authMs || 0) + Object.values(stages).reduce((sum, value) => sum + value, 0);
+  if (totalMs < 200) return;
+  console.warn(JSON.stringify({ event: "slow_user_read", route, requestId: res.locals.requestId,
+    authMs: res.locals.authMs, ...stages }));
+}
 
 // Staff directory of registered users (Advisor, Verifier, Admin)
 router.get("/directory", authGuard, roleGuard("advisor", "verifier", "admin"), async (req: AuthRequest, res) => {
@@ -68,13 +76,13 @@ router.get("/:userId/details", authGuard, roleGuard("advisor", "verifier", "admi
     const propertyQuery: Record<string, unknown> = isAdmin
       ? { ownerId: target._id }
       : {
-          ownerId: target._id,
-          $or: [
-            { status: { $in: ["verified", "sold"] } },
-            { assignedAdvisorId: req.user!.id },
-            { assignedVerifierId: req.user!.id },
-          ],
-        };
+        ownerId: target._id,
+        $or: [
+          { status: { $in: ["verified", "sold"] } },
+          { assignedAdvisorId: req.user!.id },
+          { assignedVerifierId: req.user!.id },
+        ],
+      };
     const dealQuery: Record<string, unknown> = isAdmin
       ? { $or: [{ buyerId: target._id }, { ownerId: target._id }] }
       : { buyerId: target._id, staffId: req.user!.id };
@@ -135,32 +143,53 @@ router.put("/profile", authGuard, async (req: AuthRequest, res) => {
   }
 });
 
+const ownedPage = sharePending<{ rows: unknown[]; nextCursor: string }>();
+const wishlistPage = sharePending<any[]>();
+
 // Get User's Listed Properties
 router.get("/my-properties", authGuard, async (req: AuthRequest, res) => {
   try {
-    const properties = await readPage(Property.find({ ownerId: req.user?.id }).select(listFields).read(replicaReadPreference()), req, res);
-    res.json(properties);
+    const started = performance.now();
+    const { limit, filter } = pageInput(req.query);
+    const ownerId = req.user!.id;
+    const key = JSON.stringify([ownerId, limit, req.query.cursor]);
+    const page = await ownedPage(key, async () => {
+      const rows = await Property.find({ ownerId }).and([filter])
+        .select(listFields).sort({ createdAt: -1, _id: -1 })
+        .limit(limit + 1).read(replicaReadPreference()).maxTimeMS(5000).lean();
+      return {
+        rows: rows.slice(0, limit),
+        nextCursor: rows.length > limit ? cursorFor(rows[limit - 1]) : "",
+      };
+    });
+    res.setHeader("X-Next-Cursor", page.nextCursor);
+    logSlowUserRead("/users/my-properties", res, { propertyQueryMs: elapsedMs(started) });
+    res.json(page.rows);
   } catch (err) {
     res.status(500).json({ error: "Server error" });
   }
 });
 
 // Get Wishlist
-router.get("/wishlist", authGuard, async (req: AuthRequest, res) => {
+router.get("/wishlist", wishlistAuthGuard, async (req: AuthRequest, res) => {
   try {
-    const user = await User.findById(req.user?.id).select("wishlist");
-    if (!user) return res.status(404).json({ error: "User not found" });
     const { limit } = pageInput(req.query);
-    const order = user.wishlist.map(String).reverse();
+    const order = req.wishlistIds!.slice().reverse();
     const anchor = req.query.cursor ? JSON.parse(Buffer.from(String(req.query.cursor), "base64url").toString())[1] : undefined;
     const index = anchor ? order.indexOf(anchor) : -1;
     if (anchor && index < 0) return res.status(400).json({ error: "Saved list changed. Refresh to continue." });
     const ids = order.slice(index + 1, index + 1 + limit);
-    const found = await Property.aggregate([
-      { $match: { ...publishedFilter, _id: { $in: ids.map(id => new Types.ObjectId(id)) } } },
-      ...enabledOwnerStages(),
-      { $project: Object.fromEntries(publicFields.split(" ").map(field => [field, 1])) },
-    ]).read(replicaReadPreference()).option({ maxTimeMS: 5000 });
+    const propertyStarted = performance.now();
+    const key = JSON.stringify([req.user!.id, ids]);
+    const found = await wishlistPage(key, async () => {
+      if (!ids.length) return [];
+      return Property.aggregate([
+        { $match: { ...publishedFilter, _id: { $in: ids.map(id => new Types.ObjectId(id)) } } },
+        ...enabledOwnerStages(),
+        { $project: Object.fromEntries(publicFields.split(" ").map(field => [field, 1])) },
+      ]).read(replicaReadPreference()).option({ maxTimeMS: 5000 }).exec();
+    });
+    logSlowUserRead("/users/wishlist", res, { propertyQueryMs: elapsedMs(propertyStarted) });
     const byId = new Map(found.map(row => [String(row._id), row]));
     const properties = ids.map(id => byId.get(id)).filter(Boolean);
     res.setHeader("X-Next-Cursor", index + 1 + limit < order.length ? cursorFor({ _id: ids.at(-1), createdAt: new Date(0) }) : "");
@@ -188,15 +217,15 @@ router.post("/accept-terms", authGuard, async (req: AuthRequest, res) => {
 // List blocked users for 1-to-1 interaction safety
 router.get("/blocks", authGuard, async (req: AuthRequest, res) => {
   try {
-    const current = await User.findById(req.user!.id)
-      .select("blockedUsers")
-      .populate("blockedUsers", "name role")
-      .lean();
-    if (!current) return res.status(404).json({ message: "User not found" });
-    const rows = Array.isArray(current.blockedUsers) ? current.blockedUsers : [];
-    const blockedUsers = rows
-      .filter((entry: any) => entry && entry._id)
-      .map((entry: any) => ({ _id: String(entry._id), name: entry.name || "User", role: entry.role || "user" }));
+    const ids = req.account!.blockedUserIds as string[];
+    const people = ids.length
+      ? await User.find({ _id: { $in: ids } }).select("name role").lean()
+      : [];
+    const byId = new Map(people.map(person => [String(person._id), person]));
+    const blockedUsers = ids.flatMap(id => {
+      const person = byId.get(id);
+      return person ? [{ _id: id, name: person.name || "User", role: person.role || "user" }] : [];
+    });
     return res.json({
       blockedUserIds: blockedUsers.map(entry => entry._id),
       blockedUsers,

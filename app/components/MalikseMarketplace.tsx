@@ -390,7 +390,7 @@ const dockHeight = 70;
 
 export function MarketplaceShell({
   title,
-  subtitle,
+  subtitle: _subtitle,
   compactHeader = false,
   children,
   back = false,
@@ -523,9 +523,6 @@ export function MarketplaceShell({
               <View style={[heroIllustration ? s.illustratedHeroTitle : undefined, isProfile && accountHeaderStyle.titleGroup]}>
                 <View style={heroIllustration ? { flex: 1, minWidth: 0, gap: 2 } : { gap: 4 }}>
                   <Text accessibilityRole="header" style={[s.heroTitle, isProfile && accountHeaderStyle.heading]}>{title}</Text>
-                  {Boolean(subtitle) && <Text numberOfLines={compactHeader || heroIllustration ? 1 : undefined}
-                    adjustsFontSizeToFit={compactHeader || Boolean(heroIllustration)} minimumFontScale={heroIllustration ? 0.9 : 0.85}
-                    style={[s.heroSubtitle, (smallHeader || Boolean(heroIllustration)) && s.smallHeroSubtitle]}>{subtitle}</Text>}
                 </View>
                 {heroIllustration}
               </View>
@@ -813,8 +810,7 @@ export function HomeScreen() {
   const homeBusy = [personal, recent, trending].some(feed => feed.error === homeFeedBusyMessage);
   return (
     <MarketplaceShell
-      title={<>{tx("Find your next home.", "अपना अगला घर खोजें।")}{"\n"}<Text style={{ color: C.sun }}>{tx("Direct from owners.", "सीधे मालिकों से।")}</Text></>}
-      subtitle={tx("Explore homes and plots by locality, property type, and budget.", "इलाके, प्रॉपर्टी के प्रकार और बजट के हिसाब से घर व ज़मीन खोजें।")}
+      title={tx("Find your home", "अपना घर खोजें")}
       refreshControl={Platform.OS !== "web" ? (
         <RefreshControl refreshing={refreshingHome} onRefresh={() => void refreshHome()}
           tintColor={C.sun} colors={[C.ink]} progressBackgroundColor={C.sunSoft} />
@@ -909,7 +905,7 @@ export function HomeScreen() {
           tx("Popular with property seekers this week", "इस सप्ताह लोगों की पहली पसंद"),
           trending,
         ],
-      ].map(([key, title, sub, feed]: any) => {
+      ].map(([key, title, , feed]: any) => {
         const listings = (feed.data || []).filter((p: any) => !type || p.type === type).slice(0, 6);
         const carousel = key === "recommended" && width < 650;
         return (
@@ -917,7 +913,6 @@ export function HomeScreen() {
             <View style={s.between}>
               <View style={{ flex: 1 }}>
                 <Text style={s.h2}>{title}</Text>
-                <Text style={s.small}>{sub}</Text>
               </View>
               <Pressable onPress={() => router.push({ pathname: "/search", params: { type } })}>
                 <Text style={s.link}>{tx("View all →", "सभी देखें →")}</Text>
@@ -960,9 +955,6 @@ export function HomeScreen() {
       <View style={[s.panel, { backgroundColor: C.sunSoft }]}>
         <View style={{ flex: 1 }}>
           <Text style={s.h2}>{tx("List your property", "अपनी प्रॉपर्टी बेचें")}</Text>
-          <Text style={s.muted}>
-            {tx("Your assigned team helps with questions, offers and deal closure.", "आपकी टीम सवालों, ऑफ़र और डील पूरी करने में मदद करेगी।")}
-          </Text>
         </View>
         <Button title={tx("Post property", "प्रॉपर्टी जोड़ें")} icon="add" onPress={() => router.push("/post")} />
       </View>
@@ -1369,8 +1361,8 @@ export function SearchScreen() {
         setSelected(null);
         setSearchNotice(
           tx(
-            `Could not pinpoint "${clean}" on the map — searching matching listing text instead.`,
-            `"${clean}" नक्शे पर नहीं मिला — लिस्टिंग के नाम से खोज रहे हैं।`
+            `Could not pinpoint "${clean}" on the map: searching matching listing text instead.`,
+            `"${clean}" नक्शे पर नहीं मिला: लिस्टिंग के नाम से खोज रहे हैं।`
           )
         );
         if (submitted === clean) void feed.refresh();
@@ -1384,8 +1376,7 @@ export function SearchScreen() {
 
   return (
     <MarketplaceShell
-      title={tx("Search properties", "प्रॉपर्टी खोजें")}
-      subtitle={tx("Search by area or explore listings on the map.", "इलाके के नाम से खोजें या नक्शे पर प्रॉपर्टी देखें।")}
+      title={tx("Search", "खोजें")}
       onRegisterScrollLock={registerScrollLock}
       headerContent={
         <View style={s.searchControls}>
@@ -1409,7 +1400,7 @@ export function SearchScreen() {
               <TextInput
                 ref={searchInputRef}
                 autoFocus={editAutoFocus}
-                accessibilityLabel={tx("Search properties", "प्रॉपर्टी खोजें")}
+                accessibilityLabel={tx("Search", "खोजें")}
                 value={query}
                 onChangeText={onChangeQuery}
                 onFocus={() => {
@@ -1477,7 +1468,7 @@ export function SearchScreen() {
         <View style={[s.panel, s.searchFilterPanel]}>
           <View style={s.searchFilterHeader}>
             <View style={s.searchFilterIcon}><Icon name="tune" color={C.ink} size={20} /></View>
-            <Text accessibilityRole="header" style={s.searchFilterTitle}>{tx("Refine your search", "खोज फ़िल्टर करें")}</Text>
+            <Text accessibilityRole="header" style={s.searchFilterTitle}>{tx("Filters", "फ़िल्टर")}</Text>
             <Pressable accessibilityRole="button" accessibilityLabel={tx("Close filters", "फ़िल्टर बंद करें")} onPress={() => setFilter(false)} style={s.searchFilterClose}>
               <Icon name="close" color={C.ink} size={20} />
             </Pressable>
@@ -1590,7 +1581,7 @@ export function SearchScreen() {
       )}
       {Boolean(feed.nextCursor) && (
         <Button
-          title={tx("Load more properties", "और प्रॉपर्टी देखें")}
+          title={tx("Load more", "और देखें")}
           secondary
           disabled={feed.loading}
           onPress={feed.loadMore}
@@ -1650,7 +1641,6 @@ export function WishlistScreen() {
           </View>
         </View>
       ) : undefined}
-      subtitle={tx("Keep a shortlist of properties to revisit.", "पसंद की गई प्रॉपर्टी को बाद के लिए यहाँ संभाल कर रखें।")}
       headerAction={false}
       headerContent={user ? (
         <View style={s.wishlistToolbar}>
@@ -1679,7 +1669,7 @@ export function WishlistScreen() {
               style={({ pressed }) => [s.wishlistSort, s.wishlistBrowse, pressed && { opacity: 0.8 }]}
             >
               <Icon name="search" size={17} />
-              <Text style={s.wishlistSortText}>{tx("Browse properties", "प्रॉपर्टी देखें")}</Text>
+              <Text style={s.wishlistSortText}>{tx("Browse", "प्रॉपर्टी देखें")}</Text>
             </Pressable>
           )}
         </View>
@@ -1688,7 +1678,7 @@ export function WishlistScreen() {
           <Pressable accessibilityRole="button" onPress={() => router.navigate("/(tabs)/search")}
             style={({ pressed }) => [s.wishlistHeaderBrowse, pressed && { opacity: 0.8 }]}>
             <Icon name="search" size={18} />
-            <Text style={s.wishlistSortText}>{tx("Browse properties", "प्रॉपर्टी देखें")}</Text>
+            <Text style={s.wishlistSortText}>{tx("Browse", "प्रॉपर्टी देखें")}</Text>
             <Icon name="arrow-forward" size={16} />
           </Pressable>
           <View style={s.wishlistSaveTip}>
@@ -1718,7 +1708,7 @@ export function WishlistScreen() {
         ))}
         {Boolean(feed.nextCursor) && (
           <Button
-            title={tx("Load more properties", "और प्रॉपर्टी देखें")}
+            title={tx("Load more", "और देखें")}
             secondary
             disabled={feed.loading}
             onPress={feed.loadMore}
@@ -1771,7 +1761,6 @@ export function ProfileScreen() {
       <View style={s.between}>
         <View style={s.profileHeaderCopy}>
           <Text accessibilityRole="header" style={[s.heroTitle, accountHeaderStyle.heading]}>{tx("Profile", "प्रोफ़ाइल")}</Text>
-          <Text numberOfLines={1} style={[s.heroSubtitle, s.profileHeroCaption]}>{tx("Your account and activity", "आपका खाता और गतिविधियां")}</Text>
         </View>
         <View style={s.row}>
           <Pressable accessibilityRole="button" accessibilityLabel={tx("Edit profile", "प्रोफ़ाइल संपादित करें")}
@@ -1819,7 +1808,7 @@ export function ProfileScreen() {
         }]
         : []),
       {
-        title: user.role === "admin" ? tx("Support inbox", "सहायता इनबॉक्स") : tx("Contact support", "सहायता से बात"),
+        title: user.role === "admin" ? tx("Support inbox", "सहायता इनबॉक्स") : tx("Support", "सहायता से बात"),
         subtitle: user.role === "admin" ? tx("Open help tickets", "मदद अनुरोध देखें") : tx("Get assistance", "मदद प्राप्त करें"),
         icon: "support-agent",
         tone: "sun" as const,
@@ -1878,13 +1867,12 @@ export function ProfileScreen() {
               }] : []),
               { id: "kyc", title: tx("KYC verification", "KYC सत्यापन"), icon: "badge", sub: tx("Identity and documents", "पहचान और दस्तावेज़"), badge: kycLabel, onPress: () => router.push("/kyc") },
               { id: "wishlist", title: tx("Wishlist", "पसंदीदा"), icon: "favorite-border", sub: savedCount == null ? tx("Your saved properties", "आपकी सेव की गई प्रॉपर्टी") : tx(`${savedCount} saved properties`, `${savedCount} सेव की गई प्रॉपर्टी`), badge: savedCount, onPress: () => router.push("/saved") },
-            ].map(({ id, title, icon, sub, badge, onPress }, index) => (
+            ].map(({ id, title, icon, badge, onPress }, index) => (
               <Pressable key={id} accessibilityRole="button" onPress={onPress}
                 style={[s.preferenceRow, index > 0 && s.preferenceSeparator]}>
                 <View style={s.preferenceIcon}><Icon name={icon} /></View>
                 <View style={{ flex: 1 }}>
                   <Text style={s.profileMenuTitle}>{title}</Text>
-                  <Text style={s.muted}>{sub}</Text>
                 </View>
                 {badge != null ? (
                   <View style={[s.profileBadge, id === "kyc" && s.profileKycBadge]}>
@@ -1943,14 +1931,13 @@ export function ProfileScreen() {
                 icon: "info-outline",
                 onPress: () => router.push("/about" as any),
               },
-            ].map(({ id, title, subtitle, icon, expanded, onPress }, index) => (
+            ].map(({ id, title, icon, expanded, onPress }, index) => (
               <React.Fragment key={id}>
                 <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
                   onPress={onPress} style={[s.preferenceRow, index > 0 && s.preferenceSeparator]}>
                   <View style={s.preferenceIcon}><Icon name={icon} /></View>
                   <View style={{ flex: 1 }}>
                     <Text style={s.profileMenuTitle}>{title}</Text>
-                    <Text style={s.muted}>{subtitle}</Text>
                   </View>
                   <View style={s.profileChevron}><Icon name={expanded ? "expand-less" : "chevron-right"} size={19} /></View>
                 </Pressable>
@@ -2014,9 +2001,6 @@ export function ProfileScreen() {
                         <Text numberOfLines={1} style={[s.profileActionTitle, isDanger && s.dangerButtonText]}>
                           {item.title}
                         </Text>
-                        <Text numberOfLines={1} style={s.profileActionSub}>
-                          {item.subtitle}
-                        </Text>
                       </View>
                     </Pressable>
                   );
@@ -2045,7 +2029,7 @@ export function ProfileScreen() {
               <Icon name="vpn-key" color={C.ink} size={22} />
             </View>
           </View>
-          <Text style={s.guestAccountDescription}>{tx("Sign in to revisit saved listings and manage your enquiries.", "अपनी पसंदीदा प्रॉपर्टी देखने और पूछताछ संभालने के लिए साइन इन करें।")}</Text>
+          <Text style={s.guestAccountDescription}>{tx("Sign in to save homes and send enquiries.", "प्रॉपर्टी सेव करने और पूछताछ के लिए साइन इन करें।")}</Text>
           <Button title={tx("Sign in / Register", "साइन इन / नया खाता")} onPress={() => router.push({ pathname: "/login", params: { returnTo: "/profile" } })} />
           <Button
             title={tx(`About MalikSe · v${Constants.expoConfig?.version || "3.1.4"}`, `MalikSe के बारे में · v${Constants.expoConfig?.version || "3.1.4"}`)}
@@ -2085,7 +2069,6 @@ export function ListingsScreen() {
   return (
     <MarketplaceShell
       title={tx("My listings", "मेरी लिस्टिंग")}
-      subtitle={tx("Manage your properties", "अपनी प्रॉपर्टी संभालें")}
       headerAction={<Button title={tx("Post new", "नई जोड़ें")} icon="add" onPress={() => router.push("/post")} />}
       back
     >
@@ -2151,7 +2134,7 @@ export function ListingsScreen() {
         )}
         {Boolean(feed.nextCursor) && (
           <Button
-            title={tx("Load more properties", "और प्रॉपर्टी देखें")}
+            title={tx("Load more", "और देखें")}
             secondary
             disabled={feed.loading}
             onPress={feed.loadMore}
@@ -2159,7 +2142,7 @@ export function ListingsScreen() {
         )}
         {feed.data?.length === 0 && (
           <Empty
-            title={tx("Your first listing starts here", "अपनी पहली प्रॉपर्टी यहाँ जोड़ें")}
+            title={tx("No listings yet", "अपनी पहली प्रॉपर्टी यहाँ जोड़ें")}
             text={tx("Create a draft, add details, and submit it to your assigned reviewer.", "ड्राफ्ट बनाएं, जानकारी भरें और जांच के लिए जमा करें।")}
           />
         )}
@@ -2332,7 +2315,7 @@ export function KycScreen() {
           )}
           {(user?.role === "verifier" || user?.role === "admin") && (
             <Button
-              title={tx("Open Verifier KYC Desk", "वेरिफायर KYC डेस्क खोलें")}
+              title={tx("KYC desk", "वेरिफायर KYC डेस्क खोलें")}
               secondary
               onPress={() => router.push("/verifier/kyc" as any)}
             />
@@ -2345,7 +2328,7 @@ export function KycScreen() {
 
         {(isPending || isApproved) && feed.data?.kycDetails && (
           <View style={s.panel}>
-            <Text style={s.h2}>{tx("Submitted KYC record", "जमा किया गया KYC रिकॉर्ड")}</Text>
+            <Text style={s.h2}>{tx("Submitted details", "जमा किया गया KYC रिकॉर्ड")}</Text>
             <View style={{ gap: 6 }}>
               <Text style={s.body}>
                 <Text style={{ fontFamily: "ManropeExtraBold" }}>{tx("Full name:", "पूरा नाम:")} </Text>
@@ -2400,7 +2383,7 @@ export function KycScreen() {
               </Text>
 
               <View style={{ gap: 6 }}>
-                <Text style={s.fieldLabel}>{tx("Full legal name", "पूरा नाम (ID के अनुसार)")} *</Text>
+                <Text style={s.fieldLabel}>{tx("Legal name", "पूरा नाम (ID के अनुसार)")} *</Text>
                 <TextInput
                   style={s.input}
                   value={fullName}
@@ -2411,7 +2394,7 @@ export function KycScreen() {
               </View>
 
               <View style={{ gap: 8 }}>
-                <Text style={s.fieldLabel}>{tx("Identity document type", "पहचान पत्र का प्रकार")} *</Text>
+                <Text style={s.fieldLabel}>{tx("ID type", "पहचान पत्र")} *</Text>
                 <View style={[s.row, { flexWrap: "wrap", gap: 8 }]}>
                   {KYC_DOCUMENT_OPTIONS.map((opt) => {
                     const active = opt.id === documentType;
@@ -2441,7 +2424,7 @@ export function KycScreen() {
               </View>
 
               <View style={{ gap: 6 }}>
-                <Text style={s.fieldLabel}>{tx("Document number", "दस्तावेज़ संख्या")} *</Text>
+                <Text style={s.fieldLabel}>{tx("ID number", "पहचान पत्र नंबर")} *</Text>
                 <TextInput
                   style={s.input}
                   value={documentNumber}
@@ -2501,7 +2484,7 @@ export function KycScreen() {
               </View>
 
               <View style={{ gap: 6 }}>
-                <Text style={s.fieldLabel}>{tx("Residential address", "स्थायी / आवासीय पता")} *</Text>
+                <Text style={s.fieldLabel}>{tx("Home address", "घर का पता")} *</Text>
                 <TextInput
                   style={[s.input, { minHeight: 82, textAlignVertical: "top", paddingTop: 12 }]}
                   value={address}
@@ -2677,7 +2660,7 @@ export function PropertyDetailScreen() {
   return (
     <MarketplaceShell title={tx("Property details", "प्रॉपर्टी विवरण")} back showDock={false}
       headerContent={p && userId && userRole !== "admin" ? (
-        <Button title={tx("Report this listing", "लिस्टिंग की रिपोर्ट करें")} icon="flag" secondary
+        <Button title={tx("Report listing", "लिस्टिंग की रिपोर्ट करें")} icon="flag" secondary
           onPress={() => router.push({ pathname: "/support", params: { referenceKind: "property", referenceId: String(p._id) } })} />
       ) : undefined}
       footer={p && (
@@ -2702,7 +2685,7 @@ export function PropertyDetailScreen() {
           <View style={s.between}>
             <Text style={s.price}>{money(p.price, language)}</Text>
             <Button
-              title={tx("Chat with assigned staff", "टीम से चैट करें")}
+              title={tx("Chat with team", "टीम से चैट करें")}
               icon="chat-bubble-outline"
               disabled={action.busy || Boolean(userId && userRole === "user" && !termsAcceptedAt && !termsConfirmed)}
               onPress={() => contact()}
@@ -2782,7 +2765,7 @@ export function PropertyDetailScreen() {
             </View>
           </View>
           {(checks.length > 0 || p?.badges?.fullyVerified) && <View style={[s.panel, s.kycSummary]}>
-            <Text style={s.h2}>{tx("MalikSe internal review checklist", "MalikSe आंतरिक समीक्षा विवरण")}</Text>
+            <Text style={s.h2}>{tx("Internal review", "MalikSe आंतरिक समीक्षा विवरण")}</Text>
             {checks.map(([key, title]) => (
               <View key={key} style={s.row}><Icon name="check-circle" size={19} color={C.green} /><Text style={s.body}>{title}</Text></View>
             ))}
@@ -2794,7 +2777,7 @@ export function PropertyDetailScreen() {
             </Text>
           </View>}
           <View style={s.panel}>
-            <Text style={s.h2}>{tx("About this property", "प्रॉपर्टी के बारे में")}</Text>
+            <Text style={s.h2}>{tx("About", "परिचय")}</Text>
             <View style={s.wrap}>
               {[
                 [tx("Total area", "कुल क्षेत्रफल"), `${p.totalArea} ${tx("sq ft", "वर्गफ़ीट")}`],
@@ -2823,7 +2806,7 @@ export function PropertyDetailScreen() {
             <View style={s.row}>
               <Icon name="support-agent" size={36} />
               <View style={{ flex: 1 }}>
-                <Text style={s.h2}>{tx("Your assigned property team", "आपकी प्रॉपर्टी टीम")}</Text>
+                <Text style={s.h2}>{tx("Your property team", "आपकी प्रॉपर्टी टीम")}</Text>
                 <Text style={s.muted}>
                   {tx(
                     "An Advisor or Verifier checks submitted listing details, coordinates site visits where applicable, and assists with negotiation.",
@@ -2852,7 +2835,7 @@ export function PropertyDetailScreen() {
               onChangeText={setAmount}
             />
             <Field
-              title={tx("Message to assigned staff", "टीम के लिए संदेश")}
+              title={tx("Message", "संदेश")}
               value={message}
               onChangeText={setMessage}
               multiline
@@ -3546,7 +3529,7 @@ export function PostScreen() {
       ) : undefined}
     >
       <Protected kyc guest={{
-        title: tx("Start your property listing", "अपनी प्रॉपर्टी जोड़ना शुरू करें"),
+        title: tx("Add a property", "अपनी प्रॉपर्टी जोड़ना शुरू करें"),
         text: tx("Sign in or create an account to add your property details and submit your listing for verification.", "प्रॉपर्टी की जानकारी जोड़ने और जांच के लिए जमा करने के लिए साइन इन या नया खाता बनाएं।"),
         icon: "real-estate-agent",
       }}>
@@ -3556,7 +3539,7 @@ export function PostScreen() {
             text={tx("Your assigned Advisor or Verifier will review your property. Track updates in My Listings.", "आपकी टीम जल्द ही प्रॉपर्टी की जांच करेगी। ताज़ा स्थिति 'मेरी लिस्टिंग' में देखें।")}
             action={
               <Button
-                title={tx("View my listings", "मेरी लिस्टिंग देखें")}
+                title={tx("My listings", "मेरी लिस्टिंग")}
                 onPress={() => router.replace("/my-properties")}
               />
             }
@@ -3566,7 +3549,7 @@ export function PostScreen() {
             <ErrorBox text={action.error} />
             {step === 1 && (
               <>
-                <PostSection number={1} title={tx("What are you listing?", "आप क्या जोड़ रहे हैं?")}>
+                <PostSection number={1} title={tx("Property type", "प्रॉपर्टी का प्रकार")}>
                   <View style={s.postPurpose} accessibilityLabel={tx("Listing purpose", "लिस्टिंग का उद्देश्य")}>
                     <View accessible accessibilityLabel={tx("Sell", "बेचना")} accessibilityState={{ selected: true }}
                       style={[s.postPurposeOption, s.postPurposeSelected]}>
@@ -3614,13 +3597,13 @@ export function PostScreen() {
                 </PostSection>
                 <PostSection number={2} title={tx("Property details", "प्रॉपर्टी की जानकारी")}>
                   <Field
-                    title={tx("Listing title", "प्रॉपर्टी का शीर्षक")}
+                    title={tx("Title", "शीर्षक")}
                     uppercaseLabel
                     value={form.title}
                     onChangeText={set("title")}
                   />
                   <View style={s.row}>
-                    <Field uppercaseLabel numeric title={tx("Expected price (₹)", "अपेक्षित कीमत (₹)")} value={form.price} onChangeText={set("price")} />
+                    <Field uppercaseLabel numeric title={tx("Price (₹)", "कीमत (₹)")} value={form.price} onChangeText={set("price")} />
                     <Field uppercaseLabel numeric title={tx("Area (sq ft)", "क्षेत्रफल (वर्गफ़ीट)")} value={form.totalArea} onChangeText={set("totalArea")} />
                   </View>
                   {["flat", "house"].includes(form.type) && <>
@@ -3669,8 +3652,7 @@ export function PostScreen() {
             {step === 2 && (
               <>
                 <PostSection number={3} title={tx("Location", "लोकेशन")}>
-                  <Text style={s.muted}>{tx("Add the property address and use the map to confirm its location.", "प्रॉपर्टी का पता लिखें और नक्शे पर सही लोकेशन पक्की करें।")}</Text>
-                  <Field uppercaseLabel title={tx("Society / street address", "मोहल्ला / गली / सोसाइटी का पता")} value={form.streetAddress || ""} onChangeText={set("streetAddress")} />
+                  <Field uppercaseLabel title={tx("Street address", "गली / सोसाइटी का पता")} value={form.streetAddress || ""} onChangeText={set("streetAddress")} />
                   <View style={s.row}>
                     <Field uppercaseLabel title={tx("Locality", "इलाका / प्रखंड")} value={form.block} onChangeText={set("block")} />
                     <Field uppercaseLabel numeric title={tx("Pincode", "पिनकोड")} value={form.pincode} onChangeText={set("pincode")} />
@@ -3682,7 +3664,7 @@ export function PostScreen() {
                 </PostSection>
                 <PostSection title={tx("Map & boundary", "नक्शा और सीमा")}>
                   <Text style={s.muted}>{tx("Search for the property area or use optional foreground GPS once when tapped while on site (never tracked in background).", "प्रॉपर्टी का इलाका खोजें या साइट पर होने पर एक बार वैकल्पिक GPS लोकेशन उपयोग करें (बैकग्राउंड में ट्रैक नहीं होती)।")}</Text>
-                  <Button secondary title={tx("Use current location", "मेरी मौजूदा लोकेशन लें")} icon="my-location" disabled={action.busy}
+                  <Button secondary title={tx("Use my location", "मेरी लोकेशन लें")} icon="my-location" disabled={action.busy}
                     onPress={() => action.run(async () => {
                       const point = await currentMapLocation();
                       setPropertyLocation(point);
@@ -3698,28 +3680,28 @@ export function PostScreen() {
                     <Icon name="place" size={20} />
                     <View style={{ flex: 1 }}>
                       <Text style={s.cardTitle}>{tx("GPS coordinates", "GPS कोऑर्डिनेट")}</Text>
-                      <Text style={s.small}>{form.lat && form.lng ? tx("Location set · edit manually", "लोकेशन सेट है · चाहें तो बदलें") : tx("Enter latitude and longitude manually", "चाहें तो अक्षांश और देशांतर खुद लिखें")}</Text>
+                      <Text style={s.small}>{form.lat && form.lng ? tx("Location set · edit manually", "लोकेशन सेट है · चाहें तो बदलें") : tx("Enter coordinates", "कोऑर्डिनेट दर्ज करें")}</Text>
                     </View>
                     <Icon name={showCoordinates ? "expand-less" : "expand-more"} size={20} />
                   </Pressable>
                   {showCoordinates && (
                     <View style={s.row}>
-                      <Field uppercaseLabel title={tx("Latitude", "अक्षांश (Latitude)")} value={form.lat} onChangeText={set("lat")} numeric />
-                      <Field uppercaseLabel title={tx("Longitude", "देशांतर (Longitude)")} value={form.lng} onChangeText={set("lng")} numeric />
+                      <Field uppercaseLabel title={tx("Latitude", "अक्षांश")} value={form.lat} onChangeText={set("lat")} numeric />
+                      <Field uppercaseLabel title={tx("Longitude", "देशांतर")} value={form.lng} onChangeText={set("lng")} numeric />
                     </View>
                   )}
-                  <Field uppercaseLabel title={tx("Boundary notes (optional)", "चौहद्दी / सीमा की जानकारी (वैकल्पिक)")} value={form.boundary} onChangeText={set("boundary")} multiline />
+                  <Field uppercaseLabel title={tx("Boundary notes (optional)", "सीमा की जानकारी (वैकल्पिक)")} value={form.boundary} onChangeText={set("boundary")} multiline />
                   <Field uppercaseLabel title={tx("Road width (ft)", "सड़क की चौड़ाई (फीट)")} value={form.roadWidth} onChangeText={set("roadWidth")} numeric />
                 </PostSection>
               </>
             )}
             {step === 3 && (
-              <PostSection title={tx("Additional details", "अतिरिक्त जानकारी")}>
+              <PostSection title={tx("More details", "अतिरिक्त जानकारी")}>
                 <Field uppercaseLabel numeric title={tx("Sellable area (sq ft)", "बिक्री क्षेत्रफल (वर्गफ़ीट)")} value={form.sellableArea} onChangeText={set("sellableArea")} />
                 {[
-                  ["negotiable", tx("Price is negotiable", "कीमत पर बातचीत हो सकती है")],
-                  ["hasLoan", tx("Property has an existing loan", "प्रॉपर्टी पर कोई चालू लोन है")],
-                  ["hasDispute", tx("Property has a dispute", "प्रॉपर्टी पर कोई विवाद है")],
+                  ["negotiable", tx("Negotiable price", "कीमत पर बातचीत हो सकती है")],
+                  ["hasLoan", tx("Existing loan", "प्रॉपर्टी पर कोई चालू लोन है")],
+                  ["hasDispute", tx("Property dispute", "प्रॉपर्टी पर कोई विवाद है")],
                 ].map(([key, title]) => (
                   <Pressable
                     key={key}
@@ -3774,7 +3756,7 @@ export function PostScreen() {
                       </View>
                     ))}
                   </View>
-                  <Text style={s.muted}>{tx("Add at least one property photo. The first photo is the cover.", "कम से कम एक प्रॉपर्टी फ़ोटो जोड़ें। पहली फ़ोटो मुख्य तस्वीर दिखेगी।")}</Text>
+                  <Text style={s.muted}>{tx("Add 1+ photos. First photo is the cover.", "कम से कम 1 फ़ोटो जोड़ें। पहली फ़ोटो कवर होगी।")}</Text>
                 </PostSection>
                 <PostSection number={5} title={tx("Documents", "कागज़ात")}>
                   {postDocumentOptions.map(({ type, titleEn, titleHi, subEn, subHi }) => {
@@ -3836,7 +3818,7 @@ export function PostScreen() {
                     </Text>
                   )}
                   <Pressable accessibilityRole="button" disabled={action.busy} onPress={() => setStep(1)} style={s.listingReviewEdit}>
-                    <Text style={s.link}>{tx("Edit listing title and basics", "शीर्षक और मूल जानकारी बदलें")}</Text>
+                    <Text style={s.link}>{tx("Edit details", "जानकारी बदलें")}</Text>
                   </Pressable>
                 </View>
                 <Pressable
@@ -3851,7 +3833,6 @@ export function PostScreen() {
                   <Icon name="fact-check" color={C.ink} size={22} />
                   <View style={{ flex: 1, gap: 4 }}>
                     <Text style={s.cardTitle}>{tx("Listing review terms", "लिस्टिंग समीक्षा की शर्तें")}</Text>
-                    <Text style={s.small}>{tx("Who checks your listing, how long it can take, and what happens next.", "आपकी लिस्टिंग कौन जाँचता है, कितना समय लग सकता है और आगे क्या होगा।")}</Text>
                   </View>
                   <Icon name="open-in-new" color={C.ink} size={18} />
                 </Pressable>
@@ -4063,8 +4044,8 @@ const s = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 14 },
   h1: {
     fontFamily: fontDisplay,
-    fontSize: 28,
-    lineHeight: 34,
+    fontSize: 24,
+    lineHeight: 30,
     color: C.ink,
     letterSpacing: -0.4,
     textShadowColor: "rgba(255, 255, 255, 0.85)",
@@ -4073,8 +4054,8 @@ const s = StyleSheet.create({
   },
   h2: {
     fontFamily: fontDisplay,
-    fontSize: 22,
-    lineHeight: 28,
+    fontSize: 20,
+    lineHeight: 26,
     color: C.ink,
     letterSpacing: -0.3,
     textShadowColor: "rgba(255, 255, 255, 0.85)",
@@ -4155,7 +4136,7 @@ const s = StyleSheet.create({
     right: 62, top: 70, backgroundColor: "#1C3556", transform: [{ rotate: "-30deg" }],
   },
   illustratedHeroTitle: { flexDirection: "row", alignItems: "center", gap: 8 },
-  heroTitle: { fontFamily: fontDisplay, fontSize: brandHeader.headingSize, lineHeight: brandHeader.headingLineHeight, color: "#fff" },
+  heroTitle: { fontFamily: fontDisplay, fontSize: 26, lineHeight: 33, color: "#fff" },
   heroSubtitle: { fontFamily: font, fontSize: 14, lineHeight: 20, color: "rgba(255,255,255,0.78)" },
   homeDistrict: {
     flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 8,
@@ -4400,7 +4381,7 @@ const s = StyleSheet.create({
   profileHero: { paddingBottom: 82 },
   guestAccountCard: { padding: 20, gap: 14, backgroundColor: "#FFFDF7" },
   guestAccountHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
-  guestAccountTitle: { flex: 1, fontFamily: fontDisplay, fontSize: 25, lineHeight: 30, color: C.ink },
+  guestAccountTitle: { flex: 1, fontFamily: fontDisplay, fontSize: 22, lineHeight: 28, color: C.ink },
   guestAccountIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: C.sunSoft, alignItems: "center", justifyContent: "center" },
   guestAccountDescription: { fontFamily: font, fontSize: 14, lineHeight: 21, color: C.muted },
   profileHeaderCopy: { flexShrink: 1, minWidth: 0 },
@@ -4413,7 +4394,7 @@ const s = StyleSheet.create({
   profilePortrait: { width: 90, height: 90, borderRadius: 45, borderWidth: 3, borderColor: C.sun, alignItems: "center", justifyContent: "center", backgroundColor: "#244268" },
   profileInitials: { color: "#fff", fontFamily: fontDisplay, fontSize: 28 },
   profileDetails: { flex: 1, gap: 3, alignItems: "flex-start" },
-  profileName: { color: "#fff", fontFamily: fontDisplay, fontSize: 28, lineHeight: 34 },
+  profileName: { color: "#fff", fontFamily: fontDisplay, fontSize: 24, lineHeight: 30 },
   profileVerification: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 7, backgroundColor: "#fff", paddingVertical: 6, paddingHorizontal: 11, borderRadius: 22, maxWidth: "100%" },
   profileStats: { flexDirection: "row", paddingVertical: 16, borderRadius: 22, backgroundColor: "#fff", borderWidth: 1, borderColor: C.line, shadowColor: C.ink, shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.1, shadowRadius: 16, elevation: 3 },
   profileStat: { flex: 1, alignItems: "center", justifyContent: "center", minHeight: 52, gap: 2 },

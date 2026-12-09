@@ -1,3 +1,5 @@
+import { sharePending } from "../services/sharePending";
+import { sendNotifications } from "../services/transientNotifications";
 import { scanDocumentBytes } from "../services/documentScanner";
 import { FileCleanup } from "../models/FileCleanup.model";
 import { uploadCapacity } from "../middleware/uploadCapacity";
@@ -7,7 +9,6 @@ import multer from "multer";
 import mongoose from "mongoose";
 import sharp from "sharp";
 import { authGuard, roleGuard } from "../middleware/auth.middleware";
-import { Notification } from "../models/Notification.model";
 import { User } from "../models/User.model";
 import { randomBytes } from "crypto";
 import { DocumentDownload } from "../models/DocumentDownload.model";
@@ -91,11 +92,17 @@ const upload = multer({
   limits: { fileSize: 5 * 1024 * 1024, files: 3, fields: 14, parts: 18 },
 });
 
+const kycSnapshot = sharePending<Awaited<ReturnType<typeof readKyc>>>();
+
+function readKyc(id: string) {
+  return User.findById(id).select(
+    "kycStatus kycDocuments kycDetails kycSubmittedAt kycAssignedVerifierId kycDecision identityReview isVerifiedIdentity demoKycComplete",
+  ).exec();
+}
+
 router.get("/", async (req: any, res) => {
   try {
-    const user = await User.findById(req.user.id).select(
-      "kycStatus kycDocuments kycDetails kycSubmittedAt kycAssignedVerifierId kycDecision identityReview isVerifiedIdentity demoKycComplete",
-    );
+    const user = await kycSnapshot(req.user.id, () => readKyc(req.user.id));
     res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("Pragma", "no-cache");
     if (!user) return res.sendStatus(404);
@@ -115,12 +122,12 @@ router.get("/", async (req: any, res) => {
       isClaimedByVerifier,
       ...(demoComplete
         ? {
-            isVerifiedIdentity: true,
-            kycStatus: "approved",
-            identityReview: {
-              notes: "Demo KYC complete. Identity has not been verified; demo uploads are not retained.",
-            },
-          }
+          isVerifiedIdentity: true,
+          kycStatus: "approved",
+          identityReview: {
+            notes: "Demo KYC complete. Identity has not been verified; demo uploads are not retained.",
+          },
+        }
         : {}),
       demoOnly: demoComplete,
       identityVerificationMode: kycDemoMode() ? "demo" : "staff",
@@ -296,14 +303,13 @@ router.post("/", roleGuard("user"), rateLimit({ windowMs: 60000, limit: 5, keyGe
           .lean();
         if (verifiers.length > 0) {
           const applicantName = (kycDetails?.fullName || saved.name || "Member").slice(0, 60);
-          void Notification.create(
+          void sendNotifications(
             verifiers.map((v) => ({
               recipient: v._id,
               title: "New KYC Verification Request",
               body: `${applicantName} submitted identity details for verification review.`,
               data: { kind: "verifier_kyc", id: String(saved._id) },
             })),
-            { ordered: false }
           ).catch(() => {});
         }
       } catch {}

@@ -4,7 +4,7 @@ import { useAuthStore } from "../store/authStore";
 
 export type LiveEvent = { type: "sync" | "notification" | "inbox.changed" | "conversation.changed";
   eventId?: string; target?: { kind: string; id: string }; item?: {
-    id: string; title: string; body: string; createdAt: string; readAt?: string;
+    id: string; title: string; body: string; createdAt: string; readAt?: string; transient?: boolean; eventType?: string;
     target: { kind: "inquiry" | "deal" | "property" | "listings"; id: string } | null;
   } };
 const listeners = new Set<(event: LiveEvent) => void>();

@@ -1,9 +1,9 @@
 import { applicationDefault, getApps, initializeApp } from "firebase-admin/app";
 import { getMessaging } from "firebase-admin/messaging";
 import { PushDevice } from "../models/PushDevice.model";
-import { Notification } from "../models/Notification.model";
+import type { DeviceAlertJob } from "./deviceAlerts";
 
-export async function sendFirebasePush(job: InstanceType<typeof Notification>, devices: Array<{ token: string; updatedAt: Date }>, ttl: number, content: { title: string; body: string }) {
+export async function sendFirebasePush(job: DeviceAlertJob, devices: Array<{ token: string; updatedAt: Date }>, ttl: number, content: { title: string; body: string }, recordDelivery: (accepted: string[], permanent: string[]) => Promise<void>) {
   if (!devices.length) return;
   const app = getApps().find(app => app.name === "malikse-push") || initializeApp({
     credential: applicationDefault(), projectId: process.env.FIREBASE_PROJECT_ID,
@@ -33,8 +33,6 @@ export async function sendFirebasePush(job: InstanceType<typeof Notification>, d
       console.warn("[FCM] Delivery deferred", { notificationId: String(job._id), code: response.error?.code });
     }
   }
-  await Notification.updateOne({ _id: job._id }, { $addToSet: {
-    acceptedTokens: { $each: accepted }, permanentTokens: { $each: permanent },
-  } });
+  await recordDelivery(accepted, permanent);
   if (retry) throw Error("FCM delivery deferred; inspect provider configuration and quotas");
 }

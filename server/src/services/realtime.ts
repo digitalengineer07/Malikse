@@ -3,7 +3,7 @@ import { randomUUID } from "crypto";
 import { Notification } from "../models/Notification.model";
 
 export type LiveEvent = { type: "notification" | "inbox.changed" | "conversation.changed" | "session.revoked" | "transport.reset";
-  userId: string; eventId?: string; target?: { kind: string; id: string }; item?: unknown };
+  userId: string; transient?: boolean; eventId?: string; target?: { kind: string; id: string }; item?: unknown };
 const channel = "malikse:live:v1";
 let publisher: Redis | undefined;
 export function liveRedis() {
@@ -20,7 +20,7 @@ export function liveRedis() {
 export async function publishLive(event: LiveEvent) {
   const redis = liveRedis();
   // A generation key prevents an in-flight count from repopulating stale cache data.
-  if (event.type === "notification" || event.type === "inbox.changed")
+  if (!event.transient && (event.type === "notification" || event.type === "inbox.changed"))
     await redis.set(`inbox:version:${event.userId}`, randomUUID(), "EX", 86400);
   await redis.publish(channel, JSON.stringify({ ...event, eventId: event.eventId || randomUUID() }));
 }

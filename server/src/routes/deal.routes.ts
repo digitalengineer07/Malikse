@@ -1,10 +1,11 @@
+import { User } from "../models/User.model";
 import { readPage } from "../services/pagination";
 import { Router } from "express";
-import { isValidObjectId } from "mongoose";
+import { isValidObjectId, Types } from "mongoose";
 import { Deal } from "../models/Deal.model";
 import { Property } from "../models/Property.model";
 import { publicFields } from "../services/propertyWorkflow";
-import { OfferError, assignedStaff } from "../services/marketplace";
+import { OfferError } from "../services/marketplace";
 import { createOffer, changeDeal } from "../services/dealWorkflow";
 import { authGuard, roleGuard } from "../middleware/auth.middleware";
 const router = Router();
@@ -26,7 +27,7 @@ const failure = (res: any, error: any) =>
     });
 router.get("/", async (req: any, res) => {
   try {
-    const assigned = await Property.find({
+    const assigned = ["admin", "user"].includes(req.user.role) ? [] : await Property.find({
       $or: [
         { assignedAdvisorId: req.user.id },
         { assignedVerifierId: req.user.id },
@@ -35,9 +36,9 @@ router.get("/", async (req: any, res) => {
     const filter =
       req.user.role === "admin"
         ? {}
-        : {
-            $or: [{ buyerId: req.user.id }, { propertyId: { $in: assigned } }],
-          };
+        : req.user.role === "user"
+          ? { buyerId: req.user.id }
+          : { $or: [{ buyerId: req.user.id }, { propertyId: { $in: assigned } }] };
     res.json(
       await readPage(Deal.find(filter)
         .select("-ownerId")
@@ -63,27 +64,69 @@ router.post("/:propertyId/offer", roleGuard("user"), async (req: any, res) => {
     failure(res, e);
   }
 });
+const propertyDetailFields = Object.fromEntries(
+  [...publicFields.split(" "), "assignedAdvisorId", "assignedVerifierId"].map(field => [field, 1]),
+);
+
+export async function readDeal(id: string, actor: { id: string; role: string }) {
+  // Join by indexed IDs in a single round trip. Keep the original buyer ID
+  // for the participant check even when the buyer profile is unavailable.
+  const [row] = await Deal.aggregate([
+    { $match: { _id: new Types.ObjectId(id) } },
+    { $lookup: {
+        from: Property.collection.name, localField: "propertyId", foreignField: "_id",
+        pipeline: [{ $project: propertyDetailFields }], as: "properties",
+      } },
+    { $lookup: {
+        from: User.collection.name, localField: "buyerId", foreignField: "_id",
+        pipeline: [{ $project: { name: 1 } }], as: "buyers",
+      } },
+    // Resolve the active assignee in the same database command as the deal.
+    { $lookup: {
+      from: User.collection.name,
+      let: {
+        verifier: { $arrayElemAt: ["$properties.assignedVerifierId", 0] },
+        advisor: { $arrayElemAt: ["$properties.assignedAdvisorId", 0] },
+      },
+      pipeline: [
+        { $match: {
+          isActive: { $ne: false },
+          isSuspended: { $ne: true },
+          $expr: { $and: [
+            { $eq: ["$_id", { $ifNull: ["$$verifier", "$$advisor"] }] },
+            { $eq: ["$role", { $cond: ["$$verifier", "verifier", "advisor"] }] },
+          ] },
+        } },
+        { $project: { name: 1, role: 1 } },
+      ],
+      as: "assignees",
+    } },
+  ]);
+  if (!row) throw new OfferError(404, "Deal not found");
+  const { properties, buyers, assignees, ...deal } = row;
+  const property = properties[0];
+  const buyer = buyers[0] ?? null;
+  if (!property)
+    throw new OfferError(404, "Property not found");
+  const staff = assignees[0];
+  if (!staff) throw new OfferError(409, "Assigned staff is unavailable. Please try again after reassignment");
+  if (
+    ![String(deal.buyerId), String(staff._id)].includes(actor.id) &&
+    actor.role !== "admin"
+  )
+    throw new OfferError(403, "Unauthorized");
+  const dto: any = { ...deal, buyerId: buyer };
+  // Assignment IDs are used above for authorization and stay private.
+  const { assignedAdvisorId, assignedVerifierId, ...publicProperty } = property;
+  dto.propertyId = publicProperty;
+  if (actor.role !== "admin") delete dto.ownerId;
+  dto.staffId = { _id: staff._id, name: staff.name, role: staff.role };
+  return dto;
+}
+
 router.get("/:id", async (req: any, res) => {
   try {
-    const deal = await Deal.findById(req.params.id);
-    if (!deal) return res.status(404).json({ message: "Deal not found" });
-    const property = await Property.findById(deal.propertyId);
-    if (!property)
-      return res.status(404).json({ message: "Property not found" });
-    const staff = await assignedStaff(property);
-    if (
-      ![String(deal.buyerId), String(staff._id)].includes(req.user.id) &&
-      req.user.role !== "admin"
-    )
-      return res.status(403).json({ message: "Unauthorized" });
-    await deal.populate([
-      { path: "propertyId", select: publicFields },
-      { path: "buyerId", select: "name" },
-    ]);
-    const dto: any = deal.toObject();
-    if (req.user.role !== "admin") delete dto.ownerId;
-    dto.staffId = { _id: staff._id, name: staff.name, role: staff.role };
-    res.json(dto);
+    res.json(await readDeal(req.params.id, req.user));
   } catch (e) {
     failure(res, e);
   }

@@ -24,9 +24,9 @@ let directoryReady: Promise<unknown> | undefined;
 const ensureUploadDirectory = () => directoryReady ??= fs.mkdir(temporaryUploadDir, { recursive: true }).catch(error => { directoryReady = undefined; throw error; });
 import { accountEnabled, apiOrigin, tokenDigest } from "../services/security";
 const upload = multer({ storage: multer.diskStorage({
-  destination: (_req, _file, cb) => { ensureUploadDirectory().then(() => cb(null, temporaryUploadDir), error => cb(error, temporaryUploadDir)); },
-  filename: (_req, file, cb) => cb(null, `${randomUUID()}${path.extname(file.originalname)}`),
-}), limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 4, parts: 5, fieldSize: 1024 } });
+    destination: (_req, _file, cb) => { ensureUploadDirectory().then(() => cb(null, temporaryUploadDir), error => cb(error, temporaryUploadDir)); },
+    filename: (_req, file, cb) => cb(null, `${randomUUID()}${path.extname(file.originalname)}`),
+  }), limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 4, parts: 5, fieldSize: 1024 } });
 
 router.post("/", authGuard, roleGuard("user"), uploadCapacity, async (req: any, res, next) => {
   const propertyId = req.query.propertyId;
@@ -92,7 +92,8 @@ router.post("/", authGuard, roleGuard("user"), uploadCapacity, async (req: any, 
 
 router.get("/", authGuard, async (req: any, res) => {
   try {
-    const property = await Property.findById(req.query.propertyId);
+    const property = await Property.findById(req.query.propertyId)
+      .select("ownerId assignedAdvisorId assignedVerifierId");
     if (!property || !canReadProperty(property, req.user)) return res.status(403).json({ message: "Document access denied" });
     const docs = await readPage(PropertyDocument.find({ propertyId: property._id }), req, res);
     res.json(docs.map(doc => {

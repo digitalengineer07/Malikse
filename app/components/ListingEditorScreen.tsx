@@ -141,7 +141,7 @@ export default function ListingEditorScreen() {
   const field = (key: keyof typeof initialForm, label: string, numeric = false, multiline = false) => <Field key={key} label={label} value={form[key]} onChangeText={value => change(key, value)} numeric={numeric} multiline={multiline} />;
   return <WorkflowScreen title={initialId ? "Update property listing" : "List a property"}>
     <Text style={ui.text}>Step {step} of 3 · {step === 1 ? "Property details" : step === 2 ? "Location and boundaries" : "Documents and submission"}</Text>
-    <Text style={ui.muted}>Submitted properties remain private until an Advisor and a Verifier approve them.</Text>
+    <Text style={ui.muted}>Private until Advisor and Verifier approval.</Text>
     {!!error && <Text accessibilityRole="alert" style={ui.error}>{error}</Text>}
     {loading ? <ActivityIndicator /> : !loadFailed && <>
       {step === 1 && <View style={ui.card}>
@@ -151,28 +151,28 @@ export default function ListingEditorScreen() {
         {field("state", "State *")}{field("district", "District *")}{field("pincode", "Pincode (6 digits)")}{field("block", "Block / circle")}{field("mauza", "Mauza")}{field("policeStation", "Police station number")}
         {field("khata", "Khata number")}{field("khesra", "Khesra / plot number")}{field("holdingNumber", "Holding number")}
         {field("price", "Price (₹) *", true)}{field("totalArea", "Total area (sq.ft) *", true)}{field("sellableArea", "Sellable area (sq.ft) *", true)}
-        <Check label="Price is negotiable" checked={negotiable} onPress={() => setNegotiable(!negotiable)} />
+        <Check label="Negotiable price" checked={negotiable} onPress={() => setNegotiable(!negotiable)} />
         {field("description", "Description", false, true)}
-        <Check label="Property has an existing loan" checked={hasLoan} onPress={() => setHasLoan(!hasLoan)} />
-        <Check label="Property has a dispute" checked={hasDispute} onPress={() => setHasDispute(!hasDispute)} />
+        <Check label="Existing loan" checked={hasLoan} onPress={() => setHasLoan(!hasLoan)} />
+        <Check label="Property dispute" checked={hasDispute} onPress={() => setHasDispute(!hasDispute)} />
         {field("possessionStatus", "Possession details")}
       </View>}
       {step === 2 && <View style={ui.card}>
         <Text style={ui.muted}>Draw the boundary on the map, or enter the property GPS coordinates. Optional foreground location is used once when tapped (never in the background).</Text>
         <View style={{ minHeight: Platform.OS === "web" ? 550 : 460 }}><MapParcelPicker initialPoints={points} onParcelChange={onParcelChange} areaSqFt={form.totalArea} /></View>
-        <Action title="Use current GPS location" secondary disabled={busy} onPress={locate} />
+        <Action title="Use my location" secondary disabled={busy} onPress={locate} />
         {field("lat", "Latitude *", true)}{field("lng", "Longitude *", true)}
         {field("boundary", "Boundary description", false, true)}{field("roadWidth", "Road width (feet)", true)}
         <Text style={ui.heading}>Property photos *</Text>
-        <Text style={ui.muted}>Add 1–10 JPEG, PNG or WebP photos, up to 10 MB each. The first photo is your listing cover. Draft photos are visible only to you and authorized reviewers. Published listing photos are public; do not include private documents.</Text>
+        <Text style={ui.muted}>1–10 JPEG, PNG or WebP photos · 10 MB each. First photo is the cover. Drafts are private to you and reviewers. Published photos are public; exclude private documents.</Text>
         <View style={ui.row}>{form.photos.split("\n").filter(Boolean).map((uri, index) => <View key={uri} style={{ gap: 6 }}><Image source={{ uri }} style={{ width: 130, height: 100, borderRadius: 14 }} /><Text style={ui.muted}>{index === 0 ? "Cover photo" : "Uploaded"}</Text><Action title="Remove photo" secondary disabled={busy} onPress={() => change("photos", form.photos.split("\n").filter(value => value !== uri).join("\n"))} /></View>)}
         {photoFiles.map((asset, index) => <View key={`${asset.uri}-${index}`} style={{ gap: 6 }}><Image source={{ uri: asset.uri }} style={{ width: 130, height: 100, borderRadius: 14 }} /><Text style={ui.muted}>{!form.photos && index === 0 ? "Cover photo" : "Ready to upload"}</Text><Action title="Remove photo" secondary disabled={busy} onPress={() => setPhotoFiles(previous => previous.filter((_, i) => i !== index))} /></View>)}</View>
-        <Action title="Upload property photos" secondary disabled={busy} onPress={pickPhotos} />
+        <Action title="Add photos" secondary disabled={busy} onPress={pickPhotos} />
         {field("videos", "Video / drone footage URLs (optional, one per line)", false, true)}
       </View>}
       {step === 3 && <View style={ui.card}>
         <Text style={ui.heading}>Ownership documents (optional)</Text>
-        <Text style={ui.muted}>You can submit with no documents. Uploaded files are visible only to you, assigned reviewers and Admin. Maximum 20 MB per file.</Text>
+        <Text style={ui.muted}>Optional · 20 MB per file. Visible only to you, assigned reviewers and Admin.</Text>
         {existingDocs.map(doc => <Text key={doc._id || doc.id} style={ui.text}>Uploaded: {doc.fileName}</Text>)}
         {picked.map((document, index) => <View key={`${document.asset.uri}-${index}`} style={ui.card}>
           <Text style={ui.text}>{document.asset.name}</Text>
@@ -189,6 +189,6 @@ export default function ListingEditorScreen() {
       </View>}
       <View style={ui.row}>{step > 1 && <Action title="Back" secondary disabled={busy} onPress={() => { setStep(value => value - 1); setError(""); }} />}{step < 3 && <Action title="Continue" disabled={busy} onPress={next} />}</View>
     </>}
-    <Action title="Back to my listings" secondary disabled={busy} onPress={() => router.replace("/my-properties")} />
+    <Action title="My listings" secondary disabled={busy} onPress={() => router.replace("/my-properties")} />
   </WorkflowScreen>;
 }

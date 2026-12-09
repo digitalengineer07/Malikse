@@ -341,13 +341,13 @@ export default function ManageStaffScreen() {
             </View>
 
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>{tx("Mobile number", "मोबाइल नंबर")}</Text>
+              <Text style={styles.fieldLabel}>{tx("Mobile", "मोबाइल नंबर")}</Text>
               <View style={styles.phoneWrap}>
                 <View style={styles.phonePrefix}>
                   <Text style={styles.phonePrefixText}>+91</Text>
                 </View>
                 <TextInput
-                  accessibilityLabel={tx("Mobile number", "मोबाइल नंबर")}
+                  accessibilityLabel={tx("Mobile", "मोबाइल नंबर")}
                   editable={!saving}
                   style={styles.phoneInput}
                   value={mobile}

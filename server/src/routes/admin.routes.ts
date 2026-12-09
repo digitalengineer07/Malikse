@@ -1,5 +1,6 @@
 import { SupportTicket } from "../models/SupportTicket.model";
 import { Notification } from "../models/Notification.model";
+import { sendNotifications } from "../services/transientNotifications";
 import { enabledOwnerStages } from "../services/marketplace";
 import { readPage, readAggregatePage, readNamedPage, listFields } from "../services/pagination";
 import bcrypt from "../services/passwords";
@@ -52,7 +53,7 @@ router.post("/properties/:id/assign", authGuard, roleGuard("admin"), async (req:
       const staffLabel = staff.role === "advisor"
         ? `Advisor ${staff.name || ""} (${staff.advisorCode || ""})`.trim()
         : `Verifier ${staff.name || ""}`.trim();
-      void Notification.create([
+      void sendNotifications([
         {
           recipient: property.ownerId,
           title: "Property Assigned for Verification",

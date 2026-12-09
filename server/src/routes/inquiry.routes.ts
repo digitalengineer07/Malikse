@@ -1,6 +1,8 @@
+import { sharePending } from "../services/sharePending";
+import { notifyAfterCommit } from "../services/transientNotifications";
 import { User } from "../models/User.model";
 import { createHash } from "node:crypto";
-import { rateLimit } from "express-rate-limit";
+import { MemoryStore, rateLimit } from "express-rate-limit";
 import { messaging } from "./messaging.routes";
 import { waitForChat } from "../services/chatActivity";
 import express from "express";
@@ -16,14 +18,14 @@ import mongoose, { isValidObjectId, Types, PipelineStage } from "mongoose";
 import { pageInput, cursorFor } from "../services/pagination";
 import { replicaReadPreference } from "../services/readReplica";
 import { createNotification } from "../services/notificationMessage";
-import { Notification } from "../models/Notification.model";
 
 import { Property } from "../models/Property.model";
 import { createOffer, changeDeal, closeInquiryDeal } from "../services/dealWorkflow";
 const router = express.Router();
 router.use(authGuard);
+export const inquiryReadStore = new MemoryStore();
 const chatReadLimit = rateLimit({
-  windowMs: 60_000, limit: 180,
+  store: inquiryReadStore, windowMs: 60_000, limit: 180,
   keyGenerator: (req: AuthRequest) => req.user!.id,
   skip: req => req.method !== "GET" && !(req.method === "POST" && req.path.endsWith("/read")),
   standardHeaders: "draft-8", legacyHeaders: false,
@@ -46,6 +48,34 @@ router.get("/:id/messages", async (req: AuthRequest, res, next) => {
     next();
   } catch (error) { next(error); }
 });
+export async function inquiryAssignment(id: string, actorId: string) {
+  // Load the current assignment with the conversation before checking access.
+  const [inquiry] = await Inquiry.aggregate([
+    { $match: { _id: new Types.ObjectId(id), staffId: { $exists: true } } },
+    { $project: { buyerId: 1, staffId: 1, propertyId: 1, status: 1 } },
+    { $lookup: {
+        from: Property.collection.name, localField: "propertyId", foreignField: "_id",
+        pipeline: [{ $project: { status: 1, assignedAdvisorId: 1, assignedVerifierId: 1 } }],
+        as: "properties",
+      } },
+  ]);
+  if (!inquiry) throw new OfferError(404, "Conversation not found");
+  const property = inquiry.properties[0];
+  if (!property) throw new OfferError(404, "Property not found");
+  const staff = await assignedStaff(property);
+  if (![String(inquiry.buyerId), String(staff._id)].includes(actorId))
+    throw new OfferError(403, "Not a conversation participant");
+  return { inquiry, property, staff };
+}
+
+export async function syncInquiryStaff(inquiry: any, staff: { _id: unknown }) {
+  if (String(inquiry.staffId) !== String(staff._id))
+    await Inquiry.updateOne(
+      { _id: inquiry._id },
+      { $set: { staffId: staff._id }, $unset: { staffReadAt: 1 } },
+    );
+}
+
 // Old owner conversations remain archived; never reinterpret their participants.
 router.use("/:id", async (req: any, res, next) => {
   try {
@@ -54,18 +84,7 @@ router.use("/:id", async (req: any, res, next) => {
       return res.status(400).json({ error: "Invalid inquiry ID" });
     // Message sends authorize against the same snapshot that they update.
     if (req.method === "POST" && /^\/message\/?$/i.test(req.path)) return next();
-    const inquiry = await Inquiry.findOne({
-      _id: req.params.id,
-      staffId: { $exists: true },
-    }).select("buyerId staffId propertyId status").lean();
-    if (!inquiry)
-      return res.status(404).json({ error: "Conversation not found" });
-    const property = await Property.findById(inquiry.propertyId)
-      .select("status assignedAdvisorId assignedVerifierId").lean();
-    if (!property) return res.status(404).json({ error: "Property not found" });
-    const staff = await assignedStaff(property);
-    if (![String(inquiry.buyerId), String(staff._id)].includes(req.user.id))
-      return res.status(403).json({ error: "Not a conversation participant" });
+    const { inquiry, property, staff } = await inquiryAssignment(req.params.id, req.user.id);
     if (
       req.method !== "GET" &&
       req.path !== "/read" &&
@@ -76,11 +95,7 @@ router.use("/:id", async (req: any, res, next) => {
         .json({
           error: "This property has been sold. Conversation is read-only",
         });
-    if (String(inquiry.staffId) !== String(staff._id))
-      await Inquiry.updateOne(
-        { _id: inquiry._id },
-        { $set: { staffId: staff._id }, $unset: { staffReadAt: 1 } },
-      );
+    await syncInquiryStaff(inquiry, staff);
     res.locals.inquiryBuyer = String(inquiry.buyerId) === req.user.id;
     res.locals.chatPeer = String(res.locals.inquiryBuyer ? staff._id : inquiry.buyerId);
     res.locals.propertyStatus = property.status;
@@ -125,7 +140,7 @@ router.post("/", async (req: AuthRequest, res) => {
           .json({ error: "This request key belongs to a standalone offer" });
       return res.status(201).json(inquiry);
     }
-    const inquiry = await mongoose.connection.transaction(async session => {
+    const inquiry = await notifyAfterCommit(action => mongoose.connection.transaction(action), async (session: mongoose.ClientSession, notify) => {
       const current = await Property.findById(property._id).session(session);
       if (!current || current.status !== "verified" || String((await assignedStaff(current, session))._id) !== String(staff._id))
         throw new OfferError(409, "Property changed; refresh and retry");
@@ -133,10 +148,10 @@ router.post("/", async (req: AuthRequest, res) => {
         propertyId, buyerId: req.user!.id, staffId: staff._id,
         message: message.trim(), buyerReadAt: new Date(),
       }], { session });
-      await Notification.create([{
+      notify([{
         recipient: staff._id, messageCreatedAt: created.createdAt, title: "New property inquiry", body: "Someone sent an inquiry about your property.",
         data: { kind: "inquiry", id: String(created._id), actorId: req.user!.id, eventType: "chat.inquiry.created" },
-      }], { session });
+      }]);
       return created;
     });
     res.status(201).json(inquiry);
@@ -150,6 +165,159 @@ router.post("/", async (req: AuthRequest, res) => {
   }
 });
 
+const inboxPage = sharePending<{ items: any[]; nextCursor: string }>();
+
+type ReadActor = Pick<AuthRequest, "user" | "account">;
+export async function readInbox(req: ReadActor & { query: Record<string, unknown> }, route: string, party: string) {
+  const sortField = req.query.sort === "activity" ? "updatedAt" : "createdAt";
+  const sort = { [sortField]: -1, _id: -1 } as const;
+  const { limit, filter } = pageInput(req.query, sortField);
+  // Role and block state affect the fields and flags returned to this caller.
+  const key = JSON.stringify([req.user!.id, req.user!.role, route, sortField,
+    limit, req.query.cursor, req.account?.blockedUserIds]);
+  return inboxPage(key, async () => {
+    const actor = new Types.ObjectId(req.user!.id);
+    const assigned = req.user!.role === "user" ? [] : await Property.find({
+      $or: [{ assignedAdvisorId: actor }, { assignedVerifierId: actor }],
+    }).distinct("_id");
+    const staffMembership = { propertyId: { $in: assigned } };
+    const membership = {
+      staffId: { $exists: true },
+      ...(req.user!.role === "user"
+        ? party === "staffId" ? { staffId: actor } : { buyerId: actor }
+        : party === "both"
+          ? { $or: [{ buyerId: actor }, staffMembership] }
+          : party === "staffId"
+            ? staffMembership
+            : { buyerId: actor }),
+    };
+    // The first six conversations are always read from the primary. The
+    // boundary comes from the primary too, so a secondary never serves them.
+    const splitReads = replicaReadPreference() === "secondary";
+    const newest = splitReads ? await Inquiry.find(membership)
+      .select(`_id ${sortField}`)
+      .sort(sort)
+      .limit(6)
+      .lean() : [];
+    const primaryIds = newest.map((row) => row._id);
+    const pipeline = (match: object, count: number): PipelineStage[] => [
+      { $match: match },
+      { $sort: sort },
+      { $limit: count },
+      {
+        $addFields: {
+          unreadCount: {
+            $let: {
+              vars: {
+                readAt: {
+                  $ifNull: [
+                    { $cond: [{ $eq: ["$buyerId", actor] }, "$buyerReadAt", "$staffReadAt"] },
+                    new Date(0),
+                  ]
+                }
+              },
+              in: {
+                $add: [
+                  { $cond: [{ $and: [{ $eq: ["$staffId", actor] }, { $gt: ["$createdAt", "$$readAt"] }] }, 1, 0] },
+                  {
+                    $size: {
+                      $filter: {
+                        input: { $ifNull: ["$messages", []] },
+                        as: "message",
+                        cond: {
+                          $and: [
+                            { $ne: ["$$message.senderId", actor] },
+                            { $gt: ["$$message.createdAt", "$$readAt"] },
+                          ]
+                        },
+                      }
+                    }
+                  },
+                ]
+              },
+            },
+          },
+        },
+      },
+      { $set: { unread: { $gt: ["$unreadCount", 0] }, messages: { $slice: [{ $ifNull: ["$messages", []] }, -1] } } },
+    ];
+    const primaryRows = await Inquiry.aggregate(
+      pipeline(
+        { $and: [membership, filter, ...(splitReads ? [{ _id: { $in: primaryIds } }] : [])] },
+        limit + 1,
+      ),
+    ).option({ maxTimeMS: 5000 });
+    let rows = primaryRows;
+    if (newest.length === 6 && rows.length <= limit) {
+      const boundary = newest[5];
+      const older = {
+        $or: [
+          { [sortField]: { $lt: boundary[sortField] } },
+          { [sortField]: boundary[sortField], _id: { $lt: boundary._id } },
+        ],
+      };
+      const replicaRows = await Inquiry.aggregate(
+        pipeline(
+          { $and: [membership, filter, older] },
+          limit + 1 - rows.length,
+        ),
+      )
+        .read(replicaReadPreference())
+        .option({ maxTimeMS: 5000 });
+      rows = [...rows, ...replicaRows];
+    }
+    const nextCursor = rows.length > limit ? cursorFor(rows[limit - 1], sortField) : "";
+    const items = rows.slice(0, limit);
+    const isStaffCaller = ["advisor", "verifier", "admin"].includes(req.user!.role);
+    const buyerFields = isStaffCaller
+      ? "name mobile email isVerifiedIdentity kycStatus createdAt"
+      : "name";
+    const populate = (
+      subset: any[],
+      readPreference: "primary" | "secondary",
+    ) =>
+      Inquiry.populate(subset, [
+        {
+          path: "propertyId",
+          select: "title price status location",
+          options: { readPreference, lean: true },
+        },
+        { path: "buyerId", select: buyerFields, options: { readPreference, lean: true } },
+        { path: "staffId", select: "name role", options: { readPreference, lean: true } },
+        { path: "dealId", select: "status offerAmount counterAmount", options: { readPreference, lean: true } },
+      ]);
+    // Peer IDs are already present on the raw rows. Check block status
+    // while loading the display fields for both parts of the page.
+    const myBlocked = new Set((req.account?.blockedUserIds || []).map(String));
+    const peerIds = Array.from(new Set(
+      items
+        .map((row: any) => {
+          const bId = String(row.buyerId?._id || row.buyerId || "");
+          const sId = String(row.staffId?._id || row.staffId || "");
+          return bId === req.user!.id ? sId : bId;
+        })
+        .filter((id: string) => isValidObjectId(id)),
+    ));
+    const [blocked] = await Promise.all([
+      peerIds.length
+        ? User.find({ _id: { $in: peerIds }, blockedUsers: actor }).select("_id").lean().exec()
+        : [],
+      populate(items.slice(0, primaryRows.length), "primary"),
+      populate(items.slice(primaryRows.length), replicaReadPreference()),
+    ]);
+    const blockingPeers = new Set(blocked.map(doc => String(doc._id)));
+    const enriched = items.map((row: any) => {
+      const bId = String(row.buyerId?._id || row.buyerId || "");
+      const sId = String(row.staffId?._id || row.staffId || "");
+      const peerId = bId === req.user!.id ? sId : bId;
+      const blockedByMe = Boolean(peerId && myBlocked.has(peerId));
+      const blockedByPeer = Boolean(peerId && blockingPeers.has(peerId));
+      return { ...row, peerId: peerId || null, blockedByMe, blockedByPeer, isBlocked: blockedByMe || blockedByPeer };
+    });
+    return { items: enriched, nextCursor };
+  });
+}
+
 // Lists include one preview message; full history is fetched only for an open chat.
 for (const [route, party, other] of [
   ["/", "both", "both"],
@@ -158,184 +326,57 @@ for (const [route, party, other] of [
 ]) {
   router.get(route, async (req: AuthRequest, res) => {
     try {
-      const sortField = req.query.sort === "activity" ? "updatedAt" : "createdAt";
-      const sort = { [sortField]: -1, _id: -1 } as const;
-      const { limit, filter } = pageInput(req.query, sortField);
-      const actor = new Types.ObjectId(req.user!.id);
-      const assigned = await Property.find({
-        $or: [{ assignedAdvisorId: actor }, { assignedVerifierId: actor }],
-      }).distinct("_id");
-      const staffMembership = { propertyId: { $in: assigned } };
-      const membership = {
-        staffId: { $exists: true },
-        ...(party === "both"
-          ? { $or: [{ buyerId: actor }, staffMembership] }
-          : party === "staffId"
-            ? staffMembership
-            : { buyerId: actor }),
-      };
-      // The first six conversations are always read from the primary. The
-      // boundary comes from the primary too, so a secondary never serves them.
-      const splitReads = replicaReadPreference() === "secondary";
-      const newest = splitReads ? await Inquiry.find(membership)
-        .select(`_id ${sortField}`)
-        .sort(sort)
-        .limit(6)
-        .lean() : [];
-      const primaryIds = newest.map((row) => row._id);
-      const pipeline = (match: object, count: number): PipelineStage[] => [
-        { $match: match },
-        { $sort: sort },
-        { $limit: count },
-        {
-          $addFields: {
-            unreadCount: {
-              $let: {
-                vars: {
-                  readAt: {
-                    $ifNull: [
-                      { $cond: [{ $eq: ["$buyerId", actor] }, "$buyerReadAt", "$staffReadAt"] },
-                      new Date(0),
-                    ]
-                  }
-                },
-                in: {
-                  $add: [
-                    { $cond: [{ $and: [{ $eq: ["$staffId", actor] }, { $gt: ["$createdAt", "$$readAt"] }] }, 1, 0] },
-                    {
-                      $size: {
-                        $filter: {
-                          input: { $ifNull: ["$messages", []] },
-                          as: "message",
-                          cond: {
-                            $and: [
-                              { $ne: ["$$message.senderId", actor] },
-                              { $gt: ["$$message.createdAt", "$$readAt"] },
-                            ]
-                          },
-                        }
-                      }
-                    },
-                  ]
-                },
-              },
-            },
-          },
-        },
-        { $set: { unread: { $gt: ["$unreadCount", 0] }, messages: { $slice: [{ $ifNull: ["$messages", []] }, -1] } } },
-      ];
-      const primaryRows = await Inquiry.aggregate(
-        pipeline(
-          { $and: [membership, filter, ...(splitReads ? [{ _id: { $in: primaryIds } }] : [])] },
-          limit + 1,
-        ),
-      ).option({ maxTimeMS: 5000 });
-      let rows = primaryRows;
-      if (newest.length === 6 && rows.length <= limit) {
-        const boundary = newest[5];
-        const older = {
-          $or: [
-            { [sortField]: { $lt: boundary[sortField] } },
-            { [sortField]: boundary[sortField], _id: { $lt: boundary._id } },
-          ],
-        };
-        const replicaRows = await Inquiry.aggregate(
-          pipeline(
-            { $and: [membership, filter, older] },
-            limit + 1 - rows.length,
-          ),
-        )
-          .read(replicaReadPreference())
-          .option({ maxTimeMS: 5000 });
-        rows = [...rows, ...replicaRows];
-      }
-      res.setHeader(
-        "X-Next-Cursor",
-        rows.length > limit ? cursorFor(rows[limit - 1], sortField) : "",
-      );
-      const items = rows.slice(0, limit);
-      const isStaffCaller = ["advisor", "verifier", "admin"].includes(req.user!.role);
-      const buyerFields = isStaffCaller
-        ? "name mobile email isVerifiedIdentity kycStatus createdAt"
-        : "name";
-      const populate = (
-        subset: any[],
-        readPreference: "primary" | "secondary",
-      ) =>
-        Inquiry.populate(subset, [
-          {
-            path: "propertyId",
-            select: "title price status location",
-            options: { readPreference },
-          },
-          { path: "buyerId", select: buyerFields, options: { readPreference } },
-          { path: "staffId", select: "name role", options: { readPreference } },
-          { path: "dealId", select: "status offerAmount counterAmount", options: { readPreference } },
-        ]);
-      await populate(
-        items.slice(0, Math.min(primaryRows.length, limit)),
-        "primary",
-      );
-      await populate(items.slice(primaryRows.length), replicaReadPreference());
-      const myBlocked = new Set((req.account?.blockedUserIds || []).map(String));
-      const peerIds = Array.from(new Set(
-        items
-          .map((row: any) => {
-            const bId = String(row.buyerId?._id || row.buyerId || "");
-            const sId = String(row.staffId?._id || row.staffId || "");
-            return bId === req.user!.id ? sId : bId;
-          })
-          .filter((id: string) => isValidObjectId(id)),
-      ));
-      const blockingPeers = peerIds.length
-        ? new Set(
-            (await User.find({ _id: { $in: peerIds }, blockedUsers: actor }).select("_id").lean())
-              .map((doc: any) => String(doc._id)),
-          )
-        : new Set<string>();
-      const enriched = items.map((row: any) => {
-        const bId = String(row.buyerId?._id || row.buyerId || "");
-        const sId = String(row.staffId?._id || row.staffId || "");
-        const peerId = bId === req.user!.id ? sId : bId;
-        const blockedByMe = Boolean(peerId && myBlocked.has(peerId));
-        const blockedByPeer = Boolean(peerId && blockingPeers.has(peerId));
-        return { ...row, peerId: peerId || null, blockedByMe, blockedByPeer, isBlocked: blockedByMe || blockedByPeer };
-      });
-      res.json(enriched);
+      const page = await readInbox(req, route, party);
+      res.setHeader("X-Next-Cursor", page.nextCursor);
+      res.json(page.items);
     } catch {
       res.status(500).json({ error: "Could not load conversations" });
     }
   });
 }
 
+const inquiryDetail = sharePending<any>();
+
+export async function readInquiry(req: ReadActor, id: string, expectedPeer: string) {
+  const isStaffCaller = ["advisor", "verifier", "admin"].includes(req.user!.role);
+  const buyerFields = isStaffCaller
+    ? "name mobile email isVerifiedIdentity kycStatus createdAt"
+    : "name";
+  const detailKey = JSON.stringify([id, req.user!.id, req.user!.role]);
+  // The assignment guard has already resolved the current peer.
+  const [inquiry, peerBlock] = await Promise.all([
+    inquiryDetail(detailKey, () =>
+      Inquiry.findOne({
+        _id: id,
+        $or: [{ buyerId: req.user!.id }, { staffId: req.user!.id }],
+      })
+        .select({ messages: { $slice: -1 } })
+        .populate([
+          { path: "propertyId", select: "title price status location" },
+          { path: "buyerId", select: buyerFields },
+          { path: "staffId", select: "name" },
+          { path: "dealId", select: "status offerAmount counterAmount" },
+        ])
+        .lean().exec()
+    ),
+    User.exists({ _id: expectedPeer, blockedUsers: req.user!.id }),
+  ]);
+  if (!inquiry) return null;
+  const bId = String((inquiry.buyerId as any)?._id || inquiry.buyerId || "");
+  const sId = String((inquiry.staffId as any)?._id || inquiry.staffId || "");
+  const peerId = bId === req.user!.id ? sId : bId;
+  const blockedByMe = Boolean(peerId && (req.account?.blockedUserIds || []).includes(peerId));
+  const blockedByPeer = peerId === expectedPeer ? Boolean(peerBlock) : peerId && isValidObjectId(peerId)
+    ? Boolean(await User.exists({ _id: peerId, blockedUsers: req.user!.id }))
+    : false;
+  return { ...inquiry, peerId: peerId || null, blockedByMe, blockedByPeer, isBlocked: blockedByMe || blockedByPeer };
+}
+
 router.get("/:id", async (req: AuthRequest, res) => {
   try {
-    console.log(`[SERVER INQUIRY] GET /inquiries/${req.params.id} | User: ${req.user!.id}`);
-    const isStaffCaller = ["advisor", "verifier", "admin"].includes(req.user!.role);
-    const buyerFields = isStaffCaller
-      ? "name mobile email isVerifiedIdentity kycStatus createdAt"
-      : "name";
-    const inquiry = await Inquiry.findOne({
-      _id: req.params.id,
-      $or: [{ buyerId: req.user!.id }, { staffId: req.user!.id }],
-    })
-      .select({ messages: { $slice: -1 } })
-      .populate([
-        { path: "propertyId", select: "title price status location" },
-        { path: "buyerId", select: buyerFields },
-        { path: "staffId", select: "name" },
-        { path: "dealId", select: "status offerAmount counterAmount" },
-      ])
-      .lean();
-    if (!inquiry) return res.status(404).json({ error: "Inquiry not found" });
-    const bId = String((inquiry.buyerId as any)?._id || inquiry.buyerId || "");
-    const sId = String((inquiry.staffId as any)?._id || inquiry.staffId || "");
-    const peerId = bId === req.user!.id ? sId : bId;
-    const blockedByMe = Boolean(peerId && (req.account?.blockedUserIds || []).includes(peerId));
-    const blockedByPeer = peerId && isValidObjectId(peerId)
-      ? Boolean(await User.exists({ _id: peerId, blockedUsers: req.user!.id }))
-      : false;
-    res.json({ ...inquiry, peerId: peerId || null, blockedByMe, blockedByPeer, isBlocked: blockedByMe || blockedByPeer });
+    const value = await readInquiry(req, req.params.id, res.locals.chatPeer);
+    if (!value) return res.status(404).json({ error: "Inquiry not found" });
+    res.json(value);
   } catch {
     res.status(500).json({ error: "Could not load inquiry" });
   }

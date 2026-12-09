@@ -20,8 +20,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MaterialIcons } from "@expo/vector-icons";
 import { useIsFocused, useRouter } from "expo-router";
 import { useAuthStore } from "../../store/authStore";
-import { scheduleNotificationCount } from "../../store/notificationStore";
-import NotificationBell from "../../../components/NotificationBell";
+import { readLiveChatNotifications, scheduleNotificationCount, useNotificationStore } from "../../store/notificationStore";
 import { chatApi, transcriptRetryAt } from "./chatApi";
 import { outboxFor } from "./chatDelivery";
 import { ChatBubble } from "./ChatBubble";
@@ -136,6 +135,10 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
   const [confirmDealId, setConfirmDealId] = useState<string | null>(null);
   const [dealErrorState, setDealErrorState] = useState<{ scope: string; message: string } | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [menuScope, setMenuScope] = useState<string | null>(null);
+  const menuOpen = menuScope === inquiryId;
+  const setMenuOpen = (open: boolean) => setMenuScope(open ? inquiryId : null);
+  const unreadNotifications = useNotificationStore(state => state.userId === user?.id ? state.unread : 0);
   const [blockInfo, setBlockInfo] = useState<{ scope: string; peerId?: string | null; blockedByMe?: boolean; blockedByPeer?: boolean }>({ scope: "" });
   const [blockModalOpen, setBlockModalOpen] = useState(false);
   const [blockBusy, setBlockBusy] = useState(false);
@@ -310,6 +313,7 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
           chatApi.markRead(inquiryId, latestIncoming.createdAt)
             .then(() => {
               ownReadThrough.current = Math.max(ownReadThrough.current, Date.parse(latestIncoming.createdAt));
+              readLiveChatNotifications(inquiryId, latestIncoming.createdAt);
               scheduleNotificationCount();
             })
             .catch(() => { if (unreadClearedThrough.current === readKey) unreadClearedThrough.current = ""; });
@@ -447,12 +451,8 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
   const participantName =
     (typeof otherParty === "object" && otherParty?.name?.trim()) ||
     (isBuyer ? tx("Property Advisor", "प्रॉपर्टी एडवाइज़र") : tx("Buyer", "खरीदार"));
-  const participantInitials = participantName
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((part: string) => Array.from(part)[0])
-    .join("")
-    .toLocaleUpperCase();
+  const participantInitials = participantName.trim().split(/\s+/).slice(0, 2)
+    .map((part: string) => Array.from(part)[0]).join("").toLocaleUpperCase();
   const propertyTitle = formatLocationPart(conversation?.propertyId?.title);
   const directDealId = conversation?.dealId
     ? typeof conversation.dealId === "object"
@@ -638,102 +638,79 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
 
   return (
     <View style={styles.screen}>
-      {/* Exact Previous MalikSe Dark Navy Header */}
       <View style={[styles.conversationHeader, { paddingTop: insets.top + 6 }]}>
         <View style={styles.conversationHeaderRow}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={tx("Back to messages", "संदेशों पर लौटें")}
-            style={styles.conversationBack}
-            onPress={onBack}
-          >
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("Back to messages", "संदेशों पर लौटें")}
+            style={styles.conversationBack} onPress={onBack}>
             <MaterialIcons name="arrow-back" size={20} color="#FFFFFF" />
           </Pressable>
-
-          <Pressable
+          <Pressable style={styles.headerProfile}
             accessibilityRole={isStaffViewer && otherPartyId ? "button" : undefined}
-            accessibilityLabel={
-              isStaffViewer && otherPartyId
-                ? tx("View user profile and contact details", "यूज़र प्रोफ़ाइल और संपर्क विवरण देखें")
-                : undefined
-            }
+            accessibilityLabel={isStaffViewer && otherPartyId ? tx("View customer details", "ग्राहक की जानकारी देखें") : undefined}
             disabled={!isStaffViewer || !otherPartyId}
-            onPress={() => {
-              if (isStaffViewer && otherPartyId) setProfileModalOpen(true);
-            }}
-            style={({ pressed }) => [
-              styles.chatIdentityCard,
-              Boolean(isStaffViewer && otherPartyId) && pressed && { opacity: 0.85 },
-            ]}
-          >
-            <View style={styles.chatIdentityIcon} accessible={false}>
-              {participantInitials ? (
-                <Text style={styles.chatIdentityInitials}>{participantInitials}</Text>
-              ) : (
-                <MaterialIcons name="chat-bubble-outline" size={18} color={C.ink} />
-              )}
+            onPress={() => setProfileModalOpen(true)}>
+            <View style={styles.headerAvatar} accessible={false}>
+              <Text style={styles.chatIdentityInitials}>{participantInitials}</Text>
             </View>
-
-            <View style={styles.chatIdentityDetails}>
-              <View style={styles.chatIdentityNameRow}>
-                <Text accessibilityRole="header" style={styles.chatIdentityName} numberOfLines={1} ellipsizeMode="tail">
-                  {participantName || tx("Property conversation", "प्रॉपर्टी बातचीत")}
-                </Text>
-                {Boolean(conversation) && (
-                  <View style={[styles.chatCategory, isOffer && styles.chatOffer]}>
-                    <Text style={[styles.chatCategoryText, isOffer && styles.chatOfferText]}>
-                      {isOffer ? tx("Offer", "ऑफ़र") : tx("Enquiry", "पूछताछ")}
-                    </Text>
-                  </View>
-                )}
-              </View>
-
-              {propertyTitle ? (
-                <View style={styles.chatIdentityListing}>
-                  <MaterialIcons name="home-work" size={13} color={C.sun} />
-                  <Text style={styles.chatIdentityProperty} numberOfLines={1}>
-                    {propertyTitle}
-                  </Text>
-                </View>
-              ) : null}
-            </View>
-
-            {Boolean(isStaffViewer && otherPartyId) && (
-              <View style={styles.chatProfileChip}>
-                <MaterialIcons name="person-outline" size={14} color={C.sun} />
-                <Text style={styles.chatProfileChipText}>{tx("Profile", "प्रोफ़ाइल")}</Text>
-              </View>
-            )}
+            <Text accessibilityRole="header" style={styles.chatIdentityName} numberOfLines={1} ellipsizeMode="tail">
+              {participantName || tx("Conversation", "बातचीत")}
+            </Text>
           </Pressable>
-
-          {Boolean(conversation && user?.role !== "admin" && otherPartyId) && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={isBlockedByMe ? tx("Unblock user", "यूज़र अनब्लॉक करें") : tx("Block user", "यूज़र ब्लॉक करें")}
-              accessibilityHint={tx("Block or unblock one-to-one messages with this user", "इस यूज़र के साथ चैट ब्लॉक या अनब्लॉक करें")}
-              style={[styles.conversationBack, styles.reportConversationButton]}
-              onPress={() => {
-                if (isBlockedByMe) void handleToggleBlock();
-                else setBlockModalOpen(true);
-              }}
-            >
-              <MaterialIcons name={isBlockedByMe ? "lock-open" : "block"} size={18} color={isBlockedByMe ? "#86EFAC" : "#FCA5A5"} />
-            </Pressable>
-          )}
-          {Boolean(conversation && user?.role !== "admin") && (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={tx("Report conversation", "बातचीत की रिपोर्ट करें")}
-              accessibilityHint={tx("Report inappropriate messages or request team review", "अनुचित संदेश की रिपोर्ट करें या टीम समीक्षा मांगें")}
-              style={[styles.conversationBack, styles.reportConversationButton]}
-              onPress={() => router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: inquiryId } })}
-            >
-              <MaterialIcons name="flag" size={18} color={C.sun} />
-            </Pressable>
-          )}
-          <NotificationBell />
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("Chat menu", "चैट मेन्यू")}
+            accessibilityState={{ expanded: menuOpen }} style={styles.conversationBack} onPress={() => setMenuOpen(true)}>
+            <MaterialIcons name="more-vert" size={24} color="#FFFFFF" />
+          </Pressable>
         </View>
       </View>
+      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
+        <View style={styles.menuOverlay}>
+          <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button"
+            accessibilityLabel={tx("Close menu", "मेन्यू बंद करें")} onPress={() => setMenuOpen(false)} />
+          <View accessibilityViewIsModal style={[styles.chatMenu, { marginTop: insets.top + 58 }]}>
+            <View style={styles.menuHeading}>
+              <Text style={styles.menuText}>{tx("Chat options", "चैट विकल्प")}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("Close menu", "मेन्यू बंद करें")}
+                style={styles.conversationBack} onPress={() => setMenuOpen(false)}>
+                <MaterialIcons name="close" size={20} color={C.ink} />
+              </Pressable>
+            </View>
+            {!!conversation && <Text style={styles.menuContext}>
+              {[isOffer ? tx("Offer", "ऑफ़र") : tx("Enquiry", "पूछताछ"), propertyTitle].filter(Boolean).join(" · ")}
+            </Text>}
+            {Boolean(isStaffViewer && otherPartyId) && (
+              <Pressable accessibilityRole="button" style={styles.menuItem} onPress={() => { setMenuOpen(false); setProfileModalOpen(true); }}>
+                <MaterialIcons name="person-outline" size={20} color={C.ink} />
+                <Text style={styles.menuText}>{tx("View profile", "प्रोफ़ाइल देखें")}</Text>
+              </Pressable>
+            )}
+            {Boolean(conversation && user?.role !== "admin" && otherPartyId) && (
+              <Pressable accessibilityRole="button" style={styles.menuItem} disabled={blockBusy}
+                accessibilityState={{ disabled: blockBusy }} onPress={() => {
+                  setMenuOpen(false);
+                  if (isBlockedByMe) void handleToggleBlock();
+                  else setBlockModalOpen(true);
+                }}>
+                <MaterialIcons name={isBlockedByMe ? "lock-open" : "block"} size={20} color="#B91C1C" />
+                <Text style={styles.menuText}>{isBlockedByMe ? tx("Unblock user", "यूज़र अनब्लॉक करें") : tx("Block user", "यूज़र ब्लॉक करें")}</Text>
+              </Pressable>
+            )}
+            {Boolean(conversation && user?.role !== "admin") && (
+              <Pressable accessibilityRole="button" style={styles.menuItem} onPress={() => {
+                setMenuOpen(false);
+                router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: inquiryId } });
+              }}>
+                <MaterialIcons name="flag" size={20} color={C.ink} />
+                <Text style={styles.menuText}>{tx("Report conversation", "बातचीत की रिपोर्ट करें")}</Text>
+              </Pressable>
+            )}
+            {!!user?.id && <Pressable accessibilityRole="button" style={styles.menuItem}
+              onPress={() => { setMenuOpen(false); router.navigate("/notifications"); }}>
+              <MaterialIcons name="notifications-none" size={20} color={C.ink} />
+              <Text style={styles.menuText}>{tx("Notifications", "सूचनाएं")}{unreadNotifications > 0 ? ` (${unreadNotifications})` : ""}</Text>
+            </Pressable>}
+          </View>
+        </View>
+      </Modal>
 
       {/* Main Chat Canvas with Floating Watermark */}
       <View style={styles.chatBody}>
@@ -1178,6 +1155,14 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: C.bg,
   },
+  headerProfile: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10 },
+  headerAvatar: { width: 36, height: 36, borderRadius: 18, flexShrink: 0, backgroundColor: C.sun, alignItems: "center", justifyContent: "center" },
+  menuOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.3)" },
+  chatMenu: { alignSelf: "flex-end", marginLeft: 14, marginRight: 14, width: 280, maxWidth: "92%", backgroundColor: "#FFFFFF", borderRadius: 16, padding: 8, elevation: 8, shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } },
+  menuHeading: { flexDirection: "row", alignItems: "center", paddingLeft: 12 },
+  menuItem: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  menuText: { flex: 1, flexShrink: 1, fontFamily: "ManropeBold", fontSize: 14, color: C.ink },
+  menuContext: { fontSize: 13, color: C.muted, paddingHorizontal: 12, paddingBottom: 10 },
   conversationHeader: {
     backgroundColor: C.ink,
     paddingHorizontal: 14,
@@ -1194,6 +1179,7 @@ const styles = StyleSheet.create({
     alignSelf: "center",
   },
   conversationBack: {
+    flexShrink: 0,
     width: 44,
     height: 44,
     alignItems: "center",

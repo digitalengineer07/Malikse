@@ -26,11 +26,11 @@ export function Check({ label, checked, onPress }: { label: string; checked: boo
 }
 export const ui = premiumStyles({
   content: { width: "100%", maxWidth: 1000, alignSelf: "center", padding: 20, paddingBottom: 48, gap: 16 },
-  title: { color: AppTheme.colors.text, fontSize: 28, fontWeight: "800", letterSpacing: -0.5 },
-  heading: { color: AppTheme.colors.text, fontSize: 19, fontWeight: "700", letterSpacing: -0.3, marginBottom: 4 },
-  text: { color: AppTheme.colors.textSecondary, fontSize: 15, lineHeight: 24 },
-  muted: { color: AppTheme.colors.textMuted, fontSize: 14, lineHeight: 22 },
-  error: { color: AppTheme.colors.danger, fontSize: 14, lineHeight: 22, fontWeight: "500" },
+  title: { color: AppTheme.colors.text, fontSize: 24, lineHeight: 30, fontWeight: "800", letterSpacing: -0.5 },
+  heading: { color: AppTheme.colors.text, fontSize: 18, lineHeight: 24, fontWeight: "700", letterSpacing: -0.3, marginBottom: 4 },
+  text: { color: AppTheme.colors.textSecondary, fontSize: 14, lineHeight: 21 },
+  muted: { color: AppTheme.colors.textMuted, fontSize: 14, lineHeight: 20 },
+  error: { color: AppTheme.colors.danger, fontSize: 14, lineHeight: 20, fontWeight: "500" },
   card: { backgroundColor: AppTheme.colors.card, borderRadius: AppTheme.radius.xl, borderWidth: 1, borderColor: AppTheme.colors.cardBorder, padding: 18, gap: 16, ...AppTheme.shadows.soft, ...AppTheme.glass },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 12, alignItems: "center" },
   button: { backgroundColor: AppTheme.colors.primary, minHeight: 50, maxWidth: "100%", flexShrink: 1, paddingVertical: 14, paddingHorizontal: 20, borderRadius: AppTheme.radius.full, alignSelf: "stretch", alignItems: "center", justifyContent: "center", ...AppTheme.shadows.soft, ...AppTheme.glass },
