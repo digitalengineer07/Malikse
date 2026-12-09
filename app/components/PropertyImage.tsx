@@ -12,13 +12,34 @@ export interface PropertyImageProps extends ImageProps {
 // In-memory cache for private blob URLs to prevent redundant network fetches
 const blobCache = new Map<string, string>();
 
+function normalizePhotoUri(rawUri: string | undefined, apiOrigin: string | undefined): string | undefined {
+  if (!rawUri) return undefined;
+  const trimmed = rawUri.trim();
+  if (!trimmed) return undefined;
+  const targetOrigin = (apiOrigin || "https://server.malikse.com").replace(/\/+$/, "");
+  if (trimmed.startsWith("/property-photos/")) return `${targetOrigin}${trimmed}`;
+  return trimmed.replace(
+    /^https?:\/\/(malikse\.onrender\.com|malikseserver\.devoxa\.in|server\.malikse\.com)(?=\/property-photos\/)/i,
+    targetOrigin,
+  );
+}
+
 // Never send account credentials to externally hosted listing images.
 export default function PropertyImage(props: PropertyImageProps) {
   const { isPublic, thumbnailWidth, fallbackSource, source: rawSource, onError, ...restProps } = props;
   const accessToken = useAuthStore(state => state.accessToken);
   const source = rawSource as ImageURISource | undefined;
-  const originalUri = typeof source === "object" && !Array.isArray(source) ? source?.uri : undefined;
+  const rawUri = typeof source === "object" && !Array.isArray(source) ? source?.uri : undefined;
+  const apiOrigin = React.useMemo(() => {
+    try {
+      return new URL(api.defaults.baseURL || "https://server.malikse.com").origin;
+    } catch {
+      return "https://server.malikse.com";
+    }
+  }, []);
+  const originalUri = React.useMemo(() => normalizePhotoUri(rawUri, apiOrigin), [rawUri, apiOrigin]);
   const [failedUri, setFailedUri] = useState<string | null>(null);
+  const [retriedAuthUri, setRetriedAuthUri] = useState<string | null>(null);
 
   // Append thumbnail width optimization query if applicable
   const optimizedUri = React.useMemo(() => {
@@ -35,17 +56,18 @@ export default function PropertyImage(props: PropertyImageProps) {
 
   let protectedUri = false;
   try {
-    const url = new URL(uri || "");
-    protectedUri = url.origin === new URL(api.defaults.baseURL!).origin && url.pathname.startsWith("/property-photos/");
+    const url = new URL(optimizedUri || "");
+    protectedUri = url.origin === apiOrigin && url.pathname.startsWith("/property-photos/");
   } catch { /* Bundled images and external images need no authentication. */ }
 
+  const useAuth = !isPublic || (Boolean(accessToken) && retriedAuthUri === optimizedUri);
   const cacheKey = uri && accessToken ? `${accessToken}\n${uri}` : undefined;
   const cachedBlob = cacheKey ? blobCache.get(cacheKey) : undefined;
   const [download, setDownload] = useState<{ key: string; blob: string }>();
 
   useEffect(() => {
     // If it's a public listing image, the browser/app can fetch directly without auth headers
-    if (isPublic || usingFallback) return;
+    if (!useAuth || usingFallback) return;
     if (Platform.OS !== "web" || !protectedUri || !uri || !cacheKey || cachedBlob) return;
 
     const controller = new AbortController();
@@ -63,9 +85,13 @@ export default function PropertyImage(props: PropertyImageProps) {
     return () => {
       controller.abort();
     };
-  }, [uri, protectedUri, cacheKey, cachedBlob, isPublic, usingFallback, fallbackSource]);
+  }, [uri, protectedUri, cacheKey, cachedBlob, useAuth, usingFallback, fallbackSource]);
 
   const handleError = (event: any) => {
+    if (optimizedUri && !useAuth && protectedUri && accessToken) {
+      setRetriedAuthUri(optimizedUri);
+      return;
+    }
     if (optimizedUri && fallbackSource && !usingFallback) {
       setFailedUri(optimizedUri);
     }
@@ -77,7 +103,7 @@ export default function PropertyImage(props: PropertyImageProps) {
   }
 
   // If public or unauthenticated, let browser/app render natively and leverage HTTP/disk caching
-  if (isPublic || !protectedUri || !accessToken) {
+  if (!useAuth || !protectedUri || !accessToken) {
     return <Image {...restProps} onError={handleError} source={uri ? { ...source, uri } : (rawSource || fallbackSource)} />;
   }
 

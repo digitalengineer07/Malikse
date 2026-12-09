@@ -54,22 +54,18 @@ export default function PrivacyPolicy() {
 
         <div className="policy-highlights-grid">
           <div className="policy-highlight-box">
-            <span>Purpose</span>
             <strong>Verified Real Estate</strong>
             <p>Direct owner-to-buyer property discovery, revenue record verification, and advisor-guided chat.</p>
           </div>
           <div className="policy-highlight-box">
-            <span>Advertising</span>
             <strong>No Ad Tracking</strong>
             <p>Zero third-party ad networks, zero cross-app tracking, and no sale of personal data.</p>
           </div>
           <div className="policy-highlight-box">
-            <span>Security</span>
             <strong>Encrypted in Transit</strong>
             <p>HTTPS/TLS encryption, hashed passwords, role-based access, and secure mobile token storage.</p>
           </div>
           <div className="policy-highlight-box">
-            <span>Control</span>
             <strong>In-App &amp; Web Deletion</strong>
             <p>Self-service account &amp; data deletion inside the app and on our dedicated web form.</p>
           </div>
@@ -82,7 +78,7 @@ export default function PrivacyPolicy() {
                 <th>Data Category</th>
                 <th>Examples Collected</th>
                 <th>Core App Purpose</th>
-                <th>Sold or Used for Ads?</th>
+                <th>Sold or Ads?</th>
               </tr>
             </thead>
             <tbody>
@@ -90,31 +86,31 @@ export default function PrivacyPolicy() {
                 <td data-label="Data Category"><strong>Contact &amp; Account Info</strong></td>
                 <td data-label="Examples Collected">Full name, 10-digit mobile number, email address (per sign-up method), password hash, account role</td>
                 <td data-label="Core App Purpose">OTP registration, password login, recovery, and advisor/verifier workflow access</td>
-                <td data-label="Sold or Used for Ads?">No</td>
+                <td data-label="Sold or Ads?">No</td>
               </tr>
               <tr>
                 <td data-label="Data Category"><strong>Voluntary KYC &amp; Ownership Docs</strong></td>
                 <td data-label="Examples Collected">KYC form details &amp; masked ID reference, uploaded government ID PDF/image files, Jamabandi / deed files</td>
                 <td data-label="Core App Purpose">Optional KYC identity check &amp; internal listing document screening to help reduce platform fraud (not a legal title guarantee)</td>
-                <td data-label="Sold or Used for Ads?">No</td>
+                <td data-label="Sold or Ads?">No</td>
               </tr>
               <tr>
                 <td data-label="Data Category"><strong>Location &amp; Property Coordinates</strong></td>
                 <td data-label="Examples Collected">Approximate/precise device location (optional), map parcel coordinates</td>
                 <td data-label="Core App Purpose">Centering property map search &amp; pinning verified listing boundaries</td>
-                <td data-label="Sold or Used for Ads?">No</td>
+                <td data-label="Sold or Ads?">No</td>
               </tr>
               <tr>
                 <td data-label="Data Category"><strong>User-Generated Content</strong></td>
                 <td data-label="Examples Collected">Property listings, photos/videos, offers, deal updates, advisor/buyer messages, support requests</td>
                 <td data-label="Core App Purpose">Publishing verified listings, negotiation, deal tracking &amp; user support</td>
-                <td data-label="Sold or Used for Ads?">No</td>
+                <td data-label="Sold or Ads?">No</td>
               </tr>
               <tr>
                 <td data-label="Data Category"><strong>Diagnostics &amp; App Activity</strong></td>
                 <td data-label="Examples Collected">Saved properties/parcel notes, search filters, Android push token, basic IP/request logs</td>
                 <td data-label="Core App Purpose">Wishlist &amp; preferences sync, Android alert delivery, rate-limiting &amp; security</td>
-                <td data-label="Sold or Used for Ads?">No</td>
+                <td data-label="Sold or Ads?">No</td>
               </tr>
             </tbody>
           </table>
@@ -165,7 +161,6 @@ export default function PrivacyPolicy() {
                 <span className="policy-sec-num">01</span>
                 <h2>App overview &amp; scope</h2>
               </div>
-              <span className="policy-sec-tag">IDENTITY</span>
             </div>
             <p>
               <strong>MalikSe</strong> (available on Android, iOS, and the web) is operated by{" "}
@@ -199,7 +194,6 @@ export default function PrivacyPolicy() {
                 <span className="policy-sec-num">02</span>
                 <h2>Information we collect</h2>
               </div>
-              <span className="policy-sec-tag">DATA COLLECTED</span>
             </div>
             <p>
               <strong>Account &amp; profile details:</strong> your full name, 10-digit mobile number and/or email
@@ -253,7 +247,6 @@ export default function PrivacyPolicy() {
                 <span className="policy-sec-num">03</span>
                 <h2>Device permissions (iOS &amp; Android)</h2>
               </div>
-              <span className="policy-sec-tag">PERMISSIONS</span>
             </div>
             <p>
               MalikSe requests system permissions only when needed for an active user feature, and you can revoke any
@@ -293,7 +286,6 @@ export default function PrivacyPolicy() {
                 <span className="policy-sec-num">04</span>
                 <h2>How we use information</h2>
               </div>
-              <span className="policy-sec-tag">PURPOSE</span>
             </div>
             <p>We process your personal information strictly for legitimate service operations:</p>
             <ul>
@@ -316,7 +308,6 @@ export default function PrivacyPolicy() {
                 <span className="policy-sec-num">05</span>
                 <h2>Sharing &amp; third-party services</h2>
               </div>
-              <span className="policy-sec-tag">DISCLOSURES</span>
             </div>
             <p>
               <strong>Public vs. private visibility:</strong> Verified and published property details (photos, price,
@@ -352,7 +343,6 @@ export default function PrivacyPolicy() {
                 <span className="policy-sec-num">06</span>
                 <h2>Storage, retention &amp; security</h2>
               </div>
-              <span className="policy-sec-tag">SECURITY</span>
             </div>
             <p>
               We protect data using HTTPS/TLS encryption in transit, salted bcrypt/cryptographic password hashing,
@@ -403,7 +393,6 @@ export default function PrivacyPolicy() {
                 <span className="policy-sec-num">07</span>
                 <h2>Your rights &amp; choices</h2>
               </div>
-              <span className="policy-sec-tag">USER RIGHTS</span>
             </div>
             <p>
               Under applicable data-protection principles (including India&apos;s Digital Personal Data Protection Act,
@@ -424,7 +413,6 @@ export default function PrivacyPolicy() {
                 <span className="policy-sec-num">08</span>
                 <h2>Account &amp; data deletion</h2>
               </div>
-              <span className="policy-sec-tag">SELF-SERVICE DELETION</span>
             </div>
             <p>
               You can permanently delete your MalikSe account and associated data directly from{" "}
@@ -467,7 +455,6 @@ export default function PrivacyPolicy() {
                 <span className="policy-sec-num">09</span>
                 <h2>Children&apos;s privacy</h2>
               </div>
-              <span className="policy-sec-tag">MINOR PRIVACY</span>
             </div>
             <p>
               MalikSe provides general real-estate discovery features with no mature or adult-restricted content and is
@@ -488,7 +475,6 @@ export default function PrivacyPolicy() {
                 <span className="policy-sec-num">10</span>
                 <h2>Contact &amp; policy updates</h2>
               </div>
-              <span className="policy-sec-tag">PRIVACY SUPPORT</span>
             </div>
             <p>
               <strong>Data Controller / Operator:</strong> MalikSe powered by AgHomesIndia

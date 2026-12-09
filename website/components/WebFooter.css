@@ -1,3 +1,42 @@
+.malik-footer-jump {
+  position: fixed;
+  z-index: 30;
+  right: max(20px, env(safe-area-inset-right));
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid #14263e26;
+  background: #fcc61c;
+  color: #14263e;
+  box-shadow: 0 5px 16px #14263e33, inset 0 1px 0 #ffffff70;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.malik-footer-jump[data-direction="up"] svg { transform: rotate(180deg); }
+.malik-footer-jump:focus-visible { outline: 3px solid #14263e; outline-offset: 2px; box-shadow: 0 0 0 6px white; }
+body.malikse-app-sheet-open .malik-footer-jump { bottom: calc(126px + env(safe-area-inset-bottom)); }
+@media (hover: hover) {
+  .malik-footer-jump:hover { background: #ffd653; box-shadow: 0 7px 20px #14263e40; }
+}
+.malik-footer-jump:active { background: #eab110; box-shadow: inset 0 2px 5px #14263e30; }
+@media (prefers-reduced-motion: no-preference) {
+  .malik-footer-jump { transition: background-color .15s, box-shadow .15s; }
+  .malik-footer-jump svg { transition: transform .28s ease; }
+}
+@media (max-width: 640px) {
+  .malik-footer-jump {
+    width: 44px;
+    height: 44px;
+    right: max(12px, env(safe-area-inset-right));
+    bottom: calc(14px + env(safe-area-inset-bottom));
+  }
+}
+
 .malik-footer {
   width: 100%;
   margin-top: 48px;

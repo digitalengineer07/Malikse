@@ -30,7 +30,7 @@ export async function processNextSubmission(): Promise<boolean> {
   }, {
     $set: { "submission.leaseUntil": new Date(now.getTime() + leaseMs), "submission.leaseToken": leaseToken },
     $inc: { "submission.attempts": 1 },
-  }, { new: true, sort: { "submission.nextAttemptAt": 1, _id: 1 } });
+  }, { returnDocument: "after", sort: { "submission.nextAttemptAt": 1, _id: 1 } });
   if (!property) return false;
   const filter = { _id: property._id, status: "queued" as const, "submission.leaseToken": leaseToken };
   try {

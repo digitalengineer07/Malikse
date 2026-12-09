@@ -44,7 +44,7 @@ router.post("/:propertyId/claim", async (req: any, res) => {
     const advisor = req.user.role === "advisor";
     const field = advisor ? "assignedAdvisorId" : "assignedVerifierId";
     const status = "pending";
-    const property = await Property.findOneAndUpdate({ _id: req.params.propertyId, status, assignedAdvisorId: null, assignedVerifierId: null, ...(advisor ? { requestedAdvisorId: req.user.id } : { requestedAdvisorId: { $in: [null, ""] } }) }, { $set: { [field]: req.user.id }, $inc: { __v: 1 }, $push: { verificationHistory: historyEvent(req.user, status, status, "claimed") } }, { new: true });
+    const property = await Property.findOneAndUpdate({ _id: req.params.propertyId, status, assignedAdvisorId: null, assignedVerifierId: null, ...(advisor ? { requestedAdvisorId: req.user.id } : { requestedAdvisorId: { $in: [null, ""] } }) }, { $set: { [field]: req.user.id }, $inc: { __v: 1 }, $push: { verificationHistory: historyEvent(req.user, status, status, "claimed") } }, { returnDocument: "after" });
     if (!property) return res.status(409).json({ message: "This property was assigned or has moved to another stage. Refresh the queue" });
 
     // Notify seller that their property has been assigned/claimed by staff

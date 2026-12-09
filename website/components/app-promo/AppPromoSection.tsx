@@ -94,6 +94,7 @@ export default function AppPromoSection() {
               width={1200}
               height={896}
               loading="lazy"
+              decoding="async"
             />
             <AppQrCard variant="overlay" />
           </div>

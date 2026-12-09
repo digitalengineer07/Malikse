@@ -231,7 +231,7 @@ router.post("/:id/photos", authGuard, roleGuard("user"), uploadCapacity, async (
       filename = await storePropertyPhoto(req.file.buffer, req.params.id);
       const origin = apiOrigin(req);
       const url = `${origin.replace(/\/$/, "")}/property-photos/${filename}`;
-      const property = await Property.findOneAndUpdate({ _id: req.params.id, ownerId: req.user.id, status: { $in: ["draft", "correction_required"] }, "media.photos.9": { $exists: false }, ...(receiptPath ? { [receiptPath]: { $exists: false } } : {}) }, { ...(receiptPath ? { $set: { [receiptPath]: url } } : {}), $push: { "media.photos": url }, $inc: { __v: 1 } }, { new: true });
+      const property = await Property.findOneAndUpdate({ _id: req.params.id, ownerId: req.user.id, status: { $in: ["draft", "correction_required"] }, "media.photos.9": { $exists: false }, ...(receiptPath ? { [receiptPath]: { $exists: false } } : {}) }, { ...(receiptPath ? { $set: { [receiptPath]: url } } : {}), $push: { "media.photos": url }, $inc: { __v: 1 } }, { returnDocument: "after" });
       if (!property) {
         const saved = receiptPath && await Property.findById(req.params.id).select("+uploadReceipts");
         const savedUrl = saved && saved.uploadReceipts?.get(uploadId);

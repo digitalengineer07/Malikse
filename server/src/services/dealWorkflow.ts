@@ -283,7 +283,7 @@ export async function changeDeal(
             },
           },
         },
-        { new: true, session },
+        { returnDocument: "after", session },
       );
       if (!result) throw new OfferError(409, "Deal changed; refresh and retry");
       if (["accepted", "countered", "rejected"].includes(status))
@@ -501,7 +501,7 @@ export async function closeInquiryDeal(
             $inc: { __v: 1 },
             $push: { history: { actorId: actor.id, status: "accepted", at: new Date() } },
           },
-          { new: true, session },
+          { returnDocument: "after", session },
         );
         if (!updatedDeal) throw new OfferError(409, "Deal changed; refresh and retry");
         await Inquiry.updateMany(

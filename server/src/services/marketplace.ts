@@ -4,15 +4,19 @@ import { User } from "../models/User.model";
 import { accountEnabled, identityApproved } from "./security";
 
 export const publishedFilter = {
-  status: { $in: ["verified", "pending"] as ("verified" | "pending")[] },
+  status: "verified" as const,
   reservedDealId: null,
-  $or: [
-    { "badges.fullyVerified": true },
-    { status: "verified" as const },
-    { "advisorReview.decision": "approve" as const },
-    { "verifierReview.decision": "approve" as const },
-    { status: "pending" as const }
-  ]
+  "badges.fullyVerified": true,
+  "advisorReview.decision": { $ne: "reject" as const },
+  "verifierReview.decision": { $ne: "reject" as const },
+  $and: [
+    {
+      $or: [
+        { "advisorReview.decision": "approve" as const },
+        { "verifierReview.decision": "approve" as const },
+      ],
+    },
+  ],
 };
 export function enabledOwnerStages(populateOwner: boolean | "name" = false): PipelineStage[] {
   return [

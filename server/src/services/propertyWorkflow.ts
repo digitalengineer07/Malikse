@@ -71,7 +71,7 @@ export async function availableStaff(role: "advisor" | "verifier", preferred?: u
   // Initialize separately: concurrent first-use upserts can collide on _id.
   try { await AssignmentCursor.updateOne({ _id: role }, { $setOnInsert: { sequence: 0 } }, { upsert: true }); }
   catch (error: any) { if (error.code !== 11000) throw error; }
-  const cursor = await AssignmentCursor.findOneAndUpdate({ _id: role }, { $inc: { sequence: 1 } }, { new: true });
+  const cursor = await AssignmentCursor.findOneAndUpdate({ _id: role }, { $inc: { sequence: 1 } }, { returnDocument: "after" });
   return people[(cursor!.sequence! - 1) % people.length]._id;
 }
 
@@ -123,7 +123,7 @@ export async function resolvePropertyStaff(
       } catch (error: any) {
         if (error.code !== 11000) throw error;
       }
-      const cursor = await AssignmentCursor.findOneAndUpdate({ _id: cursorKey }, { $inc: { sequence: 1 } }, { new: true });
+      const cursor = await AssignmentCursor.findOneAndUpdate({ _id: cursorKey }, { $inc: { sequence: 1 } }, { returnDocument: "after" });
       const selected = districtAdvisors[(cursor!.sequence! - 1) % districtAdvisors.length]._id;
       return { advisorId: selected as Types.ObjectId };
     }
@@ -152,7 +152,7 @@ export function historyEvent(actor: { id: string; role: string }, from: string, 
 export async function transition(property: IProperty, changes: object, event: object, session?: import("mongoose").ClientSession) {
   const updated = await Property.findOneAndUpdate({ _id: property._id, __v: property.__v, status: property.status }, {
     $set: changes, $inc: { __v: 1 }, $push: { verificationHistory: event },
-  }, { new: true, runValidators: true, session });
+  }, { returnDocument: "after", runValidators: true, session });
   return updated;
 }
 

@@ -267,7 +267,7 @@ router.post("/:userId/claim", actionLimit, async (req: any, res) => {
           },
         },
       },
-      { new: true }
+      { returnDocument: "after" }
     )
       .select(KYC_SELECT_FIELDS)
       .lean();
@@ -322,7 +322,7 @@ router.post("/:userId/release", actionLimit, async (req: any, res) => {
           },
         },
       },
-      { new: true }
+      { returnDocument: "after" }
     )
       .select(KYC_SELECT_FIELDS)
       .lean();
@@ -451,7 +451,7 @@ router.post("/:userId/decision", actionLimit, async (req: any, res) => {
           },
         },
       },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     )
       .select(KYC_SELECT_FIELDS)
       .lean();

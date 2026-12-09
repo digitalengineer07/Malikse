@@ -48,22 +48,18 @@ export default function TermsAndConditions() {
 
         <div className="policy-highlights-grid">
           <div className="policy-highlight-box">
-            <span>Eligibility</span>
             <strong>General Use &amp; Consent</strong>
             <p>Open for property discovery; binding offers, listings, and KYC require legal capacity or guardian consent.</p>
           </div>
           <div className="policy-highlight-box">
-            <span>Marketplace</span>
             <strong>Direct Zero-Broker</strong>
             <p>Connects owners and buyers directly with assigned MalikSe Advisors and Verifiers.</p>
           </div>
           <div className="policy-highlight-box">
-            <span>Due Diligence</span>
             <strong>Verified, Not Advice</strong>
             <p>Staff checks help prevent fraud; parties must still complete independent legal due diligence.</p>
           </div>
           <div className="policy-highlight-box">
-            <span>Control</span>
             <strong>Transparent Rights</strong>
             <p>Report inaccurate listings, chats, or users, block users in chat, or permanently delete your account anytime.</p>
           </div>
@@ -151,7 +147,6 @@ export default function TermsAndConditions() {
                 <span className="policy-sec-num">01</span>
                 <h2>Acceptance &amp; eligibility</h2>
               </div>
-              <span className="policy-sec-tag">AGREEMENT</span>
             </div>
             <p>
               Welcome to <strong>MalikSe</strong>, a verified real-estate marketplace operated by{" "}
@@ -177,7 +172,6 @@ export default function TermsAndConditions() {
                 <span className="policy-sec-num">02</span>
                 <h2>Platform scope &amp; direct deals</h2>
               </div>
-              <span className="policy-sec-tag">MARKETPLACE</span>
             </div>
             <p>
               MalikSe provides digital tools to discover plots, houses, apartments, and commercial properties across
@@ -197,7 +191,6 @@ export default function TermsAndConditions() {
                 <span className="policy-sec-num">03</span>
                 <h2>Accounts, OTP &amp; KYC rules</h2>
               </div>
-              <span className="policy-sec-tag">VERIFICATION</span>
             </div>
             <p>
               You may browse public listings as a guest without signing in. To save properties across devices, post a
@@ -219,7 +212,6 @@ export default function TermsAndConditions() {
                 <span className="policy-sec-num">04</span>
                 <h2>Listings &amp; staff review</h2>
               </div>
-              <span className="policy-sec-tag">STANDARDS</span>
             </div>
             <p>
               Before publication, submitted listings undergo MalikSe&apos;s internal staff review: verification staff check
@@ -242,7 +234,6 @@ export default function TermsAndConditions() {
                 <span className="policy-sec-num">05</span>
                 <h2>Permitted &amp; prohibited use</h2>
               </div>
-              <span className="policy-sec-tag">CONDUCT</span>
             </div>
             <p>
               All users must act respectfully and lawfully across property submissions, inquiries, and support tickets.
@@ -281,7 +272,6 @@ export default function TermsAndConditions() {
                 <span className="policy-sec-num">06</span>
                 <h2>Offers, deals &amp; disclaimers</h2>
               </div>
-              <span className="policy-sec-tag">TRANSACTIONS</span>
             </div>
             <p>
               Offers and deal stages recorded inside MalikSe help coordinate transparent negotiation between buyers,
@@ -316,7 +306,6 @@ export default function TermsAndConditions() {
                 <span className="policy-sec-num">07</span>
                 <h2>Intellectual property &amp; third parties</h2>
               </div>
-              <span className="policy-sec-tag">RIGHTS</span>
             </div>
             <p>
               All MalikSe trademarks, logos, software, map interfaces, UI design, and editorial content belong to
@@ -337,7 +326,6 @@ export default function TermsAndConditions() {
                 <span className="policy-sec-num">08</span>
                 <h2>Suspension &amp; account deletion</h2>
               </div>
-              <span className="policy-sec-tag">TERMINATION</span>
             </div>
             <p>
               You may stop using MalikSe or permanently delete your account anytime inside the app under{" "}
@@ -359,7 +347,6 @@ export default function TermsAndConditions() {
                 <span className="policy-sec-num">09</span>
                 <h2>Liability &amp; governing law</h2>
               </div>
-              <span className="policy-sec-tag">LEGAL</span>
             </div>
             <p>
               MalikSe services are provided on an &ldquo;as is&rdquo; and &ldquo;as available&rdquo; basis. To the
@@ -380,7 +367,6 @@ export default function TermsAndConditions() {
                 <span className="policy-sec-num">10</span>
                 <h2>Grievance contact &amp; updates</h2>
               </div>
-              <span className="policy-sec-tag">SUPPORT</span>
             </div>
             <p>
               <strong>Operator:</strong> AgHomesIndia (MalikSe Platform) ·{" "}
