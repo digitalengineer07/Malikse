@@ -51,6 +51,8 @@ router.get("/:filename", async (req, res) => {
       property.badges?.fullyVerified &&
       !property.reservedDealId &&
       (property.advisorReview?.decision === "approve" || property.verifierReview?.decision === "approve") &&
+      property.advisorReview?.decision !== "reject" &&
+      property.verifierReview?.decision !== "reject" &&
       owners.has(String(property.ownerId))
     ));
 

@@ -1,3 +1,12 @@
+import AdminProfile from "./AdminProfile";
+import "./ProfileWorkspace.css";
+import { Link } from "react-router-dom";
+import "./SavedProperties.css";
+import "./PostProperty.css";
+import { formatExploreArea, type ExploreAreaUnit } from "../src/utils/exploreArea";
+import "./ExplorePropertyCards.css";
+import "./ExploreFilters.css";
+import ExploreBudgetDropdown from "./ExploreBudgetDropdown";
 import { randomUUID } from "@/web/crypto";
 import * as DocumentPicker from "@/web/files";
 import { MaterialIcons } from "@/web/icons";
@@ -40,6 +49,10 @@ import api, { authService } from "../src/services/authService";
 import { dealService } from "../src/services/dealService";
 import { inquiryService } from "../src/services/inquiryService";
 import { prepareUpload } from "../src/services/prepareUpload";
+import {
+  fetchRecommendationWithCache,
+  readCachedRecommendation,
+} from "../src/services/recommendationsCache";
 import { fetchRegionCounts } from "../src/services/regionService";
 import { userService } from "../src/services/userService";
 import { useAuthStore } from "../src/store/authStore";
@@ -47,6 +60,7 @@ import type { Deal } from "../src/types/deal.types";
 import { dashboardRoutes } from "../src/utils/accountRoutes";
 import { validMapPoint, type MapFocus, type MapPoint } from "../src/utils/nativeMapHtml";
 import AppHeader from "./AppHeader";
+import AppShowcase from "./app-promo/AppShowcase";
 import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import MapParcelPicker, { LatLngPoint } from "./MapParcelPicker";
 import PropertyImage from "./PropertyImage";
@@ -179,40 +193,108 @@ function Field({
     </View>
   );
 }
-function useData(path: string | null, deps: any[] = []) {
-  const [data, setData] = useState<any>(null),
+function useData(path: string | null, deps: any[] = [], readAllPages = false) {
+  const userId = useAuthStore((s) => s.user?.id);
+  const initialCached =
+    path && path.startsWith("/recommendations") && !readAllPages
+      ? readCachedRecommendation(path, userId)
+      : null;
+  const [data, setData] = useState<any>(() => (initialCached ? initialCached.data : null)),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(false),
-    [nextCursor, setNextCursor] = useState("");
+    [nextCursor, setNextCursor] = useState(() => initialCached?.nextCursor || "");
+  const activePath = useRef(path);
+  activePath.current = path;
+  const requestVersion = useRef(0);
+  const refreshController = useRef<AbortController | null>(null);
   const retryTimeoutRef = useRef<any>(null);
 
-  const refresh = useCallback(async (isRetry = false) => {
-    if (!path) return;
-    if (!isRetry) setLoading(true);
+  const refresh = useCallback(async (isRetry: unknown = false) => {
+    if (!path || activePath.current !== path) return;
+    const silent = isRetry === true;
+    const isRecFeed = path.startsWith("/recommendations") && !readAllPages;
+    const cached = isRecFeed ? readCachedRecommendation(path, userId) : null;
+    if (cached && !silent) {
+      setData(cached.data);
+      setNextCursor(cached.nextCursor);
+    }
+    refreshController.current?.abort();
+    const controller = new AbortController();
+    refreshController.current = controller;
+    const version = ++requestVersion.current;
+    const isCurrent = () => activePath.current === path && version === requestVersion.current;
+    if (retryTimeoutRef.current) clearTimeout(retryTimeoutRef.current);
+    if (!silent && !cached) setLoading(true);
     setError("");
     try {
-      const response = await api.get(path);
-      setData(response.data);
-      setNextCursor(response.headers["x-next-cursor"] || "");
+      if (isRecFeed) {
+        const result = await fetchRecommendationWithCache(
+          path,
+          userId,
+          async () => {
+            const response = await api.get(path, { signal: controller.signal });
+            return {
+              data: Array.isArray(response.data) ? response.data : [],
+              nextCursor: String(response.headers?.["x-next-cursor"] || ""),
+            };
+          },
+          { force: silent }
+        );
+        if (!isCurrent()) return;
+        setData(result.data);
+        setNextCursor(result.nextCursor);
+        return;
+      }
+
+      const response = await api.get(path, { signal: controller.signal });
+      if (!isCurrent()) return;
+      let cursor = response.headers["x-next-cursor"] || "";
+      if (!readAllPages) {
+        setData(response.data);
+        setNextCursor(cursor);
+        return;
+      }
+
+      const rows = new Map(response.data.map((property: any) => [property._id, property]));
+      const seenCursors = new Set<string>();
+      const separator = path.includes("?") ? "&" : "?";
+      while (cursor) {
+        if (seenCursors.has(cursor)) throw new Error("Search returned a repeated page. Please retry.");
+        seenCursors.add(cursor);
+        const page = await api.get(`${path}${separator}cursor=${encodeURIComponent(cursor)}`, {
+          signal: controller.signal,
+        });
+        if (!isCurrent()) return;
+        for (const property of page.data) rows.set(property._id, property);
+        cursor = page.headers["x-next-cursor"] || "";
+      }
+      setData(Array.from(rows.values()));
+      setNextCursor("");
     } catch (e: any) {
+      if (!isCurrent()) return;
       const msg = errorText(e);
       // Auto-retry once after 1.5s if temporary startup or network glitch
-      if (!isRetry && (msg === "Network Error" || e?.response?.status === 503)) {
+      if (!silent && (msg === "Network Error" || e?.response?.status === 503)) {
         if (retryTimeoutRef.current) clearTimeout(retryTimeoutRef.current);
         retryTimeoutRef.current = setTimeout(() => {
           void refresh(true);
         }, 1500);
-      } else {
+      } else if (!cached) {
         setError(msg);
       }
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [path, ...deps]);
+  }, [path, readAllPages, userId, ...deps]);
 
   useFocusEffect(
     useCallback(() => {
       void refresh();
+      return () => {
+        requestVersion.current++;
+        refreshController.current?.abort();
+        if (retryTimeoutRef.current) clearTimeout(retryTimeoutRef.current);
+      };
     }, [refresh]),
   );
   useEffect(() => {
@@ -223,6 +305,8 @@ function useData(path: string | null, deps: any[] = []) {
   }, [path, ...deps]);
   const loadMore = async () => {
     if (!path || !nextCursor || loading) return;
+    const version = ++requestVersion.current;
+    const isCurrent = () => activePath.current === path && version === requestVersion.current;
     setLoading(true);
     try {
       const response = await api.get(
@@ -231,6 +315,7 @@ function useData(path: string | null, deps: any[] = []) {
         "cursor=" +
         encodeURIComponent(nextCursor),
       );
+      if (!isCurrent()) return;
       setData((old: any[]) => [
         ...old,
         ...response.data.filter(
@@ -239,9 +324,9 @@ function useData(path: string | null, deps: any[] = []) {
       ]);
       setNextCursor(response.headers["x-next-cursor"] || "");
     } catch (e) {
-      setError(errorText(e));
+      if (isCurrent()) setError(errorText(e));
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   };
   return { data, error, loading, refresh: () => refresh(false), setData, nextCursor, loadMore };
@@ -327,9 +412,10 @@ export function MarketplaceShell({
       style={s.root}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <AppHeader showBack={back} />
+      <AppHeader showBack={false} />
 
       <ScrollView
+        testID="marketplace-page-scroll"
         style={{ flex: 1 }}
         contentContainerStyle={{ flexGrow: 1, justifyContent: "space-between" }}
         keyboardShouldPersistTaps="handled"
@@ -401,6 +487,7 @@ function PropertyCard({
   onSaved,
   initiallySaved = false,
   distanceLabel,
+  areaLabel,
   style,
 }: any) {
   const router = useRouter(),
@@ -480,7 +567,7 @@ function PropertyCard({
           {
             flexDirection: "row",
             padding: 13,
-            gap: 14,
+            gap: 12,
             alignItems: "stretch",
             borderRadius: 18,
           },
@@ -492,9 +579,9 @@ function PropertyCard({
         ]}
       >
         <View
+          testID="fresh-listing-photo"
           style={{
-            width: 138,
-            height: 124,
+            minHeight: 124,
             borderRadius: 14,
             overflow: "hidden",
             backgroundColor: "#E9E4D5",
@@ -527,7 +614,7 @@ function PropertyCard({
           </View>
         </View>
 
-        <View style={{ flex: 1, minWidth: 0, justifyContent: "space-between", paddingVertical: 1 }}>
+        <View style={{ flex: 1, minWidth: 0, justifyContent: "space-between", paddingVertical: 1, gap: 8 }}>
           <View style={{ gap: 4 }}>
             <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
               <Text style={{ fontFamily: font, fontSize: 15, fontWeight: "800", color: "#14263E", flex: 1, lineHeight: 20 }} numberOfLines={2}>
@@ -540,6 +627,7 @@ function PropertyCard({
                 style={{
                   width: 32,
                   height: 32,
+                  flexShrink: 0,
                   borderRadius: 16,
                   backgroundColor: saved ? "#FCC61C" : "#F7F4EC",
                   alignItems: "center",
@@ -551,21 +639,26 @@ function PropertyCard({
             </View>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
               <Icon name="location-on" size={13} color="rgba(20, 38, 62, 0.55)" />
-              <Text style={{ fontFamily: font, fontSize: 12.5, fontWeight: "600", color: "rgba(20, 38, 62, 0.62)" }} numberOfLines={1}>
-                {p.location?.district}, {p.location?.state || "Bihar"}
+              <Text style={{ fontFamily: font, fontSize: 12.5, fontWeight: "600", color: "#536174", flex: 1, minWidth: 0 }} numberOfLines={1}>
+                {[p.location?.district, p.location?.state].filter(Boolean).join(", ") || "Location unavailable"}
               </Text>
             </View>
           </View>
 
-          <View style={{ gap: 2, marginTop: 6 }}>
+          <View style={{ gap: 4, paddingTop: 7, borderTopWidth: 1, borderTopColor: "#EEECE6" }}>
             <Text style={{ fontFamily: font, fontSize: 19, fontWeight: "800", color: "#14263E", letterSpacing: -0.4 }}>
               {money(p.price)}
             </Text>
-            <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "700", color: "rgba(20, 38, 62, 0.58)" }}>
-              {typeLabel}
-              {areaSqFt > 0 ? ` · ${areaSqFt.toLocaleString("en-IN")} sq.ft` : ""}
-              {p.negotiable ? " · Negotiable" : ""}
-            </Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 5 }}>
+              <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "700", color: "#536174" }}>
+                {typeLabel}{areaSqFt > 0 ? ` · ${areaSqFt.toLocaleString("en-IN")} sq.ft` : ""}
+              </Text>
+              {p.negotiable && (
+                <Text style={{ fontFamily: font, fontSize: 11, fontWeight: "700", color: "#755500", backgroundColor: "#FFF1C0", paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 }}>
+                  Negotiable
+                </Text>
+              )}
+            </View>
           </View>
         </View>
       </Pressable>
@@ -734,7 +827,7 @@ function PropertyCard({
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
             <Icon name="square-foot" size={13} color="rgba(20, 38, 62, 0.55)" />
             <Text style={{ fontFamily: font, fontSize: 12.5, fontWeight: "700", color: "#14263E" }}>
-              {areaSqFt > 0 ? `${areaSqFt.toLocaleString("en-IN")} sq.ft` : "Verified"}
+              {areaLabel ?? (areaSqFt > 0 ? `${areaSqFt.toLocaleString("en-IN")} sq.ft` : "Verified")}
             </Text>
           </View>
         </View>
@@ -920,6 +1013,7 @@ function PropertySlideRow({
   typeFilter,
   headerRight,
   onRefresh,
+  fitCards = false,
   emptyTitle = "Properties are on their way",
   emptyText = "Verified listings will appear here as they become available.",
 }: {
@@ -931,6 +1025,7 @@ function PropertySlideRow({
   typeFilter?: string;
   headerRight?: React.ReactNode;
   onRefresh?: () => void;
+  fitCards?: boolean;
   emptyTitle?: string;
   emptyText?: string;
 }) {
@@ -941,8 +1036,15 @@ function PropertySlideRow({
   const [containerWidth, setContainerWidth] = useState(0);
   const [contentWidth, setContentWidth] = useState(0);
 
-  const cardWidth = width > 1100 ? 372 : width > 768 ? 330 : 292;
-  const gap = 22;
+  const gap = fitCards ? 16 : 22;
+  const visibleCards = width >= 1020 ? 3 : width >= 700 ? 2 : 1;
+  const trackWidth = Math.max(0, containerWidth - 4);
+  const fittedWidth = visibleCards === 1
+    ? Math.min(trackWidth * 0.9, 360)
+    : (trackWidth - gap * (visibleCards - 1)) / visibleCards;
+  const cardWidth = fitCards && trackWidth > 0
+    ? Math.floor(fittedWidth)
+    : width > 1100 ? 372 : width > 768 ? 330 : 292;
   const slideStep = cardWidth + gap;
 
   const properties = deduplicateProperties(feed?.data || [], typeFilter).slice(0, 24);
@@ -986,14 +1088,15 @@ function PropertySlideRow({
       target = Math.max(0, target);
     }
     scrollOffset.current = target;
+    const animated = typeof window === "undefined" || !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     if (scrollRef.current) {
       if (typeof (scrollRef.current as any).scrollTo === "function") {
-        (scrollRef.current as any).scrollTo({ x: target, animated: true });
+        (scrollRef.current as any).scrollTo({ x: target, animated });
       } else {
         const node = (scrollRef.current as any)?.getScrollableNode?.() || scrollRef.current;
         if (node && typeof node.scrollTo === "function") {
-          node.scrollTo({ left: target, behavior: "smooth" });
+          node.scrollTo({ left: target, behavior: animated ? "smooth" : "auto" });
         }
       }
     }
@@ -1013,6 +1116,7 @@ function PropertySlideRow({
   };
 
   const buttonSideOffset = width > 1240 ? -14 : 6;
+  const showMobileArrows = fitCards && width < 640 && properties.length > 1;
 
   return (
     <View style={{ gap: 22, position: "relative" }}>
@@ -1057,9 +1161,19 @@ function PropertySlideRow({
                 <Text style={sSlide.headerRefreshText}>Refresh</Text>
               </TouchableOpacity>
             )}
-            {headerRight || (
-              <ViewAllPill onPress={() => router.push("/search")} />
+            {fitCards && !showMobileArrows && properties.length > 1 && (
+              <div className="home-trending-controls" role="group" aria-label="Popular properties carousel">
+                <button type="button" aria-label="Previous popular property" disabled={!canScrollLeft} onClick={() => slide("left")}>
+                  <MaterialIcons name="chevron-left" size={21} color="#14263E" />
+                </button>
+                <button type="button" aria-label="Next popular property" disabled={!canScrollRight} onClick={() => slide("right")}>
+                  <MaterialIcons name="chevron-right" size={21} color="#14263E" />
+                </button>
+              </div>
             )}
+            {headerRight || (width >= 640 && (
+              <ViewAllPill onPress={() => router.push("/search")} />
+            ))}
           </View>
         }
       />
@@ -1072,8 +1186,18 @@ function PropertySlideRow({
         <Empty title={emptyTitle} text={emptyText} />
       ) : (
         <View style={sSlide.carouselContainer}>
+          {showMobileArrows && (
+            <div className="home-trending-controls home-trending-mobile-controls" role="group" aria-label="Popular properties carousel">
+              <button type="button" aria-label="Previous popular property" disabled={!canScrollLeft} onClick={() => slide("left")}>
+                <MaterialIcons name="chevron-left" size={21} color="#14263E" />
+              </button>
+              <button type="button" aria-label="Next popular property" disabled={!canScrollRight} onClick={() => slide("right")}>
+                <MaterialIcons name="chevron-right" size={21} color="#14263E" />
+              </button>
+            </div>
+          )}
           {/* Floating Left Slide Button */}
-          {canScrollLeft && (
+          {!fitCards && canScrollLeft && (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Slide ${title} left`}
@@ -1089,7 +1213,7 @@ function PropertySlideRow({
           )}
 
           {/* Floating Right Slide Button */}
-          {canScrollRight && (
+          {!fitCards && canScrollRight && (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Slide ${title} right`}
@@ -1130,6 +1254,7 @@ function PropertySlideRow({
             }}
             contentContainerStyle={[
               sSlide.scrollContent,
+              fitCards && { gap },
               Platform.OS === "web" &&
               ({
                 willChange: "transform",
@@ -1170,9 +1295,50 @@ export function HomeScreen() {
   const [homeSuggestionsQuery, setHomeSuggestionsQuery] = useState("");
   const [homeNearby, setHomeNearby] = useState<MapFocus>();
   const [resolvingHomeSearch, setResolvingHomeSearch] = useState(false);
-  const [popularHovered, setPopularHovered] = useState(false);
-  const [popularViewportW, setPopularViewportW] = useState(0);
-  const [popularTrackW, setPopularTrackW] = useState(0);
+  const popularFrame = useRef<number | null>(null);
+  const popularSpeed = useRef(0);
+  const stopPopularScroll = useCallback(() => {
+    if (popularFrame.current !== null) cancelAnimationFrame(popularFrame.current);
+    popularFrame.current = null;
+  }, []);
+  useEffect(() => stopPopularScroll, [stopPopularScroll]);
+
+  const handlePopularHover = (event: React.PointerEvent<HTMLDivElement>) => {
+    const viewport = event.currentTarget;
+    if (event.pointerType !== "mouse" || event.buttons ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      stopPopularScroll();
+      return;
+    }
+    const { left, width } = viewport.getBoundingClientRect();
+    const edge = Math.min(85, width / 4);
+    const offset = event.clientX - left;
+    const strength = offset < edge ? -(edge - offset) / edge
+      : offset > width - edge ? (offset - width + edge) / edge : 0;
+    if (!strength || viewport.scrollWidth <= viewport.clientWidth) {
+      stopPopularScroll();
+      return;
+    }
+    popularSpeed.current = Math.sign(strength) * (60 + 240 * Math.min(1, Math.abs(strength)));
+    if (popularFrame.current !== null) return;
+
+    let lastTime = performance.now();
+    let remainder = 0;
+    const slide = (time: number) => {
+      remainder += popularSpeed.current * Math.min(32, Math.max(0, time - lastTime)) / 1000;
+      lastTime = time;
+      const delta = Math.trunc(remainder);
+      remainder -= delta;
+      const before = viewport.scrollLeft;
+      viewport.scrollLeft += delta;
+      if (delta && viewport.scrollLeft === before) {
+        popularFrame.current = null;
+        return;
+      }
+      popularFrame.current = requestAnimationFrame(slide);
+    };
+    popularFrame.current = requestAnimationFrame(slide);
+  };
   const homeKnownPointsRef = useRef<MapPoint[]>([]);
   const homeKnownKeysRef = useRef<Set<string>>(new Set());
   const homePickedRef = useRef<{ query: string; candidate: AddressCandidate } | null>(null);
@@ -1203,8 +1369,13 @@ export function HomeScreen() {
     loadPreferences();
   }, [loadPreferences]);
 
+  const didInitialFocusRef = useRef(false);
   useFocusEffect(
     useCallback(() => {
+      if (!didInitialFocusRef.current) {
+        didInitialFocusRef.current = true;
+        return;
+      }
       loadPreferences();
       setRefreshSeed(Date.now());
     }, [loadPreferences])
@@ -1472,9 +1643,6 @@ export function HomeScreen() {
     paddingHorizontal: isMobile ? 16 : 24,
   };
 
-  const popularOverflow = Math.max(0, Math.ceil(popularTrackW - popularViewportW));
-  const popularSlideShift = popularOverflow > 2 ? Math.min(popularOverflow, 140) : 0;
-
   const popularDistrictPills = popularDistricts.map((d) => {
     const isSelected =
       (d === "All Bihar" && (!locationInput || locationInput.toLowerCase() === "all bihar")) ||
@@ -1482,6 +1650,8 @@ export function HomeScreen() {
     return (
       <Pressable
         key={d}
+        accessibilityRole="button"
+        accessibilityState={{ selected: isSelected }}
         onPress={() => {
           const nextVal = d === "All Bihar" ? "" : d;
           setHomeNearby(undefined);
@@ -1540,8 +1710,8 @@ export function HomeScreen() {
           backgroundColor: "#14263E",
           position: "relative",
           zIndex: homeDropdownOpen ? 60 : 5,
-          paddingTop: isMobile ? 28 : 42,
-          paddingBottom: isMobile ? 76 : 94,
+          paddingTop: isMobile ? 22 : 42,
+          paddingBottom: isMobile ? 62 : 94,
         }}
       >
         {/* Signature Geometric Accents clipped inside inner overlay so autocomplete dropdowns float freely */}
@@ -1584,7 +1754,7 @@ export function HomeScreen() {
         <View style={[wrapContainer, { position: "relative", zIndex: 2 }]}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 32 }}>
             {/* Left Editorial + Interactive Search Console */}
-            <View style={{ flex: 1, minWidth: 0, maxWidth: showHeroShowcase ? 700 : "100%", gap: 18 }}>
+            <View style={{ flex: 1, minWidth: 0, maxWidth: showHeroShowcase ? 700 : "100%", gap: isMobile ? 14 : 18 }}>
               {/* Trust Badge Pill */}
               <View
                 style={{
@@ -1595,13 +1765,14 @@ export function HomeScreen() {
                   backgroundColor: "rgba(255, 255, 255, 0.10)",
                   borderWidth: 1,
                   borderColor: "rgba(255, 255, 255, 0.16)",
-                  paddingHorizontal: 13,
+                  maxWidth: "100%",
+                  paddingHorizontal: isMobile ? 10 : 13,
                   paddingVertical: 6,
                   borderRadius: 999,
                 }}
               >
                 <Icon name="verified-user" size={14} color="#FCC61C" />
-                <Text style={{ fontFamily: font, fontSize: 12.5, fontWeight: "700", color: "#FCC61C" }}>
+                <Text style={{ fontFamily: font, fontSize: isMobile ? 11.5 : 12.5, fontWeight: "700", color: "#FCC61C", flexShrink: 1 }}>
                   {user
                     ? `Hello, ${user.name.split(" ")[0]} · Verified owner-to-buyer marketplace`
                     : "India's verified owner-to-buyer marketplace"}
@@ -1613,8 +1784,8 @@ export function HomeScreen() {
                 <Text
                   style={{
                     fontFamily: fontDisplay,
-                    fontSize: isMobile ? 34 : 48,
-                    lineHeight: isMobile ? 38 : 52,
+                    fontSize: isMobile ? Math.min(34, Math.max(25, width * 0.082)) : 48,
+                    lineHeight: isMobile ? Math.min(38, Math.max(30, width * 0.094)) : 52,
                     fontWeight: "600",
                     color: "#FFFFFF",
                     letterSpacing: -1.1,
@@ -1657,10 +1828,11 @@ export function HomeScreen() {
               >
                 {/* Segmented Category Quick-Tabs (.seg) */}
                 <ScrollView
-                  horizontal
+                  horizontal={!isMobile}
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={{
                     flexDirection: "row",
+                    ...(isMobile && { flexWrap: "wrap" }),
                     gap: 3,
                     backgroundColor: "#F7F4EC",
                     padding: 3,
@@ -1678,6 +1850,8 @@ export function HomeScreen() {
                     return (
                       <Pressable
                         key={id || "all"}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
                         onPress={() => {
                           const next = active && id !== "" ? "" : id;
                           setType(next);
@@ -1685,8 +1859,8 @@ export function HomeScreen() {
                           setRefreshSeed(Date.now());
                         }}
                         style={{
-                          paddingHorizontal: 14,
-                          paddingVertical: 7,
+                          paddingHorizontal: isMobile ? 10 : 14,
+                          paddingVertical: isMobile ? 10 : 7,
                           borderRadius: 9,
                           backgroundColor: active ? "#14263E" : "transparent",
                           ...Platform.select({
@@ -1739,7 +1913,7 @@ export function HomeScreen() {
                         onChangeText={setLocationInput}
                         onFocus={() => setFocusedField("location")}
                         onBlur={() => setFocusedField(null)}
-                        style={[s.searchTextInput, { fontSize: 13.5, height: 22 }]}
+                        style={[s.searchTextInput, { fontSize: isMobile ? 16 : 13.5, height: isMobile ? 25 : 22 }]}
                         onSubmitEditing={handleSearch}
                       />
                     </View>
@@ -1804,7 +1978,7 @@ export function HomeScreen() {
                           setFocusedField(null);
                           setHomeDropdownOpen(false);
                         }}
-                        style={[s.searchTextInput, { fontSize: 13.5, height: 22 }]}
+                        style={[s.searchTextInput, { fontSize: isMobile ? 16 : 13.5, height: isMobile ? 25 : 22 }]}
                         onSubmitEditing={() => void handleSearch()}
                       />
                     </View>
@@ -1876,7 +2050,7 @@ export function HomeScreen() {
                 />
               </View>
 
-              {/* Single-Line Quick Popular Bihar Districts Static + Hover-Peek Strip */}
+              {/* Quick search by popular district */}
               <View
                 style={{
                   flexDirection: "row",
@@ -1898,46 +2072,19 @@ export function HomeScreen() {
                 >
                   Popular:
                 </Text>
-                <View
-                  testID={popularSlideShift > 0 || popularViewportW === 0 ? "popular-marquee-viewport" : undefined}
-                  onLayout={(e) => {
-                    const nextW = e.nativeEvent.layout.width;
-                    setPopularViewportW((prev) => (Math.abs(prev - nextW) > 1 ? nextW : prev));
-                  }}
-                  {...(Platform.OS === "web"
-                    ? ({
-                      onMouseEnter: () => setPopularHovered(true),
-                      onMouseLeave: () => setPopularHovered(false),
-                    } as any)
-                    : {})}
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    overflow: "hidden",
-                  }}
+                <div
+                  className="home-popular-viewport"
+                  role="group"
+                  aria-label="Popular locations"
+                  tabIndex={0}
+                  onPointerMove={handlePopularHover}
+                  onPointerLeave={stopPopularScroll}
+                  onPointerDown={stopPopularScroll}
+                  onPointerCancel={stopPopularScroll}
+                  onBlur={stopPopularScroll}
                 >
-                  <View
-                    testID="popular-marquee-track"
-                    onLayout={(e) => {
-                      const nextW = e.nativeEvent.layout.width;
-                      setPopularTrackW((prev) => (Math.abs(prev - nextW) > 1 ? nextW : prev));
-                    }}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 7,
-                      paddingRight: 10,
-                      ...Platform.select({
-                        web: {
-                          transition: "transform 0.48s cubic-bezier(0.22, 1, 0.36, 1)",
-                          transform: [{ translateX: popularHovered && popularSlideShift > 0 ? -popularSlideShift : 0 }],
-                        } as any,
-                      }),
-                    }}
-                  >
-                    {popularDistrictPills}
-                  </View>
-                </View>
+                  <div style={{ display: "flex", alignItems: "center", gap: 7, width: "max-content" }}>{popularDistrictPills}</div>
+                </div>
               </View>
             </View>
 
@@ -2135,7 +2282,7 @@ export function HomeScreen() {
         style={[
           wrapContainer,
           {
-            marginTop: isMobile ? -38 : -46,
+            marginTop: isMobile ? -30 : -46,
             position: "relative",
             zIndex: 25,
           },
@@ -2173,9 +2320,9 @@ export function HomeScreen() {
                 flexDirection: isMobile ? "column" : "row",
                 alignItems: "center",
                 justifyContent: isDesktop ? "center" : isMobile ? "center" : "flex-start",
-                gap: isMobile ? 8 : 12,
+                gap: isMobile ? 6 : 12,
                 paddingHorizontal: isMobile ? 10 : isDesktop ? 14 : 18,
-                paddingVertical: isDesktop ? 6 : 14,
+                paddingVertical: isDesktop ? 6 : isMobile ? 11 : 14,
                 borderRightWidth: isDesktop ? (idx < 3 ? 1 : 0) : idx % 2 === 0 ? 1 : 0,
                 borderRightColor: "rgba(20, 38, 62, 0.08)",
                 borderBottomWidth: !isDesktop && idx < 2 ? 1 : 0,
@@ -2281,11 +2428,11 @@ export function HomeScreen() {
       {/* ═══════════════════════════════════════════════════════════════
           4. BROWSE BY TYPE (6 Interactive Property Cards)
       ═══════════════════════════════════════════════════════════════ */}
-      <View style={[wrapContainer, { marginTop: isMobile ? 36 : 52, gap: 20 }]}>
+      <View style={[wrapContainer, { marginTop: isMobile ? 30 : 52, gap: 20 }]}>
         <SectionHeading
           eyebrow="BROWSE BY TYPE"
           title="What are you looking for?"
-          right={<ViewAllPill onPress={() => router.push("/search")} />}
+          right={!isMobile && <ViewAllPill onPress={() => router.push("/search")} />}
         />
 
         <View
@@ -2297,44 +2444,32 @@ export function HomeScreen() {
         >
           {browseCategories.map((cat) => {
             const isSelected = type === cat.id && cat.id !== "";
-            const cardBasis = width >= 1020 ? "15.2%" : isTablet ? "31.2%" : "47%";
+            const cardBasis = width >= 1020 ? "15.2%" : isTablet ? "31.2%" : "45%";
             return (
               <Pressable
                 key={cat.title}
+                testID="browse-type-card"
+                accessibilityRole="button"
+                accessibilityState={{ selected: type === cat.id }}
                 onPress={() => {
                   const nextType = cat.id === "" ? "" : isSelected ? "" : cat.id;
                   setType(nextType);
                   if (nextType) saveInterest(locationInput, nextType);
                   setRefreshSeed(Date.now());
                 }}
-                style={({ hovered }: any) => [
-                  {
-                    flexGrow: 1,
-                    flexBasis: cardBasis as any,
-                    minWidth: 136,
-                    backgroundColor: isSelected ? "#14263E" : "#FFFFFF",
-                    borderRadius: 18,
-                    paddingVertical: 18,
-                    paddingHorizontal: 12,
-                    alignItems: "center",
-                    gap: 9,
-                    borderWidth: 1,
-                    borderColor: isSelected
-                      ? "#14263E"
-                      : hovered
-                        ? "rgba(252, 198, 28, 0.7)"
-                        : "rgba(20, 38, 62, 0.06)",
-                    ...Platform.select({
-                      web: {
-                        boxShadow: hovered
-                          ? "0 1px 0 rgba(20,38,62,.05), 0 22px 38px -18px rgba(20,38,62,.34)"
-                          : "0 1px 0 rgba(20,38,62,.04), 0 12px 26px -18px rgba(20,38,62,.24)",
-                        transition: "transform 0.22s cubic-bezier(.2,.7,.2,1), box-shadow 0.22s, border-color 0.22s",
-                        ...(hovered ? { transform: [{ translateY: -3 }] } : {}),
-                      } as any,
-                    }),
-                  },
-                ]}
+                style={{
+                  flexGrow: 1,
+                  flexBasis: cardBasis,
+                  minWidth: isMobile ? 0 : 136,
+                  backgroundColor: isSelected ? "#14263E" : "#FFFFFF",
+                  borderRadius: 18,
+                  paddingVertical: isMobile ? 15 : 18,
+                  paddingHorizontal: isMobile ? 9 : 12,
+                  alignItems: "center",
+                  gap: 8,
+                  borderWidth: 1,
+                  borderColor: isSelected ? "#14263E" : "rgba(20, 38, 62, 0.06)",
+                }}
               >
                 <View
                   style={{
@@ -2364,7 +2499,7 @@ export function HomeScreen() {
                     fontFamily: font,
                     fontSize: 12,
                     fontWeight: "600",
-                    color: isSelected ? "#FCC61C" : "rgba(20, 38, 62, 0.52)",
+                    color: isSelected ? "#FCC61C" : "#66758A",
                     textAlign: "center",
                   }}
                 >
@@ -2379,14 +2514,14 @@ export function HomeScreen() {
       {/* ═══════════════════════════════════════════════════════════════
           5. RECOMMENDED FOR YOU ("Homes picked for you" 3-Column Grid)
       ═══════════════════════════════════════════════════════════════ */}
-      <View style={[wrapContainer, { marginTop: isMobile ? 40 : 56, gap: 20 }]}>
+      <View style={[wrapContainer, { marginTop: isMobile ? 34 : 54, gap: 16 }]}>
         <SectionHeading
           eyebrow="RECOMMENDED"
           title="Homes picked for you"
           sub={
             activeDistrictParam || prefs.district
               ? `Based on what you explored in ${activeDistrictParam || prefs.district} and nearby.`
-              : "Inspired by verified searches and top owner listings."
+              : "Explore verified listings selected for you."
           }
           right={
             <View
@@ -2394,26 +2529,51 @@ export function HomeScreen() {
                 flexDirection: "row",
                 alignItems: "center",
                 justifyContent: isMobile ? "space-between" : "flex-end",
-                width: isMobile ? "100%" : undefined,
-                gap: 12,
+                flexWrap: "wrap",
+                gap: 10,
               }}
             >
               <TouchableOpacity
                 accessibilityRole="button"
                 accessibilityLabel="Refresh recommendations"
+                accessibilityState={{ disabled: personal.loading, busy: personal.loading }}
+                disabled={personal.loading}
                 onPress={() => setRefreshSeed(Date.now())}
-                style={sSlide.headerRefreshBtn}
+                style={[
+                  sSlide.headerRefreshBtn,
+                  { minHeight: 38, opacity: personal.loading ? 0.7 : 1 },
+                  isMobile && {
+                    flex: 1, minHeight: 44, justifyContent: "center", borderRadius: 12,
+                    backgroundColor: "#FFFDF8", borderColor: "#D9D3C5",
+                  },
+                ]}
                 activeOpacity={0.75}
               >
-                <MaterialIcons name="refresh" size={15} color="#14263E" />
+                {personal.loading
+                  ? <ActivityIndicator color="#14263E" size={15} />
+                  : <MaterialIcons name="refresh" size={15} color="#14263E" />}
                 <Text style={sSlide.headerRefreshText}>Refresh</Text>
               </TouchableOpacity>
-              <ViewAllPill onPress={() => router.push("/search")} />
+              {isMobile ? (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="View all properties"
+                  onPress={() => router.push("/search")}
+                  activeOpacity={0.8}
+                  style={{
+                    flex: 1, minHeight: 44, flexDirection: "row", alignItems: "center",
+                    justifyContent: "center", gap: 6, borderRadius: 12, backgroundColor: "#FCC61C",
+                  }}
+                >
+                  <Text style={sSlide.headerRefreshText}>View all</Text>
+                  <MaterialIcons name="arrow-forward" size={17} color="#14263E" />
+                </TouchableOpacity>
+              ) : <ViewAllPill onPress={() => router.push("/search")} />}
             </View>
           }
         />
 
-        {personal.loading ? (
+        {personal.loading && !recommendedList.length ? (
           <ActivityIndicator color="#14263E" style={{ padding: 28 }} />
         ) : personal.error ? (
           <ErrorBox text={personal.error} onRetry={personal.refresh} />
@@ -2423,17 +2583,17 @@ export function HomeScreen() {
             text="Verified recommendations will appear here as listings match your criteria."
           />
         ) : isDesktop ? (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 20 }}>
+          <div className="home-recommended-grid">
             {recommendedList.map((p: any) => (
-              <View key={p._id} style={{ width: "31.7%", minWidth: 290, flexGrow: 1 }}>
+              <View key={p._id} style={{ minWidth: 0 }}>
                 <PropertyCard property={p} style={{ flex: 1 }} />
               </View>
             ))}
-          </View>
+          </div>
         ) : (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 16, paddingVertical: 6 }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 14, paddingTop: 5, paddingBottom: 10 }}>
             {recommendedList.map((p: any) => (
-              <View key={p._id} style={{ width: 284 }}>
+              <View key={p._id} style={{ width: isMobile ? Math.min(310, width - 54) : 284 }}>
                 <PropertyCard property={p} style={{ flex: 1 }} />
               </View>
             ))}
@@ -2444,126 +2604,54 @@ export function HomeScreen() {
       {/* ═══════════════════════════════════════════════════════════════
           6. HOW IT WORKS ("Buy direct in three steps")
       ═══════════════════════════════════════════════════════════════ */}
-      <View style={[wrapContainer, { marginTop: isMobile ? 44 : 62, gap: 22 }]}>
+      <View style={[wrapContainer, { marginTop: isMobile ? 34 : 62, gap: 22 }]}>
         <SectionHeading
           eyebrow="HOW IT WORKS"
           title="Buy direct in three steps"
         />
 
-        <View
-          style={{
-            flexDirection: isDesktop ? "row" : "column",
-            gap: 20,
-            paddingTop: 14,
-          }}
-        >
+        <ol className="home-buy-steps" aria-label="Steps to buy directly" role="list">
           {[
             {
               step: "1",
               icon: "search",
               title: "Search verified homes",
-              desc: "Browse listings posted directly by owners, reviewed by our moderation team before publication.",
+              desc: "Browse owner listings reviewed by the MalikSe team before publication.",
             },
             {
               step: "2",
               icon: "chat-bubble-outline",
               title: "Talk to your advisor",
-              desc: "A dedicated MalikSe advisor screens submitted documents, handles questions, and coordinates site visits where applicable.",
+              desc: "Ask your assigned team about the listing, submitted documents, or arranging a visit.",
             },
             {
               step: "3",
               icon: "verified-user",
               title: "Close with zero brokerage",
-              desc: "Connect directly with owners—zero middlemen and independent due diligence guidance at every step.",
+              desc: "Connect directly with the owner and arrange any independent checks you need before closing.",
             },
           ].map((item) => (
-            <View
-              key={item.step}
-              style={{
-                flex: isDesktop ? 1 : undefined,
-                width: isDesktop ? undefined : "100%",
-                backgroundColor: "#FFFFFF",
-                borderRadius: 20,
-                padding: isMobile ? 18 : 22,
-                paddingTop: isMobile ? 24 : 28,
-                borderWidth: 1,
-                borderColor: "rgba(20, 38, 62, 0.06)",
-                position: "relative",
-                ...Platform.select({
-                  web: { boxShadow: "0 1px 0 rgba(20,38,62,.04), 0 14px 28px -18px rgba(20,38,62,.24)" },
-                }),
-              }}
-            >
-              {/* Numbered Badge Overlapping Top-Left */}
-              <View
-                style={{
-                  position: "absolute",
-                  top: -16,
-                  left: 22,
-                  width: 36,
-                  height: 36,
-                  borderRadius: 18,
-                  backgroundColor: "#14263E",
-                  borderWidth: 3,
-                  borderColor: "#F7F4EC",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Text style={{ fontFamily: fontNumeric, fontSize: 15, fontWeight: "800", color: "#FCC61C" }}>
-                  {item.step}
-                </Text>
-              </View>
-
-              <View
-                style={{
-                  width: 46,
-                  height: 46,
-                  borderRadius: 14,
-                  backgroundColor: "#FFF1C0",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <Icon name={item.icon} size={23} color="#14263E" />
-              </View>
-
-              <Text
-                style={{
-                  fontFamily: fontDisplay,
-                  fontSize: 21,
-                  lineHeight: 26,
-                  fontWeight: "600",
-                  letterSpacing: -0.3,
-                  color: "#14263E",
-                  marginTop: 14,
-                }}
-              >
-                {item.title}
-              </Text>
-              <Text
-                style={{
-                  fontFamily: font,
-                  fontSize: 13.5,
-                  lineHeight: 21,
-                  fontWeight: "500",
-                  color: "rgba(20, 38, 62, 0.65)",
-                  marginTop: 6,
-                }}
-              >
-                {item.desc}
-              </Text>
-            </View>
+            <li className="home-buy-step" key={item.step}>
+              <div className="home-buy-step-marker" aria-hidden="true">
+                <span className="home-buy-step-icon"><Icon name={item.icon} size={23} color="#14263E" /></span>
+                <span className="home-buy-step-number">{item.step}</span>
+              </div>
+              <div className="home-buy-step-copy">
+                <h3>{item.title}</h3>
+                <p>{item.desc}</p>
+              </div>
+            </li>
           ))}
-        </View>
+        </ol>
       </View>
 
       {/* ═══════════════════════════════════════════════════════════════
           7. WHY MALIKSE (Full-Bleed Dark Navy Showcase Section)
       ═══════════════════════════════════════════════════════════════ */}
       <View
+        testID="home-why-band"
         style={{
-          marginTop: isMobile ? 36 : 64,
+          marginTop: isMobile ? 32 : 64,
           backgroundColor: "#14263E",
           position: "relative",
           overflow: "hidden",
@@ -2589,7 +2677,7 @@ export function HomeScreen() {
             {
               flexDirection: isDesktop ? "row" : "column",
               alignItems: isDesktop ? "center" : "stretch",
-              gap: isDesktop ? 42 : 22,
+              gap: isDesktop ? 36 : 20,
               position: "relative",
               zIndex: 2,
             },
@@ -2601,6 +2689,7 @@ export function HomeScreen() {
               WHY MALIKSE
             </Text>
             <Text
+              accessibilityRole="header"
               style={{
                 fontFamily: fontDisplay,
                 fontSize: isMobile ? 27 : 38,
@@ -2610,7 +2699,7 @@ export function HomeScreen() {
                 letterSpacing: -0.6,
               }}
             >
-              {isMobile ? "Trust is built into every listing." : "Trust is built into\nevery listing."}
+              Trust is built into every listing.
             </Text>
             <Text
               style={{
@@ -2622,7 +2711,7 @@ export function HomeScreen() {
                 maxWidth: 460,
               }}
             >
-              Property fraud is the biggest fear in Indian real estate. We check the person and the paperwork before anything goes live.
+              MalikSe reviews seller identity and submitted documents before publishing listings. Ask your assigned team about the property and next steps.
             </Text>
             <TouchableOpacity
               accessibilityRole="button"
@@ -2650,36 +2739,29 @@ export function HomeScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* Right 2x2 Glassmorphic Feature Grid (2-col balanced grid on mobile too) */}
-          <View
-            style={
-              isDesktop
-                ? { flex: 1, flexDirection: "row", flexWrap: "wrap", gap: 14 }
-                : { width: "100%", flexDirection: "row", flexWrap: "wrap", gap: isMobile ? 10 : 14 }
-            }
-          >
+          <div className="home-why-card-grid">
             {[
-              { icon: "badge", title: "Owner KYC", desc: "Identity & ownership matched for every seller." },
+              { icon: "badge", title: "Owner KYC", desc: "Sellers complete identity verification before listing." },
               { icon: "description", title: "Document check", desc: "Review team screens owner-submitted documents before listing." },
-              { icon: "support-agent", title: "Advisor on call", desc: "One assigned advisor per property, start to finish." },
-              { icon: "bolt", title: "Zero brokerage", desc: "Save lakhs in commission on every direct deal." },
+              { icon: "support-agent", title: "Advisor on call", desc: "Ask the Advisor or Verifier assigned to the property." },
+              { icon: "bolt", title: "Zero brokerage", desc: "MalikSe charges no brokerage on direct deals." },
             ].map((feat) => (
               <View
                 key={feat.title}
+                testID="home-why-feature"
                 style={{
-                  width: "47.5%",
-                  minWidth: isMobile ? 142 : 200,
-                  flexGrow: 1,
-                  backgroundColor: "rgba(255, 255, 255, 0.07)",
+                  minWidth: 0,
                   borderWidth: 1,
                   borderColor: "rgba(255, 255, 255, 0.14)",
                   borderRadius: isMobile ? 16 : 20,
                   padding: isMobile ? 13 : 18,
-                  gap: isMobile ? 6 : 8,
+                  gap: isMobile ? 7 : 9,
                 }}
               >
-                <View
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                  <View
                   style={{
+                    flexShrink: 0,
                     width: isMobile ? 34 : 40,
                     height: isMobile ? 34 : 40,
                     borderRadius: isMobile ? 10 : 12,
@@ -2691,28 +2773,29 @@ export function HomeScreen() {
                 >
                   <Icon name={feat.icon} size={isMobile ? 17 : 20} color="#14263E" />
                 </View>
-                <Text style={{ fontFamily: font, fontSize: isMobile ? 14 : 15.5, fontWeight: "800", color: "#FFFFFF" }}>
+                <Text style={{ fontFamily: font, fontSize: isMobile ? 14 : 15.5, flex: 1, fontWeight: "800", color: "#FFFFFF" }}>
                   {feat.title}
                 </Text>
-                <Text style={{ fontFamily: font, fontSize: isMobile ? 12 : 13, lineHeight: isMobile ? 17 : 19, fontWeight: "500", color: "rgba(255, 255, 255, 0.68)" }}>
+                </View>
+                <Text style={{ fontFamily: font, fontSize: isMobile ? 12 : 13, lineHeight: isMobile ? 17 : 19, fontWeight: "500", color: "rgba(255, 255, 255, 0.78)" }}>
                   {feat.desc}
                 </Text>
               </View>
             ))}
-          </View>
+          </div>
         </View>
       </View>
 
       {/* ═══════════════════════════════════════════════════════════════
           8. FOR OWNERS CTA BANNER ("List your property free.")
       ═══════════════════════════════════════════════════════════════ */}
-      <View style={[wrapContainer, { marginTop: isMobile ? 40 : 56 }]}>
+      <View style={[wrapContainer, { marginTop: isMobile ? 34 : 56 }]}>
         <View
           style={{
             backgroundColor: "#FCC61C",
             borderRadius: 26,
-            paddingHorizontal: isMobile ? 22 : 42,
-            paddingVertical: isMobile ? 28 : 38,
+            paddingHorizontal: isMobile ? 18 : 42,
+            paddingVertical: isMobile ? 23 : 38,
             position: "relative",
             overflow: "hidden",
             ...Platform.select({
@@ -2756,8 +2839,8 @@ export function HomeScreen() {
             <Text
               style={{
                 fontFamily: fontDisplay,
-                fontSize: isMobile ? 30 : 38,
-                lineHeight: isMobile ? 34 : 42,
+                fontSize: isMobile ? 27 : 38,
+                lineHeight: isMobile ? 32 : 42,
                 fontWeight: "600",
                 color: "#14263E",
                 letterSpacing: -0.6,
@@ -2813,12 +2896,12 @@ export function HomeScreen() {
       {/* ═══════════════════════════════════════════════════════════════
           9. FRESH ON THE MARKET (2-Column Horizontal Cards Grid)
       ═══════════════════════════════════════════════════════════════ */}
-      <View style={[wrapContainer, { marginTop: isMobile ? 40 : 56, gap: 20 }]}>
+      <View style={[wrapContainer, { marginTop: isMobile ? 34 : 56, gap: 20 }]}>
         <SectionHeading
           eyebrow={activeDistrictParam ? `NEW IN ${activeDistrictParam.toUpperCase()}` : "NEW LISTINGS"}
           title="Fresh on the market"
           sub="Recently verified and published."
-          right={<ViewAllPill onPress={() => router.push("/search")} />}
+          right={!isMobile && <ViewAllPill onPress={() => router.push("/search")} />}
         />
 
         {recent.loading ? (
@@ -2831,28 +2914,31 @@ export function HomeScreen() {
             text="Freshly verified properties will appear here as soon as they are published."
           />
         ) : (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
+          <div className="home-fresh-grid">
             {newPropertiesList.map((p: any) => (
-              <View key={p._id} style={{ width: isDesktop ? "48.8%" : "100%", flexGrow: 1 }}>
-                <PropertyCard property={p} horizontal freshTag="New" />
+              <View key={p._id} style={{ minWidth: 0 }}>
+                <PropertyCard property={p} horizontal freshTag="New" style={{ flex: 1 }} />
               </View>
             ))}
-          </View>
+          </div>
         )}
       </View>
 
       {/* ═══════════════════════════════════════════════════════════════
           10. TRENDING PROPERTIES (Horizontal Carousel)
       ═══════════════════════════════════════════════════════════════ */}
-      <View style={[wrapContainer, { marginTop: isMobile ? 40 : 56 }]}>
+      <View style={[wrapContainer, { marginTop: isMobile ? 34 : 56 }]}>
         <PropertySlideRow
           eyebrow="TRENDING THIS WEEK"
           title="Popular properties"
+          fitCards
           sub="Most viewed and wishlisted listings right now."
           feed={trending}
           typeFilter={type}
         />
       </View>
+
+      <AppShowcase />
     </MarketplaceShell>
   );
 }
@@ -2910,191 +2996,40 @@ const PROPERTY_TYPE_DEMAND_SCORES: Record<string, number> = {
   office: 64, // Commercial office suites
 };
 
-const DEFAULT_EXPLORE_PROPERTIES: any[] = [
-  {
-    _id: "demo_patna_1",
-    title: "rps residential plot",
-    price: 2000000,
-    type: "land",
-    sellableArea: 1200,
-    totalArea: 1200,
-    roadWidth: 25,
-    location: { district: "patna", state: "Bihar", mauza: "Bailey Road" },
-    corridor: "Bailey Road · Patna",
-    highlightTag: { label: "Direct Malik", theme: "blue" },
-    featureChip: "25ft Road",
-    media: { photos: [PROPERTY_IMAGES.plotPatnaAerial] },
-    status: "verified",
-    badges: { fullyVerified: true },
-  },
-  {
-    _id: "demo_patna_2",
-    title: "rps corner land",
-    price: 2000000,
-    type: "land",
-    sellableArea: 1200,
-    totalArea: 1200,
-    khata: "114",
-    cornerPlot: true,
-    location: { district: "patna", state: "Bihar", mauza: "Danapur" },
-    corridor: "Danapur · Patna",
-    highlightTag: { label: "Khata 114", theme: "green" },
-    featureChip: "Corner",
-    media: { photos: [PROPERTY_IMAGES.plotDanapurField] },
-    status: "verified",
-    badges: { fullyVerified: true },
-  },
-  {
-    _id: "demo_beg_194",
-    title: "Commercial Showroom · Harrakh",
-    price: 28700000,
-    type: "shop",
-    sellableArea: 2750,
-    totalArea: 2750,
-    roadWidth: 40,
-    location: { district: "Begusarai", state: "Bihar", mauza: "Harrakh" },
-    corridor: "Harrakh · Begusarai",
-    highlightTag: { label: "High ROI", theme: "amber" },
-    featureChip: "NH-31 Front",
-    media: { photos: [PROPERTY_IMAGES.commercialShop] },
-    status: "verified",
-    badges: { fullyVerified: true },
-  },
-  {
-    _id: "demo_beg_193",
-    title: "4 BHK Duplex Villa · Ratanpur",
-    price: 27900000,
-    type: "house",
-    sellableArea: 2575,
-    totalArea: 2575,
-    bedrooms: 4,
-    location: { district: "Begusarai", state: "Bihar", mauza: "Ratanpur" },
-    corridor: "Ratanpur · Begusarai",
-    highlightTag: { label: "Furnished", theme: "blue" },
-    featureChip: "4 BHK",
-    media: { photos: [PROPERTY_IMAGES.duplexHouse] },
-    status: "verified",
-    badges: { fullyVerified: true },
-  },
-  {
-    _id: "demo_beg_192",
-    title: "Modern 3 BHK Residence · Vishnupur",
-    price: 27100000,
-    type: "flat",
-    sellableArea: 2100,
-    totalArea: 2100,
-    location: { district: "Begusarai", state: "Bihar", mauza: "Vishnupur" },
-    corridor: "Vishnupur · Begusarai",
-    highlightTag: { label: "RERA Registered", theme: "green" },
-    featureChip: "Lift + Parking",
-    media: { photos: [PROPERTY_IMAGES.savedVillaHouse] },
-    status: "verified",
-    badges: { fullyVerified: true },
-  },
-  {
-    _id: "demo_beg_191",
-    title: "Walled Residential Plot · Barauni",
-    price: 26400000,
-    type: "land",
-    sellableArea: 4764,
-    totalArea: 4764,
-    location: { district: "Begusarai", state: "Bihar", mauza: "Barauni" },
-    corridor: "Barauni · Begusarai",
-    highlightTag: { label: "G+2 Duplex", theme: "blue" },
-    featureChip: "Boundary Wall",
-    media: { photos: [PROPERTY_IMAGES.savedPlotLand] },
-    status: "verified",
-    badges: { fullyVerified: true },
-  },
-  {
-    _id: "demo_beg_190",
-    title: "Commercial Office Hub · Main Market",
-    price: 28800000,
-    type: "office",
-    sellableArea: 3200,
-    totalArea: 3200,
-    location: { district: "Begusarai", state: "Bihar", mauza: "Main Market" },
-    corridor: "Main Market · Begusarai",
-    highlightTag: { label: "GPS Demarcated", theme: "green" },
-    featureChip: "Main Market",
-    media: { photos: [PROPERTY_IMAGES.commercialOffice] },
-    status: "verified",
-    badges: { fullyVerified: true },
-  },
-  {
-    _id: "demo_beg_189",
-    title: "Prime Retail Corner · Karpuri Chowk",
-    price: 28100000,
-    type: "shop",
-    sellableArea: 1950,
-    totalArea: 1950,
-    location: { district: "Begusarai", state: "Bihar", mauza: "Karpuri Chowk" },
-    corridor: "Karpuri Chowk · Begusarai",
-    highlightTag: { label: "Prime Commercial", theme: "blue" },
-    featureChip: "Two Sides Open",
-    media: { photos: [PROPERTY_IMAGES.commercialOffice] },
-    status: "verified",
-    badges: { fullyVerified: true },
-  },
-];
+const explorePincode = /^[1-9]\d{5}$/;
 
-function formatArea(sqft: number, unit: "Kattha" | "Sq.Ft." | "Decimal" | "Bigha", rawProperty?: any) {
-  if (unit === "Kattha") {
-    if (rawProperty?._id === "demo_beg_191") return "3.5 Kattha";
-    const kattha = (sqft || 1200) / 1361.25;
-    return `${kattha >= 1 ? kattha.toFixed(1) : kattha.toFixed(2)} Kattha`;
+async function resolveExploreSearch(
+  query: string,
+  options: NonNullable<Parameters<typeof resolveSearchAddress>[1]>,
+  district: string,
+) {
+  if (explorePincode.test(query)) return { kind: "keyword", query } as const;
+
+  // A listing name can also look like a landmark to the geocoder.
+  const params = new URLSearchParams({ state: "Bihar", q: query, limit: "50" });
+  if (district) params.set("district", district);
+  try {
+    const { data } = await api.get(`/properties/search?${params}`, { signal: options.signal });
+    if (Array.isArray(data) && data.some((property) =>
+      String(property.title || "").toLowerCase().includes(query.toLowerCase())
+    )) return { kind: "keyword", query } as const;
+  } catch {
+    if (options.signal?.aborted) return { kind: "unmatched", query } as const;
   }
-  if (unit === "Decimal") {
-    const dec = (sqft || 1200) / 435.6;
-    return `${dec.toFixed(1)} Decimal`;
-  }
-  if (unit === "Bigha") {
-    const bigha = (sqft || 1200) / 27225;
-    return `${bigha.toFixed(2)} Bigha`;
-  }
-  return `${(sqft || 1200).toLocaleString("en-IN")} sq ft`;
+
+  const address = district && !query.toLowerCase().includes(district.toLowerCase())
+    ? `${query}, ${district}`
+    : query;
+  const result = await resolveSearchAddress(address, options);
+  return result.kind === "keyword" ? { kind: "keyword", query } as const : result;
 }
 
-function getCardHighlight(p: any, index: number): { label: string; theme: "blue" | "green" | "amber" } {
-  if (p.highlightTag) return p.highlightTag;
-  const pTitle = (p.title || "").toLowerCase();
-  const pType = (p.type || "").toLowerCase();
-  if (p.isDirectOwner || pTitle.includes("direct")) {
-    return { label: "Direct Malik", theme: "blue" };
-  }
-  if (p.khata || pTitle.includes("khata")) {
-    return { label: `Khata ${p.khata || "114"}`, theme: "green" };
-  }
-  if (pType === "shop") {
-    return index % 2 === 0 ? { label: "High ROI", theme: "amber" } : { label: "Prime Commercial", theme: "blue" };
-  }
-  if (pType === "house") {
-    return { label: "Furnished", theme: "blue" };
-  }
-  if (pType === "flat") {
-    return { label: "RERA Registered", theme: "green" };
-  }
-  if (pType === "land") {
-    return index % 2 === 0 ? { label: "Direct Malik", theme: "blue" } : { label: "G+2 Duplex", theme: "blue" };
-  }
-  if (pType === "office") {
-    return { label: "GPS Demarcated", theme: "green" };
-  }
-  return { label: "Direct Malik", theme: "blue" };
-}
-
-function getCardFeature(p: any, index: number): string {
-  if (p.featureChip) return p.featureChip;
-  const pTitle = (p.title || "").toLowerCase();
-  const pType = (p.type || "").toLowerCase();
-  if (p.cornerPlot || pTitle.includes("corner")) return "Corner";
-  if (p.roadWidth) return `${p.roadWidth}ft Road`;
-  if (pType === "shop") return index % 2 === 0 ? "NH-31 Front" : "Two Sides Open";
-  if (pType === "house") return p.bedrooms ? `${p.bedrooms} BHK` : "4 BHK";
-  if (pType === "flat") return "Lift + Parking";
-  if (pType === "office") return "Main Market";
-  if (pType === "land") return index % 2 === 0 ? "25ft Road" : "Boundary Wall";
-  return "25ft Road";
+function getCardFeature(property: any): string | undefined {
+  if (property.featureChip) return property.featureChip;
+  if (property.cornerPlot) return "Corner plot";
+  if (property.roadWidth > 0) return `${property.roadWidth} ft road`;
+  if (property.bedrooms > 0) return `${property.bedrooms} BHK`;
+  return undefined;
 }
 
 function calculatePropertyScore(property: any, targetDistrict: string | null): number {
@@ -3144,25 +3079,32 @@ export function SearchScreen() {
     [district, setDistrict] = useState(String(params.district || "")),
     [type, setType] = useState(String(params.type || "")),
     [max, setMax] = useState(""),
+    [budgetDraft, setBudgetDraft] = useState(""),
     [filter, setFilter] = useState(false),
     [map, setMap] = useState(true),
     [selected, setSelected] = useState<any>(null),
     [submitted, setSubmitted] = useState(String(params.q || params.location || "")),
-    [areaUnit, setAreaUnit] = useState<"Kattha" | "Sq.Ft." | "Decimal" | "Bigha">("Kattha"),
+    [areaUnit, setAreaUnit] = useState<ExploreAreaUnit>("Kattha"),
     [mapLayer, setMapLayer] = useState<"standard" | "satellite" | "mouza">("standard"),
     [directOnly, setDirectOnly] = useState(false),
     [cornerPlot, setCornerPlot] = useState(false),
-    [showBudgetDropdown, setShowBudgetDropdown] = useState(false),
     [detectedDistrict, setDetectedDistrict] = useState<string | null>(null),
     [sortBy, setSortBy] = useState<"recommended" | "price_asc" | "price_desc" | "area_desc" | "newest">("recommended"),
     [showSortDropdown, setShowSortDropdown] = useState(false),
     [visibleLimit, setVisibleLimit] = useState(8),
     [savedMap, setSavedMap] = useState<Record<string, boolean>>({}),
-    [compareIds, setCompareIds] = useState<string[]>(["demo_patna_1", "demo_patna_2"]),
-    [showCompareModal, setShowCompareModal] = useState(false),
-    [showVerifyModal, setShowVerifyModal] = useState(false),
-    [verifySuccess, setVerifySuccess] = useState(false),
-    [verifyPhone, setVerifyPhone] = useState(user?.mobile || "");
+    [showCompareModal, setShowCompareModal] = useState(false);
+
+  const filterAnchor = useRef<HTMLDivElement>(null);
+  const filterTrigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!filter) return;
+    const dismiss = (event: PointerEvent) => {
+      if (event.target instanceof Node && !filterAnchor.current?.contains(event.target)) setFilter(false);
+    };
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [filter]);
 
   const [nearby, setNearby] = useState<MapFocus>();
   const [regionFocus, setRegionFocus] = useState<MapFocus>();
@@ -3176,14 +3118,6 @@ export function SearchScreen() {
   const knownKeysRef = useRef<Set<string>>(new Set());
   const resolveControllerRef = useRef<AbortController | null>(null);
   const lastPickedRef = useRef<{ query: string; candidate: AddressCandidate } | null>(null);
-  const autoResolvedParamRef = useRef("");
-  const userEditedQueryRef = useRef(false);
-  const latestSuggestionsRef = useRef<{ items: AddressCandidate[]; query: string }>({
-    items: [],
-    query: "",
-  });
-  latestSuggestionsRef.current = { items: suggestions, query: suggestionsQuery };
-
   const findDistrictCenter = useCallback((name?: string): MapFocus | undefined => {
     const clean = String(name || "").trim().toLowerCase();
     if (!clean) return undefined;
@@ -3253,12 +3187,14 @@ export function SearchScreen() {
     const nearKind = String(params.nearKind || "").trim();
 
     setQuery(qVal);
-    userEditedQueryRef.current = false;
-    if (params.district !== undefined) setDistrict(dVal);
+    resolveControllerRef.current?.abort();
+    setResolvingSearch(false);
+    setDistrict(dVal);
     if (params.type !== undefined) setType(String(params.type || ""));
     setSearchNotice("");
 
     if (
+      !explorePincode.test(qVal) &&
       params.nearLat !== undefined &&
       params.nearLng !== undefined &&
       Number.isFinite(nearLat) &&
@@ -3277,25 +3213,19 @@ export function SearchScreen() {
       } else {
         setRegionFocus(undefined);
         setNearby(focus);
-        setDistrict("");
       }
       setSubmitted("");
-      autoResolvedParamRef.current = `${qVal}::${dVal}`;
       return;
     }
 
     if (qVal) {
-      const paramKey = `${qVal}::${dVal}`;
-      if (autoResolvedParamRef.current === paramKey) return;
-      autoResolvedParamRef.current = paramKey;
-      const resolveInput =
-        dVal && !qVal.toLowerCase().includes(dVal.toLowerCase()) ? `${qVal}, ${dVal}` : qVal;
       const controller = new AbortController();
+      resolveControllerRef.current = controller;
       setResolvingSearch(true);
-      void resolveSearchAddress(resolveInput, {
+      void resolveExploreSearch(qVal, {
         signal: controller.signal,
         propertyPoints: knownPointsRef.current,
-      })
+      }, dVal)
         .then((resolution) => {
           if (controller.signal.aborted) return;
           if (resolution.kind === "region") {
@@ -3307,7 +3237,6 @@ export function SearchScreen() {
           } else if (resolution.kind === "nearby") {
             setRegionFocus(undefined);
             setNearby(resolution.focus);
-            setDistrict("");
             setSubmitted("");
             lastPickedRef.current = { query: qVal, candidate: resolution.candidate };
           } else if (resolution.kind === "keyword") {
@@ -3348,14 +3277,16 @@ export function SearchScreen() {
     findDistrictCenter,
   ]);
 
-  const nearbyQuery = nearby
-    ? `&nearLat=${nearby.lat.toFixed(4)}&nearLng=${nearby.lng.toFixed(4)}`
-    : "";
-  const feed = useData(
-    `/properties/search?limit=50&q=${encodeURIComponent(nearby ? "" : submitted)}${!nearby && district ? "&district=" + encodeURIComponent(district) : ""
-    }${type ? "&type=" + type : ""}${max ? "&maxPrice=" + max : ""}${nearbyQuery}`,
-    [submitted, district, type, max, nearby?.lat, nearby?.lng]
-  );
+  const searchParams = new URLSearchParams({ state: "Bihar", limit: "100" });
+  if (submitted && !nearby) searchParams.set(explorePincode.test(submitted) ? "pincode" : "q", submitted);
+  if (district.trim()) searchParams.set("district", district.trim());
+  if (type) searchParams.set("type", type);
+  if (max) searchParams.set("maxPrice", max);
+  if (nearby) {
+    searchParams.set("nearLat", String(nearby.lat));
+    searchParams.set("nearLng", String(nearby.lng));
+  }
+  const feed = useData(`/properties/search?${searchParams}`, [], true);
   const select = useCallback((p: any) => setSelected(p), []);
 
   useEffect(() => {
@@ -3406,78 +3337,6 @@ export function SearchScreen() {
     };
   }, [query, district, type, dropdownOpen]);
 
-  // Refresh the map only after the user pauses typing their address cleanly.
-  useEffect(() => {
-    if (!userEditedQueryRef.current) return;
-    const clean = query.trim();
-    const cleanDistrict = district.trim();
-    const controller = new AbortController();
-
-    if (!clean) {
-      const resetTimer = setTimeout(() => {
-        if (!userEditedQueryRef.current) return;
-        userEditedQueryRef.current = false;
-        setNearby(undefined);
-        setSubmitted("");
-        setSelected(null);
-        setRegionFocus(cleanDistrict ? findDistrictCenter(cleanDistrict) : undefined);
-      }, 450);
-      return () => clearTimeout(resetTimer);
-    }
-
-    if (clean.length < 3 || lastPickedRef.current?.query === clean) return;
-
-    const resolveInput =
-      cleanDistrict && !clean.toLowerCase().includes(cleanDistrict.toLowerCase())
-        ? `${clean}, ${cleanDistrict}`
-        : clean;
-
-    const idleTimer = setTimeout(() => {
-      if (!userEditedQueryRef.current) return;
-      const fresh = latestSuggestionsRef.current;
-      void resolveSearchAddress(resolveInput, {
-        type: (type || undefined) as any,
-        signal: controller.signal,
-        propertyPoints: knownPointsRef.current,
-        currentSuggestions: fresh.items,
-        suggestionsQuery: fresh.query,
-      })
-        .then((resolution) => {
-          if (controller.signal.aborted || !userEditedQueryRef.current) return;
-          if (resolution.kind === "region") {
-            userEditedQueryRef.current = false;
-            setSelected(null);
-            setNearby(undefined);
-            setRegionFocus(resolution.focus);
-            setSubmitted(resolution.query);
-            setVisibleLimit(8);
-            lastPickedRef.current = { query: clean, candidate: resolution.candidate };
-          } else if (resolution.kind === "nearby") {
-            userEditedQueryRef.current = false;
-            setSelected(null);
-            setRegionFocus(undefined);
-            setNearby(resolution.focus);
-            setSubmitted("");
-            setVisibleLimit(8);
-            lastPickedRef.current = { query: clean, candidate: resolution.candidate };
-          } else if (resolution.kind === "keyword") {
-            userEditedQueryRef.current = false;
-            setSelected(null);
-            setNearby(undefined);
-            setRegionFocus(undefined);
-            setSubmitted(resolution.query);
-            setVisibleLimit(8);
-          }
-        })
-        .catch(() => { });
-    }, 850);
-
-    return () => {
-      clearTimeout(idleTimer);
-      controller.abort();
-    };
-  }, [query, district, type, findDistrictCenter]);
-
   useEffect(() => {
     if ((submitted || nearby) && feed.data)
       for (const property of feed.data.slice(0, 5))
@@ -3504,6 +3363,7 @@ export function SearchScreen() {
 
   const applyResolvedCandidate = (candidate: AddressCandidate) => {
     setSelected(null);
+    setMap(true);
     setVisibleLimit(8);
     if (candidate.kind === "district" || candidate.kind === "state") {
       const distName = candidate.kind === "state" ? "" : candidate.district || candidate.mainText;
@@ -3519,7 +3379,13 @@ export function SearchScreen() {
       saveSearchPreference(distName || candidate.mainText);
     } else {
       setRegionFocus(undefined);
-      setDistrict("");
+      const pin = candidate.fullLabel.match(/\b[1-9]\d{5}\b/)?.[0];
+      if (candidate.kind === "pincode" && pin) {
+        setNearby(undefined);
+        setSubmitted(pin);
+        saveSearchPreference(candidate.fullLabel);
+        return;
+      }
       setNearby({
         lat: candidate.lat,
         lng: candidate.lng,
@@ -3532,9 +3398,7 @@ export function SearchScreen() {
   };
 
   const onSelectSuggestion = async (candidate: AddressCandidate) => {
-    userEditedQueryRef.current = false;
     setDropdownOpen(false);
-    setShowBudgetDropdown(false);
     setSearchNotice("");
     setQuery(candidate.fullLabel);
     setResolvingSearch(true);
@@ -3544,7 +3408,7 @@ export function SearchScreen() {
     try {
       const resolved = await ensureCandidateCoordinates(candidate, controller.signal);
       if (controller.signal.aborted) return;
-      if (hasValidCoords(resolved)) {
+      if (hasValidCoords(resolved) || (resolved.kind === "pincode" && /\b[1-9]\d{5}\b/.test(resolved.fullLabel))) {
         lastPickedRef.current = { query: resolved.fullLabel, candidate: resolved };
         applyResolvedCandidate(resolved);
       } else {
@@ -3559,7 +3423,6 @@ export function SearchScreen() {
   };
 
   const clearLocalitySearch = () => {
-    userEditedQueryRef.current = false;
     resolveControllerRef.current?.abort();
     lastPickedRef.current = null;
     setQuery("");
@@ -3577,7 +3440,6 @@ export function SearchScreen() {
   };
 
   const clearAllFilters = () => {
-    userEditedQueryRef.current = false;
     resolveControllerRef.current?.abort();
     lastPickedRef.current = null;
     setQuery("");
@@ -3585,6 +3447,7 @@ export function SearchScreen() {
     setDistrict("");
     setType("");
     setMax("");
+    setBudgetDraft("");
     setDirectOnly(false);
     setCornerPlot(false);
     setNearby(undefined);
@@ -3594,18 +3457,20 @@ export function SearchScreen() {
     setDropdownOpen(false);
     setSuggestions([]);
     setSuggestionsQuery("");
+    setResolvingSearch(false);
     setVisibleLimit(8);
   };
 
   const search = async () => {
-    userEditedQueryRef.current = false;
     setDropdownOpen(false);
-    setShowBudgetDropdown(false);
     setSearchNotice("");
+    setMap(true);
     const clean = query.trim();
     const cleanDistrict = district.trim();
 
     if (!clean) {
+      resolveControllerRef.current?.abort();
+      setResolvingSearch(false);
       setNearby(undefined);
       setSubmitted("");
       setSelected(null);
@@ -3651,23 +3516,18 @@ export function SearchScreen() {
       return;
     }
 
-    const resolveInput =
-      cleanDistrict && !clean.toLowerCase().includes(cleanDistrict.toLowerCase())
-        ? `${clean}, ${cleanDistrict}`
-        : clean;
-
     resolveControllerRef.current?.abort();
     const controller = new AbortController();
     resolveControllerRef.current = controller;
     setResolvingSearch(true);
     try {
-      const resolution = await resolveSearchAddress(resolveInput, {
+      const resolution = await resolveExploreSearch(clean, {
         type: (type || undefined) as any,
         signal: controller.signal,
         propertyPoints: knownPointsRef.current,
         currentSuggestions: suggestions,
         suggestionsQuery,
-      });
+      }, cleanDistrict);
       if (controller.signal.aborted) return;
 
       if (resolution.kind === "keyword") {
@@ -3702,7 +3562,6 @@ export function SearchScreen() {
           submitted === "";
         setSelected(null);
         setRegionFocus(undefined);
-        setDistrict("");
         setNearby(resolution.focus);
         setMap(true);
         setSubmitted("");
@@ -3734,7 +3593,7 @@ export function SearchScreen() {
     (submitted.trim() ? submitted.trim() : null) ||
     detectedDistrict;
 
-  const combined = useMemo(() => {
+  const combined = useMemo<any[]>(() => {
     const rawApiProperties = (feed.data || []).filter(
       (p: any) =>
         p.status !== "sold" &&
@@ -3742,13 +3601,7 @@ export function SearchScreen() {
         p.status !== "rejected" &&
         !p.reservedDealId
     );
-    const merged = [...rawApiProperties];
-    for (const def of DEFAULT_EXPLORE_PROPERTIES) {
-      if (!merged.some((p: any) => p._id === def._id || p.title === def.title)) {
-        merged.push(def);
-      }
-    }
-    return merged;
+    return rawApiProperties;
   }, [feed.data]);
 
   const finalProperties = useMemo(() => {
@@ -3780,32 +3633,6 @@ export function SearchScreen() {
         if (!isCorner) return false;
       }
 
-      if (nearby) {
-        if (hasValidCoords(p.location)) {
-          if (distanceKm(nearby, p.location) > NEARBY_RADIUS_KM) return false;
-        } else {
-          const center = findDistrictCenter(p.location?.district);
-          if (!center || distanceKm(nearby, center) > NEARBY_RADIUS_KM) return false;
-        }
-        return true;
-      }
-
-      if (district) {
-        const pDist = (p.location?.district || "").toLowerCase();
-        if (!pDist.includes(district.toLowerCase())) return false;
-      }
-
-      if (submitted) {
-        const sLower = submitted.toLowerCase();
-        const match =
-          (p.title || "").toLowerCase().includes(sLower) ||
-          (p.location?.district || "").toLowerCase().includes(sLower) ||
-          (p.location?.mauza || "").toLowerCase().includes(sLower) ||
-          (p.location?.block || "").toLowerCase().includes(sLower) ||
-          (p.location?.pincode || "").toLowerCase().includes(sLower);
-        if (!match) return false;
-      }
-
       return true;
     });
 
@@ -3832,7 +3659,9 @@ export function SearchScreen() {
         return areaB - areaA;
       }
       if (sortBy === "newest") {
-        return String(b.property._id).localeCompare(String(a.property._id));
+        const aDate = Date.parse(a.property.publishedAt || a.property.createdAt || "") || 0;
+        const bDate = Date.parse(b.property.publishedAt || b.property.createdAt || "") || 0;
+        return bDate - aDate || String(b.property._id).localeCompare(String(a.property._id));
       }
       return b.score - a.score;
     });
@@ -3845,11 +3674,8 @@ export function SearchScreen() {
     directOnly,
     cornerPlot,
     nearby,
-    district,
-    submitted,
     sortBy,
     effectiveLocation,
-    findDistrictCenter,
   ]);
   const visibleProperties = finalProperties.slice(0, visibleLimit);
   const activeFocus = useMemo(() => nearby ?? regionFocus, [nearby, regionFocus]);
@@ -3860,21 +3686,11 @@ export function SearchScreen() {
     return km < 1 ? `${Math.round(km * 1000)} m away` : `${km.toFixed(1)} km away`;
   };
 
-  // Dynamic Section Title:
-  let sectionHeading = "Properties in Begusarai, Patna & Bhagalpur";
-  if (nearby?.label) {
-    sectionHeading = `Properties near ${nearby.label}`;
-  } else if (effectiveLocation) {
-    const locCap =
-      effectiveLocation.charAt(0).toUpperCase() + effectiveLocation.slice(1).toLowerCase();
-    if (locCap.toLowerCase().includes("patna")) {
-      sectionHeading = "Properties in Patna, Begusarai & Bhagalpur";
-    } else if (locCap.toLowerCase().includes("begusarai")) {
-      sectionHeading = "Properties in Begusarai, Patna & Bhagalpur";
-    } else {
-      sectionHeading = `Properties in ${locCap} & Top Demand Corridors`;
-    }
-  }
+  const sectionHeading = nearby?.label
+    ? `Properties near ${nearby.label}`
+    : submitted
+      ? `Results for “${submitted}”`
+      : `Properties in ${district.trim() || "Bihar"}`;
 
   // 4-Column responsive widths:
   const isDesktop = windowWidth >= 1150;
@@ -3889,17 +3705,25 @@ export function SearchScreen() {
         ? "calc(50% - 8px)"
         : "100%";
 
-  const compareProps = (
-    compareIds.length > 0 ? compareIds : ["demo_patna_1", "demo_patna_2"]
-  )
-    .map((id) => combined.find((p: any) => p._id === id))
-    .filter(Boolean)
-    .slice(0, 2);
-  if (compareProps.length === 0 && combined.length >= 2) {
-    compareProps.push(combined[0], combined[1]);
-  }
-
-  const activeFiltersCount = (nearby ? 1 : 0) + (submitted ? 1 : 0) + (district ? 1 : 0) + (type ? 1 : 0) + (max ? 1 : 0) + (directOnly ? 1 : 0) + (cornerPlot ? 1 : 0);
+  const compareProps = selected && finalProperties.some((p) => p._id === selected._id)
+    ? [selected, ...finalProperties.filter((p) => p._id !== selected._id)].slice(0, 2)
+    : finalProperties.slice(0, 2);
+  const preferenceCount = Number(Boolean(type)) + Number(Boolean(max));
+  const activeFilterTags = [
+    ...(nearby ? [{ key: "nearby", label: `Near ${nearby.label || query} · ${NEARBY_RADIUS_KM} km`, clear: clearLocalitySearch }] : []),
+    ...(submitted ? [{ key: "query", label: submitted, clear: clearLocalitySearch }] : []),
+    ...(district.trim() ? [{
+      key: "district", label: district.trim(), clear: () => {
+        setDistrict("");
+        if (!nearby) setRegionFocus(undefined);
+      },
+    }] : []),
+    ...(type ? [{ key: "type", label: types.find(([id]) => id === type)?.[1] || type, clear: () => setType("") }] : []),
+    ...(max ? [{ key: "budget", label: `Up to ${money(Number(max))}`, clear: () => { setMax(""); setBudgetDraft(""); } }] : []),
+    ...(directOnly ? [{ key: "owner", label: "Direct from owner", clear: () => setDirectOnly(false) }] : []),
+    ...(cornerPlot ? [{ key: "corner", label: "Corner plot / 30 ft+ road", clear: () => setCornerPlot(false) }] : []),
+  ];
+  const activeFiltersCount = activeFilterTags.length;
 
   const isMobile = windowWidth < 680;
   const wrapExplore = {
@@ -3928,7 +3752,7 @@ export function SearchScreen() {
                     numberOfLines={1}
                     style={[exploreStyles.eyebrowPillText, isMobile && exploreStyles.eyebrowPillTextMobile]}
                   >
-                    INTERACTIVE PROPERTY MAP EXPLORER
+                    PROPERTY MAP
                   </Text>
                 </View>
                 <View style={[exploreStyles.registryPill, isMobile && exploreStyles.registryPillMobile]}>
@@ -3947,13 +3771,13 @@ export function SearchScreen() {
                 <Text style={{ color: "#FCC61C" }}>in Bihar.</Text>
               </Text>
               <Text style={[exploreStyles.subtitleText, isMobile && { fontSize: 13.5, lineHeight: 20 }]}>
-                Find your place on the map. Every listing is geo-tagged and reviewed by MalikSe staff before going live.
+                Browse listings on the map. MalikSe staff review each listing before it goes live.
               </Text>
             </View>
 
             {/* Top Right / Mobile Full-Row Area Unit Switcher */}
             <View style={[exploreStyles.areaUnitContainer, isMobile && exploreStyles.areaUnitContainerMobile]}>
-              <Text style={exploreStyles.areaUnitLabel}>Area Unit</Text>
+              <Text style={exploreStyles.areaUnitLabel}>Area unit</Text>
               <View style={[exploreStyles.areaUnitPills, isMobile && { flex: 1, justifyContent: "space-between" }]}>
                 {(["Kattha", "Sq.Ft.", "Decimal", "Bigha"] as const).map((unit) => (
                   <TouchableOpacity
@@ -3963,6 +3787,8 @@ export function SearchScreen() {
                       isMobile && exploreStyles.unitBtnMobile,
                       areaUnit === unit && exploreStyles.unitBtnActive,
                     ]}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: areaUnit === unit }}
                     onPress={() => setAreaUnit(unit)}
                     activeOpacity={0.8}
                   >
@@ -3988,7 +3814,7 @@ export function SearchScreen() {
       ═══════════════════════════════════════════════════════════════ */}
       <View style={[wrapExplore, exploreStyles.mainContentWrap, isMobile && { marginTop: -32, gap: 12 }]}>
         {/* Floating Unified Search & Filter Card */}
-        <View style={[exploreStyles.searchBoxCard, isMobile && { padding: 13, gap: 10, borderRadius: 18 }]}>
+        <View style={[exploreStyles.searchBoxCard, isMobile && { padding: 12, gap: 12, borderRadius: 18 }]}>
           {/* Top Controls Row (Desktop multi-column vs Mobile stacked uniform fields) */}
           <View style={[exploreStyles.controlsRow, { position: "relative", zIndex: 50 }, isMobile && { flexDirection: "column", alignItems: "stretch", gap: 9 }]}>
             {/* Input 1: Address & Locality Search with Google-Maps Autocomplete */}
@@ -4001,43 +3827,45 @@ export function SearchScreen() {
             >
               <View style={[exploreStyles.inputFieldWrap, isMobile && exploreStyles.fieldFullMobile]}>
                 <MaterialIcons name="search" size={19} color="#14263E" />
-                <TextInput
-                  accessibilityLabel="Search properties"
-                  autoCorrect={false}
-                  autoCapitalize="none"
-                  {...(Platform.OS === "web" ? ({ autoComplete: "off", spellCheck: false } as any) : {})}
-                  value={query}
-                  onChangeText={(next) => {
-                    userEditedQueryRef.current = true;
-                    setQuery(next);
-                    setSearchNotice("");
-                    lastPickedRef.current = null;
-                    if (next.trim().length >= 2) {
-                      setDropdownOpen(true);
-                      setSuggesting(true);
-                    } else {
-                      setDropdownOpen(false);
-                      setSuggesting(false);
-                      setSuggestions([]);
-                      setSuggestionsQuery("");
-                    }
-                  }}
-                  onFocus={() => {
-                    if (query.trim().length >= 2) setDropdownOpen(true);
-                  }}
-                  onBlur={() => setDropdownOpen(false)}
-                  placeholder="Address, landmark, area or pincode"
-                  placeholderTextColor="rgba(20, 38, 62, 0.42)"
-                  onSubmitEditing={() => void search()}
-                  style={exploreStyles.textInput}
-                />
+                <View style={exploreStyles.searchFieldContent}>
+                  <Text style={exploreStyles.searchFieldLabel}>Property search</Text>
+                  <TextInput
+                    accessibilityLabel="Search properties"
+                    autoCorrect={false}
+                    autoCapitalize="none"
+                    {...(Platform.OS === "web" ? ({ autoComplete: "off", spellCheck: false } as any) : {})}
+                    value={query}
+                    onChangeText={(next) => {
+                      resolveControllerRef.current?.abort();
+                      setResolvingSearch(false);
+                      setQuery(next);
+                      setSearchNotice("");
+                      lastPickedRef.current = null;
+                      if (next.trim().length >= 2) {
+                        setDropdownOpen(true);
+                        setSuggesting(true);
+                      } else {
+                        setDropdownOpen(false);
+                        setSuggesting(false);
+                        setSuggestions([]);
+                        setSuggestionsQuery("");
+                      }
+                    }}
+                    onFocus={() => {
+                      if (query.trim().length >= 2) setDropdownOpen(true);
+                    }}
+                    onBlur={() => setDropdownOpen(false)}
+                    placeholder="Name, area or pincode"
+                    placeholderTextColor="#59687A"
+                    onSubmitEditing={() => void search()}
+                    style={[exploreStyles.textInput, isMobile && exploreStyles.searchInputMobile]}
+                  />
+                </View>
                 {!!query ? (
-                  <TouchableOpacity onPress={clearLocalitySearch} accessibilityLabel="Clear search text">
+                  <TouchableOpacity onPress={clearLocalitySearch} accessibilityLabel="Clear search text" hitSlop={8}>
                     <MaterialIcons name="close" size={16} color="rgba(20, 38, 62, 0.48)" />
                   </TouchableOpacity>
-                ) : (
-                  <MaterialIcons name="keyboard-arrow-down" size={18} color="rgba(20, 38, 62, 0.45)" />
-                )}
+                ) : null}
               </View>
 
               <SearchAddressDropdown
@@ -4061,17 +3889,22 @@ export function SearchScreen() {
             {/* Input 2: District Selector */}
             <View style={[exploreStyles.districtFieldWrap, isMobile ? exploreStyles.fieldFullMobile : exploreStyles.districtFieldDesktop]}>
               <MaterialIcons name="place" size={18} color="#14263E" />
-              <TextInput
-                accessibilityLabel="Filter by district"
-                value={district}
-                onChangeText={setDistrict}
-                placeholder="Patna, Begusarai, Bhagalpur"
-                placeholderTextColor="rgba(20, 38, 62, 0.42)"
-                onSubmitEditing={() => void search()}
-                style={exploreStyles.textInput}
-              />
+              <View style={exploreStyles.searchFieldContent}>
+                <Text style={exploreStyles.searchFieldLabel}>District</Text>
+                <TextInput
+                  accessibilityLabel="Filter by district"
+                  value={district}
+                  onChangeText={setDistrict}
+                  placeholder="All districts"
+                  placeholderTextColor="#59687A"
+                  onSubmitEditing={() => void search()}
+                  style={[exploreStyles.textInput, isMobile && exploreStyles.searchInputMobile]}
+                />
+              </View>
               {!!district ? (
                 <TouchableOpacity
+                  accessibilityLabel="Clear district"
+                  hitSlop={8}
                   onPress={() => {
                     setDistrict("");
                     if (!nearby) setRegionFocus(undefined);
@@ -4079,30 +3912,15 @@ export function SearchScreen() {
                 >
                   <MaterialIcons name="close" size={16} color="rgba(20, 38, 62, 0.48)" />
                 </TouchableOpacity>
-              ) : (
-                <MaterialIcons name="keyboard-arrow-down" size={18} color="rgba(20, 38, 62, 0.45)" />
-              )}
+              ) : null}
             </View>
 
-            {/* Input 3: Budget Range Button */}
-            <TouchableOpacity
-              style={[exploreStyles.budgetDropdownBtn, isMobile && { width: "100%", minWidth: 0, height: 48 }]}
-              onPress={() => setShowBudgetDropdown(!showBudgetDropdown)}
-              activeOpacity={0.8}
-            >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <MaterialIcons name="payments" size={18} color="#14263E" />
-                <Text style={exploreStyles.budgetText}>
-                  {max ? `Up to ₹${(Number(max) / 100000).toFixed(0)}L` : "₹20L - ₹2.50 Cr"}
-                </Text>
-              </View>
-              <MaterialIcons name="keyboard-arrow-down" size={18} color="rgba(20, 38, 62, 0.55)" />
-            </TouchableOpacity>
+            <ExploreBudgetDropdown value={max} onChange={(value) => { setMax(value); setBudgetDraft(value); }} fullWidth={isMobile} />
 
-            <View style={isMobile ? { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 2 } : { flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <div className="explore-search-actions" data-mobile={isMobile}>
               {/* Action 1: Sun Gold Search Button */}
               <TouchableOpacity
-                style={[exploreStyles.searchBtn, isMobile && { flex: 1, minWidth: 104, height: 44 }]}
+                style={[exploreStyles.searchBtn, isMobile && { paddingHorizontal: 8, height: 46 }]}
                 disabled={resolvingSearch}
                 onPress={() => void search()}
                 activeOpacity={0.85}
@@ -4115,21 +3933,90 @@ export function SearchScreen() {
                 <Text style={exploreStyles.searchBtnText}>Search</Text>
               </TouchableOpacity>
 
-              {/* Action 2: Filters Button */}
-              <TouchableOpacity
-                style={[exploreStyles.filtersBtn, filter && exploreStyles.filtersBtnActive, isMobile && { paddingHorizontal: 13, height: 44 }]}
-                onPress={() => setFilter(!filter)}
-                activeOpacity={0.8}
+              <div
+                className="explore-filter-anchor"
+                ref={filterAnchor}
+                onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) setFilter(false);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape" || !filter) return;
+                  event.stopPropagation();
+                  setFilter(false);
+                  filterTrigger.current?.focus();
+                }}
               >
-                <MaterialIcons name="tune" size={16} color={filter ? "#FCC61C" : "#14263E"} />
-                <Text style={[exploreStyles.filtersBtnText, filter && exploreStyles.filtersBtnTextActive]}>
-                  Filters {activeFiltersCount > 0 ? `(${activeFiltersCount})` : "(4)"}
-                </Text>
-              </TouchableOpacity>
+                <button
+                  className="explore-filter-trigger"
+                  ref={filterTrigger}
+                  type="button"
+                  aria-expanded={filter}
+                  aria-controls={filter ? "explore-filter-panel" : undefined}
+                  onClick={() => {
+                    if (!filter) setBudgetDraft(max);
+                    setFilter(!filter);
+                  }}
+                >
+                  <MaterialIcons name="tune" size={16} color={filter ? "#FCC61C" : "#14263E"} />
+                  Filters{preferenceCount ? ` (${preferenceCount})` : ""}
+                </button>
+                {filter && (
+                  <section id="explore-filter-panel" className="explore-filters" aria-label="Explore filters">
+                    <header className="explore-filters-header">
+                      <h2 style={{ fontFamily: fontDisplay }}>Filters</h2>
+                      <button
+                        className="explore-filters-reset"
+                        type="button"
+                        disabled={!preferenceCount && !budgetDraft}
+                        onClick={() => {
+                          setType("");
+                          setMax("");
+                          setBudgetDraft("");
+                        }}
+                      >
+                        Reset
+                      </button>
+                    </header>
+
+                    <div className="explore-filters-grid">
+                      <fieldset className="explore-filter-group">
+                        <legend>Property type</legend>
+                        <div className="explore-filter-types">
+                          {types.map(([id, text]) => (
+                            <button key={id} type="button" aria-pressed={type === id} onClick={() => setType(id)}>
+                              {id ? text : "All types"}
+                            </button>
+                          ))}
+                        </div>
+                      </fieldset>
+
+                      <form className="explore-filter-group explore-filter-budget" onSubmit={(event) => {
+                        event.preventDefault();
+                        const value = budgetDraft.replace(/^0+/, "");
+                        setMax(value);
+                        setBudgetDraft(value);
+                      }}>
+                        <label htmlFor="explore-max-budget">Maximum price</label>
+                        <div className="explore-filter-price">
+                          <span aria-hidden="true">₹</span>
+                          <input
+                            id="explore-max-budget"
+                            inputMode="numeric"
+                            value={budgetDraft}
+                            onChange={(event) => setBudgetDraft(event.target.value.replace(/[^0-9]/g, "").slice(0, 12))}
+                            placeholder="Any budget"
+                          />
+                        </div>
+                        <button type="submit" disabled={budgetDraft === max} data-applied={Boolean(max) && budgetDraft === max} aria-label="Apply maximum price">Apply</button>
+                      </form>
+                    </div>
+                  </section>
+                )}
+              </div>
 
               {/* Action 3: List / Map Toggle Button */}
               <TouchableOpacity
-                style={[exploreStyles.viewToggleBtn, isMobile && { paddingHorizontal: 13, height: 44 }]}
+                style={[exploreStyles.viewToggleBtn, isMobile && { paddingHorizontal: 8, height: 46 }]}
                 onPress={() => setMap(!map)}
                 activeOpacity={0.8}
               >
@@ -4138,53 +4025,14 @@ export function SearchScreen() {
                   {map ? "List view" : "Map view"}
                 </Text>
               </TouchableOpacity>
-            </View>
+            </div>
           </View>
-
-          {/* Budget Popover when toggled */}
-          {showBudgetDropdown && (
-            <View style={exploreStyles.budgetPopover}>
-              <Text style={exploreStyles.popoverTitle}>Select Budget Range</Text>
-              <View style={exploreStyles.budgetChipsRow}>
-                {[
-                  { label: "Any Budget", val: "" },
-                  { label: "Under ₹25 Lakh", val: "2500000" },
-                  { label: "₹25L - ₹50 Lakh", val: "5000000" },
-                  { label: "₹50L - ₹1 Crore", val: "10000000" },
-                  { label: "₹1 Cr - ₹2.5 Crore", val: "25000000" },
-                  { label: "₹2.5 Crore+", val: "50000000" },
-                ].map((b) => (
-                  <TouchableOpacity
-                    key={b.label}
-                    style={[
-                      exploreStyles.budgetChip,
-                      max === b.val && exploreStyles.budgetChipActive,
-                    ]}
-                    onPress={() => {
-                      setMax(b.val);
-                      setShowBudgetDropdown(false);
-                    }}
-                    activeOpacity={0.7}
-                  >
-                    <Text
-                      style={[
-                        exploreStyles.budgetChipText,
-                        max === b.val && exploreStyles.budgetChipTextActive,
-                      ]}
-                    >
-                      {b.label}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-          )}
 
           {/* Quick Filter Chips Row */}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            contentContainerStyle={[exploreStyles.quickChipsScroll, isMobile && { gap: 7, paddingRight: 8 }]}
+            contentContainerStyle={[exploreStyles.quickChipsScroll, isMobile && { flexWrap: "nowrap", gap: 7, paddingRight: 8 }]}
           >
             {/* Chip 1: Verified properties only (Always Active) */}
             <TouchableOpacity
@@ -4192,7 +4040,7 @@ export function SearchScreen() {
               activeOpacity={0.8}
             >
               <MaterialIcons name="check-circle" size={14} color="#0B8A3E" />
-              <Text style={exploreStyles.chipVerifiedText}>Verified properties only</Text>
+              <Text style={exploreStyles.chipVerifiedText}>{isMobile ? "Verified only" : "Verified properties only"}</Text>
             </TouchableOpacity>
 
             {/* Chip 2: Direct from Malik (No Broker) */}
@@ -4210,7 +4058,7 @@ export function SearchScreen() {
                   directOnly && exploreStyles.chipDefaultTextActive,
                 ]}
               >
-                Direct from Malik (No Broker)
+                {isMobile ? "Direct from owner" : "Direct from Malik (No Broker)"}
               </Text>
             </TouchableOpacity>
 
@@ -4248,7 +4096,7 @@ export function SearchScreen() {
                   type === "land" && exploreStyles.chipBlueTextActive,
                 ]}
               >
-                Residential Land / Plot
+                {isMobile ? "Land / Plot" : "Residential Land / Plot"}
               </Text>
             </TouchableOpacity>
 
@@ -4286,64 +4134,11 @@ export function SearchScreen() {
                   (type === "shop" || type === "commercial") && exploreStyles.chipBlueTextActive,
                 ]}
               >
-                Commercial / Showroom
+                {isMobile ? "Commercial" : "Commercial / Showroom"}
               </Text>
             </TouchableOpacity>
           </ScrollView>
         </View>
-
-        {/* Active Filter Tags */}
-        {(Boolean(nearby) || !!submitted || !!district || !!type || !!max || directOnly || cornerPlot) && (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap", paddingVertical: 2 }}>
-            <Text style={{ fontSize: 12.5, color: "rgba(20, 38, 62, 0.62)", fontWeight: "700", fontFamily: font }}>Active Filters:</Text>
-            {nearby && (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "#FFF1C0", paddingHorizontal: 11, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: "rgba(232, 174, 0, 0.35)" }}>
-                <MaterialIcons name="place" size={13} color="#14263E" />
-                <Text style={{ fontSize: 12, fontWeight: "800", color: "#14263E", fontFamily: font }}>
-                  Near: {nearby.label || query} ({NEARBY_RADIUS_KM} km)
-                </Text>
-                <TouchableOpacity onPress={clearLocalitySearch}>
-                  <MaterialIcons name="close" size={14} color="#14263E" />
-                </TouchableOpacity>
-              </View>
-            )}
-            {!!submitted && (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "#FFF1C0", paddingHorizontal: 11, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: "rgba(232, 174, 0, 0.35)" }}>
-                <Text style={{ fontSize: 12, fontWeight: "800", color: "#14263E", fontFamily: font }}>Locality: &quot;{submitted}&quot;</Text>
-                <TouchableOpacity onPress={clearLocalitySearch}>
-                  <MaterialIcons name="close" size={14} color="#14263E" />
-                </TouchableOpacity>
-              </View>
-            )}
-            {!!district && (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "#ECFDF5", paddingHorizontal: 11, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: "#A7F3D0" }}>
-                <Text style={{ fontSize: 12, fontWeight: "800", color: "#0B8A3E", fontFamily: font }}>District: {district}</Text>
-                <TouchableOpacity onPress={() => { setDistrict(""); if (!nearby) setRegionFocus(undefined); }}>
-                  <MaterialIcons name="close" size={14} color="#0B8A3E" />
-                </TouchableOpacity>
-              </View>
-            )}
-            {!!type && (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "#14263E", paddingHorizontal: 11, paddingVertical: 4, borderRadius: 999 }}>
-                <Text style={{ fontSize: 12, fontWeight: "800", color: "#FCC61C", fontFamily: font }}>Type: {type.toUpperCase()}</Text>
-                <TouchableOpacity onPress={() => setType("")}>
-                  <MaterialIcons name="close" size={14} color="#FCC61C" />
-                </TouchableOpacity>
-              </View>
-            )}
-            {!!max && (
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: "#FFFFFF", paddingHorizontal: 11, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: "rgba(20, 38, 62, 0.14)" }}>
-                <Text style={{ fontSize: 12, fontWeight: "800", color: "#14263E", fontFamily: font }}>Max: ₹{(Number(max) / 100000).toFixed(0)}L</Text>
-                <TouchableOpacity onPress={() => setMax("")}>
-                  <MaterialIcons name="close" size={14} color="#14263E" />
-                </TouchableOpacity>
-              </View>
-            )}
-            <TouchableOpacity onPress={clearAllFilters}>
-              <Text style={{ fontSize: 12, fontWeight: "800", color: "#DC2626", marginLeft: 4, fontFamily: font, textDecorationLine: "underline" }}>Clear All</Text>
-            </TouchableOpacity>
-          </View>
-        )}
 
         {!!searchNotice && (
           <View style={exploreStyles.searchNoticeBox}>
@@ -4352,69 +4147,42 @@ export function SearchScreen() {
           </View>
         )}
 
-        {/* Advanced Filter Drawer */}
-        {filter && (
-          <View style={exploreStyles.advancedFilterCard}>
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-              <Text style={{ fontFamily: fontDisplay, fontSize: 18, fontWeight: "600", color: "#14263E" }}>
-                Refine your search
-              </Text>
-              <TouchableOpacity
-                onPress={() => {
-                  setType("");
-                  setMax("");
-                  setDirectOnly(false);
-                  setCornerPlot(false);
-                }}
-                style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: "#FFF1C0" }}
-              >
-                <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "800", color: "#14263E" }}>Reset filters</Text>
-              </TouchableOpacity>
-            </View>
-            <Field
-              title="Maximum price (₹)"
-              value={max}
-              onChangeText={setMax}
-              numeric
-            />
-            <View style={s.wrap}>
-              {types.map(([id, text]) => {
-                const isActive = type === id;
-                return (
-                  <TouchableOpacity
-                    key={id}
-                    onPress={() => setType(type === id ? "" : id)}
-                    style={[
-                      exploreStyles.chipDefault,
-                      isActive && exploreStyles.chipBlueActive,
-                      { paddingHorizontal: 14, paddingVertical: 8 },
-                    ]}
-                  >
-                    <Text style={[exploreStyles.chipDefaultText, isActive && exploreStyles.chipBlueTextActive]}>
-                      {text}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </View>
-        )}
-
-        {/* Showing 38 districts count & map hint bar */}
-        <View style={exploreStyles.statusRow}>
-          <Text style={exploreStyles.statusText}>
-            Showing verified plots &amp; houses across <Text style={exploreStyles.statusBold}>38 districts</Text>
-          </Text>
-          <View style={exploreStyles.statusCountPill}>
-            <View style={exploreStyles.pulseGreenDot} />
-            <Text style={exploreStyles.statusCountText}>
-              {finalProperties.length} matching listings{map ? " · Tap any map pin to preview" : ""}
-            </Text>
-          </View>
-        </View>
-
         <ErrorBox text={feed.error} />
         {feed.loading && <ActivityIndicator color="#14263E" />}
+
+        <div className="explore-map-summary">
+          {activeFiltersCount === 0 && (
+            <Text style={exploreStyles.statusText}>
+              Showing verified plots &amp; houses across <Text style={exploreStyles.statusBold}>38 districts</Text>
+            </Text>
+          )}
+          {(!isMobile || !map) && (
+            <View style={exploreStyles.statusCountPill}>
+              <View style={exploreStyles.pulseGreenDot} />
+              <Text style={exploreStyles.statusCountText}>
+                {feed.loading && !feed.data
+                  ? "Loading matching listings…"
+                  : `${finalProperties.length} matching ${finalProperties.length === 1 ? "listing" : "listings"}`}
+                {map && finalProperties.some((property) => hasValidCoords(property.location)) ? " · Tap a map pin to preview" : ""}
+              </Text>
+            </View>
+          )}
+          {activeFiltersCount > 0 && (
+            <div className="explore-active-filters" role="group" aria-label="Active filters">
+              <span>Active filters</span>
+              {activeFilterTags.map(({ key, label, clear }) => (
+                <button key={key} type="button" aria-label={`Remove filter: ${label}`} onClick={clear}>
+                  <span>{label}</span>
+                  <MaterialIcons name="close" size={14} color="#FCC61C" />
+                </button>
+              ))}
+              <button type="button" className="explore-clear-filters" onClick={clearAllFilters}>
+                <MaterialIcons name="close" size={15} color="#14263E" />
+                Clear all
+              </button>
+            </div>
+          )}
+        </div>
 
         {/* Interactive Map with Home-matched Overlay HUD */}
         {map && (
@@ -4505,6 +4273,7 @@ export function SearchScreen() {
               onSelect={select}
               focus={activeFocus}
               mapLayer={mapLayer}
+              showControls
             />
             {(resolvingSearch || feed.loading) && (
               <View
@@ -4534,10 +4303,10 @@ export function SearchScreen() {
           </View>
         )}
 
-        {selected && map && (
+        {selected && map && finalProperties.some((p) => p._id === selected._id) && (
           <View style={exploreStyles.selectedPreviewCard}>
             <View style={{ flex: 1 }}>
-              <PropertyCard property={selected} compact distanceLabel={formatDistance(selected)} />
+              <PropertyCard property={selected} compact distanceLabel={formatDistance(selected)} areaLabel={formatExploreArea(selected.sellableArea || selected.totalArea, areaUnit)} />
             </View>
             <TouchableOpacity
               style={exploreStyles.selectedActionBtn}
@@ -4553,7 +4322,7 @@ export function SearchScreen() {
         {/* Recommended Properties Grid Section */}
         <View style={exploreStyles.bottomSection}>
           {/* Section Header */}
-          <View style={[exploreStyles.sectionHeaderRow, isMobile && { flexDirection: "column", alignItems: "stretch", gap: 12 }]}>
+          <View style={[exploreStyles.sectionHeaderRow, showSortDropdown && { zIndex: 2 }, isMobile && { flexDirection: "column", alignItems: "stretch", gap: 12 }]}>
             <View style={[exploreStyles.sectionHeaderLeft, isMobile && { flex: undefined, width: "100%", minWidth: 0 }]}>
               <Text style={exploreStyles.sectionEyebrow}>VERIFIED INVENTORY</Text>
               <Text style={[exploreStyles.sectionTitle, isMobile && { fontSize: 22, lineHeight: 28 }]}>{sectionHeading}</Text>
@@ -4564,44 +4333,54 @@ export function SearchScreen() {
               </Text>
             </View>
 
-            <View style={[exploreStyles.sectionHeaderRight, isMobile && { width: "100%", justifyContent: "flex-start" }]}>
+            <View style={[exploreStyles.sectionHeaderRight, isMobile && { width: "100%", flexDirection: "column", alignItems: "stretch", gap: 8 }]}>
               {/* Action Bar: Request Field Verification & Compare */}
-              <View style={exploreStyles.actionBar}>
+              <View style={[exploreStyles.actionBar, isMobile && { flexWrap: "nowrap", alignItems: "stretch" }]}>
                 <TouchableOpacity
-                  style={exploreStyles.btnVerify}
+                  style={[exploreStyles.btnVerify, isMobile && { flex: 1.25, minWidth: 0, justifyContent: "center", minHeight: 44, paddingHorizontal: 8 }]}
+                  accessibilityLabel="Ask about field verification"
                   onPress={() => {
-                    setVerifySuccess(false);
-                    setShowVerifyModal(true);
+                    const property = compareProps[0];
+                    router.push(property?._id
+                      ? `/support?referenceKind=property&referenceId=${encodeURIComponent(property._id)}`
+                      : "/support");
                   }}
                   activeOpacity={0.85}
                 >
                   <MaterialIcons name="verified-user" size={14} color="#FCC61C" />
-                  <Text style={exploreStyles.btnVerifyText}>Request Field Verification</Text>
+                  <Text style={exploreStyles.btnVerifyText}>{isMobile ? "Field verification" : "Ask about field verification"}</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={exploreStyles.btnCompare}
+                  style={[exploreStyles.btnCompare, isMobile && { flex: 1, minWidth: 0, justifyContent: "center", minHeight: 44, paddingHorizontal: 8, gap: 5 }, compareProps.length < 2 && { opacity: 0.55 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Compare properties"
+                  disabled={compareProps.length < 2}
+                  accessibilityState={{ disabled: compareProps.length < 2 }}
                   onPress={() => setShowCompareModal(true)}
                   activeOpacity={0.85}
                 >
+                  <MaterialIcons name="compare-arrows" size={17} color="#14263E" />
                   <Text style={exploreStyles.btnCompareText}>Compare</Text>
                   <View style={exploreStyles.compareBadge}>
-                    <Text style={exploreStyles.compareBadgeText}>{compareProps.length || 2}</Text>
+                    <Text style={exploreStyles.compareBadgeText}>{compareProps.length}</Text>
                   </View>
                 </TouchableOpacity>
               </View>
 
               {/* Sort Dropdown */}
-              <View style={exploreStyles.sortRow}>
-                <Text style={exploreStyles.sortLabel}>Sort By:</Text>
+              <View style={[exploreStyles.sortRow, isMobile && { width: "100%" }]}>
+                <Text style={exploreStyles.sortLabel}>Sort by</Text>
                 <TouchableOpacity
-                  style={exploreStyles.sortDropdownBtn}
+                  style={[exploreStyles.sortDropdownBtn, isMobile && { flex: 1, minHeight: 44, justifyContent: "space-between" }]}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: showSortDropdown }}
                   onPress={() => setShowSortDropdown(!showSortDropdown)}
                   activeOpacity={0.8}
                 >
                   <Text style={exploreStyles.sortDropdownText}>
                     {sortBy === "recommended"
-                      ? "Recommended (Verified First)"
+                      ? "Recommended"
                       : sortBy === "price_asc"
                         ? "Price: Low to High"
                         : sortBy === "price_desc"
@@ -4614,9 +4393,9 @@ export function SearchScreen() {
                 </TouchableOpacity>
 
                 {showSortDropdown && (
-                  <View style={exploreStyles.sortPopover}>
+                  <View style={[exploreStyles.sortPopover, isMobile && { top: 49, minWidth: 0, width: "100%" }]}>
                     {[
-                      { id: "recommended", label: "Recommended (Verified First)" },
+                      { id: "recommended", label: "Recommended" },
                       { id: "price_asc", label: "Price: Low to High" },
                       { id: "price_desc", label: "Price: High to Low" },
                       { id: "area_desc", label: "Area: Largest First" },
@@ -4624,12 +4403,15 @@ export function SearchScreen() {
                     ].map((opt) => (
                       <TouchableOpacity
                         key={opt.id}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: sortBy === opt.id }}
                         style={[
                           exploreStyles.sortOption,
                           sortBy === opt.id && exploreStyles.sortOptionActive,
                         ]}
                         onPress={() => {
-                          setSortBy(opt.id as any);
+                          setSortBy(opt.id as typeof sortBy);
+                          setVisibleLimit(8);
                           setShowSortDropdown(false);
                         }}
                         activeOpacity={0.7}
@@ -4650,26 +4432,28 @@ export function SearchScreen() {
             </View>
           </View>
 
-          {/* 4-Column Card Grid */}
           <View style={exploreStyles.exploreGrid}>
             {visibleProperties.map((p: any, idx: number) => {
-              const highlight = getCardHighlight(p, idx);
               const isSaved = !!savedMap[p._id];
+              const title = p.title || label(p);
+              const location = [p.location?.district, p.location?.state].filter(Boolean).join(", ");
+              const distance = formatDistance(p);
+              const locality = p.corridor || p.location?.mauza || p.location?.block;
+              const propertyType = types.find(([id]) => id === p.type)?.[1] || p.type;
+              const area = p.sellableArea || p.totalArea;
+              const feature = getCardFeature(p);
 
               return (
-                <View
-                  key={p._id || idx}
-                  style={[
-                    exploreStyles.cardItem,
-                    Platform.OS === "web"
-                      ? ({ width: cardWidth as any, flexGrow: 0, flexShrink: 0 } as any)
-                      : { width: "100%" },
-                  ]}
+                <div
+                  key={p._id}
+                  className="explore-property-card"
+                  style={{ width: cardWidth }}
                 >
-                  {/* Top Media / Thumbnail Box */}
                   <Pressable
+                    accessibilityRole="link"
+                    accessibilityLabel={`View ${title}`}
                     onPress={() => router.push(`/property/${p._id}` as any)}
-                    style={{ position: "relative" }}
+                    style={exploreStyles.cardLink}
                   >
                     <View style={exploreStyles.cardMedia}>
                       <PropertyImage
@@ -4680,100 +4464,66 @@ export function SearchScreen() {
                         style={{ width: "100%", height: "100%" }}
                         resizeMode="cover"
                       />
-                      <View style={exploreStyles.cardCorridorPill}>
-                        <Text style={exploreStyles.cardCorridorText}>
-                          {p.corridor || `${p.location?.mauza || p.location?.block || "Corridor"} · ${p.location?.district || "Bihar"}`}
-                        </Text>
+                      <View style={exploreStyles.cardVerifiedBadge}>
+                        <MaterialIcons name="verified-user" size={12} color="#0B8A3E" />
+                        <Text style={exploreStyles.cardVerifiedText}>Verified</Text>
                       </View>
+                      {locality && (
+                        <View style={exploreStyles.cardCorridorPill}>
+                          <Text style={exploreStyles.cardCorridorText} numberOfLines={1}>{locality}</Text>
+                        </View>
+                      )}
                     </View>
 
-                    {/* Verified Badge */}
-                    <View style={exploreStyles.cardVerifiedBadge}>
-                      <MaterialIcons name="verified-user" size={11} color="#0B8A3E" />
-                      <Text style={exploreStyles.cardVerifiedText}>Verified</Text>
+                    <View style={exploreStyles.cardBody}>
+                      <View style={exploreStyles.cardPriceRow}>
+                        <Text style={exploreStyles.cardPriceText}>{money(p.price)}</Text>
+                        {p.negotiable === true && <Text style={exploreStyles.cardNegotiable}>Negotiable</Text>}
+                      </View>
+                      <Text style={exploreStyles.cardTitleText} numberOfLines={2}>{title}</Text>
+                      {(location || distance) && (
+                        <View style={exploreStyles.cardLocationRow}>
+                          <MaterialIcons name="location-on" size={14} color="#627187" />
+                          <Text style={exploreStyles.cardLocationText} numberOfLines={1}>
+                            {[location, distance].filter(Boolean).join(" · ")}
+                          </Text>
+                        </View>
+                      )}
+                      {(propertyType || area > 0 || feature) && (
+                        <View style={exploreStyles.cardSpecsRow}>
+                          {propertyType && (
+                            <View style={exploreStyles.cardTypePill}>
+                              <Text style={exploreStyles.cardTypeText}>{propertyType}</Text>
+                            </View>
+                          )}
+                          {area > 0 && (
+                            <View style={exploreStyles.cardArea}>
+                              <MaterialIcons name="straighten" size={14} color="#627187" />
+                              <Text style={exploreStyles.cardSpecText}>{formatExploreArea(area, areaUnit)}</Text>
+                            </View>
+                          )}
+                          {feature && <Text style={exploreStyles.cardSpecText}>{feature}</Text>}
+                        </View>
+                      )}
                     </View>
-
-                    {/* Wishlist Heart Button */}
-                    <TouchableOpacity
-                      style={[
-                        exploreStyles.cardHeartBtn,
-                        isSaved && { backgroundColor: "#FCC61C", borderColor: "#FCC61C" },
-                      ]}
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        toggleWishlist(p._id);
-                      }}
-                      activeOpacity={0.8}
-                    >
-                      <MaterialIcons
-                        name={isSaved ? "favorite" : "favorite-border"}
-                        size={16}
-                        color={isSaved ? "#14263E" : "#14263E"}
-                      />
-                    </TouchableOpacity>
                   </Pressable>
 
-                  {/* Card Body */}
-                  <Pressable
-                    style={exploreStyles.cardBody}
-                    onPress={() => router.push(`/property/${p._id}` as any)}
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={isSaved ? `Remove ${title} from saved properties` : `Save ${title}`}
+                    accessibilityState={{ selected: isSaved }}
+                    style={exploreStyles.cardHeartBtn}
+                    onPress={() => void toggleWishlist(p._id)}
+                    activeOpacity={0.8}
                   >
-                    {/* Price & Highlight Tag */}
-                    <View style={exploreStyles.cardPriceRow}>
-                      <Text style={exploreStyles.cardPriceText}>{money(p.price)}</Text>
-                      <View
-                        style={[
-                          exploreStyles.cardHighlightTag,
-                          highlight.theme === "green"
-                            ? exploreStyles.cardTagGreen
-                            : highlight.theme === "amber"
-                              ? exploreStyles.cardTagAmber
-                              : exploreStyles.cardTagBlue,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            highlight.theme === "green"
-                              ? exploreStyles.cardTagGreenText
-                              : highlight.theme === "amber"
-                                ? exploreStyles.cardTagAmberText
-                                : exploreStyles.cardTagBlueText,
-                          ]}
-                        >
-                          {highlight.label}
-                        </Text>
-                      </View>
-                    </View>
-
-                    {/* Title */}
-                    <Text style={exploreStyles.cardTitleText} numberOfLines={1}>
-                      {p.title || label(p)}
-                    </Text>
-
-                    {/* Location */}
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                      <MaterialIcons name="location-on" size={13} color="rgba(20, 38, 62, 0.5)" />
-                      <Text style={exploreStyles.cardLocationText} numberOfLines={1}>
-                        {`${p.location?.district || "Patna"}, ${p.location?.state || "Bihar"}`}
-                        {formatDistance(p) ? ` · ${formatDistance(p)}` : ""}
-                      </Text>
-                    </View>
-
-                    {/* Specs Row */}
-                    <View style={exploreStyles.cardSpecsRow}>
-                      <View style={exploreStyles.cardTypePill}>
-                        <Text style={exploreStyles.cardTypeText}>{p.type || "land"}</Text>
-                      </View>
-                      <Text style={exploreStyles.cardSpecText}>
-                        {formatArea(p.sellableArea || p.totalArea, areaUnit, p)}
-                      </Text>
-                      <Text style={exploreStyles.cardSpecDot}>·</Text>
-                      <Text style={exploreStyles.cardSpecText} numberOfLines={1}>
-                        {getCardFeature(p, idx)}
-                      </Text>
-                    </View>
-                  </Pressable>
-                </View>
+                    <MaterialIcons
+                      name={isSaved ? "favorite" : "favorite-border"}
+                      size={24}
+                      color={isSaved ? "#FCC61C" : "#FFFFFF"}
+                      style={{ textShadowColor: "#14263E", textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 }}
+                    />
+                  </TouchableOpacity>
+                </div>
               );
             })}
           </View>
@@ -4821,17 +4571,17 @@ export function SearchScreen() {
             <View style={exploreStyles.modalHeader}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                 <MaterialIcons name="compare-arrows" size={20} color="#14263E" />
-                <Text style={exploreStyles.modalTitle}>Property Comparison</Text>
+                <Text style={exploreStyles.modalTitle}>Compare properties</Text>
               </View>
-              <TouchableOpacity onPress={() => setShowCompareModal(false)}>
+              <TouchableOpacity accessibilityLabel="Close comparison" hitSlop={8} onPress={() => setShowCompareModal(false)}>
                 <MaterialIcons name="close" size={20} color="rgba(20, 38, 62, 0.55)" />
               </TouchableOpacity>
             </View>
 
-            <View style={exploreStyles.compareTable}>
+            <ScrollView style={{ maxHeight: "68vh" as any }} contentContainerStyle={exploreStyles.compareTable}>
               {compareProps.map((cp: any, cIdx: number) => (
                 <View key={cp._id || cIdx} style={exploreStyles.compareCol}>
-                  <Text style={{ fontFamily: font, fontSize: 14, fontWeight: "800", color: "#14263E", marginBottom: 4 }} numberOfLines={1}>
+                  <Text style={{ fontFamily: font, fontSize: 14, fontWeight: "800", color: "#14263E", marginBottom: 4 }} numberOfLines={2}>
                     {cp.title}
                   </Text>
                   <Text style={{ fontFamily: font, fontSize: 19, fontWeight: "800", color: "#14263E", marginBottom: 12 }}>
@@ -4839,19 +4589,19 @@ export function SearchScreen() {
                   </Text>
                   <View style={exploreStyles.compareRow}>
                     <Text style={exploreStyles.compareLabel}>Type:</Text>
-                    <Text style={exploreStyles.compareVal}>{cp.type?.toUpperCase()}</Text>
+                    <Text style={exploreStyles.compareVal}>{types.find(([id]) => id === cp.type)?.[1] || cp.type || "Unavailable"}</Text>
                   </View>
                   <View style={exploreStyles.compareRow}>
                     <Text style={exploreStyles.compareLabel}>Location:</Text>
-                    <Text style={exploreStyles.compareVal}>{cp.location?.district}, Bihar</Text>
+                    <Text style={exploreStyles.compareVal}>{[cp.location?.district, cp.location?.state].filter(Boolean).join(", ") || "Unavailable"}</Text>
                   </View>
                   <View style={exploreStyles.compareRow}>
                     <Text style={exploreStyles.compareLabel}>Area:</Text>
-                    <Text style={exploreStyles.compareVal}>{formatArea(cp.sellableArea || cp.totalArea, areaUnit, cp)}</Text>
+                    <Text style={exploreStyles.compareVal}>{formatExploreArea(cp.sellableArea || cp.totalArea, areaUnit)}</Text>
                   </View>
                   <View style={exploreStyles.compareRow}>
                     <Text style={exploreStyles.compareLabel}>Road Width:</Text>
-                    <Text style={exploreStyles.compareVal}>{cp.roadWidth || 25} ft Road</Text>
+                    <Text style={exploreStyles.compareVal}>{cp.roadWidth ? `${cp.roadWidth} ft` : "Unavailable"}</Text>
                   </View>
                   <View style={exploreStyles.compareRow}>
                     <Text style={exploreStyles.compareLabel}>Listing Check:</Text>
@@ -4869,93 +4619,11 @@ export function SearchScreen() {
                   </TouchableOpacity>
                 </View>
               ))}
-            </View>
+            </ScrollView>
           </View>
         </View>
       </Modal>
 
-      {/* Field Verification Modal */}
-      <Modal
-        visible={showVerifyModal}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowVerifyModal(false)}
-      >
-        <View style={exploreStyles.modalOverlay}>
-          <View style={[exploreStyles.modalContent, { maxWidth: 520 }]}>
-            <View style={exploreStyles.modalHeader}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <MaterialIcons name="verified-user" size={20} color="#0B8A3E" />
-                <Text style={exploreStyles.modalTitle}>Request Field Verification</Text>
-              </View>
-              <TouchableOpacity onPress={() => setShowVerifyModal(false)}>
-                <MaterialIcons name="close" size={20} color="rgba(20, 38, 62, 0.55)" />
-              </TouchableOpacity>
-            </View>
-
-            {verifySuccess ? (
-              <View style={{ alignItems: "center", paddingVertical: 24, gap: 12 }}>
-                <View style={{ width: 56, height: 56, borderRadius: 28, backgroundColor: "#ECFDF5", alignItems: "center", justifyContent: "center" }}>
-                  <MaterialIcons name="check" size={32} color="#0B8A3E" />
-                </View>
-                <Text style={{ fontFamily: fontDisplay, fontSize: 19, fontWeight: "600", color: "#14263E" }}>
-                  Field Verification Request Received!
-                </Text>
-                <Text style={{ fontFamily: font, fontSize: 13.5, color: "rgba(20, 38, 62, 0.68)", textAlign: "center", lineHeight: 20 }}>
-                  An assigned MalikSe field reviewer will inspect the property location, check owner-submitted documents, and share a platform review summary.
-                </Text>
-                <TouchableOpacity
-                  style={[exploreStyles.compareActionBtn, { width: 160, marginTop: 12 }]}
-                  onPress={() => setShowVerifyModal(false)}
-                >
-                  <Text style={exploreStyles.compareActionBtnText}>Done</Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View style={{ gap: 14, paddingTop: 4 }}>
-                <Text style={{ fontFamily: font, fontSize: 13.5, color: "rgba(20, 38, 62, 0.7)", lineHeight: 20 }}>
-                  MalikSe staff review owner KYC identity proof, screen submitted Jamabandi/deed copies and boundaries, and conduct site visits when scheduled or applicable. A Verified badge reflects this internal review and does not guarantee legal title. Always confirm official land records at land.bihar.gov.in/landbihar/Default.aspx.
-                </Text>
-
-                <View style={{ gap: 6 }}>
-                  <Text style={{ fontFamily: font, fontSize: 12.5, fontWeight: "800", color: "#14263E" }}>
-                    Selected Property
-                  </Text>
-                  <View style={{ backgroundColor: "#FAF8F2", padding: 11, borderRadius: 12, borderWidth: 1, borderColor: "rgba(20, 38, 62, 0.1)" }}>
-                    <Text style={{ fontFamily: font, fontSize: 13.5, fontWeight: "800", color: "#14263E" }}>
-                      {selected?.title || visibleProperties[0]?.title || "Property Field Audit"}
-                    </Text>
-                    <Text style={{ fontFamily: font, fontSize: 12, color: "rgba(20, 38, 62, 0.62)", marginTop: 2 }}>
-                      {selected?.location?.district || visibleProperties[0]?.location?.district || "Bihar"}, Bihar
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={{ gap: 6 }}>
-                  <Text style={{ fontFamily: font, fontSize: 12.5, fontWeight: "800", color: "#14263E" }}>
-                    Contact Mobile Number
-                  </Text>
-                  <TextInput
-                    style={[exploreStyles.textInput, { borderWidth: 1.5, borderColor: "rgba(20, 38, 62, 0.14)", backgroundColor: "#FAF8F2", borderRadius: 12, paddingHorizontal: 12, height: 44 }]}
-                    value={verifyPhone}
-                    onChangeText={setVerifyPhone}
-                    placeholder="Enter your 10-digit mobile number"
-                    placeholderTextColor="rgba(20, 38, 62, 0.42)"
-                    keyboardType="phone-pad"
-                  />
-                </View>
-
-                <TouchableOpacity
-                  style={[exploreStyles.compareActionBtn, { marginTop: 10 }]}
-                  onPress={() => setVerifySuccess(true)}
-                >
-                  <Text style={exploreStyles.compareActionBtnText}>Confirm Verification Request</Text>
-                </TouchableOpacity>
-              </View>
-            )}
-          </View>
-        </View>
-      </Modal>
     </MarketplaceShell>
   );
 }
@@ -5120,6 +4788,12 @@ const exploreStyles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
+    padding: 4,
+    paddingLeft: 12,
+    backgroundColor: "#14263E",
+    borderWidth: 1,
+    borderColor: "#60748D",
+    borderRadius: 24,
   },
   areaUnitContainerMobile: {
     width: "100%",
@@ -5130,13 +4804,13 @@ const exploreStyles = StyleSheet.create({
   areaUnitLabel: {
     fontSize: 12,
     fontWeight: "700",
-    color: "rgba(255, 255, 255, 0.72)",
+    color: "#FFFFFF",
     fontFamily: font,
   },
   areaUnitPills: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.10)",
+    backgroundColor: "#243B55",
     borderWidth: 1,
     borderColor: "rgba(255, 255, 255, 0.16)",
     borderRadius: 999,
@@ -5149,8 +4823,8 @@ const exploreStyles = StyleSheet.create({
     borderRadius: 999,
   },
   unitBtnMobile: {
-    paddingHorizontal: 9,
-    paddingVertical: 5,
+    paddingHorizontal: 5,
+    paddingVertical: 7,
     flex: 1,
     alignItems: "center",
   },
@@ -5165,7 +4839,7 @@ const exploreStyles = StyleSheet.create({
   unitBtnText: {
     fontSize: 12,
     fontWeight: "700",
-    color: "rgba(255, 255, 255, 0.78)",
+    color: "#F6F8FC",
     fontFamily: font,
   },
   unitBtnTextActive: {
@@ -5248,37 +4922,36 @@ const exploreStyles = StyleSheet.create({
   fieldFullMobile: {
     width: "100%",
     minWidth: 0,
-    height: 48,
+    height: 50,
+    paddingHorizontal: 11,
+    borderRadius: 12,
+    backgroundColor: "#F8F7F2",
+  },
+  searchInputMobile: {
+    fontSize: 16,
+    fontWeight: "500",
+    height: 24,
+  },
+  searchFieldContent: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: "center",
+  },
+  searchFieldLabel: {
+    fontFamily: font,
+    fontSize: 10,
+    fontWeight: "800",
+    lineHeight: 13,
+    color: "#14263E",
   },
   textInput: {
-    flex: 1,
+    minWidth: 0,
     fontSize: 13.5,
     fontWeight: "600",
     color: "#14263E",
     fontFamily: font,
-    height: "100%",
-  },
-  budgetDropdownBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: "#FAF8F2",
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.12)",
-    borderRadius: 14,
-    paddingHorizontal: 13,
-    height: 46,
-    minWidth: 145,
-    gap: 6,
-    ...Platform.select({
-      web: { cursor: "pointer" },
-    }),
-  },
-  budgetText: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#14263E",
-    fontFamily: font,
+    height: 22,
+    padding: 0,
   },
   searchBtn: {
     flexDirection: "row",
@@ -5301,33 +4974,6 @@ const exploreStyles = StyleSheet.create({
     fontWeight: "800",
     color: "#14263E",
     fontFamily: font,
-  },
-  filtersBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#FFF1C0",
-    borderWidth: 1,
-    borderColor: "rgba(232, 174, 0, 0.38)",
-    borderRadius: 999,
-    paddingHorizontal: 15,
-    height: 46,
-    gap: 6,
-    ...Platform.select({
-      web: { cursor: "pointer" },
-    }),
-  },
-  filtersBtnActive: {
-    backgroundColor: "#14263E",
-    borderColor: "#14263E",
-  },
-  filtersBtnText: {
-    fontSize: 13,
-    fontWeight: "800",
-    color: "#14263E",
-    fontFamily: font,
-  },
-  filtersBtnTextActive: {
-    color: "#FCC61C",
   },
   viewToggleBtn: {
     flexDirection: "row",
@@ -5405,26 +5051,6 @@ const exploreStyles = StyleSheet.create({
   chipBlueTextActive: {
     color: "#FCC61C",
     fontWeight: "800",
-  },
-  advancedFilterCard: {
-    padding: 20,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.08)",
-    backgroundColor: "#FFFFFF",
-    gap: 14,
-    ...Platform.select({
-      web: { boxShadow: "0 1px 0 rgba(20,38,62,.04), 0 16px 34px -20px rgba(20,38,62,.24)" },
-    }),
-  },
-  statusRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    flexWrap: "wrap",
-    gap: 10,
-    paddingVertical: 2,
-    paddingHorizontal: 2,
   },
   statusText: {
     fontSize: 13,
@@ -5598,52 +5224,12 @@ const exploreStyles = StyleSheet.create({
     fontWeight: "800",
     color: "#14263E",
   },
-  budgetPopover: {
-    backgroundColor: "#FAF8F2",
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.1)",
-    borderRadius: 14,
-    padding: 13,
-    gap: 9,
-  },
-  popoverTitle: {
-    fontSize: 12,
-    fontWeight: "800",
-    color: "#14263E",
-    fontFamily: font,
-  },
-  budgetChipsRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 7,
-  },
-  budgetChip: {
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.14)",
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  budgetChipActive: {
-    backgroundColor: "#14263E",
-    borderColor: "#14263E",
-  },
-  budgetChipText: {
-    fontSize: 12,
-    color: "#14263E",
-    fontWeight: "700",
-    fontFamily: font,
-  },
-  budgetChipTextActive: {
-    color: "#FCC61C",
-    fontWeight: "800",
-  },
   bottomSection: {
     marginTop: 18,
     marginBottom: 42,
   },
   sectionHeaderRow: {
+    position: "relative",
     flexDirection: "row",
     alignItems: "flex-end",
     justifyContent: "space-between",
@@ -5757,6 +5343,7 @@ const exploreStyles = StyleSheet.create({
   },
   actionBar: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: 8,
   },
@@ -5785,9 +5372,9 @@ const exploreStyles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 7,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "#FFF2C4",
     borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.14)",
+    borderColor: "#E5BF54",
     borderRadius: 999,
     paddingHorizontal: 12,
     paddingVertical: 7,
@@ -5819,28 +5406,20 @@ const exploreStyles = StyleSheet.create({
     fontFamily: font,
   },
   exploreGrid: {
+    position: "relative",
+    zIndex: 0,
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 16,
     marginTop: 6,
     marginBottom: 22,
   },
-  cardItem: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.06)",
-    overflow: "hidden",
-    position: "relative",
-    ...Platform.select({
-      web: {
-        boxShadow: "0 1px 0 rgba(20, 38, 62, 0.04), 0 16px 34px -20px rgba(20, 38, 62, 0.28)",
-        transition: "transform 0.2s cubic-bezier(.2,.7,.2,1), box-shadow 0.2s",
-      },
-    }),
+  cardLink: {
+    flex: 1,
+    ...Platform.select({ web: { cursor: "pointer" } }),
   },
   cardMedia: {
-    height: 164,
+    aspectRatio: 1.72,
     position: "relative",
     backgroundColor: "#E9E4D5",
     overflow: "hidden",
@@ -5881,18 +5460,14 @@ const exploreStyles = StyleSheet.create({
     top: 11,
     right: 11,
     zIndex: 10,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "rgba(255, 255, 255, 0.94)",
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.1)",
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: "center",
     justifyContent: "center",
     ...Platform.select({
       web: {
         cursor: "pointer",
-        boxShadow: "0 4px 10px rgba(12, 26, 44, 0.14)",
       },
     }),
   },
@@ -5900,6 +5475,7 @@ const exploreStyles = StyleSheet.create({
     position: "absolute",
     bottom: 10,
     left: 10,
+    maxWidth: "86%",
     zIndex: 10,
     backgroundColor: "rgba(20, 38, 62, 0.88)",
     borderRadius: 999,
@@ -5921,6 +5497,7 @@ const exploreStyles = StyleSheet.create({
     textAlign: "center",
   },
   cardBody: {
+    flex: 1,
     padding: 15,
     gap: 7,
     ...Platform.select({
@@ -5931,6 +5508,7 @@ const exploreStyles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    flexWrap: "wrap",
     gap: 6,
   },
   cardPriceText: {
@@ -5940,47 +5518,27 @@ const exploreStyles = StyleSheet.create({
     fontFamily: font,
     letterSpacing: -0.4,
   },
-  cardHighlightTag: {
+  cardNegotiable: {
+    fontFamily: font,
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#14263E",
+    backgroundColor: "#FFF2C4",
     borderRadius: 999,
-    paddingHorizontal: 9,
+    paddingHorizontal: 8,
     paddingVertical: 3,
   },
-  cardTagBlue: {
-    backgroundColor: "#FFF1C0",
-  },
-  cardTagBlueText: {
-    color: "#14263E",
-    fontSize: 10.5,
-    fontWeight: "800",
-    fontFamily: font,
-  },
-  cardTagGreen: {
-    backgroundColor: "#ECFDF5",
-  },
-  cardTagGreenText: {
-    color: "#0B8A3E",
-    fontSize: 10.5,
-    fontWeight: "800",
-    fontFamily: font,
-  },
-  cardTagAmber: {
-    backgroundColor: "#14263E",
-  },
-  cardTagAmberText: {
-    color: "#FCC61C",
-    fontSize: 10.5,
-    fontWeight: "800",
-    fontFamily: font,
-  },
   cardTitleText: {
-    fontSize: 14.5,
+    fontSize: 15,
+    lineHeight: 20,
     fontWeight: "800",
     color: "#14263E",
     fontFamily: font,
   },
+  cardLocationRow: { flexDirection: "row", alignItems: "center", gap: 4, flexGrow: 1 },
   cardLocationText: {
     fontSize: 12.5,
-    color: "rgba(20, 38, 62, 0.58)",
+    color: "#526174",
     fontFamily: font,
     fontWeight: "500",
     flex: 1,
@@ -6006,7 +5564,6 @@ const exploreStyles = StyleSheet.create({
     fontWeight: "800",
     color: "#14263E",
     fontFamily: font,
-    textTransform: "lowercase",
   },
   cardSpecText: {
     fontSize: 12,
@@ -6015,11 +5572,7 @@ const exploreStyles = StyleSheet.create({
     fontWeight: "700",
     flexShrink: 1,
   },
-  cardSpecDot: {
-    fontSize: 12,
-    color: "rgba(20, 38, 62, 0.35)",
-    fontWeight: "800",
-  },
+  cardArea: { flexDirection: "row", alignItems: "center", gap: 4, flexShrink: 1 },
   loadMoreBtn: {
     flexDirection: "row",
     alignItems: "center",
@@ -6090,7 +5643,7 @@ const exploreStyles = StyleSheet.create({
   },
   compareCol: {
     flex: 1,
-    minWidth: 240,
+    minWidth: 210,
     backgroundColor: "#FAF8F2",
     borderRadius: 16,
     borderWidth: 1,
@@ -6101,6 +5654,7 @@ const exploreStyles = StyleSheet.create({
   compareRow: {
     flexDirection: "row",
     justifyContent: "space-between",
+    gap: 8,
     alignItems: "center",
     borderBottomWidth: 1,
     borderBottomColor: "rgba(20, 38, 62, 0.08)",
@@ -6112,6 +5666,8 @@ const exploreStyles = StyleSheet.create({
     fontFamily: font,
   },
   compareVal: {
+    flexShrink: 1,
+    textAlign: "right",
     fontSize: 12,
     fontWeight: "800",
     color: "#14263E",
@@ -6218,7 +5774,7 @@ function SavedPropertyCard({
               onPress={handleToggleWishlist}
               disabled={action.busy}
               style={savedCardStyles.savedHeartBtn}
-              accessibilityLabel="Remove from saved"
+              accessibilityLabel={`Remove ${label(p)} from saved properties`}
               activeOpacity={0.8}
             >
               <MaterialIcons name="favorite" size={20} color="#E11D48" />
@@ -6265,6 +5821,8 @@ function SavedPropertyCard({
           )}
         </View>
 
+        <ErrorBox text={action.error} />
+
         {/* Action Row */}
         <View style={savedCardStyles.actionsRow}>
           <TouchableOpacity
@@ -6276,90 +5834,114 @@ function SavedPropertyCard({
             <MaterialIcons name="arrow-forward" size={15} color="#FFFFFF" />
           </TouchableOpacity>
 
-          <TouchableOpacity
-            style={savedCardStyles.removeBtn}
-            onPress={handleToggleWishlist}
-            activeOpacity={0.8}
-          >
-            <MaterialIcons name="delete-outline" size={16} color="#64748B" />
-            <Text style={savedCardStyles.removeBtnText}>Remove</Text>
-          </TouchableOpacity>
+
         </View>
       </View>
     </View>
   );
 }
 
-export function WishlistScreen() {
-  const user = useAuthStore((x) => x.user),
-    feed = useData(user ? "/users/wishlist" : null, [user?.id]),
-    [sort, setSort] = useState(false);
-  const rows = [...(feed.data || [])];
-  if (sort) rows.sort((a, b) => a.price - b.price);
+function SavedComparison({ rows }: { rows: any[] }) {
+  const [firstId, setFirstId] = useState("");
+  const [secondId, setSecondId] = useState("");
+  const first = rows.find((item) => item._id === firstId) ?? rows.find((item) => item._id !== secondId) ?? rows[0];
+  const second = rows.find((item) => item._id === secondId && item._id !== first._id)
+    ?? rows.find((item) => item._id !== first._id);
+
   return (
-    <MarketplaceShell
-      title="Saved Properties"
-      subtitle={`${rows.length} available properties bookmarked`}
-    >
-      <Protected>
-        <View style={s.between}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <Tag>Your wishlist</Tag>
-            <View
-              style={{
-                backgroundColor: "#EFF6FF",
-                paddingHorizontal: 10,
-                paddingVertical: 3,
-                borderRadius: 12,
-                borderWidth: 1,
-                borderColor: "#DBEAFE",
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: 12,
-                  fontWeight: "700",
-                  color: "#0A45B5",
-                  fontFamily: font,
-                }}
-              >
-                {rows.length} Saved
-              </Text>
-            </View>
-          </View>
-          <Button
-            secondary
-            title={sort ? "Newest saved" : "Sort by price"}
-            icon="sort"
-            onPress={() => setSort(!sort)}
-          />
-        </View>
-        <ErrorBox text={feed.error} />
-        {feed.loading && <ActivityIndicator color={C.blue} style={{ padding: 24 }} />}
-        <View style={{ gap: 16 }}>
-          {rows.map((p) => (
-            <SavedPropertyCard
-              key={p._id}
-              property={p}
-              onRemoved={feed.refresh}
-            />
-          ))}
-        </View>
-        {!!feed.nextCursor && (
-          <Button
-            title="Load more properties"
-            secondary
-            disabled={feed.loading}
-            onPress={feed.loadMore}
-          />
+    <details className="saved-compare">
+      <summary>Compare saved properties</summary>
+      <div className="saved-compare-grid">
+        {[first, second].map((item, index) => {
+          const other = index === 0 ? second : first;
+          const area = Number(item.sellableArea || item.totalArea || 0);
+          return (
+            <div className="saved-compare-card" key={index}>
+              <label>Property {index + 1}
+                <select value={item._id} onChange={(event) => (index === 0 ? setFirstId : setSecondId)(event.target.value)}>
+                  {rows.map((option) => (
+                    <option key={option._id} value={option._id} disabled={option._id === other._id}>{label(option)}</option>
+                  ))}
+                </select>
+              </label>
+              <dl>
+                <div><dt>Price</dt><dd>{item.price > 0 ? money(item.price) : "Unavailable"}</dd></div>
+                <div><dt>Location</dt><dd>{[item.location?.district, item.location?.state].filter(Boolean).join(", ") || "Unavailable"}</dd></div>
+                <div><dt>Area</dt><dd>{area > 0 ? `${area.toLocaleString("en-IN")} sq ft` : "Unavailable"}</dd></div>
+              </dl>
+              <Link to={`/property/${item._id}`}>View property →</Link>
+            </div>
+          );
+        })}
+      </div>
+    </details>
+  );
+}
+
+export function WishlistScreen() {
+  const user = useAuthStore((state) => state.user);
+  const feed = useData(user ? "/users/wishlist" : null, [user?.id]);
+  const [sort, setSort] = useState<"saved" | "price">("saved");
+  const rows = [...(feed.data || [])];
+  if (sort === "price") rows.sort((a, b) => a.price - b.price);
+  const showIntro = !user || (!feed.loading && !feed.error && rows.length === 0);
+
+  return (
+    <MarketplaceShell>
+      <section className="saved-page" aria-labelledby="saved-page-title">
+        <header className="saved-page-header">
+          <h1 id="saved-page-title" style={{ fontFamily: fontDisplay }}>Saved properties</h1>
+          <p>Keep the places you like together while you decide.</p>
+        </header>
+
+        {showIntro && (
+          <div className="saved-page-intro">
+            <div className="saved-page-intro-copy">
+              <span className="saved-page-illustration" aria-hidden="true">
+                <span className="saved-page-illustration-sheet"><MaterialIcons name="home" size={28} color="#14263E" /></span>
+                <span className="saved-page-illustration-heart"><MaterialIcons name="favorite" size={15} color="#14263E" /></span>
+              </span>
+              <h2 style={{ fontFamily: fontDisplay }}>{user ? "Start your shortlist" : "Sign in to view saved properties"}</h2>
+              <p>{user ? "Tap the heart on any listing to save it here." : "Save listings you like and come back to them anytime."}</p>
+              <div className="saved-page-actions">
+                {!user && <Link to="/login?returnTo=%2Fsaved">Sign in</Link>}
+                <Link to="/search" className={user ? undefined : "saved-page-secondary"}>Explore properties <span aria-hidden="true">→</span></Link>
+              </div>
+            </div>
+          </div>
         )}
-        {!feed.loading && rows.length === 0 && (
-          <Empty
-            title="Keep your favourites close"
-            text="Tap the heart on a property to save it here. Sold listings are no longer shown."
-          />
+
+        {user && (
+          <>
+            {rows.length > 0 && (
+              <div className="saved-page-toolbar">
+                <strong>{rows.length}{feed.nextCursor ? "+" : ""} saved {rows.length === 1 && !feed.nextCursor ? "property" : "properties"}</strong>
+                <label>Sort by
+                  <select value={sort} onChange={(event) => setSort(event.target.value as typeof sort)}>
+                    <option value="saved">Recently saved</option>
+                    <option value="price">Lowest price</option>
+                  </select>
+                </label>
+              </div>
+            )}
+            {rows.length >= 2 && <SavedComparison rows={rows} />}
+            <ErrorBox text={feed.error} />
+            {feed.loading && <ActivityIndicator color={C.blue} style={{ padding: 24 }} />}
+            {rows.length > 0 && (
+              <View style={{ gap: 12 }}>
+                {rows.map((property) => (
+                  <SavedPropertyCard key={property._id} property={property} onRemoved={() => {
+                    feed.setData((items: any[] | null) => items?.filter((item) => item._id !== property._id) ?? []);
+                  }} />
+                ))}
+              </View>
+            )}
+            {!!feed.nextCursor && (
+              <Button title="Load more properties" secondary disabled={feed.loading} onPress={feed.loadMore} />
+            )}
+          </>
         )}
-      </Protected>
+      </section>
     </MarketplaceShell>
   );
 }
@@ -6434,6 +6016,10 @@ export function ProfileScreen() {
       setPasswordError("New password must be at least 6 characters long.");
       return;
     }
+    if (new TextEncoder().encode(newPassword).length > 72) {
+      setPasswordError("New password must be at most 72 UTF-8 bytes.");
+      return;
+    }
     if (hasExistingPassword && newPassword === oldPassword) {
       setPasswordError("New password must be different from your current password.");
       return;
@@ -6475,6 +6061,48 @@ export function ProfileScreen() {
   };
 
   const isApproved = approved(user);
+  const conversations = useData(user?.role === "admin" ? "/inquiries" : null, [user?.id, user?.role]);
+  if (user?.role === "admin") {
+    return (
+      <Protected>
+        <AdminProfile
+          key={user.id}
+          user={user}
+          listings={myListings.data}
+          listingError={myListings.error}
+          retry={myListings.refresh}
+          saved={mySaved.data?.length}
+          chats={conversations.data?.length}
+        />
+      </Protected>
+    );
+  }
+
+  if (!user) {
+    return (
+      <MarketplaceShell>
+        <section className="saved-page" aria-labelledby="account-page-title">
+          <header className="saved-page-header">
+            <h1 id="account-page-title" style={{ fontFamily: fontDisplay }}>Your account</h1>
+          </header>
+          <div className="saved-page-intro">
+            <div className="saved-page-intro-copy">
+              <span className="saved-page-illustration" aria-hidden="true">
+                <span className="saved-page-illustration-sheet"><MaterialIcons name="person-outline" size={28} color="#14263E" /></span>
+                <span className="saved-page-illustration-heart"><MaterialIcons name="lock-outline" size={15} color="#14263E" /></span>
+              </span>
+              <h2 style={{ fontFamily: fontDisplay }}>Sign in to manage your account</h2>
+              <p>Manage your listings, revisit saved properties, and keep up with your conversations.</p>
+              <div className="saved-page-actions">
+                <Link to="/login?returnTo=%2Fprofile">Sign in / Register</Link>
+                <Link to="/search" className="saved-page-secondary">Explore properties <span aria-hidden="true">→</span></Link>
+              </div>
+            </div>
+          </div>
+        </section>
+      </MarketplaceShell>
+    );
+  }
 
   return (
     <MarketplaceShell title="Your account">
@@ -6494,14 +6122,14 @@ export function ProfileScreen() {
                     <Text style={profileStyles.userName}>{user.name}</Text>
                     <View style={profileStyles.contactRow}>
                       <View style={profileStyles.contactItem}>
-                        <MaterialIcons name="phone" size={15} color="#64748B" />
+                        <MaterialIcons name="phone" size={15} color={"#64748B"} />
                         <Text style={profileStyles.contactText}>
                           {user.mobile ? `+91 ${user.mobile}` : "No mobile"}
                         </Text>
                       </View>
                       {!!user.email && (
                         <View style={profileStyles.contactItem}>
-                          <MaterialIcons name="email" size={15} color="#64748B" />
+                          <MaterialIcons name="email" size={15} color={"#64748B"} />
                           <Text style={profileStyles.contactText}>{user.email}</Text>
                         </View>
                       )}
@@ -6514,7 +6142,7 @@ export function ProfileScreen() {
                           color={isApproved ? "#059669" : "#D97706"}
                         />
                         <Text style={isApproved ? profileStyles.approvedBadgeText : profileStyles.pendingBadgeText}>
-                          {isApproved ? "✓ Identity Approved" : "Identity Verification Pending"}
+                          {isApproved ? "Identity approved" : "Identity Verification Pending"}
                         </Text>
                       </View>
                       <View style={profileStyles.roleBadge}>
@@ -6528,621 +6156,644 @@ export function ProfileScreen() {
 
                 {/* Right side stats & action */}
                 <View style={profileStyles.statsRow}>
-                  <TouchableOpacity
-                    style={profileStyles.statTile}
-                    onPress={() => toggleSection("my_properties")}
-                    activeOpacity={0.8}
-                  >
-                    <View style={[profileStyles.statTileIconWrap, { backgroundColor: "#EFF6FF" }]}>
-                      <MaterialIcons name="apartment" size={20} color="#0A45B5" />
-                    </View>
-                    <View>
-                      <Text style={profileStyles.statTileVal}>{myListings.data?.length ?? 0}</Text>
-                      <Text style={profileStyles.statTileLabel}>Properties</Text>
-                    </View>
-                  </TouchableOpacity>
+                  <>
+                      <TouchableOpacity
+                        style={profileStyles.statTile}
+                        onPress={() => toggleSection("my_properties")}
+                        activeOpacity={0.8}
+                      >
+                        <View style={[profileStyles.statTileIconWrap, { backgroundColor: "#EFF6FF" }]}>
+                          <MaterialIcons name="apartment" size={20} color="#0A45B5" />
+                        </View>
+                        <View>
+                          <Text style={profileStyles.statTileVal}>{myListings.data?.length ?? 0}</Text>
+                          <Text style={profileStyles.statTileLabel}>Properties</Text>
+                        </View>
+                      </TouchableOpacity>
 
-                  <TouchableOpacity
-                    style={profileStyles.statTile}
-                    onPress={() => router.push("/saved")}
-                    activeOpacity={0.8}
-                  >
-                    <View style={[profileStyles.statTileIconWrap, { backgroundColor: "#FDF2F8" }]}>
-                      <MaterialIcons name="favorite" size={20} color="#DB2777" />
-                    </View>
-                    <View>
-                      <Text style={profileStyles.statTileVal}>{mySaved.data?.length ?? 0}</Text>
-                      <Text style={profileStyles.statTileLabel}>Wishlist</Text>
-                    </View>
-                  </TouchableOpacity>
+                      <TouchableOpacity
+                        style={profileStyles.statTile}
+                        onPress={() => router.push("/saved")}
+                        activeOpacity={0.8}
+                      >
+                        <View style={[profileStyles.statTileIconWrap, { backgroundColor: "#FDF2F8" }]}>
+                          <MaterialIcons name="favorite" size={20} color="#DB2777" />
+                        </View>
+                        <View>
+                          <Text style={profileStyles.statTileVal}>{mySaved.data?.length ?? 0}</Text>
+                          <Text style={profileStyles.statTileLabel}>Wishlist</Text>
+                        </View>
+                      </TouchableOpacity>
+                    </>
 
                   <TouchableOpacity
                     style={profileStyles.editProfileBtn}
                     onPress={() => toggleSection("personal_info")}
                     activeOpacity={0.8}
                   >
-                    <MaterialIcons name="edit" size={16} color="#0A45B5" />
-                    <Text style={profileStyles.editProfileBtnText}>Edit Profile</Text>
+                    <MaterialIcons name="edit" size={16} color={"#0A45B5"} />
+                    <Text style={profileStyles.editProfileBtnText}>Edit profile</Text>
                   </TouchableOpacity>
+
                 </View>
               </View>
             </View>
 
-            <Text style={profileStyles.sectionTitle}>Account & preferences</Text>
+            <div className="profile-settings-layout">
+              <section className="profile-settings-group" aria-labelledby="profile-settings-title">
+                <h2 id="profile-settings-title">{"Account & security"}</h2>
+                {/* 1. Personal Information Option */}
+                <View style={{ gap: 10 }}>
+                  <TouchableOpacity
+                    style={[
+                      profileStyles.optionCard,
 
-            {/* 1. Personal Information Option */}
-            <View style={{ gap: 10 }}>
-              <TouchableOpacity
-                style={[
-                  profileStyles.optionCard,
-                  expandedSection === "personal_info" && profileStyles.optionCardActive,
-                ]}
-                onPress={() => toggleSection("personal_info")}
-                activeOpacity={0.8}
-              >
-                <View style={[profileStyles.optionIconBox, { backgroundColor: "#EFF6FF" }]}>
-                  <MaterialIcons name="manage-accounts" size={22} color="#0A45B5" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={profileStyles.optionTitle}>Personal information</Text>
-                  <Text style={profileStyles.optionSubtitle}>Update your name, email, and contact details</Text>
-                </View>
-                <MaterialIcons
-                  name={expandedSection === "personal_info" ? "keyboard-arrow-up" : "keyboard-arrow-down"}
-                  size={24}
-                  color={expandedSection === "personal_info" ? "#0A45B5" : "#94A3B8"}
-                />
-              </TouchableOpacity>
+                      expandedSection === "personal_info" && profileStyles.optionCardActive,
 
-              {expandedSection === "personal_info" && (
-                <View style={profileStyles.expandableBox}>
-                  <View style={profileStyles.expandableHeader}>
-                    <Text style={profileStyles.expandableTitle}>Update Personal Information</Text>
-                    <TouchableOpacity onPress={() => setExpandedSection(null)}>
-                      <MaterialIcons name="close" size={20} color="#64748B" />
-                    </TouchableOpacity>
-                  </View>
-
-                  {saveSuccess && (
-                    <View style={profileStyles.successBanner}>
-                      <MaterialIcons name="check-circle" size={18} color="#059669" />
-                      <Text style={profileStyles.successBannerText}>Profile updated successfully!</Text>
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: expandedSection === "personal_info" }}
+                    onPress={() => toggleSection("personal_info")}
+                    activeOpacity={0.8}
+                  >
+                    <View style={[profileStyles.optionIconBox, { backgroundColor: "#fff2c4" }]}>
+                      <MaterialIcons name="manage-accounts" size={22} color="#14263e" />
                     </View>
-                  )}
-
-                  {action.error ? <ErrorBox text={action.error} /> : null}
-
-                  <View style={profileStyles.formInputWrap}>
-                    <Text style={profileStyles.formInputLabel}>Full Name *</Text>
-                    <TextInput
-                      style={profileStyles.formTextInput}
-                      value={name}
-                      onChangeText={setName}
-                      placeholder="Enter your full name"
-                      placeholderTextColor="#94A3B8"
+                    <View style={{ flex: 1 }}>
+                      <Text style={profileStyles.optionTitle}>Personal information</Text>
+                      <Text style={profileStyles.optionSubtitle}>Update your name, email, and contact details</Text>
+                    </View>
+                    <MaterialIcons
+                      name={expandedSection === "personal_info" ? "keyboard-arrow-up" : "keyboard-arrow-down"}
+                      size={24}
+                      color={expandedSection === "personal_info" ? "#0A45B5" : "#94A3B8"}
                     />
-                  </View>
+                  </TouchableOpacity>
 
-                  <View style={profileStyles.formInputWrap}>
-                    <Text style={profileStyles.formInputLabel}>Email Address</Text>
-                    <TextInput
-                      style={profileStyles.formTextInput}
-                      value={email}
-                      onChangeText={setEmail}
-                      placeholder="e.g. name@example.com"
-                      placeholderTextColor="#94A3B8"
-                      keyboardType="email-address"
-                      autoCapitalize="none"
-                    />
-                  </View>
-
-                  <View style={profileStyles.formInputWrap}>
-                    <Text style={profileStyles.formInputLabel}>Registered Mobile Number</Text>
-                    <View style={{ position: "relative", justifyContent: "center" }}>
-                      <TextInput
-                        style={[profileStyles.formTextInput, { backgroundColor: "#F8FAFC", color: "#64748B", paddingRight: 110 }]}
-                        value={user.mobile ? `+91 ${user.mobile}` : ""}
-                        editable={false}
-                      />
-                      <View style={{ position: "absolute", right: 10, flexDirection: "row", alignItems: "center", gap: 4 }}>
-                        <MaterialIcons name="verified" size={14} color="#059669" />
-                        <Text style={{ fontSize: 11, fontWeight: "700", color: "#059669" }}>OTP Verified</Text>
+                  {expandedSection === "personal_info" && (
+                    <View style={profileStyles.expandableBox}>
+                      <View style={profileStyles.expandableHeader}>
+                        <Text style={profileStyles.expandableTitle}>Update Personal Information</Text>
+                        <TouchableOpacity onPress={() => setExpandedSection(null)}>
+                          <MaterialIcons name="close" size={20} color="#64748B" />
+                        </TouchableOpacity>
                       </View>
-                    </View>
-                  </View>
 
-                  <View style={profileStyles.formActionsRow}>
-                    <TouchableOpacity
-                      style={profileStyles.saveBtn}
-                      onPress={handleSaveProfile}
-                      disabled={action.busy}
-                      activeOpacity={0.8}
-                    >
-                      {action.busy ? (
-                        <ActivityIndicator size="small" color="#FFFFFF" />
-                      ) : (
-                        <MaterialIcons name="check" size={18} color="#FFFFFF" />
+                      {saveSuccess && (
+                        <View style={profileStyles.successBanner}>
+                          <MaterialIcons name="check-circle" size={18} color="#059669" />
+                          <Text style={profileStyles.successBannerText}>Profile updated successfully!</Text>
+                        </View>
                       )}
-                      <Text style={profileStyles.saveBtnText}>
-                        {action.busy ? "Saving Changes..." : "Save Changes"}
-                      </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={profileStyles.cancelBtn}
-                      onPress={() => setExpandedSection(null)}
-                      disabled={action.busy}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={profileStyles.cancelBtnText}>Cancel</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              )}
-            </View>
 
-            {/* 2. Security & Password Option */}
-            <View style={{ gap: 10 }}>
-              <TouchableOpacity
-                style={[
-                  profileStyles.optionCard,
-                  expandedSection === "security" && profileStyles.optionCardActive,
-                ]}
-                onPress={() => toggleSection("security")}
-                activeOpacity={0.8}
-              >
-                <View style={[profileStyles.optionIconBox, { backgroundColor: "#EEF2FF" }]}>
-                  <MaterialIcons name="lock-outline" size={22} color="#4F46E5" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={profileStyles.optionTitle}>
-                    {hasExistingPassword ? "Security & password" : "Set account password"}
-                  </Text>
-                  <Text style={profileStyles.optionSubtitle}>
-                    {hasExistingPassword
-                      ? "Change password and secure your account credentials"
-                      : "Create a password for direct email sign-in"}
-                  </Text>
-                </View>
-                <MaterialIcons
-                  name={expandedSection === "security" ? "keyboard-arrow-up" : "keyboard-arrow-down"}
-                  size={24}
-                  color={expandedSection === "security" ? "#0A45B5" : "#94A3B8"}
-                />
-              </TouchableOpacity>
+                      {action.error ? <ErrorBox text={action.error} /> : null}
 
-              {expandedSection === "security" && (
-                <View style={profileStyles.expandableBox}>
-                  <View style={profileStyles.expandableHeader}>
-                    <View style={{ gap: 2 }}>
-                      <Text style={profileStyles.expandableTitle}>
-                        {hasExistingPassword ? "Change Account Password" : "Create Account Password"}
-                      </Text>
-                      <Text style={{ fontSize: 13, color: "#64748B" }}>
-                        {hasExistingPassword
-                          ? "Protect your account with a strong, distinct password"
-                          : "You authenticated via Google. Set a password to also log in directly with your email"}
-                      </Text>
-                    </View>
-                    <TouchableOpacity onPress={() => setExpandedSection(null)}>
-                      <MaterialIcons name="close" size={20} color="#64748B" />
-                    </TouchableOpacity>
-                  </View>
-
-                  <View style={[profileStyles.successBanner, { backgroundColor: "#F0FDF4", borderColor: "#BBF7D0" }]}>
-                    <MaterialIcons name="shield" size={18} color="#16A34A" />
-                    <Text style={[profileStyles.successBannerText, { color: "#15803D" }]}>
-                      Encrypted credentials. An automated confirmation email is dispatched to your registered address upon change.
-                    </Text>
-                  </View>
-
-                  {passwordError ? (
-                    <ErrorBox text={passwordError} onRetry={handleChangePassword} />
-                  ) : null}
-
-                  {/* Current Password Input OR Google Account Notice */}
-                  {hasExistingPassword ? (
-                    <View style={profileStyles.formInputWrap}>
-                      <Text style={profileStyles.formInputLabel}>Current Password *</Text>
-                      <View style={{ position: "relative", justifyContent: "center" }}>
+                      <View style={profileStyles.formInputWrap}>
+                        <Text style={profileStyles.formInputLabel}>Full Name *</Text>
                         <TextInput
-                          style={[profileStyles.formTextInput, { paddingRight: 45 }]}
-                          value={oldPassword}
-                          onChangeText={setOldPassword}
-                          placeholder="Enter your current password"
+                          style={profileStyles.formTextInput}
+                          value={name}
+                          onChangeText={setName}
+                          placeholder="Enter your full name"
                           placeholderTextColor="#94A3B8"
-                          secureTextEntry={!showOldPassword}
+                        />
+                      </View>
+
+                      <View style={profileStyles.formInputWrap}>
+                        <Text style={profileStyles.formInputLabel}>Email Address</Text>
+                        <TextInput
+                          style={profileStyles.formTextInput}
+                          value={email}
+                          onChangeText={setEmail}
+                          placeholder="e.g. name@example.com"
+                          placeholderTextColor="#94A3B8"
+                          keyboardType="email-address"
                           autoCapitalize="none"
                         />
-                        <TouchableOpacity
-                          onPress={() => setShowOldPassword((prev) => !prev)}
-                          style={profileStyles.eyeBtn}
-                          accessibilityRole="button"
-                          accessibilityLabel={showOldPassword ? "Hide password" : "Show password"}
-                        >
-                          <MaterialIcons
-                            name={showOldPassword ? "visibility-off" : "visibility"}
-                            size={20}
-                            color="#64748B"
+                      </View>
+
+                      <View style={profileStyles.formInputWrap}>
+                        <Text style={profileStyles.formInputLabel}>Registered Mobile Number</Text>
+                        <View style={{ position: "relative", justifyContent: "center" }}>
+                          <TextInput
+                            style={[profileStyles.formTextInput, { backgroundColor: "#F8FAFC", color: "#64748B", paddingRight: 110 }]}
+                            value={user.mobile ? `+91 ${user.mobile}` : ""}
+                            editable={false}
                           />
+                          <View style={{ position: "absolute", right: 10, flexDirection: "row", alignItems: "center", gap: 4 }}>
+                            <MaterialIcons name="verified" size={14} color="#059669" />
+                            <Text style={{ fontSize: 11, fontWeight: "700", color: "#059669" }}>OTP Verified</Text>
+                          </View>
+                        </View>
+                      </View>
+
+                      <View style={profileStyles.formActionsRow}>
+                        <TouchableOpacity
+                          style={profileStyles.saveBtn}
+                          onPress={handleSaveProfile}
+                          disabled={action.busy}
+                          activeOpacity={0.8}
+                        >
+                          {action.busy ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                          ) : (
+                            <MaterialIcons name="check" size={18} color="#FFFFFF" />
+                          )}
+                          <Text style={profileStyles.saveBtnText}>
+                            {action.busy ? "Saving Changes..." : "Save Changes"}
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={profileStyles.cancelBtn}
+                          onPress={() => setExpandedSection(null)}
+                          disabled={action.busy}
+                          activeOpacity={0.8}
+                        >
+                          <Text style={profileStyles.cancelBtnText}>Cancel</Text>
                         </TouchableOpacity>
                       </View>
                     </View>
-                  ) : (
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: "#EFF6FF", borderWidth: 1, borderColor: "#BFDBFE", borderRadius: 12, padding: 14 }}>
-                      <MaterialIcons name="account-circle" size={24} color="#0A45B5" />
-                      <View style={{ flex: 1 }}>
-                        <Text style={{ fontSize: 13, fontWeight: "700", color: "#1E3A8A" }}>
-                          Google Sign-In Account ({user.email || "Active"})
-                        </Text>
-                        <Text style={{ fontSize: 12, color: "#2563EB", marginTop: 2 }}>
-                          You authenticated via Google and do not have an existing password. You can set your new password below without entering an old password.
-                        </Text>
-                      </View>
-                    </View>
                   )}
+                </View>
 
-                  {/* New Password Input */}
-                  <View style={profileStyles.formInputWrap}>
-                    <Text style={profileStyles.formInputLabel}>New Password *</Text>
-                    <View style={{ position: "relative", justifyContent: "center" }}>
-                      <TextInput
-                        style={[profileStyles.formTextInput, { paddingRight: 45 }]}
-                        value={newPassword}
-                        onChangeText={setNewPassword}
-                        placeholder="At least 6 characters"
-                        placeholderTextColor="#94A3B8"
-                        secureTextEntry={!showNewPassword}
-                        autoCapitalize="none"
-                      />
-                      <TouchableOpacity
-                        onPress={() => setShowNewPassword((prev) => !prev)}
-                        style={profileStyles.eyeBtn}
-                        accessibilityRole="button"
-                        accessibilityLabel={showNewPassword ? "Hide password" : "Show password"}
-                      >
-                        <MaterialIcons
-                          name={showNewPassword ? "visibility-off" : "visibility"}
-                          size={20}
-                          color="#64748B"
-                        />
-                      </TouchableOpacity>
+                {/* 2. Security & Password Option */}
+                <View style={{ gap: 10 }}>
+                  <TouchableOpacity
+                    style={[
+                      profileStyles.optionCard,
+
+                      expandedSection === "security" && profileStyles.optionCardActive,
+
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: expandedSection === "security" }}
+                    onPress={() => toggleSection("security")}
+                    activeOpacity={0.8}
+                  >
+                    <View style={[profileStyles.optionIconBox, { backgroundColor: "#fff2c4" }]}>
+                      <MaterialIcons name="lock-outline" size={22} color="#14263e" />
                     </View>
-                    <Text style={{ fontSize: 11, color: "#64748B" }}>
-                      Must be at least 6 characters. Avoid common words or sequential numbers.
-                    </Text>
-                  </View>
-
-                  {/* Confirm New Password Input */}
-                  <View style={profileStyles.formInputWrap}>
-                    <Text style={profileStyles.formInputLabel}>Confirm New Password *</Text>
-                    <View style={{ position: "relative", justifyContent: "center" }}>
-                      <TextInput
-                        style={[profileStyles.formTextInput, { paddingRight: 45 }]}
-                        value={confirmPassword}
-                        onChangeText={setConfirmPassword}
-                        placeholder="Re-enter your new password"
-                        placeholderTextColor="#94A3B8"
-                        secureTextEntry={!showConfirmPassword}
-                        autoCapitalize="none"
-                      />
-                      <TouchableOpacity
-                        onPress={() => setShowConfirmPassword((prev) => !prev)}
-                        style={profileStyles.eyeBtn}
-                        accessibilityRole="button"
-                        accessibilityLabel={showConfirmPassword ? "Hide password" : "Show password"}
-                      >
-                        <MaterialIcons
-                          name={showConfirmPassword ? "visibility-off" : "visibility"}
-                          size={20}
-                          color="#64748B"
-                        />
-                      </TouchableOpacity>
-                    </View>
-                    {confirmPassword.length > 0 && (
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 }}>
-                        <MaterialIcons
-                          name={newPassword === confirmPassword ? "check-circle" : "cancel"}
-                          size={14}
-                          color={newPassword === confirmPassword ? "#059669" : "#DC2626"}
-                        />
-                        <Text
-                          style={{
-                            fontSize: 12,
-                            fontWeight: "600",
-                            color: newPassword === confirmPassword ? "#059669" : "#DC2626",
-                          }}
-                        >
-                          {newPassword === confirmPassword
-                            ? "Passwords match"
-                            : "Passwords do not match"}
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-
-                  {/* Registered email advisory */}
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#F8FAFC", padding: 12, borderRadius: 10, borderWidth: 1, borderColor: "#E2E8F0" }}>
-                    <MaterialIcons name="mail-outline" size={18} color="#64748B" />
-                    <Text style={{ fontSize: 12, color: "#475569", flex: 1 }}>
-                      {user.email ? (
-                        <>Confirmation alert will be sent to <Text style={{ fontWeight: "700", color: "#0A45B5" }}>{user.email}</Text></>
-                      ) : (
-                        "No email on file. You can add your email under Personal Information to receive security receipts."
-                      )}
-                    </Text>
-                  </View>
-
-                  {/* Action Buttons */}
-                  <View style={profileStyles.formActionsRow}>
-                    <TouchableOpacity
-                      style={[
-                        profileStyles.saveBtn,
-                        (((hasExistingPassword && !oldPassword) || !newPassword || !confirmPassword || passwordBusy)) && { opacity: 0.7 },
-                      ]}
-                      onPress={handleChangePassword}
-                      disabled={passwordBusy || (hasExistingPassword && !oldPassword) || !newPassword || !confirmPassword}
-                      activeOpacity={0.8}
-                    >
-                      {passwordBusy ? (
-                        <ActivityIndicator size="small" color="#FFFFFF" />
-                      ) : (
-                        <MaterialIcons name={hasExistingPassword ? "lock-reset" : "add-moderator"} size={18} color="#FFFFFF" />
-                      )}
-                      <Text style={profileStyles.saveBtnText}>
-                        {passwordBusy
-                          ? (hasExistingPassword ? "Updating Password..." : "Setting Password...")
-                          : (hasExistingPassword ? "Update Password" : "Set Password")}
+                    <View style={{ flex: 1 }}>
+                      <Text style={profileStyles.optionTitle}>
+                        {hasExistingPassword ? "Security & password" : "Set account password"}
                       </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={profileStyles.cancelBtn}
-                      onPress={() => {
-                        setPasswordError("");
-                        setOldPassword("");
-                        setNewPassword("");
-                        setConfirmPassword("");
-                        setExpandedSection(null);
-                      }}
-                      disabled={passwordBusy}
-                      activeOpacity={0.8}
-                    >
-                      <Text style={profileStyles.cancelBtnText}>Cancel</Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              )}
-            </View>
-
-            {/* 3. My Posted Properties Option */}
-            <View style={{ gap: 10 }}>
-              <TouchableOpacity
-                style={[
-                  profileStyles.optionCard,
-                  expandedSection === "my_properties" && profileStyles.optionCardActive,
-                ]}
-                onPress={() => toggleSection("my_properties")}
-                activeOpacity={0.8}
-              >
-                <View style={[profileStyles.optionIconBox, { backgroundColor: "#ECFDF5" }]}>
-                  <MaterialIcons name="real-estate-agent" size={22} color="#059669" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={profileStyles.optionTitle}>My posted properties</Text>
-                  <Text style={profileStyles.optionSubtitle}>Manage listings, review status, and track verifications</Text>
-                </View>
-                <View style={profileStyles.countPill}>
-                  <Text style={profileStyles.countPillText}>{myListings.data?.length ?? 0} Listed</Text>
-                </View>
-                <MaterialIcons
-                  name={expandedSection === "my_properties" ? "keyboard-arrow-up" : "keyboard-arrow-down"}
-                  size={24}
-                  color={expandedSection === "my_properties" ? "#0A45B5" : "#94A3B8"}
-                />
-              </TouchableOpacity>
-
-              {expandedSection === "my_properties" && (
-                <View style={profileStyles.expandableBox}>
-                  <View style={profileStyles.expandableHeader}>
-                    <View style={{ gap: 2 }}>
-                      <Text style={profileStyles.expandableTitle}>Your Property Portfolio</Text>
-                      <Text style={{ fontSize: 13, color: "#64748B" }}>
-                        {myListings.data?.length || 0} active listing(s) associated with this account
+                      <Text style={profileStyles.optionSubtitle}>
+                        {hasExistingPassword
+                          ? "Change password and secure your account credentials"
+                          : "Create a password for direct email sign-in"}
                       </Text>
                     </View>
-                    <TouchableOpacity
-                      style={profileStyles.postNewBtn}
-                      onPress={() => router.push("/post")}
-                      activeOpacity={0.8}
-                    >
-                      <MaterialIcons name="add" size={16} color="#FFFFFF" />
-                      <Text style={profileStyles.postNewBtnText}>Post New</Text>
-                    </TouchableOpacity>
-                  </View>
+                    <MaterialIcons
+                      name={expandedSection === "security" ? "keyboard-arrow-up" : "keyboard-arrow-down"}
+                      size={24}
+                      color={expandedSection === "security" ? "#0A45B5" : "#94A3B8"}
+                    />
+                  </TouchableOpacity>
 
-                  {myListings.loading && (
-                    <View style={{ padding: 20, alignItems: "center" }}>
-                      <ActivityIndicator size="small" color="#0A45B5" />
-                    </View>
-                  )}
+                  {expandedSection === "security" && (
+                    <View style={profileStyles.expandableBox}>
+                      <View style={profileStyles.expandableHeader}>
+                        <View style={{ gap: 2 }}>
+                          <Text style={profileStyles.expandableTitle}>
+                            {hasExistingPassword ? "Change Account Password" : "Create Account Password"}
+                          </Text>
+                          <Text style={{ fontSize: 13, color: "#64748B" }}>
+                            {hasExistingPassword
+                              ? "Protect your account with a strong, distinct password"
+                              : "You authenticated via Google. Set a password to also log in directly with your email"}
+                          </Text>
+                        </View>
+                        <TouchableOpacity onPress={() => setExpandedSection(null)}>
+                          <MaterialIcons name="close" size={20} color="#64748B" />
+                        </TouchableOpacity>
+                      </View>
 
-                  {!myListings.loading && myListings.data?.length > 0 && (
-                    <View style={{ gap: 12 }}>
-                      {myListings.data.map((p: any) => (
-                        <View key={p._id} style={profileStyles.listingCardRow}>
-                          <PropertyImage
-                            source={{ uri: resolvePropertyPhotoUrl(p) }}
-                            fallbackUri={getFallbackPropertyPhotoUrl(p)}
-                            thumbnailWidth={400}
-                            style={profileStyles.listingThumbnail}
-                            resizeMode="cover"
-                          />
-                          <View style={{ flex: 1, minWidth: 160, gap: 3 }}>
-                            <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                              <Text style={{ fontSize: 15, fontWeight: "700", color: "#0B1B3F" }}>
-                                {label(p)}
-                              </Text>
-                              <View style={[
-                                profileStyles.approvedBadge,
-                                { backgroundColor: p.status === "verified" ? "#ECFDF5" : "#EFF6FF", borderColor: p.status === "verified" ? "#A7F3D0" : "#DBEAFE" }
-                              ]}>
-                                <Text style={{ fontSize: 11, fontWeight: "700", color: p.status === "verified" ? "#059669" : "#0A45B5" }}>
-                                  {p.status?.replaceAll("_", " ")?.toUpperCase()}
-                                </Text>
-                              </View>
-                            </View>
-                            <Text style={{ fontSize: 12, color: "#64748B" }}>
-                              {p.location?.district || "Bihar"} · {p.totalArea || "N/A"} sq ft
-                            </Text>
-                            <Text style={{ fontSize: 14, fontWeight: "800", color: "#0A45B5" }}>
-                              {money(p.price)}
-                            </Text>
-                          </View>
-                          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                            {["draft", "correction_required"].includes(p.status) && (
-                              <TouchableOpacity
-                                style={profileStyles.cancelBtn}
-                                onPress={() => router.push({ pathname: "/post", params: { id: p._id } } as any)}
-                              >
-                                <MaterialIcons name="edit" size={14} color="#64748B" />
-                                <Text style={profileStyles.cancelBtnText}>Edit</Text>
-                              </TouchableOpacity>
-                            )}
+                      <View style={[profileStyles.successBanner, { backgroundColor: "#F0FDF4", borderColor: "#BBF7D0" }]}>
+                        <MaterialIcons name="shield" size={18} color="#16A34A" />
+                        <Text style={[profileStyles.successBannerText, { color: "#15803D" }]}>
+                          Encrypted credentials. An automated confirmation email is dispatched to your registered address upon change.
+                        </Text>
+                      </View>
+
+                      {passwordError ? (
+                        <ErrorBox text={passwordError} onRetry={handleChangePassword} />
+                      ) : null}
+
+                      {/* Current Password Input OR Google Account Notice */}
+                      {hasExistingPassword ? (
+                        <View style={profileStyles.formInputWrap}>
+                          <Text style={profileStyles.formInputLabel}>Current Password *</Text>
+                          <View style={{ position: "relative", justifyContent: "center" }}>
+                            <TextInput
+                              style={[profileStyles.formTextInput, { paddingRight: 45 }]}
+                              value={oldPassword}
+                              onChangeText={setOldPassword}
+                              placeholder="Enter your current password"
+                              placeholderTextColor="#94A3B8"
+                              secureTextEntry={!showOldPassword}
+                              autoCapitalize="none"
+                            />
                             <TouchableOpacity
-                              style={profileStyles.editProfileBtn}
-                              onPress={() => router.push(`/verification/${p._id}` as any)}
+                              onPress={() => setShowOldPassword((prev) => !prev)}
+                              style={profileStyles.eyeBtn}
+                              accessibilityRole="button"
+                              accessibilityLabel={showOldPassword ? "Hide password" : "Show password"}
                             >
-                              <MaterialIcons name="timeline" size={14} color="#0A45B5" />
-                              <Text style={profileStyles.editProfileBtnText}>Track</Text>
+                              <MaterialIcons
+                                name={showOldPassword ? "visibility-off" : "visibility"}
+                                size={20}
+                                color="#64748B"
+                              />
                             </TouchableOpacity>
                           </View>
                         </View>
-                      ))}
+                      ) : (
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: "#EFF6FF", borderWidth: 1, borderColor: "#BFDBFE", borderRadius: 12, padding: 14 }}>
+                          <MaterialIcons name="account-circle" size={24} color="#0A45B5" />
+                          <View style={{ flex: 1 }}>
+                            <Text style={{ fontSize: 13, fontWeight: "700", color: "#1E3A8A" }}>
+                              Google Sign-In Account ({user.email || "Active"})
+                            </Text>
+                            <Text style={{ fontSize: 12, color: "#2563EB", marginTop: 2 }}>
+                              You authenticated via Google and do not have an existing password. You can set your new password below without entering an old password.
+                            </Text>
+                          </View>
+                        </View>
+                      )}
+
+                      {/* New Password Input */}
+                      <View style={profileStyles.formInputWrap}>
+                        <Text style={profileStyles.formInputLabel}>New Password *</Text>
+                        <View style={{ position: "relative", justifyContent: "center" }}>
+                          <TextInput
+                            style={[profileStyles.formTextInput, { paddingRight: 45 }]}
+                            value={newPassword}
+                            onChangeText={setNewPassword}
+                            placeholder="At least 6 characters"
+                            placeholderTextColor="#94A3B8"
+                            secureTextEntry={!showNewPassword}
+                            autoCapitalize="none"
+                          />
+                          <TouchableOpacity
+                            onPress={() => setShowNewPassword((prev) => !prev)}
+                            style={profileStyles.eyeBtn}
+                            accessibilityRole="button"
+                            accessibilityLabel={showNewPassword ? "Hide password" : "Show password"}
+                          >
+                            <MaterialIcons
+                              name={showNewPassword ? "visibility-off" : "visibility"}
+                              size={20}
+                              color="#64748B"
+                            />
+                          </TouchableOpacity>
+                        </View>
+                        <Text style={{ fontSize: 11, color: "#64748B" }}>
+                          Must be at least 6 characters. Avoid common words or sequential numbers.
+                        </Text>
+                      </View>
+
+                      {/* Confirm New Password Input */}
+                      <View style={profileStyles.formInputWrap}>
+                        <Text style={profileStyles.formInputLabel}>Confirm New Password *</Text>
+                        <View style={{ position: "relative", justifyContent: "center" }}>
+                          <TextInput
+                            style={[profileStyles.formTextInput, { paddingRight: 45 }]}
+                            value={confirmPassword}
+                            onChangeText={setConfirmPassword}
+                            placeholder="Re-enter your new password"
+                            placeholderTextColor="#94A3B8"
+                            secureTextEntry={!showConfirmPassword}
+                            autoCapitalize="none"
+                          />
+                          <TouchableOpacity
+                            onPress={() => setShowConfirmPassword((prev) => !prev)}
+                            style={profileStyles.eyeBtn}
+                            accessibilityRole="button"
+                            accessibilityLabel={showConfirmPassword ? "Hide password" : "Show password"}
+                          >
+                            <MaterialIcons
+                              name={showConfirmPassword ? "visibility-off" : "visibility"}
+                              size={20}
+                              color="#64748B"
+                            />
+                          </TouchableOpacity>
+                        </View>
+                        {confirmPassword.length > 0 && (
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 }}>
+                            <MaterialIcons
+                              name={newPassword === confirmPassword ? "check-circle" : "cancel"}
+                              size={14}
+                              color={newPassword === confirmPassword ? "#059669" : "#DC2626"}
+                            />
+                            <Text
+                              style={{
+                                fontSize: 12,
+                                fontWeight: "600",
+                                color: newPassword === confirmPassword ? "#059669" : "#DC2626",
+                              }}
+                            >
+                              {newPassword === confirmPassword
+                                ? "Passwords match"
+                                : "Passwords do not match"}
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+
+                      {/* Registered email advisory */}
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#F8FAFC", padding: 12, borderRadius: 10, borderWidth: 1, borderColor: "#E2E8F0" }}>
+                        <MaterialIcons name="mail-outline" size={18} color="#64748B" />
+                        <Text style={{ fontSize: 12, color: "#475569", flex: 1 }}>
+                          {user.email ? (
+                            <>Confirmation alert will be sent to <Text style={{ fontWeight: "700", color: "#0A45B5" }}>{user.email}</Text></>
+                          ) : (
+                            "No email on file. You can add your email under Personal Information to receive security receipts."
+                          )}
+                        </Text>
+                      </View>
+
+                      {/* Action Buttons */}
+                      <View style={profileStyles.formActionsRow}>
+                        <TouchableOpacity
+                          style={[
+                            profileStyles.saveBtn,
+                            (((hasExistingPassword && !oldPassword) || !newPassword || !confirmPassword || passwordBusy)) && { opacity: 0.7 },
+                          ]}
+                          onPress={handleChangePassword}
+                          disabled={passwordBusy || (hasExistingPassword && !oldPassword) || !newPassword || !confirmPassword}
+                          activeOpacity={0.8}
+                        >
+                          {passwordBusy ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                          ) : (
+                            <MaterialIcons name={hasExistingPassword ? "lock-reset" : "add-moderator"} size={18} color="#FFFFFF" />
+                          )}
+                          <Text style={profileStyles.saveBtnText}>
+                            {passwordBusy
+                              ? (hasExistingPassword ? "Updating Password..." : "Setting Password...")
+                              : (hasExistingPassword ? "Update Password" : "Set Password")}
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={profileStyles.cancelBtn}
+                          onPress={() => {
+                            setPasswordError("");
+                            setOldPassword("");
+                            setNewPassword("");
+                            setConfirmPassword("");
+                            setExpandedSection(null);
+                          }}
+                          disabled={passwordBusy}
+                          activeOpacity={0.8}
+                        >
+                          <Text style={profileStyles.cancelBtnText}>Cancel</Text>
+                        </TouchableOpacity>
+                      </View>
                     </View>
                   )}
+                </View>
 
-                  {!myListings.loading && (!myListings.data || myListings.data.length === 0) && (
-                    <View style={{ alignItems: "center", padding: 24, gap: 10 }}>
-                      <MaterialIcons name="roofing" size={40} color="#94A3B8" />
-                      <Text style={{ fontSize: 15, fontWeight: "700", color: "#0B1B3F" }}>
-                        No properties listed yet
+                {/* 4. Identity Verification (KYC) Option */}
+                <View style={{ gap: 10 }}>
+                  <TouchableOpacity
+                    style={[
+                      profileStyles.optionCard,
+
+                      expandedSection === "kyc" && profileStyles.optionCardActive,
+
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: expandedSection === "kyc" }}
+                    onPress={() => toggleSection("kyc")}
+                    activeOpacity={0.8}
+                  >
+                    <View style={[profileStyles.optionIconBox, { backgroundColor: "#fff2c4" }]}>
+                      <MaterialIcons name="verified-user" size={22} color="#14263e" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={profileStyles.optionTitle}>Identity verification</Text>
+                      <Text style={profileStyles.optionSubtitle}>Submit and track platform KYC review</Text>
+                    </View>
+                    <View style={isApproved ? profileStyles.approvedBadge : profileStyles.pendingBadge}>
+                      <Text style={isApproved ? profileStyles.approvedBadgeText : profileStyles.pendingBadgeText}>
+                        {isApproved ? "✓ Approved" : "Pending"}
                       </Text>
-                      <Text style={{ fontSize: 13, color: "#64748B", textAlign: "center", maxWidth: 360 }}>
-                        List your plot, apartment, or commercial space with map boundary pinning and platform document review.
-                      </Text>
+                    </View>
+                    <MaterialIcons
+                      name={expandedSection === "kyc" ? "keyboard-arrow-up" : "keyboard-arrow-down"}
+                      size={24}
+                      color={expandedSection === "kyc" ? "#0A45B5" : "#94A3B8"}
+                    />
+                  </TouchableOpacity>
+
+                  {expandedSection === "kyc" && (
+                    <View style={profileStyles.expandableBox}>
+                      <View style={profileStyles.expandableHeader}>
+                        <Text style={profileStyles.expandableTitle}>Platform Identity &amp; Listing Verification</Text>
+                        <TouchableOpacity onPress={() => setExpandedSection(null)}>
+                          <MaterialIcons name="close" size={20} color="#64748B" />
+                        </TouchableOpacity>
+                      </View>
+                      <View style={[profileStyles.successBanner, { backgroundColor: isApproved ? "#ECFDF5" : "#FFFBEB", borderColor: isApproved ? "#A7F3D0" : "#FDE68A" }]}>
+                        <MaterialIcons
+                          name={isApproved ? "verified" : "info"}
+                          size={20}
+                          color={isApproved ? "#059669" : "#D97706"}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontSize: 13, fontWeight: "700", color: isApproved ? "#059669" : "#D97706" }}>
+                            {isApproved ? "Platform Identity Verification Approved" : "Verification in Progress"}
+                          </Text>
+                          <Text style={{ fontSize: 12, color: isApproved ? "#047857" : "#B45309", marginTop: 2 }}>
+                            {isApproved
+                              ? "Your submitted KYC documents have been approved by MalikSe reviewers. MalikSe is a private platform and does not represent a government entity."
+                              : "Please submit your verification documents for MalikSe staff review before posting listings or submitting offers."}
+                          </Text>
+                        </View>
+                      </View>
                       <TouchableOpacity
-                        style={[profileStyles.saveBtn, { marginTop: 6 }]}
-                        onPress={() => router.push("/post")}
+                        style={profileStyles.editProfileBtn}
+                        onPress={() => router.push("/kyc")}
                       >
-                        <MaterialIcons name="add" size={18} color="#FFFFFF" />
-                        <Text style={profileStyles.saveBtnText}>Post Property Now</Text>
+                        <MaterialIcons name="open-in-new" size={16} color="#0A45B5" />
+                        <Text style={profileStyles.editProfileBtnText}>Open KYC Document Center</Text>
                       </TouchableOpacity>
                     </View>
                   )}
                 </View>
-              )}
-            </View>
-
-            {/* 3. Wishlist Option */}
-            <TouchableOpacity
-              style={profileStyles.optionCard}
-              onPress={() => router.push("/saved")}
-              activeOpacity={0.8}
-            >
-              <View style={[profileStyles.optionIconBox, { backgroundColor: "#FDF2F8" }]}>
-                <MaterialIcons name="favorite-border" size={22} color="#DB2777" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={profileStyles.optionTitle}>Wishlist</Text>
-                <Text style={profileStyles.optionSubtitle}>Your saved properties and inspection shortlist</Text>
-              </View>
-              <View style={[profileStyles.countPill, { backgroundColor: "#FDF2F8", borderColor: "#FCE7F3" }]}>
-                <Text style={[profileStyles.countPillText, { color: "#DB2777" }]}>
-                  {mySaved.data?.length ?? 0} Saved
-                </Text>
-              </View>
-              <MaterialIcons name="chevron-right" size={22} color="#94A3B8" />
-            </TouchableOpacity>
-
-            {/* 4. Identity Verification (KYC) Option */}
-            <View style={{ gap: 10 }}>
-              <TouchableOpacity
-                style={[
-                  profileStyles.optionCard,
-                  expandedSection === "kyc" && profileStyles.optionCardActive,
-                ]}
-                onPress={() => toggleSection("kyc")}
-                activeOpacity={0.8}
-              >
-                <View style={[profileStyles.optionIconBox, { backgroundColor: "#F5F3FF" }]}>
-                  <MaterialIcons name="verified-user" size={22} color="#7C3AED" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={profileStyles.optionTitle}>Identity verification</Text>
-                  <Text style={profileStyles.optionSubtitle}>Submit and track platform KYC review</Text>
-                </View>
-                <View style={isApproved ? profileStyles.approvedBadge : profileStyles.pendingBadge}>
-                  <Text style={isApproved ? profileStyles.approvedBadgeText : profileStyles.pendingBadgeText}>
-                    {isApproved ? "✓ Approved" : "Pending"}
-                  </Text>
-                </View>
-                <MaterialIcons
-                  name={expandedSection === "kyc" ? "keyboard-arrow-up" : "keyboard-arrow-down"}
-                  size={24}
-                  color={expandedSection === "kyc" ? "#0A45B5" : "#94A3B8"}
-                />
-              </TouchableOpacity>
-
-              {expandedSection === "kyc" && (
-                <View style={profileStyles.expandableBox}>
-                  <View style={profileStyles.expandableHeader}>
-                    <Text style={profileStyles.expandableTitle}>Platform Identity &amp; Listing Verification</Text>
-                    <TouchableOpacity onPress={() => setExpandedSection(null)}>
-                      <MaterialIcons name="close" size={20} color="#64748B" />
-                    </TouchableOpacity>
-                  </View>
-                  <View style={[profileStyles.successBanner, { backgroundColor: isApproved ? "#ECFDF5" : "#FFFBEB", borderColor: isApproved ? "#A7F3D0" : "#FDE68A" }]}>
-                    <MaterialIcons
-                      name={isApproved ? "verified" : "info"}
-                      size={20}
-                      color={isApproved ? "#059669" : "#D97706"}
-                    />
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontSize: 13, fontWeight: "700", color: isApproved ? "#059669" : "#D97706" }}>
-                        {isApproved ? "Platform Identity Verification Approved" : "Verification in Progress"}
-                      </Text>
-                      <Text style={{ fontSize: 12, color: isApproved ? "#047857" : "#B45309", marginTop: 2 }}>
-                        {isApproved
-                          ? "Your submitted KYC documents have been approved by MalikSe reviewers. MalikSe is a private platform and does not represent a government entity."
-                          : "Please submit your verification documents for MalikSe staff review before posting listings or submitting offers."}
-                      </Text>
-                    </View>
-                  </View>
+              </section>
+              <section className="profile-settings-group" aria-labelledby="profile-activity-title">
+                <h2 id="profile-activity-title">{"Marketplace activity"}</h2>
+                {/* 3. My Posted Properties Option */}
+                <View style={{ gap: 10 }}>
                   <TouchableOpacity
-                    style={profileStyles.editProfileBtn}
-                    onPress={() => router.push("/kyc")}
-                  >
-                    <MaterialIcons name="open-in-new" size={16} color="#0A45B5" />
-                    <Text style={profileStyles.editProfileBtnText}>Open KYC Document Center</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-            </View>
+                    style={[
+                      profileStyles.optionCard,
 
-            {/* 5. Conversations Option */}
-            <TouchableOpacity
-              style={profileStyles.optionCard}
-              onPress={() => router.push("/messages")}
-              activeOpacity={0.8}
-            >
-              <View style={[profileStyles.optionIconBox, { backgroundColor: "#EFF6FF" }]}>
-                <MaterialIcons name="chat-bubble-outline" size={22} color="#0A45B5" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={profileStyles.optionTitle}>Conversations</Text>
-                <Text style={profileStyles.optionSubtitle}>Direct chat with assigned advisor and verifier</Text>
-              </View>
-              <MaterialIcons name="chevron-right" size={22} color="#94A3B8" />
-            </TouchableOpacity>
+                      expandedSection === "my_properties" && profileStyles.optionCardActive,
+
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityState={{ expanded: expandedSection === "my_properties" }}
+                    onPress={() => toggleSection("my_properties")}
+                    activeOpacity={0.8}
+                  >
+                    <View style={[profileStyles.optionIconBox, { backgroundColor: "#fff2c4" }]}>
+                      <MaterialIcons name="real-estate-agent" size={22} color="#14263e" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={profileStyles.optionTitle}>My posted properties</Text>
+                      <Text style={profileStyles.optionSubtitle}>Manage listings, review status, and track verifications</Text>
+                    </View>
+                    <View style={profileStyles.countPill}>
+                      <Text style={profileStyles.countPillText}>{myListings.data?.length ?? 0} Listed</Text>
+                    </View>
+                    <MaterialIcons
+                      name={expandedSection === "my_properties" ? "keyboard-arrow-up" : "keyboard-arrow-down"}
+                      size={24}
+                      color={expandedSection === "my_properties" ? "#0A45B5" : "#94A3B8"}
+                    />
+                  </TouchableOpacity>
+
+                  {expandedSection === "my_properties" && (
+                    <View style={profileStyles.expandableBox}>
+                      <View style={profileStyles.expandableHeader}>
+                        <View style={{ gap: 2 }}>
+                          <Text style={profileStyles.expandableTitle}>Your Property Portfolio</Text>
+                          <Text style={{ fontSize: 13, color: "#64748B" }}>
+                            {myListings.data?.length || 0} active listing(s) associated with this account
+                          </Text>
+                        </View>
+                        <TouchableOpacity
+                          style={profileStyles.postNewBtn}
+                          onPress={() => router.push("/post")}
+                          activeOpacity={0.8}
+                        >
+                          <MaterialIcons name="add" size={16} color="#FFFFFF" />
+                          <Text style={profileStyles.postNewBtnText}>Post New</Text>
+                        </TouchableOpacity>
+                      </View>
+
+                      {myListings.loading && (
+                        <View style={{ padding: 20, alignItems: "center" }}>
+                          <ActivityIndicator size="small" color="#0A45B5" />
+                        </View>
+                      )}
+
+                      {!myListings.loading && myListings.data?.length > 0 && (
+                        <View style={{ gap: 12 }}>
+                          {myListings.data.map((p: any) => (
+                            <View key={p._id} style={profileStyles.listingCardRow}>
+                              <PropertyImage
+                                source={{ uri: resolvePropertyPhotoUrl(p) }}
+                                fallbackUri={getFallbackPropertyPhotoUrl(p)}
+                                thumbnailWidth={400}
+                                style={profileStyles.listingThumbnail}
+                                resizeMode="cover"
+                              />
+                              <View style={{ flex: 1, minWidth: 160, gap: 3 }}>
+                                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                                  <Text style={{ fontSize: 15, fontWeight: "700", color: "#0B1B3F" }}>
+                                    {label(p)}
+                                  </Text>
+                                  <View style={[
+                                    profileStyles.approvedBadge,
+                                    { backgroundColor: p.status === "verified" ? "#ECFDF5" : "#EFF6FF", borderColor: p.status === "verified" ? "#A7F3D0" : "#DBEAFE" }
+                                  ]}>
+                                    <Text style={{ fontSize: 11, fontWeight: "700", color: p.status === "verified" ? "#059669" : "#0A45B5" }}>
+                                      {p.status?.replaceAll("_", " ")?.toUpperCase()}
+                                    </Text>
+                                  </View>
+                                </View>
+                                <Text style={{ fontSize: 12, color: "#64748B" }}>
+                                  {p.location?.district || "Bihar"} · {p.totalArea || "N/A"} sq ft
+                                </Text>
+                                <Text style={{ fontSize: 14, fontWeight: "800", color: "#0A45B5" }}>
+                                  {money(p.price)}
+                                </Text>
+                              </View>
+                              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                                {["draft", "correction_required"].includes(p.status) && (
+                                  <TouchableOpacity
+                                    style={profileStyles.cancelBtn}
+                                    onPress={() => router.push({ pathname: "/post", params: { id: p._id } } as any)}
+                                  >
+                                    <MaterialIcons name="edit" size={14} color="#64748B" />
+                                    <Text style={profileStyles.cancelBtnText}>Edit</Text>
+                                  </TouchableOpacity>
+                                )}
+                                <TouchableOpacity
+                                  style={profileStyles.editProfileBtn}
+                                  onPress={() => router.push(`/verification/${p._id}` as any)}
+                                >
+                                  <MaterialIcons name="timeline" size={14} color="#0A45B5" />
+                                  <Text style={profileStyles.editProfileBtnText}>Track</Text>
+                                </TouchableOpacity>
+                              </View>
+                            </View>
+                          ))}
+                        </View>
+                      )}
+
+                      {!myListings.loading && (!myListings.data || myListings.data.length === 0) && (
+                        <View style={{ alignItems: "center", padding: 24, gap: 10 }}>
+                          <MaterialIcons name="roofing" size={40} color="#94A3B8" />
+                          <Text style={{ fontSize: 15, fontWeight: "700", color: "#0B1B3F" }}>
+                            No properties listed yet
+                          </Text>
+                          <Text style={{ fontSize: 13, color: "#64748B", textAlign: "center", maxWidth: 360 }}>
+                            List your plot, apartment, or commercial space with map boundary pinning and platform document review.
+                          </Text>
+                          <TouchableOpacity
+                            style={[profileStyles.saveBtn, { marginTop: 6 }]}
+                            onPress={() => router.push("/post")}
+                          >
+                            <MaterialIcons name="add" size={18} color="#FFFFFF" />
+                            <Text style={profileStyles.saveBtnText}>Post Property Now</Text>
+                          </TouchableOpacity>
+                        </View>
+                      )}
+                    </View>
+                  )}
+                </View>
+
+                {/* 3. Wishlist Option */}
+                <TouchableOpacity
+                  style={profileStyles.optionCard}
+                  onPress={() => router.push("/saved")}
+                  activeOpacity={0.8}
+                >
+                  <View style={[profileStyles.optionIconBox, { backgroundColor: "#fff2c4" }]}>
+                    <MaterialIcons name="favorite-border" size={22} color="#14263e" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={profileStyles.optionTitle}>Wishlist</Text>
+                    <Text style={profileStyles.optionSubtitle}>Your saved properties and inspection shortlist</Text>
+                  </View>
+                  <View style={[profileStyles.countPill, { backgroundColor: "#FDF2F8", borderColor: "#FCE7F3" }]}>
+                    <Text style={[profileStyles.countPillText, { color: "#DB2777" }]}>
+                      {mySaved.data?.length ?? 0} Saved
+                    </Text>
+                  </View>
+                  <MaterialIcons name="chevron-right" size={22} color="#94A3B8" />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={profileStyles.optionCard}
+                  onPress={() => router.push("/messages")}
+                  activeOpacity={0.8}
+                >
+                  <View style={[profileStyles.optionIconBox, { backgroundColor: "#fff2c4" }]}>
+                    <MaterialIcons name="chat-bubble-outline" size={22} color="#14263e" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={profileStyles.optionTitle}>Conversations</Text>
+                    <Text style={profileStyles.optionSubtitle}>{"Direct chat with assigned advisor and verifier"}</Text>
+                  </View>
+                  <MaterialIcons name="chevron-right" size={22} color="#94A3B8" />
+                </TouchableOpacity>
+              </section>
+            </div>
 
             {/* Staff Dashboard (if staff) */}
             {user.role !== "user" && dashboardRoutes[user.role] && (
@@ -7174,7 +6825,7 @@ export function ProfileScreen() {
               activeOpacity={0.8}
             >
               <MaterialIcons name="logout" size={18} color="#E11D48" />
-              <Text style={profileStyles.logoutBtnText}>Log out of MalikSe</Text>
+              <Text style={profileStyles.logoutBtnText}>{"Log out of MalikSe"}</Text>
             </TouchableOpacity>
 
             {/* Password Change Confirmation Modal Window */}
@@ -10103,30 +9754,35 @@ const postCategories = [
     title: "Plot / Land",
     sub: "Residential & Commercial",
     icon: "landscape",
+    titleExample: "2,400 sq ft corner plot on Bailey Road",
   },
   {
     id: "flat",
     title: "Flat / Apartment",
     sub: "Flats & Builder Floors",
     icon: "apartment",
+    titleExample: "2 BHK flat in Kankarbagh",
   },
   {
     id: "house",
     title: "House / Villa",
     sub: "Independent Houses",
     icon: "home",
+    titleExample: "3 BHK house with parking in Danapur",
   },
   {
     id: "shop",
     title: "Commercial Shop",
     sub: "Shops & Showrooms",
     icon: "storefront",
+    titleExample: "500 sq ft street-facing shop in Boring Road",
   },
   {
     id: "office",
     title: "Office Space",
     sub: "Offices & Workspaces",
     icon: "business",
+    titleExample: "1,200 sq ft furnished office in Patliputra",
   },
 ];
 
@@ -10353,3526 +10009,3241 @@ export function PostScreen() {
       multiple: true,
       copyToCacheDirectory: true,
     });
-      if (result.canceled || !result.assets?.length) return;
-      if (doc) {
-        const existingBytes = documents.reduce((sum, item) => sum + (item.size || 0), 0);
-        let nextBytes = existingBytes;
-        const accepted: DocumentPicker.DocumentPickerAsset[] = [];
-        for (const asset of result.assets) {
-          const mime = (asset.mimeType || "").toLowerCase();
-          const name = (asset.name || "").toLowerCase();
-          const validType = ["application/pdf", "image/jpeg", "image/jpg", "image/png"].includes(mime) || /\.(pdf|jpe?g|png)$/i.test(name);
-          if (!validType) throw new Error(`"${asset.name}" is not supported. Ownership documents must be PDF, JPG/JPEG, or PNG.`);
-          if ((asset.size || 0) > 20 * 1024 * 1024) throw new Error(`"${asset.name}" exceeds the 20 MB per-file document limit.`);
-          if (documents.length + accepted.length >= 20) throw new Error("You can attach up to 20 ownership documents per property.");
-          nextBytes += asset.size || 0;
-          if (nextBytes > 180 * 1024 * 1024) throw new Error("Total ownership documents size cannot exceed 180 MB per property.");
-          accepted.push(asset);
-        }
-        setDocuments((current) => [...current, ...accepted]);
-        return;
-      }
-      const currentTotal = (form.media?.photos?.length || 0) + photos.length;
+    if (result.canceled || !result.assets?.length) return;
+    if (doc) {
+      const existingBytes = documents.reduce((sum, item) => sum + (item.size || 0), 0);
+      let nextBytes = existingBytes;
       const accepted: DocumentPicker.DocumentPickerAsset[] = [];
       for (const asset of result.assets) {
         const mime = (asset.mimeType || "").toLowerCase();
         const name = (asset.name || "").toLowerCase();
-        const validType = ["image/jpeg", "image/jpg", "image/png", "image/webp"].includes(mime) || /\.(jpe?g|png|webp)$/i.test(name);
-        if (!validType) throw new Error(`"${asset.name}" is not supported. Property photos must be JPG/JPEG, PNG, or WebP.`);
-        if ((asset.size || 0) > 10 * 1024 * 1024) throw new Error(`"${asset.name}" exceeds the 10 MB per-photo size limit.`);
-        if (currentTotal + accepted.length >= 10) throw new Error("You can upload up to 10 property photos per listing.");
+        const validType = ["application/pdf", "image/jpeg", "image/jpg", "image/png"].includes(mime) || /\.(pdf|jpe?g|png)$/i.test(name);
+        if (!validType) throw new Error(`"${asset.name}" is not supported. Ownership documents must be PDF, JPG/JPEG, or PNG.`);
+        if ((asset.size || 0) > 20 * 1024 * 1024) throw new Error(`"${asset.name}" exceeds the 20 MB per-file document limit.`);
+        if (documents.length + accepted.length >= 20) throw new Error("You can attach up to 20 ownership documents per property.");
+        nextBytes += asset.size || 0;
+        if (nextBytes > 180 * 1024 * 1024) throw new Error("Total ownership documents size cannot exceed 180 MB per property.");
         accepted.push(asset);
       }
-      setPhotos((current) => [...current, ...accepted]);
-    };
+      setDocuments((current) => [...current, ...accepted]);
+      return;
+    }
+    const currentTotal = (form.media?.photos?.length || 0) + photos.length;
+    const accepted: DocumentPicker.DocumentPickerAsset[] = [];
+    for (const asset of result.assets) {
+      const mime = (asset.mimeType || "").toLowerCase();
+      const name = (asset.name || "").toLowerCase();
+      const validType = ["image/jpeg", "image/jpg", "image/png", "image/webp"].includes(mime) || /\.(jpe?g|png|webp)$/i.test(name);
+      if (!validType) throw new Error(`"${asset.name}" is not supported. Property photos must be JPG/JPEG, PNG, or WebP.`);
+      if ((asset.size || 0) > 10 * 1024 * 1024) throw new Error(`"${asset.name}" exceeds the 10 MB per-photo size limit.`);
+      if (currentTotal + accepted.length >= 10) throw new Error("You can upload up to 10 property photos per listing.");
+      accepted.push(asset);
+    }
+    setPhotos((current) => [...current, ...accepted]);
+  };
 
-    const addSamplePhoto = () => {
+  const addSamplePhoto = () => {
+    setForm((f: any) => ({
+      ...f,
+      media: {
+        ...f.media,
+        photos: [...(f.media?.photos || []), SAMPLE_PROPERTY_PHOTO],
+      },
+    }));
+  };
+
+  const removePhoto = (index: number, isLocal: boolean) => {
+    if (isLocal) {
+      setPhotos((current) => current.filter((_, i) => i !== index));
+    } else {
       setForm((f: any) => ({
         ...f,
         media: {
           ...f.media,
-          photos: [...(f.media?.photos || []), SAMPLE_PROPERTY_PHOTO],
+          photos: f.media.photos.filter((_: any, i: number) => i !== index),
         },
       }));
-    };
-    const addSamplePhoto = () => {
-      setForm((f: any) => ({
-        ...f,
-        media: {
-          ...f.media,
-          photos: [...(f.media?.photos || []), SAMPLE_PROPERTY_PHOTO],
+    }
+  };
+
+  const removeDocument = (index: number) => {
+    setDocuments((current) => current.filter((_, i) => i !== index));
+  };
+
+  const uploadKeys = useRef(new Map<string, string>());
+  const uploadKey = (uri: string) => {
+    if (!uploadKeys.current.has(uri)) uploadKeys.current.set(uri, randomUUID());
+    return uploadKeys.current.get(uri)!;
+  };
+
+  const handleBack = () => {
+    action.clearError();
+    if (step > 1) {
+      setStep(step - 1);
+    } else if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.push("/home");
+    }
+  };
+
+  const validateStep = (targetStep: number): string => {
+    if (targetStep === 1) {
+      if (!["land", "flat", "house", "shop", "office"].includes(form.type)) {
+        return "Please select a property category before continuing.";
+      }
+      const title = form.title?.trim() || "";
+      if (!title) return "Please enter a mandatory Listing Title before continuing.";
+      if (title.length > 500) return "Listing Title must be 500 characters or fewer.";
+      if (form.description && form.description.length > 10000) return "Description must be 10,000 characters or fewer.";
+    }
+    if (targetStep === 2) {
+      const pin = form.pincode?.trim() || "";
+      if (!/^[1-9]\d{5}$/.test(pin)) return "Please enter a valid 6-digit Indian Pincode before continuing.";
+      if (!form.district?.trim()) return "Please enter City / District before continuing.";
+      if (!form.state?.trim()) return "Please enter State before continuing.";
+      const lat = Number(form.lat);
+      const lng = Number(form.lng);
+      if (!String(form.lat ?? "").trim() || !String(form.lng ?? "").trim() || !Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lng) || Math.abs(lng) > 180) {
+        return "Please set valid Latitude (-90 to 90) and Longitude (-180 to 180) coordinates.";
+      }
+      if (points.length > 0 && points.length < 3) return "Complete the map boundary with at least 3 corner points, or clear it.";
+      if (points.length > 500) return "Map boundary cannot exceed 500 points.";
+      if (form.boundary && form.boundary.length > 2000) return "Boundary description must be 2,000 characters or fewer.";
+      if (String(form.roadWidth ?? "").trim() && (!Number.isFinite(Number(form.roadWidth)) || Number(form.roadWidth) < 0)) {
+        return "Road width must be 0 or a positive number in feet.";
+      }
+    }
+    if (targetStep === 3) {
+      const price = Number(form.price);
+      const totalArea = Number(form.totalArea);
+      const effectiveSellable = String(form.sellableArea ?? "").trim() ? Number(form.sellableArea) : totalArea;
+      if (!Number.isFinite(price) || price <= 0) return "Please enter a valid Expected Price greater than ₹0.";
+      if (!Number.isFinite(totalArea) || totalArea <= 0) return "Please enter a valid Total Area greater than 0 sq ft.";
+      if (!Number.isFinite(effectiveSellable) || effectiveSellable <= 0) return "Sellable Area must be greater than 0 sq ft.";
+      if (effectiveSellable > totalArea) return "Sellable Area cannot exceed Total Area.";
+    }
+    if (targetStep === 4) {
+      const totalPhotos = photos.length + (form.media?.photos?.length || 0);
+      if (totalPhotos < 1) return "Please upload at least 1 property photo (JPG/JPEG, PNG, or WebP, max 10 MB) before continuing.";
+      if (totalPhotos > 10) return "You can attach at most 10 property photos.";
+    }
+    return "";
+  };
+
+  const goToNextStep = () => {
+    const err = validateStep(step);
+    if (err) {
+      void action.run(async () => {
+        throw new Error(err);
+      });
+      return;
+    }
+    if (step === 3 && !String(form.sellableArea ?? "").trim()) {
+      setForm((f: any) => ({ ...f, sellableArea: f.totalArea }));
+    }
+    action.clearError();
+    setStep(step + 1);
+  };
+
+  const submit = () =>
+    action.run(async () => {
+      for (const sNum of [1, 2, 3, 4]) {
+        const err = validateStep(sNum);
+        if (err) throw new Error(err);
+      }
+      if (!consent)
+        throw new Error("Please accept MalikSe's Terms & Conditions and declaration before submitting.");
+
+      if (!approved(user)) {
+        throw new Error(
+          user?.kycStatus === "pending"
+            ? "Your KYC is awaiting verifier review. You can submit properties once approved."
+            : "Complete KYC verification before submitting a property."
+        );
+      }
+      if (!user?.termsAcceptedAt) {
+        await userService.acceptTerms();
+      }
+
+      const payload = {
+        termsAccepted: true,
+        title: form.title.trim(),
+        description: form.description ? form.description.trim() : undefined,
+        type: form.type,
+        location: {
+          state: form.state?.trim() || "Bihar",
+          district: form.district?.trim() || "Patna",
+          block: form.block ? form.block.trim() : undefined,
+          pincode: form.pincode ? form.pincode.trim() : undefined,
+          lat: Number(form.lat || 25.5941),
+          lng: Number(form.lng || 85.1376),
         },
-      }));
-    };
+        price: Number(form.price),
+        totalArea: Number(form.totalArea),
+        sellableArea: Number(form.sellableArea || form.totalArea),
+        boundary: form.boundary ? form.boundary.trim() : undefined,
+        roadWidth: form.roadWidth ? Number(form.roadWidth) : undefined,
+        parcelPoints: points.length ? points : undefined,
+        requestedAdvisorId: form.requestedAdvisorId ? form.requestedAdvisorId.trim() : undefined,
+        requestedAdvisorCode: form.requestedAdvisorId ? form.requestedAdvisorId.trim() : undefined,
+        negotiable: Boolean(form.negotiable),
+        disclosures: {
+          hasLoan: Boolean(form.hasLoan),
+          hasDispute: Boolean(form.hasDispute),
+          possessionStatus: form.possessionStatus || "Immediate",
+        },
+        media: form.media || { photos: [], videos: [] },
+      };
 
-    const removePhoto = (index: number, isLocal: boolean) => {
-      if (isLocal) {
-        setPhotos((current) => current.filter((_, i) => i !== index));
+      let id = draftId;
+      if (id) {
+        await api.patch(`/properties/${id}`, payload);
       } else {
+        const createRes = await api.post("/properties", payload);
+        id = createRes.data._id;
+        setDraftId(id);
+      }
+
+      for (const asset of photos) {
+        const prepared = await prepareUpload(asset, false);
+        const body = new FormData();
+        body.append("uploadId", uploadKey(asset.uri));
+        if (Platform.OS === "web") {
+          body.append("file", prepared.file, prepared.name);
+        } else {
+          body.append("file", prepared.file as any);
+        }
+        const result = await api.post(`/properties/${id}/photos`, body, {
+          headers: { "Content-Type": "multipart/form-data" },
+          timeout: 120000,
+        });
         setForm((f: any) => ({
           ...f,
-          media: {
-            ...f.media,
-            photos: f.media.photos.filter((_: any, i: number) => i !== index),
-          },
+          media: { ...f.media, photos: [...(f.media?.photos || []), result.data.url] },
         }));
+        setPhotos((current) => current.filter((a) => a.uri !== asset.uri));
       }
-    };
-    const removePhoto = (index: number, isLocal: boolean) => {
-      if (isLocal) {
-        setPhotos((current) => current.filter((_, i) => i !== index));
-      } else {
-        setForm((f: any) => ({
-          ...f,
-          media: {
-            ...f.media,
-            photos: f.media.photos.filter((_: any, i: number) => i !== index),
-          },
-        }));
+
+      for (const asset of documents) {
+        const prepared = await prepareUpload(asset, true);
+        const body = new FormData();
+        body.append("uploadId", uploadKey(asset.uri));
+        body.append("propertyId", id);
+        body.append("type", "Registry");
+        if (Platform.OS === "web") {
+          body.append("file", prepared.file, prepared.name);
+        } else {
+          body.append("file", prepared.file as any);
+        }
+        await api.post("/documents", body, {
+          headers: { "Content-Type": "multipart/form-data" },
+          timeout: 120000,
+        });
+        setDocuments((current) => current.filter((a) => a.uri !== asset.uri));
       }
-    };
 
-    const removeDocument = (index: number) => {
-      setDocuments((current) => current.filter((_, i) => i !== index));
-    };
-    const removeDocument = (index: number) => {
-      setDocuments((current) => current.filter((_, i) => i !== index));
-    };
+      await api.post(`/properties/${id}/submit`, { consent: true });
+      setDone(true);
+    });
 
-    const uploadKeys = useRef(new Map<string, string>());
-    const uploadKey = (uri: string) => {
-      if (!uploadKeys.current.has(uri)) uploadKeys.current.set(uri, randomUUID());
-      return uploadKeys.current.get(uri)!;
-    };
-    const uploadKeys = useRef(new Map<string, string>());
-    const uploadKey = (uri: string) => {
-      if (!uploadKeys.current.has(uri)) uploadKeys.current.set(uri, randomUUID());
-      return uploadKeys.current.get(uri)!;
-    };
+  const katthaApprox = form.totalArea && Number(form.totalArea) > 0
+    ? (Number(form.totalArea) / 1361.25).toFixed(2)
+    : null;
 
-    const handleBack = () => {
-      action.clearError();
-      if (step > 1) {
-        setStep(step - 1);
-      } else if (router.canGoBack()) {
-        router.back();
-      } else {
-        router.push("/home");
-      }
-    };
-    const handleBack = () => {
-      action.clearError();
-      if (step > 1) {
-        setStep(step - 1);
-      } else if (router.canGoBack()) {
-        router.back();
-      } else {
-        router.push("/home");
-      }
-    };
+  if (user && user.role !== "user") {
+    const roleLabel =
+      user.role === "admin"
+        ? "Admin"
+        : user.role === "verifier"
+          ? "Verifier"
+          : user.role === "advisor"
+            ? "Advisor"
+            : "Staff";
+    const staffDashboardRoute = dashboardRoutes[user.role] || "/dashboard";
 
-    const goToNextStep = () => {
-      if (step === 1) {
-        if (!form.title || !form.title.trim()) {
-          action.run(async () => {
-            throw new Error("Please enter a property title before continuing.");
-          });
-          return;
-          const validateStep = (targetStep: number): string => {
-            if (targetStep === 1) {
-              if (!["land", "flat", "house", "shop", "office"].includes(form.type)) {
-                return "Please select a property category before continuing.";
-              }
-              const title = form.title?.trim() || "";
-              if (!title) return "Please enter a mandatory Property Title before continuing.";
-              if (title.length > 500) return "Property Title must be 500 characters or fewer.";
-              if (form.description && form.description.length > 10000) return "Property Description must be 10,000 characters or fewer.";
-            }
-            if (step === 2) {
-              if (!form.district || !form.district.trim()) {
-                action.run(async () => {
-                  throw new Error("Please enter your Pincode or City / District before continuing.");
-                });
-                return;
-                if (targetStep === 2) {
-                  const pin = form.pincode?.trim() || "";
-                  if (!/^[1-9]\d{5}$/.test(pin)) return "Please enter a valid 6-digit Indian Pincode before continuing.";
-                  if (!form.district?.trim()) return "Please enter City / District before continuing.";
-                  if (!form.state?.trim()) return "Please enter State before continuing.";
-                  const lat = Number(form.lat);
-                  const lng = Number(form.lng);
-                  if (!String(form.lat ?? "").trim() || !String(form.lng ?? "").trim() || !Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lng) || Math.abs(lng) > 180) {
-                    return "Please set valid Latitude (-90 to 90) and Longitude (-180 to 180) coordinates.";
-                  }
-                  if (!form.lat || !form.lng) {
-                    setForm((f: any) => ({ ...f, lat: "25.5941", lng: "85.1376" }));
-                    if (points.length > 0 && points.length < 3) return "Complete the map boundary with at least 3 corner points, or clear it.";
-                    if (points.length > 500) return "Map boundary cannot exceed 500 points.";
-                    if (form.boundary && form.boundary.length > 2000) return "Boundary description must be 2,000 characters or fewer.";
-                    if (String(form.roadWidth ?? "").trim() && (!Number.isFinite(Number(form.roadWidth)) || Number(form.roadWidth) < 0)) {
-                      return "Road width must be 0 or a positive number in feet.";
+    return (
+      <MarketplaceShell back={false}>
+        <section className="saved-page" aria-labelledby="post-staff-title">
+          <header className="saved-page-header">
+            <h1 id="post-staff-title" style={{ fontFamily: fontDisplay }}>
+              Post property
+            </h1>
+            <p>List a plot, home, or commercial space directly for buyers across Bihar.</p>
+          </header>
+
+          <div className="saved-page-intro">
+            <div className="saved-page-intro-copy">
+              <span className="saved-page-illustration" aria-hidden="true">
+                <span className="saved-page-illustration-sheet">
+                  <MaterialIcons name="home-work" size={26} color="#14263E" />
+                </span>
+                <span className="saved-page-illustration-heart">
+                  <MaterialIcons name="verified-user" size={14} color="#14263E" />
+                </span>
+              </span>
+              <h2 style={{ fontFamily: fontDisplay }}>Posting is for buyer &amp; seller accounts</h2>
+              <p>
+                You are signed in with a {roleLabel.toLowerCase()} account. Staff accounts review submissions and verify KYC rather than publishing listings.
+              </p>
+              <div className="saved-page-actions">
+                <Link to={staffDashboardRoute}>
+                  Go to {roleLabel.toLowerCase()} dashboard <span aria-hidden="true">→</span>
+                </Link>
+                <Link to="/profile" className="saved-page-secondary">
+                  Switch account
+                </Link>
+              </div>
+            </div>
+          </div>
+        </section>
+      </MarketplaceShell>
+    );
+  }
+
+  const heroEyebrow = !user
+    ? "Direct owner listing"
+    : done
+      ? "Submission complete"
+      : `Step ${step} of 5 · Owner submission`;
+
+  const heroHeading = !user
+    ? "List your property on MalikSe"
+    : done
+      ? "Property submitted for review"
+      : "Post your property in Bihar";
+
+  const heroSubtitle = !user
+    ? "Connect directly with verified buyers across Bihar with 0% brokerage, document screening, and map boundary pinning."
+    : done
+      ? "Your listing has been placed in the verification queue for Advisor and Verifier review."
+      : "Private & confidential until verified by your assigned Advisor and Verifier.";
+
+  return (
+    <MarketplaceShell back={false} fullBleed>
+      <div className="post-page">
+        <header className="post-hero" aria-labelledby="post-page-title">
+          <div className="post-wrap">
+            <div className="post-hero-top">
+              {user && user.role === "user" && !done ? (
+                <button type="button" className="post-hero-back" onClick={handleBack}>
+                  <MaterialIcons name="arrow-back" size={16} color="#FFFFFF" />
+                  {step > 1 ? `Back to Step ${step - 1}` : "Back to Home"}
+                </button>
+              ) : (
+                <span className="post-hero-pill">
+                  <MaterialIcons name="verified-user" size={14} color="#FCC61C" />
+                  Platform-Reviewed Portal
+                </span>
+              )}
+              <span className="post-hero-pill">
+                <MaterialIcons name="handshake" size={14} color="#FCC61C" />
+                0% Brokerage
+              </span>
+            </div>
+
+            <span className="post-eyebrow">{heroEyebrow}</span>
+            <h1 id="post-page-title">{heroHeading}</h1>
+            <p>{heroSubtitle}</p>
+          </div>
+        </header>
+
+        <div className="post-wrap post-stage">
+          {!user ? (
+            <>
+              <section className="post-card post-center-card" aria-label="Sign in to post property">
+                <div className="post-icon-tile is-lg" aria-hidden="true">
+                  <MaterialIcons name="add-business" size={28} color="#14263E" />
+                </div>
+                <h2>Ready to list a verified property?</h2>
+                <p className="post-lead">
+                  Sign in or create a free owner account to upload property photos, pin plot boundaries on the satellite map, and work directly with an assigned MalikSe team.
+                </p>
+                <div className="post-chip-row">
+                  <span className="post-chip">
+                    <MaterialIcons name="verified" size={15} color="#14263E" />
+                    Document Screening
+                  </span>
+                  <span className="post-chip is-ok">
+                    <MaterialIcons name="check-circle" size={15} color="#0B8A3E" />
+                    0% Brokerage
+                  </span>
+                  <span className="post-chip is-sun">
+                    <MaterialIcons name="place" size={15} color="#8A6500" />
+                    Map Pinned
+                  </span>
+                </div>
+                <div className="post-actions">
+                  <button
+                    type="button"
+                    className="post-btn-sun"
+                    onClick={() =>
+                      router.push({
+                        pathname: "/login",
+                        params: { returnTo: "/post" },
+                      } as any)
                     }
-                  }
-                  if (step === 3) {
-                    if (!form.price || Number(form.price) <= 0) {
-                      action.run(async () => {
-                        throw new Error("Please enter a valid price greater than ₹0.");
-                      });
-                      return;
+                  >
+                    <MaterialIcons name="login" size={18} color="#14263E" />
+                    Sign In to Post Property
+                  </button>
+                  <button
+                    type="button"
+                    className="post-btn-outline"
+                    onClick={() =>
+                      router.push({
+                        pathname: "/register",
+                        params: { returnTo: "/post" },
+                      } as any)
                     }
-                    if (!form.totalArea || Number(form.totalArea) <= 0) {
-                      action.run(async () => {
-                        throw new Error("Please enter total area in sq ft.");
-                      });
-                      return;
-                    }
-                    if (!form.sellableArea) {
-                      setForm((f: any) => ({ ...f, sellableArea: f.totalArea }));
-                    } else if (Number(form.sellableArea) > Number(form.totalArea)) {
-                      action.run(async () => {
-                        throw new Error("Sellable area cannot exceed total area.");
-                      });
-                      return;
-                    }
-                    if (targetStep === 3) {
-                      const price = Number(form.price);
-                      const totalArea = Number(form.totalArea);
-                      const effectiveSellable = String(form.sellableArea ?? "").trim() ? Number(form.sellableArea) : totalArea;
-                      if (!Number.isFinite(price) || price <= 0) return "Please enter a valid Expected Price greater than ₹0.";
-                      if (!Number.isFinite(totalArea) || totalArea <= 0) return "Please enter a valid Total Area greater than 0 sq ft.";
-                      if (!Number.isFinite(effectiveSellable) || effectiveSellable <= 0) return "Sellable Area must be greater than 0 sq ft.";
-                      if (effectiveSellable > totalArea) return "Sellable Area cannot exceed Total Area.";
-                    }
-                    if (step === 4) {
-                      if (!photos.length && (!form.media?.photos || !form.media.photos.length)) {
+                  >
+                    <MaterialIcons name="person-add" size={18} color="#14263E" />
+                    Create Free Account
+                  </button>
+                </div>
+              </section>
+
+              <div className="post-trust-grid">
+                <div className="post-trust-card">
+                  <div className="post-icon-tile" aria-hidden="true">
+                    <MaterialIcons name="gavel" size={22} color="#14263E" />
+                  </div>
+                  <div>
+                    <strong>Submitted Document Review</strong>
+                    <small>Owner-submitted Jamabandi, Khatiyan &amp; LPC check</small>
+                  </div>
+                </div>
+                <div className="post-trust-card">
+                  <div className="post-icon-tile" aria-hidden="true">
+                    <MaterialIcons name="place" size={22} color="#14263E" />
+                  </div>
+                  <div>
+                    <strong>Map Boundary Pinning</strong>
+                    <small>Owner-pinned map coordinates &amp; corner boundaries</small>
+                  </div>
+                </div>
+                <div className="post-trust-card">
+                  <div className="post-icon-tile" aria-hidden="true">
+                    <MaterialIcons name="support-agent" size={22} color="#14263E" />
+                  </div>
+                  <div>
+                    <strong>Assigned Property Team</strong>
+                    <small>Dedicated Advisor and Verifier to assist offers &amp; closure</small>
+                  </div>
+                </div>
+              </div>
+            </>
+          ) : done ? (
+            <section className="post-card post-center-card" aria-label="Property submitted">
+              <div className="post-icon-tile is-lg is-ok" aria-hidden="true">
+                <MaterialIcons name="check-circle" size={32} color="#0B8A3E" />
+              </div>
+              <h2>Property Submitted Successfully</h2>
+              <p className="post-lead">
+                Your listing has been submitted and placed in review. Your assigned Advisor or Verifier will review submitted documents and coordinate location checks.
+              </p>
+              <div className="post-actions">
+                <button
+                  type="button"
+                  className="post-btn-sun"
+                  onClick={() => router.replace("/my-properties")}
+                >
+                  <MaterialIcons name="list-alt" size={18} color="#14263E" />
+                  View My Listings
+                </button>
+                <button
+                  type="button"
+                  className="post-btn-outline"
+                  onClick={() => {
+                    setDone(false);
+                    setStep(1);
+                    setForm(defaultPostForm);
+                    setPoints([]);
+                    setPhotos([]);
+                    setDocuments([]);
+                    setConsent(false);
+                    setDraftId("");
+                  }}
+                >
+                  <MaterialIcons name="add" size={18} color="#14263E" />
+                  Post Another Property
+                </button>
+              </div>
+            </section>
+          ) : (
+            <View style={postStyles.pageContainer}>
+
+          {/* Premium Stepper Wizard */}
+          <View style={[postStyles.stepperContainer, !isDesktop && { flexWrap: "wrap", gap: 10, paddingHorizontal: 14, paddingVertical: 12 }]}>
+            {postSteps.map((st, idx) => {
+              const isActive = step === st.num;
+              const isCompleted = step > st.num;
+              return (
+                <React.Fragment key={st.num}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      if (st.num < step) setStep(st.num);
+                    }}
+                    disabled={st.num > step}
+                    style={postStyles.stepItem}
+                    activeOpacity={st.num < step ? 0.7 : 1}
+                  >
+                    <View
+                      style={[
+                        postStyles.stepCircle,
+                        isActive && postStyles.stepCircleActive,
+                        isCompleted && postStyles.stepCircleCompleted,
+                      ]}
+                    >
+                      {isCompleted ? (
+                        <MaterialIcons name="check" size={16} color="#FFFFFF" />
+                      ) : (
+                        <Text
+                          style={[
+                            postStyles.stepCircleText,
+                            isActive && postStyles.stepCircleTextActive,
+                          ]}
+                        >
+                          {st.num}
+                        </Text>
+                      )}
+                    </View>
+                    {isDesktop && (
+                      <View style={postStyles.stepTextCol}>
+                        <Text
+                          style={[
+                            postStyles.stepLabel,
+                            isActive && postStyles.stepLabelActive,
+                            isCompleted && postStyles.stepLabelCompleted,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {st.label}
+                        </Text>
+                        <Text style={postStyles.stepSubLabel}>
+                          {isCompleted ? "Completed" : isActive ? "Active" : `Step ${st.num}`}
+                        </Text>
+                      </View>
+                    )}
+                  </TouchableOpacity>
+                  {idx < postSteps.length - 1 && (
+                    <View
+                      style={[
+                        postStyles.stepConnectorLine,
+                        isCompleted && postStyles.stepConnectorLineCompleted,
+                      ]}
+                    />
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </View>
+
+          <ErrorBox text={action.error} />
+
+          {/* Main Card Container */}
+          <View style={postStyles.cardContainer}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "#F8FAFC", borderWidth: 1, borderColor: "#E2E8F0", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 14 }}>
+              <MaterialIcons name="info-outline" size={16} color="#0A45B5" />
+              <Text style={{ fontSize: 12.5, color: "#334155", flex: 1 }}>
+                Fields marked with <Text style={{ color: "#EF4444", fontWeight: "800" }}>*</Text> are mandatory. Complete all required fields on each step to proceed.
+              </Text>
+            </View>
+            {/* STEP 1: Property Type & Title */}
+            {step === 1 && (
+              <View style={{ gap: 20 }}>
+                <View style={{ gap: 4 }}>
+                  <Text style={postStyles.cardHeaderTitle}>Property basics</Text>
+                  <Text style={postStyles.cardHeaderSubtitle}>
+                    Choose a property type, then add a title and optional description.
+                  </Text>
+                </View>
+
+                <View style={{ gap: 8 }}>
+                  <Text style={postStyles.inputLabel}>
+                    Property type <Text style={{ color: "#EF4444" }}>*</Text>
+                  </Text>
+                  <View style={postStyles.categoryGrid}>
+                    {postCategories.map((cat) => {
+                      const isSelected = form.type === cat.id;
+                      return (
+                        <TouchableOpacity
+                          key={cat.id}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: isSelected }}
+                          accessibilityLabel={cat.title}
+                          accessibilityHint={cat.sub}
+                          style={[
+                            postStyles.categoryCard,
+                            isSelected && postStyles.categoryCardSelected,
+                          ]}
+                          onPress={() => set("type")(cat.id)}
+                          activeOpacity={0.85}
+                        >
+                          {isSelected && (
+                            <View style={postStyles.categoryCheckBadge}>
+                              <MaterialIcons name="check" size={12} color="#14263E" />
+                            </View>
+                          )}
+                          <View
+                            style={[
+                              postStyles.categoryIconBox,
+                              isSelected && postStyles.categoryIconBoxSelected,
+                            ]}
+                          >
+                            <MaterialIcons
+                              name={cat.icon as any}
+                              size={24}
+                              color={isSelected ? "#14263E" : "#8A6500"}
+                            />
+                          </View>
+                          <View style={postStyles.categoryTextWrapper}>
+                            <Text
+                              style={[
+                                postStyles.categoryCardTitle,
+                                isSelected && postStyles.categoryCardTitleSelected,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {cat.title}
+                            </Text>
+                            <Text
+                              style={[
+                                postStyles.categoryCardSub,
+                                isSelected && postStyles.categoryCardSubSelected,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {cat.sub}
+                            </Text>
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
+                </View>
+
+                <View style={{ gap: 18 }}>
+                  <View style={{ gap: 6 }}>
+                    <Text style={postStyles.inputLabel}>
+                      Listing title <Text style={{ color: "#EF4444" }}>*</Text>
+                    </Text>
+                    <TextInput
+                      style={postStyles.customInput}
+                      placeholder={`e.g. ${(postCategories.find((category) => category.id === form.type) ?? postCategories[0]).titleExample}`}
+                      placeholderTextColor="#64748B"
+                      accessibilityLabel="Listing title (required)"
+                      value={form.title}
+                      onChangeText={set("title")}
+                    />
+                    <Text style={postStyles.inputHelperText}>
+                      Required (max 500 characters). Include the property type, size, and area.
+                    </Text>
+                  </View>
+
+                  <View style={{ gap: 6 }}>
+                    <Text style={postStyles.inputLabel}>Description (optional)</Text>
+                    <TextInput
+                      style={[postStyles.customInput, { minHeight: 110, textAlignVertical: "top" }]}
+                      placeholder="What should buyers know about this property?"
+                      placeholderTextColor="#64748B"
+                      accessibilityLabel="Description (optional)"
+                      value={form.description}
+                      onChangeText={set("description")}
+                      multiline
+                    />
+                    <Text style={postStyles.inputHelperText}>
+                      Optional (max 10,000 characters). Add details such as road access, water, electricity, or nearby landmarks.
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            )}
+
+            {/* STEP 2: Location & GPS Demarcation */}
+            {step === 2 && (
+              <View style={{ gap: 20 }}>
+                <View style={{ gap: 4 }}>
+                  <Text style={postStyles.cardHeaderTitle}>Where is your property located?</Text>
+                  <Text style={postStyles.cardHeaderSubtitle}>
+                    Enter your 6-digit Indian Pincode to auto-fill City and State, then confirm map coordinates for the property.
+                  </Text>
+                </View>
+
+                {/* Address inputs */}
+                <View style={postStyles.formRowTwoCol}>
+                  {/* Pincode with Auto-fill */}
+                  <View style={{ flex: isDesktop ? 1 : undefined, width: isDesktop ? undefined : "100%", minWidth: isDesktop ? 260 : 0, gap: 6 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                      <Text style={postStyles.inputLabel}>
+                        Pincode <Text style={{ color: "#EF4444" }}>*</Text>
+                      </Text>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                        <MaterialIcons name="bolt" size={14} color="#8A6500" />
+                        <Text style={{ fontSize: 11, fontWeight: "700", color: "#8A6500" }}>
+                          Auto-fills City & State
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={postStyles.pincodeInputWrapper}>
+                      <TextInput
+                        style={[postStyles.customInput, postStyles.pincodeInput]}
+                        placeholder="e.g. 800001 or 110001"
+                        placeholderTextColor="#94A3B8"
+                        value={form.pincode}
+                        onChangeText={handlePincodeChange}
+                        keyboardType="numeric"
+                        maxLength={6}
+                      />
+                      <View style={postStyles.pincodeIconBadge}>
+                        {pincodeLoading ? (
+                          <ActivityIndicator size="small" color="#14263E" />
+                        ) : pincodeStatus && !pincodeStatus.isError ? (
+                          <MaterialIcons name="check-circle" size={20} color="#10B981" />
+                        ) : pincodeStatus && pincodeStatus.isError ? (
+                          <MaterialIcons name="info-outline" size={20} color="#F59E0B" />
+                        ) : (
+                          <MaterialIcons name="pin-drop" size={20} color="#94A3B8" />
+                        )}
+                      </View>
+                    </View>
+                    <Text
+                      style={[
+                        postStyles.pincodeHelperText,
+                        {
+                          color: pincodeLoading
+                            ? "#14263E"
+                            : pincodeStatus
+                              ? pincodeStatus.isError
+                                ? "#D97706"
+                                : "#059669"
+                              : "#64748B",
+                          fontWeight: pincodeStatus && !pincodeStatus.isError ? "600" : "400",
+                        },
+                      ]}
+                    >
+                      {pincodeLoading
+                        ? "Checking Indian Postal Database..."
+                        : pincodeStatus
+                          ? pincodeStatus.message
+                          : "Enter 6-digit Indian PIN code to auto-detect City and State."}
+                    </Text>
+                  </View>
+
+                  {/* City / District */}
+                  <View style={{ flex: isDesktop ? 1 : undefined, width: isDesktop ? undefined : "100%", minWidth: isDesktop ? 260 : 0, gap: 6 }}>
+                    <Text style={postStyles.inputLabel}>
+                      City / District <Text style={{ color: "#EF4444" }}>*</Text>
+                    </Text>
+                    <TextInput
+                      style={postStyles.customInput}
+                      placeholder="Auto-filled from Pincode"
+                      placeholderTextColor="#94A3B8"
+                      value={form.district}
+                      onChangeText={set("district")}
+                    />
+                    <Text style={{ fontSize: 11, color: "#64748B" }}>
+                      Populated automatically or editable manually
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={postStyles.formRowTwoCol}>
+                  {/* State */}
+                  <View style={{ flex: isDesktop ? 1 : undefined, width: isDesktop ? undefined : "100%", minWidth: isDesktop ? 260 : 0, gap: 6 }}>
+                    <Text style={postStyles.inputLabel}>
+                      State <Text style={{ color: "#EF4444" }}>*</Text>
+                    </Text>
+                    <TextInput
+                      style={postStyles.customInput}
+                      placeholder="Auto-filled from Pincode"
+                      placeholderTextColor="#94A3B8"
+                      value={form.state}
+                      onChangeText={set("state")}
+                    />
+                  </View>
+
+                  {/* Locality / Block */}
+                  <View style={{ flex: isDesktop ? 1 : undefined, width: isDesktop ? undefined : "100%", minWidth: isDesktop ? 260 : 0, gap: 6 }}>
+                    <Text style={postStyles.inputLabel}>Locality / Area / Block (Optional)</Text>
+                    <TextInput
+                      style={postStyles.customInput}
+                      placeholder="e.g. Saguna More, Bailey Road"
+                      placeholderTextColor="#94A3B8"
+                      value={form.block}
+                      onChangeText={set("block")}
+                    />
+                  </View>
+                </View>
+
+                {/* Coordinates & GPS fetch */}
+                <View style={postStyles.gpsBox}>
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
+                    <View style={{ gap: 2 }}>
+                      <Text style={{ fontWeight: "700", color: "#14263E", fontSize: 15 }}>
+                        GPS Location Coordinates <Text style={{ color: "#EF4444" }}>*</Text>
+                      </Text>
+                      <Text style={{ fontSize: 13, color: "#64748B" }}>
+                        Mandatory (Latitude -90 to 90, Longitude -180 to 180) for on-ground inspection.
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      style={postStyles.useGpsBtn}
+                      onPress={() =>
                         action.run(async () => {
-                          throw new Error("Please add at least one property photo before continuing.");
-                        });
-                        return;
-                      }
-                      if (targetStep === 4) {
-                        const totalPhotos = photos.length + (form.media?.photos?.length || 0);
-                        if (totalPhotos < 1) return "Please upload at least 1 property photo (JPG/JPEG, PNG, or WebP, max 10 MB) before continuing.";
-                        if (totalPhotos > 10) return "You can attach at most 10 property photos.";
-                      }
-                      return "";
-                    };
-                    const validateStep = (targetStep: number): string => {
-                      if (targetStep === 1) {
-                        if (!["land", "flat", "house", "shop", "office"].includes(form.type)) {
-                          return "Please select a property category before continuing.";
-                        }
-                        const title = form.title?.trim() || "";
-                        if (!title) return "Please enter a mandatory Property Title before continuing.";
-                        if (title.length > 500) return "Property Title must be 500 characters or fewer.";
-                        if (form.description && form.description.length > 10000) return "Property Description must be 10,000 characters or fewer.";
-                      }
-                      if (targetStep === 2) {
-                        const pin = form.pincode?.trim() || "";
-                        if (!/^[1-9]\d{5}$/.test(pin)) return "Please enter a valid 6-digit Indian Pincode before continuing.";
-                        if (!form.district?.trim()) return "Please enter City / District before continuing.";
-                        if (!form.state?.trim()) return "Please enter State before continuing.";
-                        const lat = Number(form.lat);
-                        const lng = Number(form.lng);
-                        if (!String(form.lat ?? "").trim() || !String(form.lng ?? "").trim() || !Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lng) || Math.abs(lng) > 180) {
-                          return "Please set valid Latitude (-90 to 90) and Longitude (-180 to 180) coordinates.";
-                        }
-                        if (points.length > 0 && points.length < 3) return "Complete the map boundary with at least 3 corner points, or clear it.";
-                        if (points.length > 500) return "Map boundary cannot exceed 500 points.";
-                        if (form.boundary && form.boundary.length > 2000) return "Boundary description must be 2,000 characters or fewer.";
-                        if (String(form.roadWidth ?? "").trim() && (!Number.isFinite(Number(form.roadWidth)) || Number(form.roadWidth) < 0)) {
-                          return "Road width must be 0 or a positive number in feet.";
-                        }
-                      }
-                      if (targetStep === 3) {
-                        const price = Number(form.price);
-                        const totalArea = Number(form.totalArea);
-                        const effectiveSellable = String(form.sellableArea ?? "").trim() ? Number(form.sellableArea) : totalArea;
-                        if (!Number.isFinite(price) || price <= 0) return "Please enter a valid Expected Price greater than ₹0.";
-                        if (!Number.isFinite(totalArea) || totalArea <= 0) return "Please enter a valid Total Area greater than 0 sq ft.";
-                        if (!Number.isFinite(effectiveSellable) || effectiveSellable <= 0) return "Sellable Area must be greater than 0 sq ft.";
-                        if (effectiveSellable > totalArea) return "Sellable Area cannot exceed Total Area.";
-                      }
-                      if (targetStep === 4) {
-                        const totalPhotos = photos.length + (form.media?.photos?.length || 0);
-                        if (totalPhotos < 1) return "Please upload at least 1 property photo (JPG/JPEG, PNG, or WebP, max 10 MB) before continuing.";
-                        if (totalPhotos > 10) return "You can attach at most 10 property photos.";
-                      }
-                      return "";
-                    };
-
-                    const goToNextStep = () => {
-                      const err = validateStep(step);
-                      if (err) {
-                        void action.run(async () => {
-                          throw new Error(err);
-                        });
-                        return;
-                      }
-                      if (step === 3 && !String(form.sellableArea ?? "").trim()) {
-                        setForm((f: any) => ({ ...f, sellableArea: f.totalArea }));
-                      }
-                      action.clearError();
-                      setStep(step + 1);
-                    };
-                    const goToNextStep = () => {
-                      const err = validateStep(step);
-                      if (err) {
-                        void action.run(async () => {
-                          throw new Error(err);
-                        });
-                        return;
-                      }
-                      if (step === 3 && !String(form.sellableArea ?? "").trim()) {
-                        setForm((f: any) => ({ ...f, sellableArea: f.totalArea }));
-                      }
-                      action.clearError();
-                      setStep(step + 1);
-                    };
-
-                    const submit = () =>
-                      action.run(async () => {
-                        for (const sNum of [1, 2, 3, 4]) {
-                          const err = validateStep(sNum);
-                          if (err) throw new Error(err);
-                        }
-                        if (!consent)
-                          throw new Error("Please accept MalikSe's Terms & Conditions and declaration before submitting.");
-                        if (points.length > 0 && points.length < 3)
-                          throw new Error("Complete the boundary with at least 3 points, or clear it.");
-                        if (!form.title || !form.title.trim())
-                          throw new Error("Please enter a property title.");
-                        if (!form.district || !form.district.trim())
-                          throw new Error("Please enter City / District.");
-                        if (!form.lat || !form.lng)
-                          throw new Error("Please set property location coordinates.");
-                        if (!form.price || Number(form.price) <= 0)
-                          throw new Error("Please enter a valid price.");
-                        if (!form.totalArea || Number(form.totalArea) <= 0)
-                          throw new Error("Please enter total area.");
-                        if (!photos.length && (!form.media?.photos || !form.media.photos.length))
-                          throw new Error("Please add at least one property photo before submitting.");
-                        const submit = () =>
-                          action.run(async () => {
-                            for (const sNum of [1, 2, 3, 4]) {
-                              const err = validateStep(sNum);
-                              if (err) throw new Error(err);
-                            }
-                            if (!consent)
-                              throw new Error("Please accept MalikSe's Terms & Conditions and declaration before submitting.");
-
-                            if (!approved(user)) {
-                              throw new Error(
-                                user?.kycStatus === "pending"
-                                  ? "Your KYC is awaiting verifier review. You can submit properties once approved."
-                                  : "Complete KYC verification before submitting a property."
-                              );
-                            }
-                            if (!user?.termsAcceptedAt) {
-                              await userService.acceptTerms();
-                            }
-
-                            const payload = {
-                              termsAccepted: true,
-                              title: form.title.trim(),
-                              description: form.description ? form.description.trim() : undefined,
-                              type: form.type,
-                              location: {
-                                state: form.state?.trim() || "Bihar",
-                                district: form.district?.trim() || "Patna",
-                                block: form.block ? form.block.trim() : undefined,
-                                pincode: form.pincode ? form.pincode.trim() : undefined,
-                                lat: Number(form.lat || 25.5941),
-                                lng: Number(form.lng || 85.1376),
-                              },
-                              price: Number(form.price),
-                              totalArea: Number(form.totalArea),
-                              sellableArea: Number(form.sellableArea || form.totalArea),
-                              boundary: form.boundary ? form.boundary.trim() : undefined,
-                              roadWidth: form.roadWidth ? Number(form.roadWidth) : undefined,
-                              parcelPoints: points.length ? points : undefined,
-                              requestedAdvisorId: form.requestedAdvisorId ? form.requestedAdvisorId.trim() : undefined,
-                              requestedAdvisorCode: form.requestedAdvisorId ? form.requestedAdvisorId.trim() : undefined,
-                              negotiable: Boolean(form.negotiable),
-                              disclosures: {
-                                hasLoan: Boolean(form.hasLoan),
-                                hasDispute: Boolean(form.hasDispute),
-                                possessionStatus: form.possessionStatus || "Immediate",
-                              },
-                              media: form.media || { photos: [], videos: [] },
-                            };
-
-                            let id = draftId;
-                            if (id) {
-                              await api.patch(`/properties/${id}`, payload);
-                            } else {
-                              const createRes = await api.post("/properties", payload);
-                              id = createRes.data._id;
-                              setDraftId(id);
-                            }
-
-                            for (const asset of photos) {
-                              const prepared = await prepareUpload(asset, false);
-                              const body = new FormData();
-                              body.append("uploadId", uploadKey(asset.uri));
-                              if (Platform.OS === "web") {
-                                body.append("file", prepared.file, prepared.name);
-                              } else {
-                                body.append("file", prepared.file as any);
-                              }
-                              const result = await api.post(`/properties/${id}/photos`, body, {
-                                headers: { "Content-Type": "multipart/form-data" },
-                                timeout: 120000,
-                              });
-                              setForm((f: any) => ({
-                                ...f,
-                                media: { ...f.media, photos: [...(f.media?.photos || []), result.data.url] },
-                              }));
-                              setPhotos((current) => current.filter((a) => a.uri !== asset.uri));
-                            }
-
-                            for (const asset of documents) {
-                              const prepared = await prepareUpload(asset, true);
-                              const body = new FormData();
-                              body.append("uploadId", uploadKey(asset.uri));
-                              body.append("propertyId", id);
-                              body.append("type", "Registry");
-                              if (Platform.OS === "web") {
-                                body.append("file", prepared.file, prepared.name);
-                              } else {
-                                body.append("file", prepared.file as any);
-                              }
-                              await api.post("/documents", body, {
-                                headers: { "Content-Type": "multipart/form-data" },
-                                timeout: 120000,
-                              });
-                              setDocuments((current) => current.filter((a) => a.uri !== asset.uri));
-                            }
-
-                            await api.post(`/properties/${id}/submit`, { consent: true });
-                            setDone(true);
+                          const permission = await Location.requestForegroundPermissionsAsync();
+                          if (permission.status !== "granted") {
+                            throw new Error("Location permission denied. Enter coordinates manually.");
+                          }
+                          const location = await Location.getCurrentPositionAsync({
+                            accuracy: Location.Accuracy.High,
                           });
-
-                        const katthaApprox = form.totalArea && Number(form.totalArea) > 0
-                          ? (Number(form.totalArea) / 1361.25).toFixed(2)
-                          : null;
-
-                        return (
-                          <MarketplaceShell back={false}>
-                            {!user ? (
-                              <View style={postStyles.cardContainer}>
-                                <View style={{ alignItems: "center", paddingVertical: 36, gap: 16 }}>
-                                  <View
-                                    style={{
-                                      width: 72,
-                                      height: 72,
-                                      borderRadius: 36,
-                                      backgroundColor: "#EBF2FF",
-                                      alignItems: "center",
-                                      justifyContent: "center",
-                                    }}
-                                  >
-                                    <MaterialIcons name="add-business" size={36} color="#0A45B5" />
-                                  </View>
-                                  <Text style={[postStyles.cardHeaderTitle, { textAlign: "center", fontSize: 28 }]}>
-                                    List Your Property on MalikSe
-                                  </Text>
-                                  <Text
-                                    style={{
-                                      textAlign: "center",
-                                      color: "#475A82",
-                                      maxWidth: 540,
-                                      lineHeight: 24,
-                                      fontSize: 15,
-                                    }}
-                                  >
-                                    Connect directly with buyers across Bihar. Enjoy 0% brokerage, platform document screening, and interactive map boundary pinning with your assigned property team.
-                                  </Text>
-
-                                  <View style={{ flexDirection: "row", gap: 12, marginVertical: 12, flexWrap: "wrap", justifyContent: "center" }}>
-                                    <View style={postStyles.trustMiniBadge}>
-                                      <MaterialIcons name="verified" size={16} color="#0A45B5" />
-                                      <Text style={postStyles.trustMiniBadgeText}>Document Screening</Text>
-                                    </View>
-                                    <View style={[postStyles.trustMiniBadge, { backgroundColor: "#ECFDF5", borderColor: "#A7F3D0" }]}>
-                                      <MaterialIcons name="check-circle" size={16} color="#059669" />
-                                      <Text style={[postStyles.trustMiniBadgeText, { color: "#059669" }]}>0% Brokerage</Text>
-                                    </View>
-                                    <View style={[postStyles.trustMiniBadge, { backgroundColor: "#FEF3C7", borderColor: "#FDE68A" }]}>
-                                      <MaterialIcons name="place" size={16} color="#B45309" />
-                                      <Text style={[postStyles.trustMiniBadgeText, { color: "#B45309" }]}>Map Pinned</Text>
-                                    </View>
-                                  </View>
-
-                                  <View style={{ flexDirection: "row", gap: 14, flexWrap: "wrap", justifyContent: "center", marginTop: 8 }}>
-                                    <TouchableOpacity
-                                      style={postStyles.primaryBtnLg}
-                                      onPress={() =>
-                                        router.push({
-                                          pathname: "/login",
-                                          params: { returnTo: "/post" },
-                                        } as any)
-                                      }
-                                    >
-                                      <MaterialIcons name="login" size={18} color="#FFFFFF" />
-                                      <Text style={postStyles.primaryBtnLgText}>Sign In to Post Property</Text>
-                                    </TouchableOpacity>
-                                    <TouchableOpacity
-                                      style={postStyles.secondaryBtnLg}
-                                      onPress={() =>
-                                        router.push({
-                                          pathname: "/register",
-                                          params: { returnTo: "/post" },
-                                        } as any)
-                                      }
-                                    >
-                                      <MaterialIcons name="person-add" size={18} color="#0A45B5" />
-                                      <Text style={postStyles.secondaryBtnLgText}>Create Free Account</Text>
-                                    </TouchableOpacity>
-                                  </View>
-                                </View>
-                              </View>
-                            ) : user.role !== "user" ? (
-                              <View style={postStyles.cardContainer}>
-                                <Text style={postStyles.cardHeaderTitle}>Staff Account Notice</Text>
-                                <Text style={{ color: "#475A82", fontSize: 15, marginVertical: 8 }}>
-                                  Property posting is available for User accounts (buyers & sellers). You are currently logged in with a staff account ({user.role}).
-                                </Text>
-                                <TouchableOpacity
-                                  style={[postStyles.primaryBtnLg, { alignSelf: "flex-start", marginTop: 12 }]}
-                                  onPress={() =>
-                                    router.push((dashboardRoutes[user.role] || "/dashboard") as any)
-                                  }
-                                >
-                                  <Text style={postStyles.primaryBtnLgText}>Go to Staff Dashboard</Text>
-                                </TouchableOpacity>
-                              </View>
-                            ) : done ? (
-                              <View style={postStyles.cardContainer}>
-                                <View style={{ alignItems: "center", paddingVertical: 36, gap: 16 }}>
-                                  <View
-                                    style={{
-                                      width: 72,
-                                      height: 72,
-                                      borderRadius: 36,
-                                      backgroundColor: "#DCFCE7",
-                                      alignItems: "center",
-                                      justifyContent: "center",
-                                    }}
-                                  >
-                                    <MaterialIcons name="check-circle" size={42} color="#15803D" />
-                                  </View>
-                                  <Text style={[postStyles.cardHeaderTitle, { fontSize: 26, textAlign: "center" }]}>
-                                    Property Submitted Successfully!
-                                  </Text>
-                                  <Text style={{ textAlign: "center", maxWidth: 540, lineHeight: 24, color: "#475A82", fontSize: 15 }}>
-                                    Your listing has been submitted and placed in review. Your assigned Advisor or Verifier will review submitted documents and coordinate location checks.
-                                  </Text>
-                                  <View style={{ flexDirection: "row", gap: 14, flexWrap: "wrap", justifyContent: "center", marginTop: 14 }}>
-                                    <TouchableOpacity
-                                      style={postStyles.primaryBtnLg}
-                                      onPress={() => router.replace("/my-properties")}
-                                    >
-                                      <MaterialIcons name="list-alt" size={18} color="#FFFFFF" />
-                                      <Text style={postStyles.primaryBtnLgText}>View My Listings</Text>
-                                    </TouchableOpacity>
-                                    <TouchableOpacity
-                                      style={postStyles.secondaryBtnLg}
-                                      onPress={() => {
-                                        setDone(false);
-                                        setStep(1);
-                                        setForm(defaultPostForm);
-                                        setPoints([]);
-                                        setPhotos([]);
-                                        setDocuments([]);
-                                        setConsent(false);
-                                        setDraftId("");
-                                      }}
-                                    >
-                                      <MaterialIcons name="add" size={18} color="#0A45B5" />
-                                      <Text style={postStyles.secondaryBtnLgText}>Post Another Property</Text>
-                                    </TouchableOpacity>
-                                  </View>
-                                </View>
-                              </View>
-                            ) : (
-                              <View style={postStyles.pageContainer}>
-                                {/* Top Row: Back button (relocated here) & Trust Badges */}
-                                <View style={postStyles.topNavRow}>
-                                  <TouchableOpacity
-                                    style={postStyles.backButtonPill}
-                                    onPress={handleBack}
-                                    activeOpacity={0.8}
-                                  >
-                                    <MaterialIcons name="arrow-back" size={18} color="#0A45B5" />
-                                    <Text style={postStyles.backButtonPillText}>
-                                      {step > 1 ? `Back to Step ${step - 1}` : "Back to Home"}
-                                    </Text>
-                                  </TouchableOpacity>
-
-                                  <View style={postStyles.verifiedBadgePill}>
-                                    <MaterialIcons name="verified-user" size={15} color="#0A45B5" />
-                                    <Text style={postStyles.verifiedBadgeText}>
-                                      {isDesktop ? "Platform-Reviewed Property Portal" : "Reviewed Portal"}
-                                    </Text>
-                                  </View>
-                                </View>
-
-                                {/* Hero Header Block */}
-                                <View style={[postStyles.heroHeaderRow, !isDesktop && { flexWrap: "wrap", gap: 8 }]}>
-                                  <View style={{ gap: 4, flex: 1 }}>
-                                    <Text style={[postStyles.heroTitle, !isDesktop && { fontSize: 23 }]}>Post Your Property in Bihar</Text>
-                                    <Text style={postStyles.heroSubtitle}>
-                                      Step {step} of 5 · Private & confidential until verified by your assigned Advisor
-                                    </Text>
-                                  </View>
-                                  {isDesktop && (
-                                    <View style={postStyles.zeroBrokerageBadge}>
-                                      <MaterialIcons name="handshake" size={16} color="#059669" />
-                                      <Text style={postStyles.zeroBrokerageText}>Zero Brokerage</Text>
-                                    </View>
-                                  )}
-                                </View>
-
-                                {/* Premium Stepper Wizard */}
-                                <View style={[postStyles.stepperContainer, !isDesktop && { flexWrap: "wrap", gap: 10, paddingHorizontal: 14, paddingVertical: 12 }]}>
-                                  {postSteps.map((st, idx) => {
-                                    const isActive = step === st.num;
-                                    const isCompleted = step > st.num;
-                                    return (
-                                      <React.Fragment key={st.num}>
-                                        <TouchableOpacity
-                                          onPress={() => {
-                                            if (st.num < step) setStep(st.num);
-                                          }}
-                                          disabled={st.num > step}
-                                          style={postStyles.stepItem}
-                                          activeOpacity={st.num < step ? 0.7 : 1}
-                                        >
-                                          <View
-                                            style={[
-                                              postStyles.stepCircle,
-                                              isActive && postStyles.stepCircleActive,
-                                              isCompleted && postStyles.stepCircleCompleted,
-                                            ]}
-                                          >
-                                            {isCompleted ? (
-                                              <MaterialIcons name="check" size={16} color="#FFFFFF" />
-                                            ) : (
-                                              <Text
-                                                style={[
-                                                  postStyles.stepCircleText,
-                                                  isActive && postStyles.stepCircleTextActive,
-                                                ]}
-                                              >
-                                                {st.num}
-                                              </Text>
-                                            )}
-                                          </View>
-                                          {isDesktop && (
-                                            <View style={postStyles.stepTextCol}>
-                                              <Text
-                                                style={[
-                                                  postStyles.stepLabel,
-                                                  isActive && postStyles.stepLabelActive,
-                                                  isCompleted && postStyles.stepLabelCompleted,
-                                                ]}
-                                                numberOfLines={1}
-                                              >
-                                                {st.label}
-                                              </Text>
-                                              <Text style={postStyles.stepSubLabel}>
-                                                {isCompleted ? "Completed" : isActive ? "Active" : `Step ${st.num}`}
-                                              </Text>
-                                            </View>
-                                          )}
-                                        </TouchableOpacity>
-                                        {idx < postSteps.length - 1 && (
-                                          <View
-                                            style={[
-                                              postStyles.stepConnectorLine,
-                                              isCompleted && postStyles.stepConnectorLineCompleted,
-                                            ]}
-                                          />
-                                        )}
-                                      </React.Fragment>
-                                    );
-                                  })}
-                                </View>
-
-                                <ErrorBox text={action.error} />
-
-                                {/* Main Card Container */}
-                                <View style={postStyles.cardContainer}>
-                                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "#F8FAFC", borderWidth: 1, borderColor: "#E2E8F0", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, marginBottom: 14 }}>
-                                    <MaterialIcons name="info-outline" size={16} color="#0A45B5" />
-                                    <Text style={{ fontSize: 12.5, color: "#334155", flex: 1 }}>
-                                      Fields marked with <Text style={{ color: "#EF4444", fontWeight: "800" }}>*</Text> are mandatory. Complete all required fields on each step to proceed.
-                                    </Text>
-                                  </View>
-                                  {/* STEP 1: Property Type & Title */}
-                                  {step === 1 && (
-                                    <View style={{ gap: 24 }}>
-                                      <View style={{ gap: 4 }}>
-                                        <Text style={postStyles.cardHeaderTitle}>What type of property are you listing?</Text>
-                                        <Text style={postStyles.cardHeaderTitle}>
-                                          What type of property are you listing? <Text style={{ color: "#EF4444" }}>*</Text>
-                                        </Text>
-                                        <Text style={postStyles.cardHeaderSubtitle}>
-                                          Select your property category to configure the right listing details and map options.
-                                          Select 1 mandatory property category to configure the right listing details and map options.
-                                        </Text>
-                                      </View>
-
-                                      {/* 5 Property Category Cards */}
-                                      <View style={postStyles.categoryGrid}>
-                                        {postCategories.map((cat) => {
-                                          const isSelected = form.type === cat.id;
-                                          return (
-                                            <TouchableOpacity
-                                              key={cat.id}
-                                              style={[
-                                                postStyles.categoryCard,
-                                                isSelected && postStyles.categoryCardSelected,
-                                              ]}
-                                              onPress={() => set("type")(cat.id)}
-                                              activeOpacity={0.85}
-                                            >
-                                              {isSelected && (
-                                                <View style={postStyles.categoryCheckBadge}>
-                                                  <MaterialIcons name="check" size={12} color="#FFFFFF" />
-                                                </View>
-                                              )}
-                                              <View
-                                                style={[
-                                                  postStyles.categoryIconBox,
-                                                  isSelected && postStyles.categoryIconBoxSelected,
-                                                ]}
-                                              >
-                                                <MaterialIcons
-                                                  name={cat.icon as any}
-                                                  size={24}
-                                                  color={isSelected ? "#FFFFFF" : "#0A45B5"}
-                                                />
-                                              </View>
-                                              <View style={postStyles.categoryTextWrapper}>
-                                                <Text
-                                                  style={[
-                                                    postStyles.categoryCardTitle,
-                                                    isSelected && postStyles.categoryCardTitleSelected,
-                                                  ]}
-                                                  numberOfLines={1}
-                                                >
-                                                  {cat.title}
-                                                </Text>
-                                                <Text
-                                                  style={[
-                                                    postStyles.categoryCardSub,
-                                                    isSelected && postStyles.categoryCardSubSelected,
-                                                  ]}
-                                                  numberOfLines={1}
-                                                >
-                                                  {cat.sub}
-                                                </Text>
-                                              </View>
-                                            </TouchableOpacity>
-                                          );
-                                        })}
-                                      </View>
-
-                                      <View style={{ gap: 16, marginTop: 4 }}>
-                                        <View style={{ gap: 6 }}>
-                                          <Text style={postStyles.inputLabel}>
-                                            Property Title <Text style={{ color: "#EF4444" }}>*</Text>
-                                          </Text>
-                                          <TextInput
-                                            style={postStyles.customInput}
-                                            placeholder="e.g. 2,400 sq ft Commercial Corner Plot on 40ft Main Road, Bailey Road"
-                                            placeholderTextColor="#94A3B8"
-                                            value={form.title}
-                                            onChangeText={set("title")}
-                                          />
-                                          <Text style={postStyles.inputHelperText}>
-                                            A clear, specific title gets up to 3x more views from verified buyers.
-                                            Required (max 500 characters). A clear, specific title gets up to 3x more views from verified buyers.
-                                          </Text>
-                                        </View>
-
-                                        <View style={{ gap: 6 }}>
-                                          <Text style={postStyles.inputLabel}>Property Description</Text>
-                                          <Text style={postStyles.inputLabel}>Property Description (Optional)</Text>
-                                          <TextInput
-                                            style={[postStyles.customInput, { minHeight: 110, textAlignVertical: "top" }]}
-                                            placeholder="Provide details about road access, boundary walls, plot frontage, distance from main road, utilities, and registry documents..."
-                                            placeholderTextColor="#94A3B8"
-                                            value={form.description}
-                                            onChangeText={set("description")}
-                                            multiline
-                                          />
-                                          <Text style={postStyles.inputHelperText}>
-                                            Mention key details like connectivity, nearby hospitals/schools, and water/electricity.
-                                            Optional (max 10,000 characters). Mention key details like connectivity, nearby hospitals/schools, and water/electricity.
-                                          </Text>
-                                        </View>
-                                      </View>
-                                    </View>
-                                  )}
-
-                                  {/* STEP 2: Location & GPS Demarcation */}
-                                  {step === 2 && (
-                                    <View style={{ gap: 20 }}>
-                                      <View style={{ gap: 4 }}>
-                                        <Text style={postStyles.cardHeaderTitle}>Where is your property located?</Text>
-                                        <Text style={postStyles.cardHeaderSubtitle}>
-                                          Enter your 6-digit Indian Pincode to auto-fill City and State, then confirm map coordinates for the property.
-                                        </Text>
-                                      </View>
-
-                                      {/* Address inputs */}
-                                      <View style={postStyles.formRowTwoCol}>
-                                        {/* Pincode with Auto-fill */}
-                                        <View style={{ flex: isDesktop ? 1 : undefined, width: isDesktop ? undefined : "100%", minWidth: isDesktop ? 260 : 0, gap: 6 }}>
-                                          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                                            <Text style={postStyles.inputLabel}>
-                                              Pincode <Text style={{ color: "#EF4444" }}>*</Text>
-                                            </Text>
-                                            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                                              <MaterialIcons name="bolt" size={14} color="#0A45B5" />
-                                              <Text style={{ fontSize: 11, fontWeight: "700", color: "#0A45B5" }}>
-                                                Auto-fills City & State
-                                              </Text>
-                                            </View>
-                                          </View>
-                                          <View style={postStyles.pincodeInputWrapper}>
-                                            <TextInput
-                                              style={[postStyles.customInput, postStyles.pincodeInput]}
-                                              placeholder="e.g. 800001 or 110001"
-                                              placeholderTextColor="#94A3B8"
-                                              value={form.pincode}
-                                              onChangeText={handlePincodeChange}
-                                              keyboardType="numeric"
-                                              maxLength={6}
-                                            />
-                                            <View style={postStyles.pincodeIconBadge}>
-                                              {pincodeLoading ? (
-                                                <ActivityIndicator size="small" color="#0A45B5" />
-                                              ) : pincodeStatus && !pincodeStatus.isError ? (
-                                                <MaterialIcons name="check-circle" size={20} color="#10B981" />
-                                              ) : pincodeStatus && pincodeStatus.isError ? (
-                                                <MaterialIcons name="info-outline" size={20} color="#F59E0B" />
-                                              ) : (
-                                                <MaterialIcons name="pin-drop" size={20} color="#94A3B8" />
-                                              )}
-                                            </View>
-                                          </View>
-                                          <Text
-                                            style={[
-                                              postStyles.pincodeHelperText,
-                                              {
-                                                color: pincodeLoading
-                                                  ? "#0A45B5"
-                                                  : pincodeStatus
-                                                    ? pincodeStatus.isError
-                                                      ? "#D97706"
-                                                      : "#059669"
-                                                    : "#64748B",
-                                                fontWeight: pincodeStatus && !pincodeStatus.isError ? "600" : "400",
-                                              },
-                                            ]}
-                                          >
-                                            {pincodeLoading
-                                              ? "Checking Indian Postal Database..."
-                                              : pincodeStatus
-                                                ? pincodeStatus.message
-                                                : "Enter 6-digit Indian PIN code to auto-detect City and State."}
-                                          </Text>
-                                        </View>
-
-                                        {/* City / District */}
-                                        <View style={{ flex: isDesktop ? 1 : undefined, width: isDesktop ? undefined : "100%", minWidth: isDesktop ? 260 : 0, gap: 6 }}>
-                                          <Text style={postStyles.inputLabel}>
-                                            City / District <Text style={{ color: "#EF4444" }}>*</Text>
-                                          </Text>
-                                          <TextInput
-                                            style={postStyles.customInput}
-                                            placeholder="Auto-filled from Pincode"
-                                            placeholderTextColor="#94A3B8"
-                                            value={form.district}
-                                            onChangeText={set("district")}
-                                          />
-                                          <Text style={{ fontSize: 11, color: "#64748B" }}>
-                                            Populated automatically or editable manually
-                                          </Text>
-                                        </View>
-                                      </View>
-
-                                      <View style={postStyles.formRowTwoCol}>
-                                        {/* State */}
-                                        <View style={{ flex: isDesktop ? 1 : undefined, width: isDesktop ? undefined : "100%", minWidth: isDesktop ? 260 : 0, gap: 6 }}>
-                                          <Text style={postStyles.inputLabel}>
-                                            State <Text style={{ color: "#EF4444" }}>*</Text>
-                                          </Text>
-                                          <TextInput
-                                            style={postStyles.customInput}
-                                            placeholder="Auto-filled from Pincode"
-                                            placeholderTextColor="#94A3B8"
-                                            value={form.state}
-                                            onChangeText={set("state")}
-                                          />
-                                        </View>
-
-                                        {/* Locality / Block */}
-                                        <View style={{ flex: isDesktop ? 1 : undefined, width: isDesktop ? undefined : "100%", minWidth: isDesktop ? 260 : 0, gap: 6 }}>
-                                          <Text style={postStyles.inputLabel}>Locality / Area / Block</Text>
-                                          <Text style={postStyles.inputLabel}>Locality / Area / Block (Optional)</Text>
-                                          <TextInput
-                                            style={postStyles.customInput}
-                                            placeholder="e.g. Saguna More, Bailey Road"
-                                            placeholderTextColor="#94A3B8"
-                                            value={form.block}
-                                            onChangeText={set("block")}
-                                          />
-                                        </View>
-                                      </View>
-
-                                      {/* Coordinates & GPS fetch */}
-                                      <View style={postStyles.gpsBox}>
-                                        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-                                          <View style={{ gap: 2 }}>
-                                            <Text style={{ fontWeight: "700", color: "#0B1B3F", fontSize: 15 }}>
-                                              GPS Location Coordinates
-                                              GPS Location Coordinates <Text style={{ color: "#EF4444" }}>*</Text>
-                                            </Text>
-                                            <Text style={{ fontSize: 13, color: "#64748B" }}>
-                                              Required for assigned Verifier on-ground plot inspection.
-                                              Mandatory (Latitude -90 to 90, Longitude -180 to 180) for on-ground inspection.
-                                            </Text>
-                                          </View>
-                                          <TouchableOpacity
-                                            style={postStyles.useGpsBtn}
-                                            onPress={() =>
-                                              action.run(async () => {
-                                                const permission = await Location.requestForegroundPermissionsAsync();
-                                                if (permission.status !== "granted") {
-                                                  throw new Error("Location permission denied. Enter coordinates manually.");
-                                                }
-                                                const location = await Location.getCurrentPositionAsync({
-                                                  accuracy: Location.Accuracy.High,
-                                                });
-                                                set("lat")(String(location.coords.latitude));
-                                                set("lng")(String(location.coords.longitude));
-                                              })
-                                            }
-                                            activeOpacity={0.8}
-                                          >
-                                            <MaterialIcons name="my-location" size={16} color="#0A45B5" />
-                                            <Text style={postStyles.useGpsBtnText}>Use Current Location</Text>
-                                          </TouchableOpacity>
-                                        </View>
-
-                                        <View style={postStyles.formRowTwoCol}>
-                                          <View style={{ flex: 1, gap: 6 }}>
-                                            <Text style={postStyles.inputLabel}>Latitude *</Text>
-                                            <TextInput
-                                              style={postStyles.customInput}
-                                              value={form.lat}
-                                              onChangeText={set("lat")}
-                                              keyboardType="decimal-pad"
-                                            />
-                                          </View>
-                                          <View style={{ flex: 1, gap: 6 }}>
-                                            <Text style={postStyles.inputLabel}>Longitude *</Text>
-                                            <TextInput
-                                              style={postStyles.customInput}
-                                              value={form.lng}
-                                              onChangeText={set("lng")}
-                                              keyboardType="decimal-pad"
-                                            />
-                                          </View>
-                                        </View>
-                                      </View>
-
-                                      {/* Satellite Demarcation Map */}
-                                      <View style={{ gap: 10, marginTop: 8 }}>
-                                        <Text style={postStyles.cardHeaderTitle}>Demarcate Property Boundary (Optional)</Text>
-                                        <Text style={postStyles.cardHeaderSubtitle}>
-                                          Draw the boundary outline on the satellite map. Tap points around the plot corners to mark the perimeter.
-                                        </Text>
-                                        <View style={postStyles.mapContainer}>
-                                          <MapParcelPicker
-                                            initialPoints={points}
-                                            onParcelChange={onParcelChange}
-                                            areaSqFt={form.totalArea || "2,400"}
-                                          />
-                                        </View>
-
-                                        <View style={postStyles.formRowTwoCol}>
-                                          <View style={{ flex: 2, gap: 6 }}>
-                                            <Text style={postStyles.inputLabel}>Boundary Description</Text>
-                                            <Text style={postStyles.inputLabel}>Boundary Description (Optional · max 2,000 chars)</Text>
-                                            <TextInput
-                                              style={postStyles.customInput}
-                                              placeholder="e.g. North: 30ft Road, South: Plot 42, East: Boundary wall, West: Green belt"
-                                              placeholderTextColor="#94A3B8"
-                                              value={form.boundary}
-                                              onChangeText={set("boundary")}
-                                            />
-                                          </View>
-                                          <View style={{ flex: 1, gap: 6 }}>
-                                            <Text style={postStyles.inputLabel}>Road Width (ft)</Text>
-                                            <Text style={postStyles.inputLabel}>Road Width (ft · Optional)</Text>
-                                            <TextInput
-                                              style={postStyles.customInput}
-                                              placeholder="e.g. 30"
-                                              placeholderTextColor="#94A3B8"
-                                              value={form.roadWidth}
-                                              onChangeText={set("roadWidth")}
-                                              keyboardType="numeric"
-                                            />
-                                          </View>
-                                        </View>
-                                      </View>
-                                    </View>
-                                  )}
-
-                                  {/* STEP 3: Price, Area & Disclosures */}
-                                  {step === 3 && (
-                                    <View style={{ gap: 22 }}>
-                                      <View style={{ gap: 4 }}>
-                                        <Text style={postStyles.cardHeaderTitle}>Expected Price & Plot Dimensions</Text>
-                                        <Text style={postStyles.cardHeaderSubtitle}>
-                                          Set fair pricing and area metrics. MalikSe charges 0% brokerage on your deal.
-                                        </Text>
-                                      </View>
-
-                                      {/* Price input with live badge */}
-                                      <View style={{ gap: 8 }}>
-                                        <Text style={postStyles.inputLabel}>
-                                          Expected Price (₹) <Text style={{ color: "#EF4444" }}>*</Text>
-                                        </Text>
-                                        <View style={postStyles.priceInputWrapper}>
-                                          <Text style={postStyles.currencySymbol}>₹</Text>
-                                          <TextInput
-                                            style={postStyles.priceInput}
-                                            placeholder="e.g. 4500000"
-                                            placeholderTextColor="#94A3B8"
-                                            value={form.price}
-                                            onChangeText={set("price")}
-                                            keyboardType="numeric"
-                                          />
-                                        </View>
-                                        {Number(form.price) > 0 && (
-                                          <View style={postStyles.formattedPricePill}>
-                                            <MaterialIcons name="payments" size={16} color="#0A45B5" />
-                                            <Text style={postStyles.formattedPriceText}>
-                                              Asking Price: {money(Number(form.price))}
-                                            </Text>
-                                          </View>
-                                        )}
-                                      </View>
-
-                                      {/* Area fields */}
-                                      <View style={postStyles.formRowTwoCol}>
-                                        <View style={{ flex: 1, gap: 6 }}>
-                                          <Text style={postStyles.inputLabel}>
-                                            Total Area (sq ft) <Text style={{ color: "#EF4444" }}>*</Text>
-                                          </Text>
-                                          <TextInput
-                                            style={postStyles.customInput}
-                                            placeholder="e.g. 1800"
-                                            placeholderTextColor="#94A3B8"
-                                            value={form.totalArea}
-                                            onChangeText={(v: string) => {
-                                              setForm((f: any) => ({
-                                                ...f,
-                                                totalArea: v,
-                                                sellableArea: (!f.sellableArea || f.sellableArea === f.totalArea) ? v : f.sellableArea,
-                                              }));
-                                            }}
-                                            keyboardType="numeric"
-                                          />
-                                        </View>
-                                        <View style={{ flex: 1, gap: 6 }}>
-                                          <Text style={postStyles.inputLabel}>Sellable Area (sq ft)</Text>
-                                          <Text style={postStyles.inputLabel}>
-                                            Sellable Area (sq ft) <Text style={{ color: "#EF4444" }}>*</Text>
-                                          </Text>
-                                          <TextInput
-                                            style={postStyles.customInput}
-                                            placeholder="e.g. 1800"
-                                            placeholderTextColor="#94A3B8"
-                                            value={form.sellableArea}
-                                            onChangeText={set("sellableArea")}
-                                            keyboardType="numeric"
-                                          />
-                                          <Text style={{ fontSize: 11, color: "#64748B" }}>
-                                            Required (&gt; 0 sq ft, must not exceed Total Area)
-                                          </Text>
-                                        </View>
-                                      </View>
-
-                                      {katthaApprox && (
-                                        <View style={postStyles.katthaCalcBadge}>
-                                          <MaterialIcons name="square-foot" size={16} color="#059669" />
-                                          <Text style={postStyles.katthaCalcText}>
-                                            Area Estimate: {form.totalArea} sq ft ≈ {katthaApprox} Kattha (Bihar Standard: ~1,361 sq ft / Kattha)
-                                          </Text>
-                                        </View>
-                                      )}
-
-                                      {/* Checkbox Disclosures */}
-                                      <View style={{ gap: 12, marginTop: 4 }}>
-                                        {[
-                                          ["negotiable", "Price is negotiable"],
-                                          ["hasLoan", "Property has an existing bank loan / lien"],
-                                          ["hasDispute", "Property has an ongoing legal dispute"],
-                                        ].map(([key, labelText]) => (
-                                          <TouchableOpacity
-                                            key={key}
-                                            style={postStyles.checkboxRow}
-                                            onPress={() => set(key)(!form[key])}
-                                            activeOpacity={0.8}
-                                          >
-                                            <MaterialIcons
-                                              name={form[key] ? "check-box" : "check-box-outline-blank"}
-                                              size={22}
-                                              color={form[key] ? "#0A45B5" : "#94A3B8"}
-                                            />
-                                            <Text style={postStyles.checkboxLabel}>{labelText}</Text>
-                                          </TouchableOpacity>
-                                        ))}
-                                      </View>
-
-                                      {/* Possession Status pills */}
-                                      <View style={{ gap: 8, marginTop: 4 }}>
-                                        <Text style={postStyles.inputLabel}>Possession Status</Text>
-                                        <View style={postStyles.possessionChipsRow}>
-                                          {["Immediate", "Within 3 Months", "Under Construction", "With Owner"].map((pos) => {
-                                            const isSelected = form.possessionStatus === pos;
-                                            return (
-                                              <TouchableOpacity
-                                                key={pos}
-                                                style={[
-                                                  postStyles.possessionChip,
-                                                  isSelected && postStyles.possessionChipSelected,
-                                                ]}
-                                                onPress={() => set("possessionStatus")(pos)}
-                                                activeOpacity={0.8}
-                                              >
-                                                <Text
-                                                  style={[
-                                                    postStyles.possessionChipText,
-                                                    isSelected && postStyles.possessionChipTextSelected,
-                                                  ]}
-                                                >
-                                                  {pos}
-                                                </Text>
-                                              </TouchableOpacity>
-                                            );
-                                          })}
-                                        </View>
-                                      </View>
-                                    </View>
-                                  )}
-
-                                  {/* STEP 4: Photos & Documents */}
-                                  {step === 4 && (
-                                    <View style={{ gap: 22 }}>
-                                      <View style={{ gap: 4 }}>
-                                        <Text style={postStyles.cardHeaderTitle}>Property Photos & Ownership Documents</Text>
-                                        <Text style={postStyles.cardHeaderTitle}>
-                                          Property Photos <Text style={{ color: "#EF4444" }}>*</Text> &amp; Ownership Documents
-                                        </Text>
-                                        <Text style={postStyles.cardHeaderSubtitle}>
-                                          Upload at least one high-resolution photo. Ownership deeds remain private and reviewed only by assigned staff.
-                                          Upload at least 1 property photo to continue. Ownership deeds remain private and are reviewed only by assigned staff.
-                                        </Text>
-                                        <View style={{ marginTop: 6, backgroundColor: "#EFF6FF", borderWidth: 1, borderColor: "#BFDBFE", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, gap: 3 }}>
-                                          <Text style={{ fontSize: 12.5, fontWeight: "700", color: "#1E3A8A" }}>
-                                            Photo Upload Requirements (Mandatory):
-                                          </Text>
-                                          <Text style={{ fontSize: 12, color: "#1E40AF" }}>
-                                            • Accepted formats: JPG / JPEG, PNG, WebP only  ·  Max size: 10 MB per photo  ·  Count: 1 to 10 photos (first photo is cover)
-                                          </Text>
-                                        </View>
-                                      </View>
-
-                                      {/* Photo Action Buttons */}
-                                      <View style={{ flexDirection: "row", gap: 12, flexWrap: "wrap" }}>
-                                        <TouchableOpacity
-                                          style={postStyles.uploadBtn}
-                                          onPress={() => action.run(() => pick(false))}
-                                          activeOpacity={0.8}
-                                        >
-                                          <MaterialIcons name="add-a-photo" size={18} color="#0A45B5" />
-                                          <Text style={postStyles.uploadBtnText}>Upload Property Photos</Text>
-                                        </TouchableOpacity>
-
-                                        <TouchableOpacity
-                                          style={postStyles.demoSamplePhotoBtn}
-                                          onPress={addSamplePhoto}
-                                          activeOpacity={0.8}
-                                        >
-                                          <MaterialIcons name="image" size={18} color="#059669" />
-                                          <Text style={postStyles.demoSamplePhotoBtnText}>Add Demo Sample Photo</Text>
-                                        </TouchableOpacity>
-                                      </View>
-
-                                      {/* Photos Thumbnail Grid */}
-                                      <View style={postStyles.photoThumbnailGrid}>
-                                        {form.media?.photos?.map((uri: string, index: number) => (
-                                          <View key={uri + index} style={postStyles.thumbnailWrapper}>
-                                            <Image source={{ uri }} style={postStyles.thumbnailImg} />
-                                            <TouchableOpacity
-                                              onPress={() => removePhoto(index, false)}
-                                              style={postStyles.deleteBadge}
-                                              activeOpacity={0.8}
-                                            >
-                                              <MaterialIcons name="close" size={13} color="#FFFFFF" />
-                                            </TouchableOpacity>
-                                          </View>
-                                        ))}
-                                        {photos.map((p, index) => (
-                                          <View key={p.uri + index} style={postStyles.thumbnailWrapper}>
-                                            <Image source={{ uri: p.uri }} style={postStyles.thumbnailImg} />
-                                            <TouchableOpacity
-                                              onPress={() => removePhoto(index, true)}
-                                              style={postStyles.deleteBadge}
-                                              activeOpacity={0.8}
-                                            >
-                                              <MaterialIcons name="close" size={13} color="#FFFFFF" />
-                                            </TouchableOpacity>
-                                          </View>
-                                        ))}
-                                      </View>
-
-                                      {/* Ownership Documents section */}
-                                      <View style={{ gap: 12, marginTop: 12, paddingTop: 18, borderTopWidth: 1, borderTopColor: "#E2E8F0" }}>
-                                        <View style={{ gap: 4 }}>
-                                          <Text style={postStyles.cardHeaderTitle}>Ownership Documents (Optional)</Text>
-                                          <Text style={postStyles.cardHeaderSubtitle}>
-                                            Attach Registry Deed, Mutation Receipt, or Khatiyan LPC to fast-track verification.
-                                          </Text>
-                                          <Text style={{ fontSize: 12, fontWeight: "600", color: "#475569", marginTop: 2 }}>
-                                            Accepted formats: PDF, JPG / JPEG, PNG only · Max size: 20 MB per file · Up to 20 files (180 MB total)
-                                          </Text>
-                                        </View>
-
-                                        <TouchableOpacity
-                                          style={[postStyles.uploadBtn, { alignSelf: "flex-start" }]}
-                                          onPress={() => action.run(() => pick(true))}
-                                          activeOpacity={0.8}
-                                        >
-                                          <MaterialIcons name="upload-file" size={18} color="#0A45B5" />
-                                          <Text style={postStyles.uploadBtnText}>Add Ownership Documents (PDF, JPG)</Text>
-                                          <Text style={postStyles.uploadBtnText}>Add Ownership Documents (PDF, JPG, PNG · Max 20 MB)</Text>
-                                        </TouchableOpacity>
-
-                                        {documents.map((d, index) => (
-                                          <View key={d.uri + index} style={postStyles.docListItem}>
-                                            <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
-                                              <MaterialIcons name="description" size={20} color="#0A45B5" />
-                                              <Text style={postStyles.docFileName} numberOfLines={1}>
-                                                {d.name}
-                                              </Text>
-                                            </View>
-                                            <TouchableOpacity onPress={() => removeDocument(index)} activeOpacity={0.7}>
-                                              <MaterialIcons name="delete" size={18} color="#EF4444" />
-                                            </TouchableOpacity>
-                                          </View>
-                                        ))}
-                                      </View>
-                                    </View>
-                                  )}
-
-                                  {/* STEP 5: Review, Advisor Assignment & Submit */}
-                                  {step === 5 && (
-                                    <View style={{ gap: 22 }}>
-                                      <View style={{ gap: 4 }}>
-                                        <Text style={postStyles.cardHeaderTitle}>Review Details & Final Submission</Text>
-                                        <Text style={postStyles.cardHeaderSubtitle}>
-                                          Review your property parameters before submitting for verification and team assignment.
-                                        </Text>
-                                      </View>
-
-                                      {/* Comprehensive Summary Preview Card */}
-                                      <View style={postStyles.reviewSummaryCard}>
-                                        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-                                          <View style={postStyles.categoryReviewPill}>
-                                            <Text style={postStyles.categoryReviewPillText}>
-                                              {form.type?.toUpperCase()}
-                                            </Text>
-                                          </View>
-                                          <Text style={postStyles.reviewPriceText}>{money(Number(form.price))}</Text>
-                                        </View>
-
-                                        <Text style={postStyles.reviewTitleText}>
-                                          {form.title || `${form.type} in ${form.district}`}
-                                        </Text>
-
-                                        <View style={postStyles.reviewLocationRow}>
-                                          <MaterialIcons name="place" size={16} color="#0A45B5" />
-                                          <Text style={postStyles.reviewLocationText}>
-                                            {form.block ? `${form.block}, ` : ""}{form.district}, {form.state} {form.pincode}
-                                          </Text>
-                                        </View>
-
-                                        <View style={postStyles.reviewSpecsGrid}>
-                                          <View style={postStyles.reviewSpecItem}>
-                                            <Text style={postStyles.reviewSpecLabel}>Total Area</Text>
-                                            <Text style={postStyles.reviewSpecValue}>{form.totalArea} sq ft</Text>
-                                          </View>
-                                          <View style={postStyles.reviewSpecItem}>
-                                            <Text style={postStyles.reviewSpecLabel}>Sellable Area</Text>
-                                            <Text style={postStyles.reviewSpecValue}>{form.sellableArea || form.totalArea} sq ft</Text>
-                                          </View>
-                                          {katthaApprox && (
-                                            <View style={postStyles.reviewSpecItem}>
-                                              <Text style={postStyles.reviewSpecLabel}>Bihar Kattha</Text>
-                                              <Text style={postStyles.reviewSpecValue}>~{katthaApprox} Kattha</Text>
-                                            </View>
-                                          )}
-                                          <View style={postStyles.reviewSpecItem}>
-                                            <Text style={postStyles.reviewSpecLabel}>Possession</Text>
-                                            <Text style={postStyles.reviewSpecValue}>{form.possessionStatus}</Text>
-                                          </View>
-                                        </View>
-
-                                        {points.length >= 3 && (
-                                          <View style={postStyles.demarcationDoneBadge}>
-                                            <MaterialIcons name="check-circle" size={15} color="#059669" />
-                                            <Text style={postStyles.demarcationDoneText}>
-                                              Boundary Pinned: {points.length} GPS Map Points
-                                            </Text>
-                                          </View>
-                                        )}
-
-                                        <Text style={postStyles.photoCountText}>
-                                          📷 {photos.length + (form.media?.photos?.length || 0)} Property Photo(s) Attached
-                                        </Text>
-                                      </View>
-
-                                      {/* Advisor ID */}
-                                      <View style={{ gap: 6 }}>
-                                        <Text style={postStyles.inputLabel}>Advisor ID (Optional)</Text>
-                                        <TextInput
-                                          style={postStyles.customInput}
-                                          placeholder="e.g. ADV-482910"
-                                          placeholderTextColor="#94A3B8"
-                                          value={form.requestedAdvisorId}
-                                          onChangeText={onAdvisorIdChange}
-                                        />
-                                        {advisorStatus.loading ? (
-                                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                                            <ActivityIndicator size="small" color="#1E3A5F" />
-                                            <Text style={{ fontSize: 13, color: "#64748B" }}>Verifying Advisor ID...</Text>
-                                          </View>
-                                        ) : advisorStatus.valid ? (
-                                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, padding: 10, backgroundColor: "#EBF7EE", borderRadius: 8 }}>
-                                            <MaterialIcons name="check-circle" color="#16A34A" size={18} />
-                                            <Text style={{ fontSize: 13, color: "#16A34A", fontWeight: "600" }}>
-                                              ✓ Verified Advisor: {advisorStatus.name}
-                                            </Text>
-                                          </View>
-                                        ) : form.requestedAdvisorId?.trim() ? (
-                                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, padding: 10, backgroundColor: "#FDF4E7", borderRadius: 8 }}>
-                                            <MaterialIcons name="error-outline" color="#B45309" size={18} />
-                                            <Text style={{ fontSize: 13, color: "#B45309" }}>
-                                              {advisorStatus.message || "Advisor not found. Leave blank to auto-assign."}
-                                            </Text>
-                                          </View>
-                                        ) : (
-                                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, padding: 10, backgroundColor: "#F0F5FA", borderRadius: 8 }}>
-                                            <MaterialIcons name="bolt" color="#1E3A5F" size={18} />
-                                            <Text style={{ fontSize: 13, color: "#1E3A5F" }}>
-                                              Auto-Assignment: Leave blank to automatically match with an active advisor covering {form.district || "your district"}.
-                                            </Text>
-                                          </View>
-                                        )}
-                                      </View>
-
-                                      {/* Identity Verification Status */}
-                                      <View
-                                        style={[
-                                          postStyles.idVerifyBox,
-                                          approved(user) ? postStyles.idVerifyBoxApproved : postStyles.idVerifyBoxPending,
-                                        ]}
-                                      >
-                                        <MaterialIcons
-                                          name={approved(user) ? "verified" : "info"}
-                                          size={26}
-                                          color={approved(user) ? "#059669" : "#0A45B5"}
-                                        />
-                                        <View style={{ flex: 1, gap: 2 }}>
-                                          <Text
-                                            style={[
-                                              postStyles.idVerifyTitle,
-                                              approved(user) ? { color: "#065F46" } : { color: "#1E40AF" },
-                                            ]}
-                                          >
-                                            {approved(user)
-                                              ? "Identity Verified Seller"
-                                              : user?.kycStatus === "pending"
-                                                ? "KYC Awaiting Verifier Review"
-                                                : "Verifier KYC Approval Required"}
-                                          </Text>
-                                          <Text
-                                            style={[
-                                              postStyles.idVerifyDesc,
-                                              approved(user) ? { color: "#047857" } : { color: "#3B82F6" },
-                                            ]}
-                                          >
-                                            {approved(user)
-                                              ? "Your account has verified seller privileges."
-                                              : user?.kycStatus === "pending"
-                                                ? "Your KYC details are waiting in the verifier queue before final submission."
-                                                : "Submit your KYC details and ID documents for verifier review before posting."}
-                                          </Text>
-                                        </View>
-                                        {!approved(user) && (
-                                          <TouchableOpacity
-                                            onPress={() => router.push("/kyc" as any)}
-                                            style={postStyles.verifyNowPill}
-                                            activeOpacity={0.8}
-                                          >
-                                            <Text style={postStyles.verifyNowPillText}>
-                                              {user?.kycStatus === "pending" ? "View Status" : "Complete KYC"}
-                                            </Text>
-                                          </TouchableOpacity>
-                                        )}
-                                      </View>
-
-                                      {/* Consent Checkbox */}
-                                      <TouchableOpacity
-                                        style={postStyles.checkboxRow}
-                                        onPress={() => setConsent(!consent)}
-                                        activeOpacity={0.8}
-                                      >
-                                        <MaterialIcons
-                                          name={consent ? "check-box" : "check-box-outline-blank"}
-                                          size={24}
-                                          color={consent ? "#0A45B5" : "#94A3B8"}
-                                        />
-                                        <Text style={[postStyles.checkboxLabel, { flex: 1, lineHeight: 20 }]}>
-                                          <Text style={{ color: "#EF4444", fontWeight: "800" }}>* </Text>
-                                          I confirm that I am authorized to list this property, accept MalikSe&apos;s Terms &amp; Conditions and Privacy Policy, and that all details, coordinates, and disclosures provided are accurate and truthful.
-                                        </Text>
-                                      </TouchableOpacity>
-                                      <TouchableOpacity accessibilityRole="link" onPress={() => window.open("/listing-review-terms", "_blank", "noopener,noreferrer")}>
-                                        <Text style={{ textDecorationLine: "underline", color: C.ink }}>Listing review terms · English / हिन्दी</Text>
-                                      </TouchableOpacity>
-                                    </View>
-                                  )}
-
-                                  {/* Integrated Card Action Footer */}
-                                  <View style={postStyles.cardActionFooter}>
-                                    <TouchableOpacity
-                                      style={postStyles.footerBackBtn}
-                                      onPress={handleBack}
-                                      activeOpacity={0.8}
-                                    >
-                                      <MaterialIcons name="arrow-back" size={16} color="#0A45B5" />
-                                      <Text style={postStyles.footerBackBtnText}>
-                                        {step > 1 ? "Previous Step" : "Cancel & Return to Home"}
-                                      </Text>
-                                    </TouchableOpacity>
-
-                                    <View style={{ flexDirection: "row", alignItems: "center", gap: 14, flexWrap: "wrap", justifyContent: "flex-end", flex: isDesktop ? undefined : 1 }}>
-                                      <Text style={postStyles.stepIndicatorBadge}>Step {step} of 5</Text>
-                                      <TouchableOpacity
-                                        style={[
-                                          postStyles.footerContinueBtn,
-                                          (action.busy || (step === 5 && !consent)) && postStyles.footerContinueBtnDisabled,
-                                        ]}
-                                        onPress={() => (step === 5 ? submit() : goToNextStep())}
-                                        activeOpacity={0.85}
-                                        disabled={action.busy || (step === 5 && !consent)}
-                                      >
-                                        <Text style={postStyles.footerContinueBtnText}>
-                                          {action.busy
-                                            ? "Submitting Listing..."
-                                            : step === 5
-                                              ? "Submit for Verification →"
-                                              : step === 1
-                                                ? "Continue to Location →"
-                                                : step === 2
-                                                  ? "Continue to Pricing →"
-                                                  : step === 3
-                                                    ? "Continue to Photos →"
-                                                    : "Review Listing →"}
-                                        </Text>
-                                        {!action.busy && (
-                                          <MaterialIcons name="arrow-forward" size={17} color="#FFFFFF" />
-                                        )}
-                                      </TouchableOpacity>
-                                    </View>
-                                  </View>
-                                </View>
-
-                                {/* Bottom Trust Assurance Ribbon matching website design */}
-                                <View style={postStyles.trustAssuranceRow}>
-                                  <View style={postStyles.trustAssuranceTile}>
-                                    <View style={[postStyles.trustTileIconBox, { backgroundColor: "#EFF6FF" }]}>
-                                      <MaterialIcons name="gavel" size={20} color="#0A45B5" />
-                                    </View>
-                                    <View style={{ gap: 2, flex: 1 }}>
-                                      <Text style={postStyles.trustTileTitle}>Submitted Document Review</Text>
-                                      <Text style={postStyles.trustTileDesc}>
-                                        Owner-submitted Jamabandi, Khatiyan & LPC check
-                                      </Text>
-                                    </View>
-                                  </View>
-
-                                  <View style={postStyles.trustAssuranceTile}>
-                                    <View style={[postStyles.trustTileIconBox, { backgroundColor: "#ECFDF5" }]}>
-                                      <MaterialIcons name="place" size={20} color="#059669" />
-                                    </View>
-                                    <View style={{ gap: 2, flex: 1 }}>
-                                      <Text style={postStyles.trustTileTitle}>Map Boundary Pinning</Text>
-                                      <Text style={postStyles.trustTileDesc}>
-                                        Owner-pinned map coordinates &amp; corner boundaries
-                                      </Text>
-                                    </View>
-                                  </View>
-
-                                  <View style={postStyles.trustAssuranceTile}>
-                                    <View style={[postStyles.trustTileIconBox, { backgroundColor: "#FEF3C7" }]}>
-                                      <MaterialIcons name="support-agent" size={20} color="#D97706" />
-                                    </View>
-                                    <View style={{ gap: 2, flex: 1 }}>
-                                      <Text style={postStyles.trustTileTitle}>Assigned Property Team</Text>
-                                      <Text style={postStyles.trustTileDesc}>
-                                        Dedicated Advisor and Verifier to assist offers & closure
-                                      </Text>
-                                    </View>
-                                  </View>
-                                </View>
-                              </View>
-                            )}
-                          </MarketplaceShell>
-                        );
+                          set("lat")(String(location.coords.latitude));
+                          set("lng")(String(location.coords.longitude));
+                        })
                       }
+                      activeOpacity={0.8}
+                    >
+                      <MaterialIcons name="my-location" size={16} color="#14263E" />
+                      <Text style={postStyles.useGpsBtnText}>Use Current Location</Text>
+                    </TouchableOpacity>
+                  </View>
 
-                    const postStyles = StyleSheet.create({
-                        pageContainer: {
-                          width: "100%",
-                          maxWidth: 1040,
-                          alignSelf: "center",
-                          gap: 20,
-                          paddingVertical: 10,
-                        },
-                        topNavRow: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          flexWrap: "wrap",
-                          gap: 12,
-                        },
-                        backButtonPill: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 8,
-                          backgroundColor: "#FFFFFF",
-                          borderWidth: 1.5,
-                          borderColor: "#DBEAFE",
-                          paddingHorizontal: 16,
-                          paddingVertical: 9,
-                          borderRadius: 22,
-                          shadowColor: "#0A45B5",
-                          shadowOffset: { width: 0, height: 2 },
-                          shadowOpacity: 0.04,
-                          shadowRadius: 6,
-                          elevation: 1,
-                        },
-                        backButtonPillText: {
-                          fontSize: 14,
-                          fontWeight: "700",
-                          color: "#0A45B5",
-                        },
-                        verifiedBadgePill: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 6,
-                          backgroundColor: "#EFF6FF",
-                          borderWidth: 1,
-                          borderColor: "#BFDBFE",
-                          paddingHorizontal: 14,
-                          paddingVertical: 7,
-                          borderRadius: 20,
-                        },
-                        verifiedBadgeText: {
-                          fontSize: 12,
-                          fontWeight: "700",
-                          color: "#0A45B5",
-                          letterSpacing: 0.2,
-                        },
-                        heroHeaderRow: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 16,
-                        },
-                        heroTitle: {
-                          fontSize: 30,
-                          fontWeight: "800",
-                          color: "#0B1B3F",
-                          letterSpacing: -0.6,
-                        },
-                        heroSubtitle: {
-                          fontSize: 15,
-                          color: "#475A82",
-                          lineHeight: 22,
-                        },
-                        zeroBrokerageBadge: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 6,
-                          backgroundColor: "#ECFDF5",
-                          borderWidth: 1,
-                          borderColor: "#A7F3D0",
-                          paddingHorizontal: 14,
-                          paddingVertical: 8,
-                          borderRadius: 20,
-                        },
-                        zeroBrokerageText: {
-                          fontSize: 13,
-                          fontWeight: "700",
-                          color: "#059669",
-                        },
-                        stepperContainer: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          backgroundColor: "#FFFFFF",
-                          borderRadius: 20,
-                          borderWidth: 1,
-                          borderColor: "#E2E8F0",
-                          paddingHorizontal: 20,
-                          paddingVertical: 14,
-                          shadowColor: "#0A45B5",
-                          shadowOffset: { width: 0, height: 2 },
-                          shadowOpacity: 0.04,
-                          shadowRadius: 8,
-                          elevation: 1,
-                        },
-                        stepItem: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 10,
-                        },
-                        stepCircle: {
-                          width: 32,
-                          height: 32,
-                          borderRadius: 16,
-                          backgroundColor: "#F1F5F9",
-                          borderWidth: 1.5,
-                          borderColor: "#CBD5E1",
-                          alignItems: "center",
-                          justifyContent: "center",
-                        },
-                        stepCircleActive: {
-                          backgroundColor: "#0A45B5",
-                          borderColor: "#0A45B5",
-                        },
-                        stepCircleCompleted: {
-                          backgroundColor: "#059669",
-                          borderColor: "#059669",
-                        },
-                        stepCircleText: {
-                          fontSize: 13,
-                          fontWeight: "700",
-                          color: "#64748B",
-                        },
-                        stepCircleTextActive: {
-                          color: "#FFFFFF",
-                        },
-                        stepTextCol: {
-                          gap: 1,
-                        },
-                        stepLabel: {
-                          fontSize: 13,
-                          fontWeight: "600",
-                          color: "#64748B",
-                        },
-                        stepLabelActive: {
-                          fontWeight: "800",
-                          color: "#0B1B3F",
-                        },
-                        stepLabelCompleted: {
-                          fontWeight: "700",
-                          color: "#059669",
-                        },
-                        stepSubLabel: {
-                          fontSize: 11,
-                          color: "#94A3B8",
-                        },
-                        stepConnectorLine: {
-                          flex: 1,
-                          height: 2,
-                          backgroundColor: "#E2E8F0",
-                          marginHorizontal: 12,
-                        },
-                        stepConnectorLineCompleted: {
-                          backgroundColor: "#059669",
-                        },
-                        cardContainer: {
-                          backgroundColor: "#FFFFFF",
-                          borderRadius: 24,
-                          borderWidth: 1,
-                          borderColor: "#E2E8F0",
-                          padding: 30,
-                          shadowColor: "#0A45B5",
-                          shadowOffset: { width: 0, height: 4 },
-                          shadowOpacity: 0.05,
-                          shadowRadius: 16,
-                          elevation: 2,
-                          gap: 20,
-                        },
-                        cardHeaderTitle: {
-                          fontSize: 20,
-                          fontWeight: "800",
-                          color: "#0B1B3F",
-                          letterSpacing: -0.3,
-                        },
-                        cardHeaderSubtitle: {
-                          fontSize: 14,
-                          color: "#64748B",
-                          lineHeight: 20,
-                        },
-                        categoryGrid: {
-                          flexDirection: "row",
-                          flexWrap: "wrap",
-                          gap: 12,
-                        },
-                        categoryCard: {
-                          flex: 1,
-                          minWidth: 160,
-                          flexDirection: "column",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          backgroundColor: "#FFFFFF",
-                          borderWidth: 1.5,
-                          borderColor: "#E2E8F0",
-                          borderRadius: 16,
-                          paddingVertical: 18,
-                          paddingHorizontal: 10,
-                          position: "relative",
-                          minHeight: 136,
-                        },
-                        categoryCardSelected: {
-                          borderColor: "#0A45B5",
-                          backgroundColor: "#F4F8FF",
-                          borderWidth: 2,
-                          shadowColor: "#0A45B5",
-                          shadowOffset: { width: 0, height: 4 },
-                          shadowOpacity: 0.12,
-                          shadowRadius: 10,
-                          elevation: 3,
-                        },
-                        categoryIconBox: {
-                          width: 48,
-                          height: 48,
-                          borderRadius: 14,
-                          backgroundColor: "#EFF6FF",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          marginBottom: 10,
-                        },
-                        categoryIconBoxSelected: {
-                          backgroundColor: "#0A45B5",
-                          shadowColor: "#0A45B5",
-                          shadowOffset: { width: 0, height: 2 },
-                          shadowOpacity: 0.25,
-                          shadowRadius: 4,
-                          elevation: 2,
-                        },
-                        categoryTextWrapper: {
-                          alignItems: "center",
-                          gap: 3,
-                          width: "100%",
-                        },
-                        categoryCardTitle: {
-                          fontSize: 14,
-                          fontWeight: "700",
-                          color: "#0B1B3F",
-                          textAlign: "center",
-                          letterSpacing: -0.2,
-                        },
-                        categoryCardTitleSelected: {
-                          color: "#0A45B5",
-                          fontWeight: "800",
-                        },
-                        categoryCardSub: {
-                          fontSize: 12,
-                          color: "#64748B",
-                          textAlign: "center",
-                          lineHeight: 16,
-                        },
-                        categoryCardSubSelected: {
-                          color: "#2563EB",
-                          fontWeight: "500",
-                        },
-                        categoryCheckBadge: {
-                          position: "absolute",
-                          top: 9,
-                          right: 9,
-                          width: 20,
-                          height: 20,
-                          borderRadius: 10,
-                          backgroundColor: "#0A45B5",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          shadowColor: "#0A45B5",
-                          shadowOffset: { width: 0, height: 1 },
-                          shadowOpacity: 0.2,
-                          shadowRadius: 3,
-                          elevation: 2,
-                        },
-                        inputLabel: {
-                          fontSize: 13,
-                          fontWeight: "700",
-                          color: "#0B1B3F",
-                        },
-                        customInput: {
-                          minHeight: 46,
-                          borderRadius: 12,
-                          borderWidth: 1.5,
-                          borderColor: "#E2E8F0",
-                          paddingHorizontal: 14,
-                          paddingVertical: 10,
-                          backgroundColor: "#FFFFFF",
-                          fontSize: 14,
-                          color: "#0B1B3F",
-                        },
-                        inputHelperText: {
-                          fontSize: 12,
-                          color: "#64748B",
-                        },
-                        pincodeInputWrapper: {
-                          position: "relative",
-                          justifyContent: "center",
-                        },
-                        pincodeInput: {
-                          paddingRight: 42,
-                        },
-                        pincodeIconBadge: {
-                          position: "absolute",
-                          right: 12,
-                          top: 13,
-                          alignItems: "center",
-                          justifyContent: "center",
-                        },
-                        pincodeHelperText: {
-                          fontSize: 12,
-                          lineHeight: 16,
-                        },
-                        formRowTwoCol: {
-                          flexDirection: "row",
-                          gap: 14,
-                          flexWrap: "wrap",
-                        },
-                        gpsBox: {
-                          backgroundColor: "#F8FAFC",
-                          borderWidth: 1,
-                          borderColor: "#E2E8F0",
-                          borderRadius: 16,
-                          padding: 16,
-                          gap: 14,
-                        },
-                        useGpsBtn: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 6,
-                          backgroundColor: "#FFFFFF",
-                          borderWidth: 1.5,
-                          borderColor: "#DBEAFE",
-                          paddingHorizontal: 14,
-                          paddingVertical: 8,
-                          borderRadius: 20,
-                        },
-                        useGpsBtnText: {
-                          fontSize: 12,
-                          fontWeight: "700",
-                          color: "#0A45B5",
-                        },
-                        mapContainer: {
-                          minHeight: Platform.OS === "web" ? 440 : 380,
-                          borderRadius: 18,
-                          marginVertical: 4,
-                        },
-                        priceInputWrapper: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          borderRadius: 12,
-                          borderWidth: 1.5,
-                          borderColor: "#E2E8F0",
-                          backgroundColor: "#FFFFFF",
-                          paddingHorizontal: 14,
-                        },
-                        currencySymbol: {
-                          fontSize: 18,
-                          fontWeight: "800",
-                          color: "#0A45B5",
-                          marginRight: 6,
-                        },
-                        priceInput: {
-                          flex: 1,
-                          minHeight: 48,
-                          fontSize: 16,
-                          fontWeight: "700",
-                          color: "#0B1B3F",
-                        },
-                        formattedPricePill: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 6,
-                          alignSelf: "flex-start",
-                          backgroundColor: "#EFF6FF",
-                          borderWidth: 1,
-                          borderColor: "#DBEAFE",
-                          paddingHorizontal: 12,
-                          paddingVertical: 5,
-                          borderRadius: 16,
-                        },
-                        formattedPriceText: {
-                          fontSize: 13,
-                          fontWeight: "700",
-                          color: "#0A45B5",
-                        },
-                        katthaCalcBadge: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 6,
-                          backgroundColor: "#ECFDF5",
-                          borderWidth: 1,
-                          borderColor: "#A7F3D0",
-                          paddingHorizontal: 12,
-                          paddingVertical: 6,
-                          borderRadius: 12,
-                        },
-                        katthaCalcText: {
-                          fontSize: 12,
-                          fontWeight: "700",
-                          color: "#059669",
-                        },
-                        checkboxRow: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 10,
-                        },
-                        checkboxLabel: {
-                          fontSize: 14,
-                          color: "#0B1B3F",
-                          fontWeight: "500",
-                        },
-                        possessionChipsRow: {
-                          flexDirection: "row",
-                          flexWrap: "wrap",
-                          gap: 8,
-                        },
-                        possessionChip: {
-                          paddingHorizontal: 14,
-                          paddingVertical: 8,
-                          borderRadius: 12,
-                          backgroundColor: "#F1F5F9",
-                          borderWidth: 1,
-                          borderColor: "#E2E8F0",
-                        },
-                        possessionChipSelected: {
-                          backgroundColor: "#0A45B5",
-                          borderColor: "#0A45B5",
-                        },
-                        possessionChipText: {
-                          fontSize: 13,
-                          fontWeight: "600",
-                          color: "#475A82",
-                        },
-                        possessionChipTextSelected: {
-                          color: "#FFFFFF",
-                          fontWeight: "700",
-                        },
-                        uploadBtn: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 8,
-                          backgroundColor: "#EFF6FF",
-                          borderWidth: 1.5,
-                          borderColor: "#DBEAFE",
-                          paddingHorizontal: 16,
-                          paddingVertical: 10,
-                          borderRadius: 12,
-                        },
-                        uploadBtnText: {
-                          fontSize: 13,
-                          fontWeight: "700",
-                          color: "#0A45B5",
-                        },
-                        demoSamplePhotoBtn: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 8,
-                          backgroundColor: "#ECFDF5",
-                          borderWidth: 1.5,
-                          borderColor: "#A7F3D0",
-                          paddingHorizontal: 16,
-                          paddingVertical: 10,
-                          borderRadius: 12,
-                        },
-                        demoSamplePhotoBtnText: {
-                          fontSize: 13,
-                          fontWeight: "700",
-                          color: "#059669",
-                        },
-                        photoThumbnailGrid: {
-                          flexDirection: "row",
-                          flexWrap: "wrap",
-                          gap: 12,
-                        },
-                        thumbnailWrapper: {
-                          position: "relative",
-                          width: 130,
-                          height: 95,
-                        },
-                        thumbnailImg: {
-                          width: 130,
-                          height: 95,
-                          borderRadius: 14,
-                          backgroundColor: "#E2E8F0",
-                        },
-                        deleteBadge: {
-                          position: "absolute",
-                          top: -6,
-                          right: -6,
-                          width: 22,
-                          height: 22,
-                          borderRadius: 11,
-                          backgroundColor: "#EF4444",
-                          alignItems: "center",
-                          justifyContent: "center",
-                        },
-                        docListItem: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          backgroundColor: "#F8FAFC",
-                          borderWidth: 1,
-                          borderColor: "#E2E8F0",
-                          padding: 12,
-                          borderRadius: 10,
-                        },
-                        docFileName: {
-                          fontSize: 13,
-                          fontWeight: "600",
-                          color: "#0B1B3F",
-                        },
-                        reviewSummaryCard: {
-                          backgroundColor: "#F8FAFC",
-                          borderWidth: 1.5,
-                          borderColor: "#E2E8F0",
-                          borderRadius: 18,
-                          padding: 20,
-                          gap: 12,
-                        },
-                        categoryReviewPill: {
-                          backgroundColor: "#0A45B5",
-                          paddingHorizontal: 10,
-                          paddingVertical: 4,
-                          borderRadius: 12,
-                        },
-                        categoryReviewPillText: {
-                          color: "#FFFFFF",
-                          fontSize: 11,
-                          fontWeight: "800",
-                          letterSpacing: 0.5,
-                        },
-                        reviewPriceText: {
-                          fontSize: 22,
-                          fontWeight: "800",
-                          color: "#0B1B3F",
-                        },
-                        reviewTitleText: {
-                          fontSize: 17,
-                          fontWeight: "800",
-                          color: "#0B1B3F",
-                        },
-                        reviewLocationRow: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 6,
-                        },
-                        reviewLocationText: {
-                          fontSize: 13,
-                          color: "#475A82",
-                          fontWeight: "600",
-                        },
-                        reviewSpecsGrid: {
-                          flexDirection: "row",
-                          flexWrap: "wrap",
-                          gap: 12,
-                          paddingTop: 10,
-                          borderTopWidth: 1,
-                          borderTopColor: "#E2E8F0",
-                        },
-                        reviewSpecItem: {
-                          flex: 1,
-                          minWidth: 120,
-                          backgroundColor: "#FFFFFF",
-                          borderRadius: 10,
-                          padding: 10,
-                          borderWidth: 1,
-                          borderColor: "#E2E8F0",
-                          gap: 2,
-                        },
-                        reviewSpecLabel: {
-                          fontSize: 11,
-                          color: "#64748B",
-                          textTransform: "uppercase",
-                          fontWeight: "600",
-                        },
-                        reviewSpecValue: {
-                          fontSize: 13,
-                          fontWeight: "700",
-                          color: "#0B1B3F",
-                        },
-                        demarcationDoneBadge: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 6,
-                          backgroundColor: "#ECFDF5",
-                          padding: 8,
-                          borderRadius: 8,
-                        },
-                        demarcationDoneText: {
-                          fontSize: 12,
-                          fontWeight: "700",
-                          color: "#059669",
-                        },
-                        photoCountText: {
-                          fontSize: 12,
-                          color: "#64748B",
-                          fontWeight: "600",
-                        },
-                        idVerifyBox: {
-                          borderWidth: 1.5,
-                          borderRadius: 16,
-                          padding: 16,
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 12,
-                        },
-                        idVerifyBoxApproved: {
-                          backgroundColor: "#ECFDF5",
-                          borderColor: "#A7F3D0",
-                        },
-                        idVerifyBoxPending: {
-                          backgroundColor: "#EFF6FF",
-                          borderColor: "#BFDBFE",
-                        },
-                        idVerifyTitle: {
-                          fontWeight: "700",
-                          fontSize: 14,
-                        },
-                        idVerifyDesc: {
-                          fontSize: 12,
-                        },
-                        verifyNowPill: {
-                          backgroundColor: "#0A45B5",
-                          paddingHorizontal: 12,
-                          paddingVertical: 7,
-                          borderRadius: 8,
-                        },
-                        verifyNowPillText: {
-                          color: "#FFFFFF",
-                          fontSize: 12,
-                          fontWeight: "700",
-                        },
-                        cardActionFooter: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          flexWrap: "wrap",
-                          gap: 14,
-                          paddingTop: 20,
-                          borderTopWidth: 1.5,
-                          borderTopColor: "#EDF2F7",
-                          marginTop: 8,
-                        },
-                        footerBackBtn: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 6,
-                          paddingVertical: 10,
-                          paddingHorizontal: 14,
-                          borderRadius: 12,
-                          backgroundColor: "#F1F5F9",
-                        },
-                        footerBackBtnText: {
-                          fontSize: 13,
-                          fontWeight: "700",
-                          color: "#0A45B5",
-                        },
-                        stepIndicatorBadge: {
-                          fontSize: 13,
-                          fontWeight: "700",
-                          color: "#64748B",
-                        },
-                        footerContinueBtn: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 8,
-                          backgroundColor: "#0A45B5",
-                          paddingHorizontal: 22,
-                          paddingVertical: 12,
-                          borderRadius: 14,
-                          shadowColor: "#0A45B5",
-                          shadowOffset: { width: 0, height: 3 },
-                          shadowOpacity: 0.16,
-                          shadowRadius: 8,
-                          elevation: 3,
-                        },
-                        footerContinueBtnDisabled: {
-                          opacity: 0.5,
-                        },
-                        footerContinueBtnText: {
-                          fontSize: 14,
-                          fontWeight: "800",
-                          color: "#FFFFFF",
-                        },
-                        primaryBtnLg: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 8,
-                          backgroundColor: "#0A45B5",
-                          paddingHorizontal: 22,
-                          paddingVertical: 13,
-                          borderRadius: 14,
-                        },
-                        primaryBtnLgText: {
-                          color: "#FFFFFF",
-                          fontSize: 14,
-                          fontWeight: "700",
-                        },
-                        secondaryBtnLg: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 8,
-                          backgroundColor: "#EFF6FF",
-                          borderWidth: 1.5,
-                          borderColor: "#DBEAFE",
-                          paddingHorizontal: 20,
-                          paddingVertical: 13,
-                          borderRadius: 14,
-                        },
-                        secondaryBtnLgText: {
-                          color: "#0A45B5",
-                          fontSize: 14,
-                          fontWeight: "700",
-                        },
-                        trustMiniBadge: {
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 6,
-                          backgroundColor: "#EBF2FF",
-                          borderWidth: 1,
-                          borderColor: "#DBEAFE",
-                          paddingHorizontal: 12,
-                          paddingVertical: 6,
-                          borderRadius: 20,
-                        },
-                        trustMiniBadgeText: {
-                          fontSize: 12,
-                          fontWeight: "700",
-                          color: "#0A45B5",
-                        },
-                        trustAssuranceRow: {
-                          flexDirection: "row",
-                          gap: 14,
-                          flexWrap: "wrap",
-                          marginTop: 10,
-                        },
-                        trustAssuranceTile: {
-                          flex: 1,
-                          minWidth: 260,
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 14,
-                          backgroundColor: "#FFFFFF",
-                          borderWidth: 1,
-                          borderColor: "#E2E8F0",
-                          borderRadius: 18,
-                          padding: 16,
-                          shadowColor: "#0A45B5",
-                          shadowOffset: { width: 0, height: 2 },
-                          shadowOpacity: 0.03,
-                          shadowRadius: 6,
-                          elevation: 1,
-                        },
-                        trustTileIconBox: {
-                          width: 44,
-                          height: 44,
-                          borderRadius: 12,
-                          alignItems: "center",
-                          justifyContent: "center",
-                        },
-                        trustTileTitle: {
-                          fontSize: 13,
-                          fontWeight: "800",
-                          color: "#0B1B3F",
-                        },
-                        trustTileDesc: {
-                          fontSize: 12,
-                          color: "#64748B",
-                          lineHeight: 16,
-                        },
-                      });
+                  <View style={postStyles.formRowTwoCol}>
+                    <View style={{ flex: 1, gap: 6 }}>
+                      <Text style={postStyles.inputLabel}>Latitude *</Text>
+                      <TextInput
+                        style={postStyles.customInput}
+                        value={form.lat}
+                        onChangeText={set("lat")}
+                        keyboardType="decimal-pad"
+                      />
+                    </View>
+                    <View style={{ flex: 1, gap: 6 }}>
+                      <Text style={postStyles.inputLabel}>Longitude *</Text>
+                      <TextInput
+                        style={postStyles.customInput}
+                        value={form.lng}
+                        onChangeText={set("lng")}
+                        keyboardType="decimal-pad"
+                      />
+                    </View>
+                  </View>
+                </View>
+
+                {/* Satellite Demarcation Map */}
+                <View style={{ gap: 10, marginTop: 8 }}>
+                  <Text style={postStyles.cardHeaderTitle}>Demarcate Property Boundary (Optional)</Text>
+                  <Text style={postStyles.cardHeaderSubtitle}>
+                    Draw the boundary outline on the satellite map. Tap points around the plot corners to mark the perimeter.
+                  </Text>
+                  <View style={postStyles.mapContainer}>
+                    <MapParcelPicker
+                      initialPoints={points}
+                      onParcelChange={onParcelChange}
+                      areaSqFt={form.totalArea || "2,400"}
+                    />
+                  </View>
+
+                  <View style={postStyles.formRowTwoCol}>
+                    <View style={{ flex: 2, gap: 6 }}>
+                      <Text style={postStyles.inputLabel}>Boundary Description (Optional · max 2,000 chars)</Text>
+                      <TextInput
+                        style={postStyles.customInput}
+                        placeholder="e.g. North: 30ft Road, South: Plot 42, East: Boundary wall, West: Green belt"
+                        placeholderTextColor="#94A3B8"
+                        value={form.boundary}
+                        onChangeText={set("boundary")}
+                      />
+                    </View>
+                    <View style={{ flex: 1, gap: 6 }}>
+                      <Text style={postStyles.inputLabel}>Road Width (ft · Optional)</Text>
+                      <TextInput
+                        style={postStyles.customInput}
+                        placeholder="e.g. 30"
+                        placeholderTextColor="#94A3B8"
+                        value={form.roadWidth}
+                        onChangeText={set("roadWidth")}
+                        keyboardType="numeric"
+                      />
+                    </View>
+                  </View>
+                </View>
+              </View>
+            )}
+
+            {/* STEP 3: Price, Area & Disclosures */}
+            {step === 3 && (
+              <View style={{ gap: 22 }}>
+                <View style={{ gap: 4 }}>
+                  <Text style={postStyles.cardHeaderTitle}>Expected Price & Plot Dimensions</Text>
+                  <Text style={postStyles.cardHeaderSubtitle}>
+                    Set fair pricing and area metrics. MalikSe charges 0% brokerage on your deal.
+                  </Text>
+                </View>
+
+                {/* Price input with live badge */}
+                <View style={{ gap: 8 }}>
+                  <Text style={postStyles.inputLabel}>
+                    Expected Price (₹) <Text style={{ color: "#EF4444" }}>*</Text>
+                  </Text>
+                  <View style={postStyles.priceInputWrapper}>
+                    <Text style={postStyles.currencySymbol}>₹</Text>
+                    <TextInput
+                      style={postStyles.priceInput}
+                      placeholder="e.g. 4500000"
+                      placeholderTextColor="#94A3B8"
+                      value={form.price}
+                      onChangeText={set("price")}
+                      keyboardType="numeric"
+                    />
+                  </View>
+                  {Number(form.price) > 0 && (
+                    <View style={postStyles.formattedPricePill}>
+                      <MaterialIcons name="payments" size={16} color="#8A6500" />
+                      <Text style={postStyles.formattedPriceText}>
+                        Asking Price: {money(Number(form.price))}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+
+                {/* Area fields */}
+                <View style={postStyles.formRowTwoCol}>
+                  <View style={{ flex: 1, gap: 6 }}>
+                    <Text style={postStyles.inputLabel}>
+                      Total Area (sq ft) <Text style={{ color: "#EF4444" }}>*</Text>
+                    </Text>
+                    <TextInput
+                      style={postStyles.customInput}
+                      placeholder="e.g. 1800"
+                      placeholderTextColor="#94A3B8"
+                      value={form.totalArea}
+                      onChangeText={(v: string) => {
+                        setForm((f: any) => ({
+                          ...f,
+                          totalArea: v,
+                          sellableArea: (!f.sellableArea || f.sellableArea === f.totalArea) ? v : f.sellableArea,
+                        }));
+                      }}
+                      keyboardType="numeric"
+                    />
+                  </View>
+                  <View style={{ flex: 1, gap: 6 }}>
+                    <Text style={postStyles.inputLabel}>
+                      Sellable Area (sq ft) <Text style={{ color: "#EF4444" }}>*</Text>
+                    </Text>
+                    <TextInput
+                      style={postStyles.customInput}
+                      placeholder="e.g. 1800"
+                      placeholderTextColor="#94A3B8"
+                      value={form.sellableArea}
+                      onChangeText={set("sellableArea")}
+                      keyboardType="numeric"
+                    />
+                    <Text style={{ fontSize: 11, color: "#64748B" }}>
+                      Required (&gt; 0 sq ft, must not exceed Total Area)
+                    </Text>
+                  </View>
+                </View>
+
+                {katthaApprox && (
+                  <View style={postStyles.katthaCalcBadge}>
+                    <MaterialIcons name="square-foot" size={16} color="#059669" />
+                    <Text style={postStyles.katthaCalcText}>
+                      Area Estimate: {form.totalArea} sq ft ≈ {katthaApprox} Kattha (Bihar Standard: ~1,361 sq ft / Kattha)
+                    </Text>
+                  </View>
+                )}
+
+                {/* Checkbox Disclosures */}
+                <View style={{ gap: 12, marginTop: 4 }}>
+                  {[
+                    ["negotiable", "Price is negotiable"],
+                    ["hasLoan", "Property has an existing bank loan / lien"],
+                    ["hasDispute", "Property has an ongoing legal dispute"],
+                  ].map(([key, labelText]) => (
+                    <TouchableOpacity
+                      key={key}
+                      style={postStyles.checkboxRow}
+                      onPress={() => set(key)(!form[key])}
+                      activeOpacity={0.8}
+                    >
+                      <MaterialIcons
+                        name={form[key] ? "check-box" : "check-box-outline-blank"}
+                        size={22}
+                        color={form[key] ? "#14263E" : "#94A3B8"}
+                      />
+                      <Text style={postStyles.checkboxLabel}>{labelText}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+
+                {/* Possession Status pills */}
+                <View style={{ gap: 8, marginTop: 4 }}>
+                  <Text style={postStyles.inputLabel}>Possession Status</Text>
+                  <View style={postStyles.possessionChipsRow}>
+                    {["Immediate", "Within 3 Months", "Under Construction", "With Owner"].map((pos) => {
+                      const isSelected = form.possessionStatus === pos;
+                      return (
+                        <TouchableOpacity
+                          key={pos}
+                          style={[
+                            postStyles.possessionChip,
+                            isSelected && postStyles.possessionChipSelected,
+                          ]}
+                          onPress={() => set("possessionStatus")(pos)}
+                          activeOpacity={0.8}
+                        >
+                          <Text
+                            style={[
+                              postStyles.possessionChipText,
+                              isSelected && postStyles.possessionChipTextSelected,
+                            ]}
+                          >
+                            {pos}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+              </View>
+            )}
+
+            {/* STEP 4: Photos & Documents */}
+            {step === 4 && (
+              <View style={{ gap: 22 }}>
+                <View style={{ gap: 4 }}>
+                  <Text style={postStyles.cardHeaderTitle}>
+                    Property Photos <Text style={{ color: "#EF4444" }}>*</Text> &amp; Ownership Documents
+                  </Text>
+                  <Text style={postStyles.cardHeaderSubtitle}>
+                    Upload at least 1 property photo to continue. Ownership deeds remain private and are reviewed only by assigned staff.
+                  </Text>
+                  <View style={{ marginTop: 6, backgroundColor: "#EFF6FF", borderWidth: 1, borderColor: "#BFDBFE", borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, gap: 3 }}>
+                    <Text style={{ fontSize: 12.5, fontWeight: "700", color: "#1E3A8A" }}>
+                      Photo Upload Requirements (Mandatory):
+                    </Text>
+                    <Text style={{ fontSize: 12, color: "#1E40AF" }}>
+                      • Accepted formats: JPG / JPEG, PNG, WebP only  ·  Max size: 10 MB per photo  ·  Count: 1 to 10 photos (first photo is cover)
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Photo Action Buttons */}
+                <View style={{ flexDirection: "row", gap: 12, flexWrap: "wrap" }}>
+                  <TouchableOpacity
+                    style={postStyles.uploadBtn}
+                    onPress={() => action.run(() => pick(false))}
+                    activeOpacity={0.8}
+                  >
+                    <MaterialIcons name="add-a-photo" size={18} color="#14263E" />
+                    <Text style={postStyles.uploadBtnText}>Upload Property Photos</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={postStyles.demoSamplePhotoBtn}
+                    onPress={addSamplePhoto}
+                    activeOpacity={0.8}
+                  >
+                    <MaterialIcons name="image" size={18} color="#059669" />
+                    <Text style={postStyles.demoSamplePhotoBtnText}>Add Demo Sample Photo</Text>
+                  </TouchableOpacity>
+                </View>
+
+                {/* Photos Thumbnail Grid */}
+                <View style={postStyles.photoThumbnailGrid}>
+                  {form.media?.photos?.map((uri: string, index: number) => (
+                    <View key={uri + index} style={postStyles.thumbnailWrapper}>
+                      <Image source={{ uri }} style={postStyles.thumbnailImg} />
+                      <TouchableOpacity
+                        onPress={() => removePhoto(index, false)}
+                        style={postStyles.deleteBadge}
+                        activeOpacity={0.8}
+                      >
+                        <MaterialIcons name="close" size={13} color="#FFFFFF" />
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                  {photos.map((p, index) => (
+                    <View key={p.uri + index} style={postStyles.thumbnailWrapper}>
+                      <Image source={{ uri: p.uri }} style={postStyles.thumbnailImg} />
+                      <TouchableOpacity
+                        onPress={() => removePhoto(index, true)}
+                        style={postStyles.deleteBadge}
+                        activeOpacity={0.8}
+                      >
+                        <MaterialIcons name="close" size={13} color="#FFFFFF" />
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                </View>
+
+                {/* Ownership Documents section */}
+                <View style={{ gap: 12, marginTop: 12, paddingTop: 18, borderTopWidth: 1, borderTopColor: "#E2E8F0" }}>
+                  <View style={{ gap: 4 }}>
+                    <Text style={postStyles.cardHeaderTitle}>Ownership Documents (Optional)</Text>
+                    <Text style={postStyles.cardHeaderSubtitle}>
+                      Attach Registry Deed, Mutation Receipt, or Khatiyan LPC to fast-track verification.
+                    </Text>
+                    <Text style={{ fontSize: 12, color: "#475569" }}>
+                      Accepted formats: PDF, JPG / JPEG, PNG only · Max size: 20 MB per file · Up to 20 files (180 MB total).
+                    </Text>
+                  </View>
+
+                  <TouchableOpacity
+                    style={[postStyles.uploadBtn, { alignSelf: "flex-start" }]}
+                    onPress={() => action.run(() => pick(true))}
+                    activeOpacity={0.8}
+                  >
+                    <MaterialIcons name="upload-file" size={18} color="#14263E" />
+                    <Text style={postStyles.uploadBtnText}>Add Ownership Documents (PDF, JPG, PNG · Max 20 MB)</Text>
+                  </TouchableOpacity>
+
+                  {documents.map((d, index) => (
+                    <View key={d.uri + index} style={postStyles.docListItem}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
+                        <MaterialIcons name="description" size={20} color="#14263E" />
+                        <Text style={postStyles.docFileName} numberOfLines={1}>
+                          {d.name}
+                        </Text>
+                      </View>
+                      <TouchableOpacity onPress={() => removeDocument(index)} activeOpacity={0.7}>
+                        <MaterialIcons name="delete" size={18} color="#EF4444" />
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            )}
+
+            {/* STEP 5: Review, Advisor Assignment & Submit */}
+            {step === 5 && (
+              <View style={{ gap: 22 }}>
+                <View style={{ gap: 4 }}>
+                  <Text style={postStyles.cardHeaderTitle}>Review Details & Final Submission</Text>
+                  <Text style={postStyles.cardHeaderSubtitle}>
+                    Review your property parameters before submitting for verification and team assignment.
+                  </Text>
+                </View>
+
+                {/* Comprehensive Summary Preview Card */}
+                <View style={postStyles.reviewSummaryCard}>
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                    <View style={postStyles.categoryReviewPill}>
+                      <Text style={postStyles.categoryReviewPillText}>
+                        {form.type?.toUpperCase()}
+                      </Text>
+                    </View>
+                    <Text style={postStyles.reviewPriceText}>{money(Number(form.price))}</Text>
+                  </View>
+
+                  <Text style={postStyles.reviewTitleText}>
+                    {form.title || `${form.type} in ${form.district}`}
+                  </Text>
+
+                  <View style={postStyles.reviewLocationRow}>
+                    <MaterialIcons name="place" size={16} color="#8A6500" />
+                    <Text style={postStyles.reviewLocationText}>
+                      {form.block ? `${form.block}, ` : ""}{form.district}, {form.state} {form.pincode}
+                    </Text>
+                  </View>
+
+                  <View style={postStyles.reviewSpecsGrid}>
+                    <View style={postStyles.reviewSpecItem}>
+                      <Text style={postStyles.reviewSpecLabel}>Total Area</Text>
+                      <Text style={postStyles.reviewSpecValue}>{form.totalArea} sq ft</Text>
+                    </View>
+                    <View style={postStyles.reviewSpecItem}>
+                      <Text style={postStyles.reviewSpecLabel}>Sellable Area</Text>
+                      <Text style={postStyles.reviewSpecValue}>{form.sellableArea || form.totalArea} sq ft</Text>
+                    </View>
+                    {katthaApprox && (
+                      <View style={postStyles.reviewSpecItem}>
+                        <Text style={postStyles.reviewSpecLabel}>Bihar Kattha</Text>
+                        <Text style={postStyles.reviewSpecValue}>~{katthaApprox} Kattha</Text>
+                      </View>
+                    )}
+                    <View style={postStyles.reviewSpecItem}>
+                      <Text style={postStyles.reviewSpecLabel}>Possession</Text>
+                      <Text style={postStyles.reviewSpecValue}>{form.possessionStatus}</Text>
+                    </View>
+                  </View>
+
+                  {points.length >= 3 && (
+                    <View style={postStyles.demarcationDoneBadge}>
+                      <MaterialIcons name="check-circle" size={15} color="#059669" />
+                      <Text style={postStyles.demarcationDoneText}>
+                        Boundary Pinned: {points.length} GPS Map Points
+                      </Text>
+                    </View>
+                  )}
+
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <MaterialIcons name="photo-library" size={16} color="#526478" />
+                    <Text style={postStyles.photoCountText}>
+                      {photos.length + (form.media?.photos?.length || 0)} Property Photo(s) Attached
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Advisor ID */}
+                <View style={{ gap: 6 }}>
+                  <Text style={postStyles.inputLabel}>Advisor ID (Optional)</Text>
+                  <TextInput
+                    style={postStyles.customInput}
+                    placeholder="e.g. ADV-482910"
+                    placeholderTextColor="#94A3B8"
+                    value={form.requestedAdvisorId}
+                    onChangeText={onAdvisorIdChange}
+                  />
+                  {advisorStatus.loading ? (
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <ActivityIndicator size="small" color="#1E3A5F" />
+                      <Text style={{ fontSize: 13, color: "#64748B" }}>Verifying Advisor ID...</Text>
+                    </View>
+                  ) : advisorStatus.valid ? (
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, padding: 10, backgroundColor: "#EBF7EE", borderRadius: 8 }}>
+                      <MaterialIcons name="check-circle" color="#16A34A" size={18} />
+                      <Text style={{ fontSize: 13, color: "#16A34A", fontWeight: "600" }}>
+                        ✓ Verified Advisor: {advisorStatus.name}
+                      </Text>
+                    </View>
+                  ) : form.requestedAdvisorId?.trim() ? (
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, padding: 10, backgroundColor: "#FDF4E7", borderRadius: 8 }}>
+                      <MaterialIcons name="error-outline" color="#B45309" size={18} />
+                      <Text style={{ fontSize: 13, color: "#B45309" }}>
+                        {advisorStatus.message || "Advisor not found. Leave blank to auto-assign."}
+                      </Text>
+                    </View>
+                  ) : (
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, padding: 10, backgroundColor: "#F0F5FA", borderRadius: 8 }}>
+                      <MaterialIcons name="bolt" color="#1E3A5F" size={18} />
+                      <Text style={{ fontSize: 13, color: "#1E3A5F" }}>
+                        Auto-Assignment: Leave blank to automatically match with an active advisor covering {form.district || "your district"}.
+                      </Text>
+                    </View>
+                  )}
+                </View>
+
+                {/* Identity Verification Status */}
+                <View
+                  style={[
+                    postStyles.idVerifyBox,
+                    approved(user) ? postStyles.idVerifyBoxApproved : postStyles.idVerifyBoxPending,
+                  ]}
+                >
+                  <MaterialIcons
+                    name={approved(user) ? "verified" : "info"}
+                    size={26}
+                    color={approved(user) ? "#059669" : "#8A6500"}
+                  />
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text
+                      style={[
+                        postStyles.idVerifyTitle,
+                        approved(user) ? { color: "#065F46" } : { color: "#14263E" },
+                      ]}
+                    >
+                      {approved(user)
+                        ? "Identity Verified Seller"
+                        : user?.kycStatus === "pending"
+                          ? "KYC Awaiting Verifier Review"
+                          : "Verifier KYC Approval Required"}
+                    </Text>
+                    <Text
+                      style={[
+                        postStyles.idVerifyDesc,
+                        approved(user) ? { color: "#047857" } : { color: "#526478" },
+                      ]}
+                    >
+                      {approved(user)
+                        ? "Your account has verified seller privileges."
+                        : user?.kycStatus === "pending"
+                          ? "Your KYC details are waiting in the verifier queue before final submission."
+                          : "Submit your KYC details and ID documents for verifier review before posting."}
+                    </Text>
+                  </View>
+                  {!approved(user) && (
+                    <TouchableOpacity
+                      onPress={() => router.push("/kyc" as any)}
+                      style={postStyles.verifyNowPill}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={postStyles.verifyNowPillText}>
+                        {user?.kycStatus === "pending" ? "View Status" : "Complete KYC"}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+
+                {/* Consent Checkbox */}
+                <TouchableOpacity
+                  style={postStyles.checkboxRow}
+                  onPress={() => setConsent(!consent)}
+                  activeOpacity={0.8}
+                >
+                  <MaterialIcons
+                    name={consent ? "check-box" : "check-box-outline-blank"}
+                    size={24}
+                    color={consent ? "#14263E" : "#94A3B8"}
+                  />
+                  <Text style={[postStyles.checkboxLabel, { flex: 1, lineHeight: 20 }]}>
+                    <Text style={{ color: "#EF4444" }}>* </Text>I confirm that I am authorized to list this property, accept MalikSe&apos;s Terms &amp; Conditions and Privacy Policy, and that all details, coordinates, and disclosures provided are accurate and truthful.
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity accessibilityRole="link" onPress={() => window.open("/listing-review-terms", "_blank", "noopener,noreferrer")}>
+                  <Text style={{ textDecorationLine: "underline", color: C.ink }}>Listing review terms · English / हिन्दी</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            {/* Integrated Card Action Footer */}
+            <View style={postStyles.cardActionFooter}>
+              <TouchableOpacity
+                style={postStyles.footerBackBtn}
+                onPress={handleBack}
+                activeOpacity={0.8}
+              >
+                <MaterialIcons name="arrow-back" size={16} color="#14263E" />
+                <Text style={postStyles.footerBackBtnText}>
+                  {step > 1 ? "Previous Step" : "Cancel & Return to Home"}
+                </Text>
+              </TouchableOpacity>
+
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 14, flexWrap: "wrap", justifyContent: "flex-end", flex: isDesktop ? undefined : 1 }}>
+                <Text style={postStyles.stepIndicatorBadge}>Step {step} of 5</Text>
+                <TouchableOpacity
+                  style={[
+                    postStyles.footerContinueBtn,
+                    (action.busy || (step === 5 && !consent)) && postStyles.footerContinueBtnDisabled,
+                  ]}
+                  onPress={() => (step === 5 ? submit() : goToNextStep())}
+                  activeOpacity={0.85}
+                  disabled={action.busy || (step === 5 && !consent)}
+                >
+                  <Text style={postStyles.footerContinueBtnText}>
+                    {action.busy
+                      ? "Submitting Listing..."
+                      : step === 5
+                        ? "Submit for Verification"
+                        : step === 1
+                          ? "Continue to Location"
+                          : step === 2
+                            ? "Continue to Pricing"
+                            : step === 3
+                              ? "Continue to Photos"
+                              : "Review Listing"}
+                  </Text>
+                  {!action.busy && (
+                    <MaterialIcons name="arrow-forward" size={17} color="#14263E" />
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+
+          <div className="post-trust-grid">
+            <div className="post-trust-card">
+              <div className="post-icon-tile" aria-hidden="true">
+                <MaterialIcons name="gavel" size={22} color="#14263E" />
+              </div>
+              <div>
+                <strong>Submitted Document Review</strong>
+                <small>Owner-submitted Jamabandi, Khatiyan &amp; LPC check</small>
+              </div>
+            </div>
+            <div className="post-trust-card">
+              <div className="post-icon-tile" aria-hidden="true">
+                <MaterialIcons name="place" size={22} color="#14263E" />
+              </div>
+              <div>
+                <strong>Map Boundary Pinning</strong>
+                <small>Owner-pinned map coordinates &amp; corner boundaries</small>
+              </div>
+            </div>
+            <div className="post-trust-card">
+              <div className="post-icon-tile" aria-hidden="true">
+                <MaterialIcons name="support-agent" size={22} color="#14263E" />
+              </div>
+              <div>
+                <strong>Assigned Property Team</strong>
+                <small>Dedicated Advisor and Verifier to assist offers &amp; closure</small>
+              </div>
+            </div>
+          </div>
+        </View>
+          )}
+        </div>
+      </div>
+    </MarketplaceShell>
+  );
+}
+
+const postStyles = StyleSheet.create({
+  pageContainer: {
+    width: "100%",
+    gap: 20,
+  },
+  stepperContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: "#E4E3DD",
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    shadowColor: "#14263E",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.06,
+    shadowRadius: 16,
+    elevation: 2,
+  },
+  stepItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  stepCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "#F7F4EC",
+    borderWidth: 1,
+    borderColor: "#D5DCE4",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  stepCircleActive: {
+    backgroundColor: "#FCC61C",
+    borderColor: "#FCC61C",
+  },
+  stepCircleCompleted: {
+    backgroundColor: "#14263E",
+    borderColor: "#14263E",
+  },
+  stepCircleText: {
+    fontFamily: font,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#526478",
+  },
+  stepCircleTextActive: {
+    color: "#14263E",
+    fontWeight: "800",
+  },
+  stepTextCol: {
+    gap: 1,
+  },
+  stepLabel: {
+    fontFamily: font,
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#526478",
+  },
+  stepLabelActive: {
+    fontWeight: "800",
+    color: "#14263E",
+  },
+  stepLabelCompleted: {
+    fontWeight: "700",
+    color: "#14263E",
+  },
+  stepSubLabel: {
+    fontFamily: font,
+    fontSize: 11,
+    color: "#64748B",
+  },
+  stepConnectorLine: {
+    flex: 1,
+    height: 2,
+    backgroundColor: "#E4E3DD",
+    marginHorizontal: 12,
+  },
+  stepConnectorLineCompleted: {
+    backgroundColor: "#14263E",
+  },
+  cardContainer: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: "#E4E3DD",
+    padding: 28,
+    shadowColor: "#14263E",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.05,
+    shadowRadius: 18,
+    elevation: 2,
+    gap: 20,
+  },
+  cardHeaderTitle: {
+    fontFamily: fontDisplay,
+    fontSize: 22,
+    fontWeight: "600",
+    color: "#14263E",
+    letterSpacing: -0.3,
+  },
+  cardHeaderSubtitle: {
+    fontFamily: font,
+    fontSize: 14,
+    color: "#526478",
+    lineHeight: 20,
+  },
+  categoryGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12,
+  },
+  categoryCard: {
+    flex: 1,
+    minWidth: 136,
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#E4E3DD",
+    borderRadius: 18,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    position: "relative",
+    minHeight: 116,
+  },
+  categoryCardSelected: {
+    borderColor: "#D9BE63",
+    backgroundColor: "#FFFAEA",
+    borderWidth: 2,
+  },
+  categoryIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: "#FFF1C0",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 8,
+  },
+  categoryIconBoxSelected: {
+    backgroundColor: "#FCC61C",
+  },
+  categoryTextWrapper: {
+    alignItems: "center",
+    gap: 3,
+    width: "100%",
+  },
+  categoryCardTitle: {
+    fontFamily: font,
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#14263E",
+    textAlign: "center",
+    letterSpacing: -0.2,
+  },
+  categoryCardTitleSelected: {
+    color: "#14263E",
+    fontWeight: "800",
+  },
+  categoryCardSub: {
+    fontFamily: font,
+    fontSize: 12,
+    color: "#526478",
+    textAlign: "center",
+    lineHeight: 16,
+  },
+  categoryCardSubSelected: {
+    color: "#8A6500",
+    fontWeight: "600",
+  },
+  categoryCheckBadge: {
+    position: "absolute",
+    top: 10,
+    right: 10,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: "#FCC61C",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  inputLabel: {
+    fontFamily: font,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#14263E",
+  },
+  customInput: {
+    fontFamily: font,
+    minHeight: 48,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#D5DCE4",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: "#FAF8F2",
+    fontSize: 14,
+    color: "#14263E",
+  },
+  inputHelperText: {
+    fontFamily: font,
+    fontSize: 12,
+    color: "#526478",
+  },
+  pincodeInputWrapper: {
+    position: "relative",
+    justifyContent: "center",
+  },
+  pincodeInput: {
+    paddingRight: 42,
+  },
+  pincodeIconBadge: {
+    position: "absolute",
+    right: 12,
+    top: 13,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pincodeHelperText: {
+    fontFamily: font,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  formRowTwoCol: {
+    flexDirection: "row",
+    gap: 14,
+    flexWrap: "wrap",
+  },
+  gpsBox: {
+    backgroundColor: "#FAF7EE",
+    borderWidth: 1,
+    borderColor: "#E4E3DD",
+    borderRadius: 18,
+    padding: 16,
+    gap: 14,
+  },
+  useGpsBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#FFF1C0",
+    borderWidth: 1,
+    borderColor: "#ECD47A",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  useGpsBtnText: {
+    fontFamily: font,
+    fontSize: 12.5,
+    fontWeight: "700",
+    color: "#14263E",
+  },
+  mapContainer: {
+    minHeight: Platform.OS === "web" ? 440 : 380,
+    borderRadius: 18,
+    marginVertical: 4,
+  },
+  priceInputWrapper: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#D5DCE4",
+    backgroundColor: "#FAF8F2",
+    paddingHorizontal: 14,
+  },
+  currencySymbol: {
+    fontFamily: font,
+    fontSize: 18,
+    fontWeight: "800",
+    color: "#14263E",
+    marginRight: 6,
+  },
+  priceInput: {
+    fontFamily: font,
+    flex: 1,
+    minHeight: 48,
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#14263E",
+  },
+  formattedPricePill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    alignSelf: "flex-start",
+    backgroundColor: "#FFFAEA",
+    borderWidth: 1,
+    borderColor: "#ECD47A",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  formattedPriceText: {
+    fontFamily: font,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#14263E",
+  },
+  katthaCalcBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#ECFDF5",
+    borderWidth: 1,
+    borderColor: "#A7F3D0",
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+  },
+  katthaCalcText: {
+    fontFamily: font,
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#059669",
+  },
+  checkboxRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  checkboxLabel: {
+    fontFamily: font,
+    fontSize: 14,
+    color: "#14263E",
+    fontWeight: "500",
+  },
+  possessionChipsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  possessionChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: "#F7F4EC",
+    borderWidth: 1,
+    borderColor: "#E4E3DD",
+  },
+  possessionChipSelected: {
+    backgroundColor: "#14263E",
+    borderColor: "#14263E",
+  },
+  possessionChipText: {
+    fontFamily: font,
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#526478",
+  },
+  possessionChipTextSelected: {
+    color: "#FCC61C",
+    fontWeight: "700",
+  },
+  uploadBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#FAF7EE",
+    borderWidth: 1,
+    borderColor: "#E4E3DD",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 999,
+  },
+  uploadBtnText: {
+    fontFamily: font,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#14263E",
+  },
+  demoSamplePhotoBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#ECFDF5",
+    borderWidth: 1,
+    borderColor: "#A7F3D0",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 999,
+  },
+  demoSamplePhotoBtnText: {
+    fontFamily: font,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#059669",
+  },
+  photoThumbnailGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12,
+  },
+  thumbnailWrapper: {
+    position: "relative",
+    width: 130,
+    height: 95,
+  },
+  thumbnailImg: {
+    width: 130,
+    height: 95,
+    borderRadius: 14,
+    backgroundColor: "#E4E3DD",
+  },
+  deleteBadge: {
+    position: "absolute",
+    top: -6,
+    right: -6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: "#BE123C",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  docListItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: "#FAF8F2",
+    borderWidth: 1,
+    borderColor: "#E4E3DD",
+    padding: 12,
+    borderRadius: 12,
+  },
+  docFileName: {
+    fontFamily: font,
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#14263E",
+  },
+  reviewSummaryCard: {
+    backgroundColor: "#FAF8F2",
+    borderWidth: 1,
+    borderColor: "#E4E3DD",
+    borderRadius: 18,
+    padding: 20,
+    gap: 12,
+  },
+  categoryReviewPill: {
+    backgroundColor: "#14263E",
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  categoryReviewPillText: {
+    color: "#FCC61C",
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+  },
+  reviewPriceText: {
+    fontFamily: font,
+    fontSize: 22,
+    fontWeight: "800",
+    color: "#14263E",
+  },
+  reviewTitleText: {
+    fontFamily: fontDisplay,
+    fontSize: 19,
+    fontWeight: "600",
+    color: "#14263E",
+  },
+  reviewLocationRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  reviewLocationText: {
+    fontFamily: font,
+    fontSize: 13,
+    color: "#526478",
+    fontWeight: "600",
+  },
+  reviewSpecsGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: "#E4E3DD",
+  },
+  reviewSpecItem: {
+    flex: 1,
+    minWidth: 120,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: "#E4E3DD",
+    gap: 2,
+  },
+  reviewSpecLabel: {
+    fontFamily: font,
+    fontSize: 11,
+    color: "#526478",
+    textTransform: "uppercase",
+    fontWeight: "700",
+  },
+  reviewSpecValue: {
+    fontFamily: font,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#14263E",
+  },
+  demarcationDoneBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#ECFDF5",
+    padding: 8,
+    borderRadius: 8,
+  },
+  demarcationDoneText: {
+    fontFamily: font,
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#059669",
+  },
+  photoCountText: {
+    fontFamily: font,
+    fontSize: 12.5,
+    color: "#526478",
+    fontWeight: "600",
+  },
+  idVerifyBox: {
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  idVerifyBoxApproved: {
+    backgroundColor: "#ECFDF5",
+    borderColor: "#A7F3D0",
+  },
+  idVerifyBoxPending: {
+    backgroundColor: "#FFFAEA",
+    borderColor: "#ECD47A",
+  },
+  idVerifyTitle: {
+    fontFamily: font,
+    fontWeight: "700",
+    fontSize: 14,
+  },
+  idVerifyDesc: {
+    fontFamily: font,
+    fontSize: 12.5,
+  },
+  verifyNowPill: {
+    backgroundColor: "#FCC61C",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  verifyNowPillText: {
+    fontFamily: font,
+    color: "#14263E",
+    fontSize: 12.5,
+    fontWeight: "800",
+  },
+  cardActionFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: 14,
+    paddingTop: 20,
+    borderTopWidth: 1,
+    borderTopColor: "#E4E3DD",
+    marginTop: 8,
+  },
+  footerBackBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 999,
+    backgroundColor: "#F7F4EC",
+    borderWidth: 1,
+    borderColor: "#E4E3DD",
+  },
+  footerBackBtnText: {
+    fontFamily: font,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#14263E",
+  },
+  stepIndicatorBadge: {
+    fontFamily: font,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#526478",
+  },
+  footerContinueBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#FCC61C",
+    paddingHorizontal: 22,
+    paddingVertical: 12,
+    borderRadius: 999,
+    shadowColor: "#14263E",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    elevation: 2,
+  },
+  footerContinueBtnDisabled: {
+    opacity: 0.5,
+  },
+  footerContinueBtnText: {
+    fontFamily: font,
+    fontSize: 14,
+    fontWeight: "800",
+    color: "#14263E",
+  },
+});
 
 
-                    const profileStyles = StyleSheet.create({
-                      profileHeaderCard: {
-                        backgroundColor: "#FFFFFF",
-                        borderRadius: 20,
-                        borderWidth: 1.5,
-                        borderColor: "#E2E8F0",
-                        padding: 24,
-                        shadowColor: "#0B1B3F",
-                        shadowOffset: { width: 0, height: 4 },
-                        shadowOpacity: 0.04,
-                        shadowRadius: 12,
-                        elevation: 2,
-                        gap: 20,
-                      },
-                      profileHeaderRow: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        flexWrap: "wrap",
-                        gap: 20,
-                      },
-                      profileUserGroup: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 18,
-                        flexWrap: "wrap",
-                      },
-                      avatarCircle: {
-                        width: 74,
-                        height: 74,
-                        borderRadius: 37,
-                        backgroundColor: "#0A45B5",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        shadowColor: "#0A45B5",
-                        shadowOffset: { width: 0, height: 4 },
-                        shadowOpacity: 0.25,
-                        shadowRadius: 8,
-                        elevation: 3,
-                      },
-                      avatarInitial: {
-                        fontSize: 30,
-                        fontWeight: "800",
-                        color: "#FFFFFF",
-                        fontFamily: font,
-                      },
-                      profileInfo: {
-                        gap: 6,
-                      },
-                      userName: {
-                        fontSize: 22,
-                        fontWeight: "800",
-                        color: "#0B1B3F",
-                        letterSpacing: -0.4,
-                        fontFamily: font,
-                      },
-                      contactRow: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 16,
-                        flexWrap: "wrap",
-                      },
-                      contactItem: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 6,
-                      },
-                      contactText: {
-                        fontSize: 13,
-                        color: "#64748B",
-                        fontWeight: "500",
-                        fontFamily: font,
-                      },
-                      badgeRow: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 8,
-                        marginTop: 2,
-                        flexWrap: "wrap",
-                      },
-                      approvedBadge: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 5,
-                        backgroundColor: "#ECFDF5",
-                        borderWidth: 1,
-                        borderColor: "#A7F3D0",
-                        paddingHorizontal: 10,
-                        paddingVertical: 3,
-                        borderRadius: 14,
-                      },
-                      approvedBadgeText: {
-                        fontSize: 12,
-                        fontWeight: "700",
-                        color: "#059669",
-                        fontFamily: font,
-                      },
-                      pendingBadge: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 5,
-                        backgroundColor: "#FFFBEB",
-                        borderWidth: 1,
-                        borderColor: "#FDE68A",
-                        paddingHorizontal: 10,
-                        paddingVertical: 3,
-                        borderRadius: 14,
-                      },
-                      pendingBadgeText: {
-                        fontSize: 12,
-                        fontWeight: "700",
-                        color: "#D97706",
-                        fontFamily: font,
-                      },
-                      roleBadge: {
-                        backgroundColor: "#EFF6FF",
-                        borderWidth: 1,
-                        borderColor: "#DBEAFE",
-                        paddingHorizontal: 10,
-                        paddingVertical: 3,
-                        borderRadius: 14,
-                      },
-                      roleBadgeText: {
-                        fontSize: 12,
-                        fontWeight: "600",
-                        color: "#0A45B5",
-                        fontFamily: font,
-                      },
-                      statsRow: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 12,
-                        flexWrap: "wrap",
-                      },
-                      statTile: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 10,
-                        backgroundColor: "#F8FAFC",
-                        borderWidth: 1,
-                        borderColor: "#E2E8F0",
-                        borderRadius: 14,
-                        paddingHorizontal: 14,
-                        paddingVertical: 10,
-                      },
-                      statTileIconWrap: {
-                        width: 36,
-                        height: 36,
-                        borderRadius: 10,
-                        alignItems: "center",
-                        justifyContent: "center",
-                      },
-                      statTileVal: {
-                        fontSize: 16,
-                        fontWeight: "800",
-                        color: "#0B1B3F",
-                        fontFamily: font,
-                      },
-                      statTileLabel: {
-                        fontSize: 11,
-                        color: "#64748B",
-                        fontWeight: "500",
-                        fontFamily: font,
-                      },
-                      editProfileBtn: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 6,
-                        backgroundColor: "#EFF6FF",
-                        borderWidth: 1.5,
-                        borderColor: "#0A45B5",
-                        paddingHorizontal: 16,
-                        paddingVertical: 9,
-                        borderRadius: 12,
-                      },
-                      editProfileBtnText: {
-                        fontSize: 13,
-                        fontWeight: "700",
-                        color: "#0A45B5",
-                        fontFamily: font,
-                      },
-                      sectionTitle: {
-                        fontSize: 18,
-                        fontWeight: "800",
-                        color: "#0B1B3F",
-                        letterSpacing: -0.3,
-                        marginTop: 10,
-                        marginBottom: 4,
-                        fontFamily: font,
-                      },
-                      optionCard: {
-                        backgroundColor: "#FFFFFF",
-                        borderRadius: 18,
-                        borderWidth: 1.5,
-                        borderColor: "#E2E8F0",
-                        padding: 16,
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 14,
-                        shadowColor: "#0B1B3F",
-                        shadowOffset: { width: 0, height: 2 },
-                        shadowOpacity: 0.03,
-                        shadowRadius: 6,
-                        elevation: 1,
-                      },
-                      optionCardActive: {
-                        borderColor: "#0A45B5",
-                        backgroundColor: "#FAFCFF",
-                      },
-                      optionIconBox: {
-                        width: 44,
-                        height: 44,
-                        borderRadius: 12,
-                        alignItems: "center",
-                        justifyContent: "center",
-                      },
-                      optionTitle: {
-                        fontSize: 15,
-                        fontWeight: "700",
-                        color: "#0B1B3F",
-                        fontFamily: font,
-                      },
-                      optionSubtitle: {
-                        fontSize: 12,
-                        color: "#64748B",
-                        marginTop: 2,
-                        fontFamily: font,
-                      },
-                      countPill: {
-                        backgroundColor: "#EFF6FF",
-                        paddingHorizontal: 10,
-                        paddingVertical: 3,
-                        borderRadius: 12,
-                        borderWidth: 1,
-                        borderColor: "#DBEAFE",
-                      },
-                      countPillText: {
-                        fontSize: 11,
-                        fontWeight: "700",
-                        color: "#0A45B5",
-                        fontFamily: font,
-                      },
-                      expandableBox: {
-                        backgroundColor: "#FFFFFF",
-                        borderRadius: 18,
-                        borderWidth: 1.5,
-                        borderColor: "#0A45B5",
-                        padding: 20,
-                        gap: 16,
-                        shadowColor: "#0A45B5",
-                        shadowOffset: { width: 0, height: 4 },
-                        shadowOpacity: 0.06,
-                        shadowRadius: 10,
-                        elevation: 2,
-                      },
-                      expandableHeader: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        borderBottomWidth: 1,
-                        borderBottomColor: "#F1F5F9",
-                        paddingBottom: 12,
-                      },
-                      expandableTitle: {
-                        fontSize: 16,
-                        fontWeight: "800",
-                        color: "#0B1B3F",
-                        fontFamily: font,
-                      },
-                      formInputWrap: {
-                        gap: 6,
-                      },
-                      formInputLabel: {
-                        fontSize: 13,
-                        fontWeight: "700",
-                        color: "#0B1B3F",
-                        fontFamily: font,
-                      },
-                      formTextInput: {
-                        minHeight: 46,
-                        borderRadius: 12,
-                        borderWidth: 1.5,
-                        borderColor: "#E2E8F0",
-                        paddingHorizontal: 14,
-                        paddingVertical: 10,
-                        backgroundColor: "#FFFFFF",
-                        fontSize: 14,
-                        color: "#0B1B3F",
-                        fontFamily: font,
-                      },
-                      formActionsRow: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 12,
-                        marginTop: 8,
-                        flexWrap: "wrap",
-                      },
-                      saveBtn: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 8,
-                        backgroundColor: "#0A45B5",
-                        paddingHorizontal: 20,
-                        paddingVertical: 11,
-                        borderRadius: 12,
-                      },
-                      saveBtnText: {
-                        fontSize: 14,
-                        fontWeight: "700",
-                        color: "#FFFFFF",
-                        fontFamily: font,
-                      },
-                      cancelBtn: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 6,
-                        backgroundColor: "#FFFFFF",
-                        borderWidth: 1.5,
-                        borderColor: "#E2E8F0",
-                        paddingHorizontal: 18,
-                        paddingVertical: 11,
-                        borderRadius: 12,
-                      },
-                      cancelBtnText: {
-                        fontSize: 14,
-                        fontWeight: "700",
-                        color: "#64748B",
-                        fontFamily: font,
-                      },
-                      successBanner: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 8,
-                        backgroundColor: "#ECFDF5",
-                        borderWidth: 1,
-                        borderColor: "#A7F3D0",
-                        padding: 12,
-                        borderRadius: 12,
-                      },
-                      successBannerText: {
-                        fontSize: 13,
-                        fontWeight: "700",
-                        color: "#059669",
-                        fontFamily: font,
-                      },
-                      listingCardRow: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 14,
-                        backgroundColor: "#F8FAFC",
-                        borderWidth: 1,
-                        borderColor: "#E2E8F0",
-                        borderRadius: 14,
-                        padding: 14,
-                        flexWrap: "wrap",
-                      },
-                      listingThumbnail: {
-                        width: 64,
-                        height: 64,
-                        borderRadius: 10,
-                        backgroundColor: "#E2E8F0",
-                      },
-                      postNewBtn: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 6,
-                        backgroundColor: "#0A45B5",
-                        paddingHorizontal: 14,
-                        paddingVertical: 8,
-                        borderRadius: 10,
-                      },
-                      postNewBtnText: {
-                        fontSize: 13,
-                        fontWeight: "700",
-                        color: "#FFFFFF",
-                        fontFamily: font,
-                      },
-                      logoutBtn: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 8,
-                        backgroundColor: "#FFF1F2",
-                        borderWidth: 1.5,
-                        borderColor: "#FECDD3",
-                        borderRadius: 16,
-                        paddingVertical: 14,
-                        paddingHorizontal: 20,
-                        marginTop: 8,
-                      },
-                      logoutBtnText: {
-                        fontSize: 14,
-                        fontWeight: "700",
-                        color: "#E11D48",
-                        fontFamily: font,
-                      },
-                      modalBackdrop: {
-                        flex: 1,
-                        backgroundColor: "rgba(11, 27, 63, 0.65)",
-                        justifyContent: "center",
-                        alignItems: "center",
-                        padding: 20,
-                        zIndex: 9999,
-                      },
-                      modalContent: {
-                        backgroundColor: "#FFFFFF",
-                        borderRadius: 24,
-                        padding: 28,
-                        width: "100%",
-                        maxWidth: 480,
-                        alignItems: "center",
-                        shadowColor: "#0B1B3F",
-                        shadowOffset: { width: 0, height: 10 },
-                        shadowOpacity: 0.2,
-                        shadowRadius: 24,
-                        elevation: 8,
-                        gap: 16,
-                      },
-                      modalIconCircle: {
-                        width: 68,
-                        height: 68,
-                        borderRadius: 34,
-                        backgroundColor: "#ECFDF5",
-                        borderWidth: 2,
-                        borderColor: "#A7F3D0",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      },
-                      modalTitle: {
-                        fontSize: 20,
-                        fontWeight: "800",
-                        color: "#0B1B3F",
-                        textAlign: "center",
-                        fontFamily: font,
-                      },
-                      modalDescription: {
-                        fontSize: 14,
-                        color: "#64748B",
-                        textAlign: "center",
-                        lineHeight: 20,
-                        fontFamily: font,
-                      },
-                      modalMailBox: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        backgroundColor: "#EFF6FF",
-                        borderWidth: 1.5,
-                        borderColor: "#BFDBFE",
-                        borderRadius: 14,
-                        padding: 14,
-                        gap: 12,
-                        width: "100%",
-                      },
-                      modalMailTitle: {
-                        fontSize: 13,
-                        fontWeight: "700",
-                        color: "#1E3A8A",
-                        fontFamily: font,
-                      },
-                      modalMailSubtitle: {
-                        fontSize: 12,
-                        color: "#3B82F6",
-                        marginTop: 2,
-                        fontFamily: font,
-                        lineHeight: 16,
-                      },
-                      modalOkayBtn: {
-                        backgroundColor: "#0A45B5",
-                        width: "100%",
-                        paddingVertical: 13,
-                        borderRadius: 14,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        marginTop: 4,
-                      },
-                      modalOkayBtnText: {
-                        color: "#FFFFFF",
-                        fontSize: 15,
-                        fontWeight: "700",
-                        fontFamily: font,
-                      },
-                      eyeBtn: {
-                        position: "absolute",
-                        right: 12,
-                        top: 12,
-                        padding: 4,
-                      },
-                    });
+const profileStyles = StyleSheet.create({
+  profileHeaderCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: "#E2E8F0",
+    padding: 24,
+    shadowColor: "#0B1B3F",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.04,
+    shadowRadius: 12,
+    elevation: 2,
+    gap: 20,
+  },
+  profileHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: 20,
+  },
+  profileUserGroup: {
+    maxWidth: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 18,
+    flexWrap: "wrap",
+  },
+  avatarCircle: {
+    width: 74,
+    height: 74,
+    borderRadius: 37,
+    backgroundColor: "#0A45B5",
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#0A45B5",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 3,
+  },
+  avatarInitial: {
+    fontSize: 30,
+    fontWeight: "800",
+    color: "#FFFFFF",
+    fontFamily: font,
+  },
+  profileInfo: {
+    maxWidth: "100%",
+    flexShrink: 1,
+    gap: 6,
+  },
+  userName: {
+    fontSize: 22,
+    fontWeight: "800",
+    color: "#0B1B3F",
+    letterSpacing: -0.4,
+    fontFamily: font,
+  },
+  contactRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 16,
+    flexWrap: "wrap",
+  },
+  contactItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  contactText: {
+    fontSize: 13,
+    color: "#64748B",
+    fontWeight: "500",
+    fontFamily: font,
+  },
+  badgeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 2,
+    flexWrap: "wrap",
+  },
+  approvedBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "#ECFDF5",
+    borderWidth: 1,
+    borderColor: "#A7F3D0",
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 14,
+  },
+  approvedBadgeText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#059669",
+    fontFamily: font,
+  },
+  pendingBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "#FFFBEB",
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 14,
+  },
+  pendingBadgeText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#D97706",
+    fontFamily: font,
+  },
+  roleBadge: {
+    backgroundColor: "#EFF6FF",
+    borderWidth: 1,
+    borderColor: "#DBEAFE",
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 14,
+  },
+  roleBadgeText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#0A45B5",
+    fontFamily: font,
+  },
+  statsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    flexWrap: "wrap",
+  },
+  statTile: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "#F8FAFC",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  statTileIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  statTileVal: {
+    fontSize: 16,
+    fontWeight: "800",
+    color: "#0B1B3F",
+    fontFamily: font,
+  },
+  statTileLabel: {
+    fontSize: 11,
+    color: "#64748B",
+    fontWeight: "500",
+    fontFamily: font,
+  },
+  editProfileBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#EFF6FF",
+    borderWidth: 1.5,
+    borderColor: "#0A45B5",
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 12,
+  },
+  editProfileBtnText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#0A45B5",
+    fontFamily: font,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: "800",
+    color: "#0B1B3F",
+    letterSpacing: -0.3,
+    marginTop: 10,
+    marginBottom: 4,
+    fontFamily: font,
+  },
+  optionCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: "#E2E8F0",
+    padding: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    shadowColor: "#0B1B3F",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.03,
+    shadowRadius: 6,
+    elevation: 1,
+  },
+  optionCardActive: {
+    borderColor: "#0A45B5",
+    backgroundColor: "#FAFCFF",
+  },
+  optionIconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  optionTitle: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#0B1B3F",
+    fontFamily: font,
+  },
+  optionSubtitle: {
+    fontSize: 12,
+    color: "#64748B",
+    marginTop: 2,
+    fontFamily: font,
+  },
+  countPill: {
+    backgroundColor: "#EFF6FF",
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#DBEAFE",
+  },
+  countPillText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#0A45B5",
+    fontFamily: font,
+  },
+  expandableBox: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: "#0A45B5",
+    padding: 20,
+    gap: 16,
+    shadowColor: "#0A45B5",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  expandableHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderBottomWidth: 1,
+    borderBottomColor: "#F1F5F9",
+    paddingBottom: 12,
+  },
+  expandableTitle: {
+    fontSize: 16,
+    fontWeight: "800",
+    color: "#0B1B3F",
+    fontFamily: font,
+  },
+  formInputWrap: {
+    gap: 6,
+  },
+  formInputLabel: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#0B1B3F",
+    fontFamily: font,
+  },
+  formTextInput: {
+    minHeight: 46,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: "#E2E8F0",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: "#FFFFFF",
+    fontSize: 14,
+    color: "#0B1B3F",
+    fontFamily: font,
+  },
+  formActionsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginTop: 8,
+    flexWrap: "wrap",
+  },
+  saveBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#0A45B5",
+    paddingHorizontal: 20,
+    paddingVertical: 11,
+    borderRadius: 12,
+  },
+  saveBtnText: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#FFFFFF",
+    fontFamily: font,
+  },
+  cancelBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1.5,
+    borderColor: "#E2E8F0",
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 12,
+  },
+  cancelBtnText: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#64748B",
+    fontFamily: font,
+  },
+  successBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#ECFDF5",
+    borderWidth: 1,
+    borderColor: "#A7F3D0",
+    padding: 12,
+    borderRadius: 12,
+  },
+  successBannerText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#059669",
+    fontFamily: font,
+  },
+  listingCardRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    backgroundColor: "#F8FAFC",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    borderRadius: 14,
+    padding: 14,
+    flexWrap: "wrap",
+  },
+  listingThumbnail: {
+    width: 64,
+    height: 64,
+    borderRadius: 10,
+    backgroundColor: "#E2E8F0",
+  },
+  postNewBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#0A45B5",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  postNewBtnText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#FFFFFF",
+    fontFamily: font,
+  },
+  logoutBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#FFF1F2",
+    borderWidth: 1.5,
+    borderColor: "#FECDD3",
+    borderRadius: 16,
+    paddingVertical: 14,
+    paddingHorizontal: 20,
+    marginTop: 8,
+  },
+  logoutBtnText: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#E11D48",
+    fontFamily: font,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(11, 27, 63, 0.65)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+    zIndex: 9999,
+  },
+  modalContent: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 24,
+    padding: 28,
+    width: "100%",
+    maxWidth: 480,
+    alignItems: "center",
+    shadowColor: "#0B1B3F",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.2,
+    shadowRadius: 24,
+    elevation: 8,
+    gap: 16,
+  },
+  modalIconCircle: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: "#ECFDF5",
+    borderWidth: 2,
+    borderColor: "#A7F3D0",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: "800",
+    color: "#0B1B3F",
+    textAlign: "center",
+    fontFamily: font,
+  },
+  modalDescription: {
+    fontSize: 14,
+    color: "#64748B",
+    textAlign: "center",
+    lineHeight: 20,
+    fontFamily: font,
+  },
+  modalMailBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#EFF6FF",
+    borderWidth: 1.5,
+    borderColor: "#BFDBFE",
+    borderRadius: 14,
+    padding: 14,
+    gap: 12,
+    width: "100%",
+  },
+  modalMailTitle: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#1E3A8A",
+    fontFamily: font,
+  },
+  modalMailSubtitle: {
+    fontSize: 12,
+    color: "#3B82F6",
+    marginTop: 2,
+    fontFamily: font,
+    lineHeight: 16,
+  },
+  modalOkayBtn: {
+    backgroundColor: "#0A45B5",
+    width: "100%",
+    paddingVertical: 13,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 4,
+  },
+  modalOkayBtnText: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "700",
+    fontFamily: font,
+  },
+  eyeBtn: {
+    position: "absolute",
+    right: 12,
+    top: 12,
+    padding: 4,
+  },
+});
 
-                    const savedCardStyles = StyleSheet.create({
-                      cardContainer: {
-                        backgroundColor: "#FFFFFF",
-                        borderRadius: 20,
-                        borderWidth: 1.5,
-                        borderColor: "#E2E8F0",
-                        overflow: "hidden",
-                        flexDirection: "row",
-                        alignItems: "stretch",
-                        shadowColor: "#0B1B3F",
-                        shadowOffset: { width: 0, height: 4 },
-                        shadowOpacity: 0.04,
-                        shadowRadius: 12,
-                        elevation: 2,
-                        ...Platform.select({
-                          web: {
-                            boxShadow: "0 4px 16px rgba(11, 27, 63, 0.05)",
-                          },
-                        }),
-                      },
-                      thumbnailWrap: {
-                        width: 250,
-                        minHeight: 170,
-                        backgroundColor: "#F1F5F9",
-                        position: "relative",
-                        overflow: "hidden",
-                      },
-                      placeholderWrap: {
-                        alignItems: "center",
-                        justifyContent: "center",
-                        backgroundColor: "#F1F5F9",
-                        gap: 6,
-                      },
-                      placeholderText: {
-                        fontSize: 11,
-                        fontWeight: "700",
-                        color: "#94A3B8",
-                        fontFamily: font,
-                        textTransform: "uppercase",
-                        letterSpacing: 0.5,
-                      },
-                      badgeOverlay: {
-                        position: "absolute",
-                        top: 10,
-                        left: 10,
-                        right: 10,
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 6,
-                      },
-                      verifiedBadge: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 4,
-                        backgroundColor: "rgba(255, 255, 255, 0.95)",
-                        paddingHorizontal: 8,
-                        paddingVertical: 3,
-                        borderRadius: 10,
-                        borderWidth: 1,
-                        borderColor: "#A7F3D0",
-                      },
-                      verifiedBadgeText: {
-                        fontSize: 11,
-                        fontWeight: "700",
-                        color: "#059669",
-                        fontFamily: font,
-                      },
-                      typeBadge: {
-                        backgroundColor: "rgba(11, 27, 63, 0.82)",
-                        paddingHorizontal: 8,
-                        paddingVertical: 3,
-                        borderRadius: 10,
-                      },
-                      typeBadgeText: {
-                        fontSize: 11,
-                        fontWeight: "700",
-                        color: "#FFFFFF",
-                        fontFamily: font,
-                      },
-                      contentWrap: {
-                        flex: 1,
-                        padding: 18,
-                        justifyContent: "space-between",
-                        gap: 12,
-                      },
-                      priceText: {
-                        fontSize: 22,
-                        fontWeight: "800",
-                        color: "#0A45B5",
-                        letterSpacing: -0.5,
-                        fontFamily: font,
-                      },
-                      savedHeartBtn: {
-                        width: 36,
-                        height: 36,
-                        borderRadius: 18,
-                        backgroundColor: "#FFF1F2",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        borderWidth: 1,
-                        borderColor: "#FECDD3",
-                      },
-                      titleText: {
-                        fontSize: 16.5,
-                        fontWeight: "700",
-                        color: "#0B1B3F",
-                        letterSpacing: -0.2,
-                        fontFamily: font,
-                      },
-                      locationRow: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 4,
-                      },
-                      locationText: {
-                        fontSize: 13,
-                        color: "#64748B",
-                        fontWeight: "500",
-                        fontFamily: font,
-                      },
-                      specsRow: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 8,
-                        flexWrap: "wrap",
-                      },
-                      specChip: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 4,
-                        backgroundColor: "#F8FAFC",
-                        borderWidth: 1,
-                        borderColor: "#E2E8F0",
-                        paddingHorizontal: 10,
-                        paddingVertical: 4,
-                        borderRadius: 10,
-                      },
-                      specChipText: {
-                        fontSize: 11.5,
-                        fontWeight: "600",
-                        color: "#475569",
-                        fontFamily: font,
-                      },
-                      actionsRow: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        borderTopWidth: 1,
-                        borderTopColor: "#F1F5F9",
-                        paddingTop: 12,
-                        gap: 10,
-                        flexWrap: "wrap",
-                      },
-                      viewDetailsBtn: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 6,
-                        backgroundColor: "#0A45B5",
-                        paddingVertical: 8,
-                        paddingHorizontal: 16,
-                        borderRadius: 12,
-                      },
-                      viewDetailsText: {
-                        fontSize: 13,
-                        fontWeight: "700",
-                        color: "#FFFFFF",
-                        fontFamily: font,
-                      },
-                      removeBtn: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 4,
-                        paddingVertical: 6,
-                        paddingHorizontal: 10,
-                        borderRadius: 10,
-                        backgroundColor: "#F8FAFC",
-                        borderWidth: 1,
-                        borderColor: "#E2E8F0",
-                      },
-                      removeBtnText: {
-                        fontSize: 12,
-                        fontWeight: "600",
-                        color: "#64748B",
-                        fontFamily: font,
-                      },
-                    });
+const savedCardStyles = StyleSheet.create({
+  cardContainer: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: "#E2E8F0",
+    overflow: "hidden",
+    flexDirection: "row",
+    alignItems: "stretch",
+    shadowColor: "#0B1B3F",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.04,
+    shadowRadius: 12,
+    elevation: 2,
+    ...Platform.select({
+      web: {
+        boxShadow: "0 4px 16px rgba(11, 27, 63, 0.05)",
+      },
+    }),
+  },
+  thumbnailWrap: {
+    width: 250,
+    minHeight: 170,
+    backgroundColor: "#F1F5F9",
+    position: "relative",
+    overflow: "hidden",
+  },
+  placeholderWrap: {
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#F1F5F9",
+    gap: 6,
+  },
+  placeholderText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#94A3B8",
+    fontFamily: font,
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+  },
+  badgeOverlay: {
+    position: "absolute",
+    top: 10,
+    left: 10,
+    right: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 6,
+  },
+  verifiedBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "rgba(255, 255, 255, 0.95)",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#A7F3D0",
+  },
+  verifiedBadgeText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#059669",
+    fontFamily: font,
+  },
+  typeBadge: {
+    backgroundColor: "rgba(11, 27, 63, 0.82)",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+  },
+  typeBadgeText: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#FFFFFF",
+    fontFamily: font,
+  },
+  contentWrap: {
+    flex: 1,
+    padding: 18,
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  priceText: {
+    fontSize: 22,
+    fontWeight: "800",
+    color: "#0A45B5",
+    letterSpacing: -0.5,
+    fontFamily: font,
+  },
+  savedHeartBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "#FFF1F2",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#FECDD3",
+  },
+  titleText: {
+    fontSize: 16.5,
+    fontWeight: "700",
+    color: "#0B1B3F",
+    letterSpacing: -0.2,
+    fontFamily: font,
+  },
+  locationRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  locationText: {
+    fontSize: 13,
+    color: "#64748B",
+    fontWeight: "500",
+    fontFamily: font,
+  },
+  specsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flexWrap: "wrap",
+  },
+  specChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#F8FAFC",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 10,
+  },
+  specChipText: {
+    fontSize: 11.5,
+    fontWeight: "600",
+    color: "#475569",
+    fontFamily: font,
+  },
+  actionsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderTopWidth: 1,
+    borderTopColor: "#F1F5F9",
+    paddingTop: 12,
+    gap: 10,
+    flexWrap: "wrap",
+  },
+  viewDetailsBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#0A45B5",
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+  },
+  viewDetailsText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#FFFFFF",
+    fontFamily: font,
+  },
 
-                    const s = StyleSheet.create({
-                      root: { flex: 1, backgroundColor: C.bg },
-                      headerWrapper: {
-                        width: "100%",
-                        paddingTop: 14,
-                        paddingHorizontal: 20,
-                        paddingBottom: 4,
-                        backgroundColor: "transparent",
-                        zIndex: 100,
-                      },
-                      header: {
-                        width: "100%",
-                        maxWidth: 1240,
-                        alignSelf: "center",
-                        minHeight: 66,
-                        paddingHorizontal: 20,
-                        paddingVertical: 10,
-                        backgroundColor: "white",
-                        borderRadius: 22,
-                        borderWidth: 1,
-                        borderColor: "#e2e8f0",
-                        boxShadow: "0 4px 20px rgba(11, 27, 63, 0.05)",
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 16,
-                      },
-                      backBtn: {
-                        padding: 6,
-                        marginRight: 4,
-                        borderRadius: 8,
-                      },
-                      brandLockup: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 10,
-                      },
-                      brandTextCol: {
-                        justifyContent: "center",
-                      },
-                      logo: {
-                        fontFamily: fontDisplay,
-                        fontSize: 23,
-                        fontWeight: "900",
-                        color: C.ink,
-                        letterSpacing: -0.7,
-                        lineHeight: 27,
-                      },
-                      brandTagline: {
-                        fontFamily: font,
-                        fontSize: 10,
-                        fontWeight: "700",
-                        color: "#64748b",
-                        letterSpacing: 0.3,
-                        lineHeight: 14,
-                        textTransform: "uppercase",
-                      },
-                      logoIcon: {
-                        backgroundColor: C.blue,
-                        width: 36,
-                        height: 36,
-                        borderRadius: 11,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        boxShadow: "0 2px 8px rgba(10, 69, 181, 0.22)",
-                      },
-                      topNavRow: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 4,
-                        backgroundColor: "#f8fafc",
-                        paddingVertical: 4,
-                        paddingHorizontal: 6,
-                        borderRadius: 24,
-                        borderWidth: 1,
-                        borderColor: "#f1f5f9",
-                      },
-                      topNavItem: {
-                        paddingVertical: 7,
-                        paddingHorizontal: 16,
-                        borderRadius: 20,
-                      },
-                      topNavItemActive: {
-                        backgroundColor: "white",
-                        boxShadow: "0 1px 4px rgba(0,0,0,0.06)",
-                      },
-                      topNavText: {
-                        fontFamily: font,
-                        fontSize: 13.5,
-                        fontWeight: "600",
-                        color: "#64748b",
-                      },
-                      topNavTextActive: {
-                        color: C.blue,
-                        fontWeight: "700",
-                      },
-                      topPostBtn: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 6,
-                        backgroundColor: C.blue,
-                        paddingVertical: 8,
-                        paddingHorizontal: 18,
-                        borderRadius: 20,
-                        boxShadow: "0 2px 8px rgba(10, 69, 181, 0.22)",
-                      },
-                      topPostBtnText: {
-                        fontFamily: font,
-                        fontSize: 13,
-                        fontWeight: "700",
-                        color: "white",
-                      },
-                      topProfileBtn: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 8,
-                        paddingVertical: 4,
-                        paddingLeft: 4,
-                        paddingRight: 10,
-                        borderRadius: 20,
-                        borderWidth: 1,
-                        borderColor: "#e2e8f0",
-                        backgroundColor: "white",
-                      },
-                      avatarSmall: {
-                        width: 30,
-                        height: 30,
-                        borderRadius: 15,
-                        backgroundColor: C.blue,
-                        alignItems: "center",
-                        justifyContent: "center",
-                      },
-                      avatarSmallText: {
-                        fontWeight: "800",
-                        color: "white",
-                        fontSize: 13,
-                      },
-                      topProfileName: {
-                        fontFamily: font,
-                        fontSize: 13,
-                        fontWeight: "600",
-                        color: "#0f172a",
-                      },
-                      heroContainer: {
-                        backgroundColor: "white",
-                        borderWidth: 1,
-                        borderColor: "#e2e8f0",
-                        borderRadius: 24,
-                        padding: 34,
-                        gap: 20,
-                        boxShadow: "0 4px 20px rgba(11,27,63,0.04)",
-                      },
-                      heroBadgeRow: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                      },
-                      heroBadge: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 6,
-                        backgroundColor: "#eff6ff",
-                        borderWidth: 1,
-                        borderColor: "#dbeafe",
-                        borderRadius: 20,
-                        paddingVertical: 4,
-                        paddingHorizontal: 12,
-                      },
-                      heroBadgeText: {
-                        fontFamily: font,
-                        fontSize: 11.5,
-                        fontWeight: "800",
-                        color: C.blue,
-                        letterSpacing: 0.6,
-                      },
-                      heroHeading: {
-                        fontFamily: fontDisplay,
-                        fontSize: 34,
-                        fontWeight: "800",
-                        color: C.ink,
-                        letterSpacing: -0.8,
-                        lineHeight: 42,
-                      },
-                      heroSubheading: {
-                        fontFamily: font,
-                        fontSize: 16,
-                        lineHeight: 26,
-                        color: "#475569",
-                        fontWeight: "500",
-                        letterSpacing: -0.15,
-                      },
-                      searchConsole: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        backgroundColor: "#FFFFFF",
-                        borderWidth: 1.5,
-                        borderColor: "#E2E8F0",
-                        borderRadius: 22,
-                        padding: 7,
-                        shadowColor: "#0B1B3F",
-                        shadowOffset: { width: 0, height: 6 },
-                        shadowOpacity: 0.05,
-                        shadowRadius: 18,
-                        elevation: 3,
-                        ...Platform.select({
-                          web: {
-                            boxShadow: "0 10px 30px -4px rgba(11, 27, 63, 0.08), 0 2px 8px rgba(11, 27, 63, 0.03)",
-                          },
-                        }),
-                      },
-                      searchSegmentLocation: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 12,
-                        paddingHorizontal: 16,
-                        paddingVertical: 8,
-                        borderRadius: 16,
-                        minWidth: 190,
-                        backgroundColor: "transparent",
-                      },
-                      searchSegmentFocused: {
-                        backgroundColor: "#F8FAFC",
-                      },
-                      searchSegmentIconWrap: {
-                        width: 38,
-                        height: 38,
-                        borderRadius: 12,
-                        backgroundColor: "#EFF6FF",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      },
-                      searchSegmentLabel: {
-                        fontFamily: font,
-                        fontSize: 10,
-                        fontWeight: "800",
-                        color: "#64748B",
-                        letterSpacing: 0.7,
-                        marginBottom: 2,
-                      },
-                      searchSegmentValue: {
-                        fontFamily: font,
-                        fontSize: 13.5,
-                        fontWeight: "700",
-                        color: C.ink,
-                      },
-                      searchDivider: {
-                        width: 1.5,
-                        height: 36,
-                        backgroundColor: "#E2E8F0",
-                        marginHorizontal: 4,
-                      },
-                      searchSegmentInput: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 12,
-                        paddingHorizontal: 16,
-                        paddingVertical: 8,
-                        borderRadius: 16,
-                        backgroundColor: "transparent",
-                      },
-                      searchTextInput: {
-                        fontFamily: font,
-                        fontSize: 14.5,
-                        fontWeight: "600",
-                        color: "#0B1B3F",
-                        padding: 0,
-                        margin: 0,
-                        height: 24,
-                        borderWidth: 0,
-                        outlineWidth: 0 as any,
-                        outlineStyle: "none" as any,
-                        outlineColor: "transparent" as any,
-                        backgroundColor: "transparent",
-                      },
-                      searchClearBtn: {
-                        width: 24,
-                        height: 24,
-                        borderRadius: 12,
-                        backgroundColor: "#F1F5F9",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      },
-                      searchSubmitBtn: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 8,
-                        backgroundColor: "#0A45B5",
-                        paddingVertical: 13,
-                        paddingHorizontal: 26,
-                        borderRadius: 16,
-                        shadowColor: "#0A45B5",
-                        shadowOffset: { width: 0, height: 4 },
-                        shadowOpacity: 0.25,
-                        shadowRadius: 10,
-                        elevation: 3,
-                        ...Platform.select({
-                          web: {
-                            boxShadow: "0 4px 14px rgba(10, 69, 181, 0.28)",
-                          },
-                        }),
-                      },
-                      searchSubmitBtnText: {
-                        fontFamily: font,
-                        fontSize: 14,
-                        fontWeight: "700",
-                        color: "#FFFFFF",
-                      },
-                      categoryPillsRow: {
-                        flexDirection: "row",
-                        flexWrap: "wrap",
-                        gap: 10,
-                        alignItems: "center",
-                      },
-                      categoryPill: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 7,
-                        paddingVertical: 8,
-                        paddingHorizontal: 16,
-                        borderRadius: 20,
-                        backgroundColor: "#f8fafc",
-                        borderWidth: 1,
-                        borderColor: "#e2e8f0",
-                      },
-                      categoryPillActive: {
-                        backgroundColor: C.blue,
-                        borderColor: C.blue,
-                      },
-                      categoryPillText: {
-                        fontFamily: font,
-                        fontSize: 13,
-                        fontWeight: "600",
-                        color: "#475569",
-                      },
-                      categoryPillTextActive: {
-                        color: "white",
-                        fontWeight: "700",
-                      },
-                      heroTrustStrip: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        flexWrap: "wrap",
-                        gap: 14,
-                        paddingTop: 10,
-                        borderTopWidth: 1,
-                        borderTopColor: "#f1f5f9",
-                      },
-                      trustItem: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 6,
-                      },
-                      trustItemText: {
-                        fontFamily: font,
-                        fontSize: 12.5,
-                        fontWeight: "500",
-                        color: "#64748b",
-                      },
-                      trustDot: {
-                        width: 4,
-                        height: 4,
-                        borderRadius: 2,
-                        backgroundColor: "#cbd5e1",
-                      },
-                      scroll: { padding: 20, paddingBottom: 40 },
-                      content: { width: "100%", maxWidth: 1180, alignSelf: "center", gap: 22 },
-                      row: { flexDirection: "row", alignItems: "center", gap: 10 },
-                      between: {
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 12,
-                      },
-                      wrap: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
-                      grid: { flexDirection: "row", flexWrap: "wrap", gap: 16 },
-                      h1: { fontFamily: fontDisplay, fontSize: 26, fontWeight: "600", color: C.ink, letterSpacing: -0.45 },
-                      h2: { fontFamily: fontDisplay, fontSize: 21, fontWeight: "600", color: C.ink, letterSpacing: -0.35 },
-                      muted: { fontFamily: font, fontSize: 13, lineHeight: 19, color: "#64748b", fontWeight: "500" },
-                      small: { fontFamily: font, fontSize: 12.5, lineHeight: 18, color: "#64748b", fontWeight: "500" },
-                      body: { fontFamily: font, fontSize: 14.5, lineHeight: 23, color: "#334155", fontWeight: "400" },
-                      fieldLabel: {
-                        fontFamily: font,
-                        fontSize: 13,
-                        fontWeight: "700",
-                        color: C.ink,
-                      },
-                      button: {
-                        minHeight: 48,
-                        paddingHorizontal: 22,
-                        paddingVertical: 12,
-                        borderRadius: 999,
-                        backgroundColor: "#14263E",
-                        flexDirection: "row",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 8,
-                      },
-                      secondary: {
-                        backgroundColor: "#FFF1C0",
-                        borderWidth: 1,
-                        borderColor: "rgba(232, 174, 0, 0.35)",
-                      },
-                      buttonText: {
-                        fontFamily: font,
-                        fontSize: 14,
-                        fontWeight: "800",
-                        color: "#FCC61C",
-                      },
-                      input: {
-                        fontFamily: font,
-                        minHeight: 48,
-                        borderWidth: 1,
-                        borderColor: C.line,
-                        borderRadius: 14,
-                        paddingHorizontal: 14,
-                        paddingVertical: 12,
-                        backgroundColor: "white",
-                        fontSize: 15,
-                        color: C.ink,
-                      },
-                      hero: {
-                        padding: 28,
-                        gap: 18,
-                        borderRadius: 24,
-                        backgroundColor: "#14263E",
-                        borderWidth: 1,
-                        borderColor: "rgba(255,255,255,0.1)",
-                      },
-                      heroTitle: {
-                        fontFamily: fontDisplay,
-                        fontSize: 42,
-                        fontWeight: "600",
-                        color: C.ink,
-                        letterSpacing: -0.9,
-                      },
-                      tag: {
-                        alignSelf: "flex-start",
-                        paddingHorizontal: 10,
-                        paddingVertical: 5,
-                        borderRadius: 20,
-                        backgroundColor: "#FFF1C0",
-                      },
-                      tagText: { fontFamily: fontMono, fontSize: 11.5, fontWeight: "800", letterSpacing: 0.2, color: "#14263E" },
-                      typeChip: {
-                        padding: 14,
-                        borderWidth: 1,
-                        borderColor: C.line,
-                        borderRadius: 16,
-                        backgroundColor: "white",
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 8,
-                      },
-                      panel: {
-                        padding: 24,
-                        borderRadius: 22,
-                        borderWidth: 1,
-                        borderColor: C.line,
-                        backgroundColor: "white",
-                        gap: 16,
-                        ...Platform.select({
-                          web: { boxShadow: "0 1px 0 rgba(20,38,62,.04), 0 16px 34px -20px rgba(20,38,62,.24)" },
-                        }),
-                      },
-                      card: {
-                        backgroundColor: "white",
-                        borderWidth: 1,
-                        borderColor: "rgba(20, 38, 62, 0.06)",
-                        borderRadius: 22,
-                        overflow: "hidden",
-                        ...Platform.select({
-                          web: { boxShadow: "0 1px 0 rgba(20,38,62,.04), 0 16px 34px -20px rgba(20,38,62,.3)" },
-                        }),
-                      },
-                      photo: { height: 186, backgroundColor: "#E9E4D5" },
-                      placeholder: {
-                        alignItems: "center",
-                        justifyContent: "center",
-                        backgroundColor: "#E9E4D5",
-                      },
-                      imageTags: { position: "absolute", top: 12, left: 12 },
-                      cardBody: { padding: 15, gap: 6 },
-                      price: { fontFamily: fontNumeric, fontSize: 21, fontWeight: "800", color: C.ink, letterSpacing: -0.4 },
-                      cardTitle: {
-                        fontFamily: font,
-                        fontSize: 15.5,
-                        lineHeight: 21,
-                        fontWeight: "700",
-                        color: C.ink,
-                      },
-                      link: { fontSize: 14, fontWeight: "800", color: C.ink },
-                      avatar: {
-                        width: 40,
-                        height: 40,
-                        borderRadius: 20,
-                        backgroundColor: "#FFF1C0",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      },
-                      avatarText: { fontWeight: "800", color: "#14263E", fontSize: 17 },
-                      nav: {
-                        minHeight: 76,
-                        paddingBottom: Platform.OS === "web" ? 10 : 22,
-                        paddingTop: 9,
-                        flexDirection: "row",
-                        backgroundColor: "white",
-                        borderTopWidth: 1,
-                        borderColor: C.line,
-                        justifyContent: "center",
-                      },
-                      navItem: {
-                        flex: 1,
-                        maxWidth: 180,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: 4,
-                      },
-                      navText: { fontSize: 11, fontWeight: "700", color: C.muted },
-                      postCircle: {
-                        height: 52,
-                        width: 52,
-                        borderRadius: 26,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        backgroundColor: "#FCC61C",
-                        borderWidth: 4,
-                        borderColor: C.bg,
-                      },
-                      error: {
-                        padding: 14,
-                        borderRadius: 12,
-                        backgroundColor: "#fff0f2",
-                        color: "#a8193c",
-                        fontSize: 14,
-                      },
-                      map: {
-                        height: 420,
-                        borderRadius: 22,
-                        overflow: "hidden",
-                        borderWidth: 1,
-                        borderColor: C.line,
-                      },
-                      spec: {
-                        minWidth: 140,
-                        flex: 1,
-                        padding: 16,
-                        backgroundColor: C.bg,
-                        borderRadius: 14,
-                        gap: 6,
-                      },
-                      chatArea: { gap: 16, minHeight: 260 },
-                      bubble: { maxWidth: "85%", padding: 16, borderRadius: 18, gap: 7 },
-                      mine: {
-                        alignSelf: "flex-end",
-                        backgroundColor: "#dce9ff",
-                        borderBottomRightRadius: 4,
-                      },
-                      theirs: {
-                        alignSelf: "flex-start",
-                        backgroundColor: "white",
-                        borderWidth: 1,
-                        borderColor: C.line,
-                        borderBottomLeftRadius: 4,
-                      },
-                      dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: C.blue },
-                      history: { padding: 12, borderLeftWidth: 3, borderColor: C.line, gap: 4 },
-                      progress: { flexDirection: "row", gap: 6 },
-                      progressPart: {
-                        height: 5,
-                        flex: 1,
-                        borderRadius: 5,
-                        backgroundColor: C.line,
-                      },
-                    });
+});
+
+const s = StyleSheet.create({
+  root: { flex: 1, backgroundColor: C.bg },
+  headerWrapper: {
+    width: "100%",
+    paddingTop: 14,
+    paddingHorizontal: 20,
+    paddingBottom: 4,
+    backgroundColor: "transparent",
+    zIndex: 100,
+  },
+  header: {
+    width: "100%",
+    maxWidth: 1240,
+    alignSelf: "center",
+    minHeight: 66,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    backgroundColor: "white",
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    boxShadow: "0 4px 20px rgba(11, 27, 63, 0.05)",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 16,
+  },
+  backBtn: {
+    padding: 6,
+    marginRight: 4,
+    borderRadius: 8,
+  },
+  brandLockup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  brandTextCol: {
+    justifyContent: "center",
+  },
+  logo: {
+    fontFamily: fontDisplay,
+    fontSize: 23,
+    fontWeight: "900",
+    color: C.ink,
+    letterSpacing: -0.7,
+    lineHeight: 27,
+  },
+  brandTagline: {
+    fontFamily: font,
+    fontSize: 10,
+    fontWeight: "700",
+    color: "#64748b",
+    letterSpacing: 0.3,
+    lineHeight: 14,
+    textTransform: "uppercase",
+  },
+  logoIcon: {
+    backgroundColor: C.blue,
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+    boxShadow: "0 2px 8px rgba(10, 69, 181, 0.22)",
+  },
+  topNavRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#f8fafc",
+    paddingVertical: 4,
+    paddingHorizontal: 6,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: "#f1f5f9",
+  },
+  topNavItem: {
+    paddingVertical: 7,
+    paddingHorizontal: 16,
+    borderRadius: 20,
+  },
+  topNavItemActive: {
+    backgroundColor: "white",
+    boxShadow: "0 1px 4px rgba(0,0,0,0.06)",
+  },
+  topNavText: {
+    fontFamily: font,
+    fontSize: 13.5,
+    fontWeight: "600",
+    color: "#64748b",
+  },
+  topNavTextActive: {
+    color: C.blue,
+    fontWeight: "700",
+  },
+  topPostBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: C.blue,
+    paddingVertical: 8,
+    paddingHorizontal: 18,
+    borderRadius: 20,
+    boxShadow: "0 2px 8px rgba(10, 69, 181, 0.22)",
+  },
+  topPostBtnText: {
+    fontFamily: font,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "white",
+  },
+  topProfileBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 4,
+    paddingLeft: 4,
+    paddingRight: 10,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    backgroundColor: "white",
+  },
+  avatarSmall: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: C.blue,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarSmallText: {
+    fontWeight: "800",
+    color: "white",
+    fontSize: 13,
+  },
+  topProfileName: {
+    fontFamily: font,
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#0f172a",
+  },
+  heroContainer: {
+    backgroundColor: "white",
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    borderRadius: 24,
+    padding: 34,
+    gap: 20,
+    boxShadow: "0 4px 20px rgba(11,27,63,0.04)",
+  },
+  heroBadgeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  heroBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#eff6ff",
+    borderWidth: 1,
+    borderColor: "#dbeafe",
+    borderRadius: 20,
+    paddingVertical: 4,
+    paddingHorizontal: 12,
+  },
+  heroBadgeText: {
+    fontFamily: font,
+    fontSize: 11.5,
+    fontWeight: "800",
+    color: C.blue,
+    letterSpacing: 0.6,
+  },
+  heroHeading: {
+    fontFamily: fontDisplay,
+    fontSize: 34,
+    fontWeight: "800",
+    color: C.ink,
+    letterSpacing: -0.8,
+    lineHeight: 42,
+  },
+  heroSubheading: {
+    fontFamily: font,
+    fontSize: 16,
+    lineHeight: 26,
+    color: "#475569",
+    fontWeight: "500",
+    letterSpacing: -0.15,
+  },
+  searchConsole: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1.5,
+    borderColor: "#E2E8F0",
+    borderRadius: 22,
+    padding: 7,
+    shadowColor: "#0B1B3F",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.05,
+    shadowRadius: 18,
+    elevation: 3,
+    ...Platform.select({
+      web: {
+        boxShadow: "0 10px 30px -4px rgba(11, 27, 63, 0.08), 0 2px 8px rgba(11, 27, 63, 0.03)",
+      },
+    }),
+  },
+  searchSegmentLocation: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 16,
+    minWidth: 190,
+    backgroundColor: "transparent",
+  },
+  searchSegmentFocused: {
+    backgroundColor: "#F8FAFC",
+  },
+  searchSegmentIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: "#EFF6FF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  searchSegmentLabel: {
+    fontFamily: font,
+    fontSize: 10,
+    fontWeight: "800",
+    color: "#64748B",
+    letterSpacing: 0.7,
+    marginBottom: 2,
+  },
+  searchSegmentValue: {
+    fontFamily: font,
+    fontSize: 13.5,
+    fontWeight: "700",
+    color: C.ink,
+  },
+  searchDivider: {
+    width: 1.5,
+    height: 36,
+    backgroundColor: "#E2E8F0",
+    marginHorizontal: 4,
+  },
+  searchSegmentInput: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 16,
+    backgroundColor: "transparent",
+  },
+  searchTextInput: {
+    fontFamily: font,
+    fontSize: 14.5,
+    fontWeight: "600",
+    color: "#0B1B3F",
+    padding: 0,
+    margin: 0,
+    height: 24,
+    borderWidth: 0,
+    outlineWidth: 0 as any,
+    outlineStyle: "none" as any,
+    outlineColor: "transparent" as any,
+    backgroundColor: "transparent",
+  },
+  searchClearBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: "#F1F5F9",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  searchSubmitBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#0A45B5",
+    paddingVertical: 13,
+    paddingHorizontal: 26,
+    borderRadius: 16,
+    shadowColor: "#0A45B5",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    elevation: 3,
+    ...Platform.select({
+      web: {
+        boxShadow: "0 4px 14px rgba(10, 69, 181, 0.28)",
+      },
+    }),
+  },
+  searchSubmitBtnText: {
+    fontFamily: font,
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#FFFFFF",
+  },
+  categoryPillsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+    alignItems: "center",
+  },
+  categoryPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 20,
+    backgroundColor: "#f8fafc",
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+  },
+  categoryPillActive: {
+    backgroundColor: C.blue,
+    borderColor: C.blue,
+  },
+  categoryPillText: {
+    fontFamily: font,
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#475569",
+  },
+  categoryPillTextActive: {
+    color: "white",
+    fontWeight: "700",
+  },
+  heroTrustStrip: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 14,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: "#f1f5f9",
+  },
+  trustItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  trustItemText: {
+    fontFamily: font,
+    fontSize: 12.5,
+    fontWeight: "500",
+    color: "#64748b",
+  },
+  trustDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: "#cbd5e1",
+  },
+  scroll: { padding: 20, paddingBottom: 40 },
+  content: { width: "100%", maxWidth: 1180, alignSelf: "center", gap: 22 },
+  row: { flexDirection: "row", alignItems: "center", gap: 10 },
+  between: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  wrap: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: 16 },
+  h1: { fontFamily: fontDisplay, fontSize: 26, fontWeight: "600", color: C.ink, letterSpacing: -0.45 },
+  h2: { fontFamily: fontDisplay, fontSize: 21, fontWeight: "600", color: C.ink, letterSpacing: -0.35 },
+  muted: { fontFamily: font, fontSize: 13, lineHeight: 19, color: "#64748b", fontWeight: "500" },
+  small: { fontFamily: font, fontSize: 12.5, lineHeight: 18, color: "#64748b", fontWeight: "500" },
+  body: { fontFamily: font, fontSize: 14.5, lineHeight: 23, color: "#334155", fontWeight: "400" },
+  fieldLabel: {
+    fontFamily: font,
+    fontSize: 13,
+    fontWeight: "700",
+    color: C.ink,
+  },
+  button: {
+    minHeight: 48,
+    paddingHorizontal: 22,
+    paddingVertical: 12,
+    borderRadius: 999,
+    backgroundColor: "#14263E",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  secondary: {
+    backgroundColor: "#FFF1C0",
+    borderWidth: 1,
+    borderColor: "rgba(232, 174, 0, 0.35)",
+  },
+  buttonText: {
+    fontFamily: font,
+    fontSize: 14,
+    fontWeight: "800",
+    color: "#FCC61C",
+  },
+  input: {
+    fontFamily: font,
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: C.line,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    backgroundColor: "white",
+    fontSize: 15,
+    color: C.ink,
+  },
+  hero: {
+    padding: 28,
+    gap: 18,
+    borderRadius: 24,
+    backgroundColor: "#14263E",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.1)",
+  },
+  heroTitle: {
+    fontFamily: fontDisplay,
+    fontSize: 42,
+    fontWeight: "600",
+    color: C.ink,
+    letterSpacing: -0.9,
+  },
+  tag: {
+    alignSelf: "flex-start",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 20,
+    backgroundColor: "#FFF1C0",
+  },
+  tagText: { fontFamily: fontMono, fontSize: 11.5, fontWeight: "800", letterSpacing: 0.2, color: "#14263E" },
+  typeChip: {
+    padding: 14,
+    borderWidth: 1,
+    borderColor: C.line,
+    borderRadius: 16,
+    backgroundColor: "white",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  panel: {
+    padding: 24,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: C.line,
+    backgroundColor: "white",
+    gap: 16,
+    ...Platform.select({
+      web: { boxShadow: "0 1px 0 rgba(20,38,62,.04), 0 16px 34px -20px rgba(20,38,62,.24)" },
+    }),
+  },
+  card: {
+    backgroundColor: "white",
+    borderWidth: 1,
+    borderColor: "rgba(20, 38, 62, 0.06)",
+    borderRadius: 22,
+    overflow: "hidden",
+    ...Platform.select({
+      web: { boxShadow: "0 1px 0 rgba(20,38,62,.04), 0 16px 34px -20px rgba(20,38,62,.3)" },
+    }),
+  },
+  photo: { height: 186, backgroundColor: "#E9E4D5" },
+  placeholder: {
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#E9E4D5",
+  },
+  imageTags: { position: "absolute", top: 12, left: 12 },
+  cardBody: { padding: 15, gap: 6 },
+  price: { fontFamily: fontNumeric, fontSize: 21, fontWeight: "800", color: C.ink, letterSpacing: -0.4 },
+  cardTitle: {
+    fontFamily: font,
+    fontSize: 15.5,
+    lineHeight: 21,
+    fontWeight: "700",
+    color: C.ink,
+  },
+  link: { fontSize: 14, fontWeight: "800", color: C.ink },
+  avatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "#FFF1C0",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarText: { fontWeight: "800", color: "#14263E", fontSize: 17 },
+  nav: {
+    minHeight: 76,
+    paddingBottom: Platform.OS === "web" ? 10 : 22,
+    paddingTop: 9,
+    flexDirection: "row",
+    backgroundColor: "white",
+    borderTopWidth: 1,
+    borderColor: C.line,
+    justifyContent: "center",
+  },
+  navItem: {
+    flex: 1,
+    maxWidth: 180,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+  },
+  navText: { fontSize: 11, fontWeight: "700", color: C.muted },
+  postCircle: {
+    height: 52,
+    width: 52,
+    borderRadius: 26,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#FCC61C",
+    borderWidth: 4,
+    borderColor: C.bg,
+  },
+  error: {
+    padding: 14,
+    borderRadius: 12,
+    backgroundColor: "#fff0f2",
+    color: "#a8193c",
+    fontSize: 14,
+  },
+  map: {
+    height: 420,
+    borderRadius: 22,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: C.line,
+  },
+  spec: {
+    minWidth: 140,
+    flex: 1,
+    padding: 16,
+    backgroundColor: C.bg,
+    borderRadius: 14,
+    gap: 6,
+  },
+  chatArea: { gap: 16, minHeight: 260 },
+  bubble: { maxWidth: "85%", padding: 16, borderRadius: 18, gap: 7 },
+  mine: {
+    alignSelf: "flex-end",
+    backgroundColor: "#dce9ff",
+    borderBottomRightRadius: 4,
+  },
+  theirs: {
+    alignSelf: "flex-start",
+    backgroundColor: "white",
+    borderWidth: 1,
+    borderColor: C.line,
+    borderBottomLeftRadius: 4,
+  },
+  dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: C.blue },
+  history: { padding: 12, borderLeftWidth: 3, borderColor: C.line, gap: 4 },
+  progress: { flexDirection: "row", gap: 6 },
+  progressPart: {
+    height: 5,
+    flex: 1,
+    borderRadius: 5,
+    backgroundColor: C.line,
+  },
+});

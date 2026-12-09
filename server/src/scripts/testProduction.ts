@@ -60,7 +60,7 @@ async function main() {
       ownerId: i % 2 ? owner._id : buyer._id, type: "land", status: i % 2 ? "draft" : "verified",
       location: { state: "Bihar", district: "Patna", lat: 25.6, lng: 85.1 }, price: 1000, totalArea: 100, sellableArea: 100,
     })));
-    await Deal.create(["completed", "cancelled", "offered"].map(status => ({ propertyId: properties[0]._id, buyerId: buyer._id, ownerId: owner._id, offerAmount: 1000, commissionAmount: 12, status })));
+    await Deal.create((["completed", "cancelled", "offered"] as const).map(status => ({ propertyId: properties[0]._id, buyerId: buyer._id, ownerId: owner._id, offerAmount: 1000, commissionAmount: 12, status })));
     await Promise.all([User.createIndexes(), Property.createIndexes(), Deal.createIndexes()]);
     const token = generateTokens(admin).accessToken;
     const headers = { Authorization: `Bearer ${token}` };

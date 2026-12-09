@@ -386,7 +386,7 @@ export default function VerifierKycQueuePage() {
   if (!canAccess) {
     return (
       <View style={styles.screen}>
-        <AppHeader showBack={true} fallbackRoute="/verifier/dashboard" />
+        <AppHeader showBack={false} />
         <View style={styles.accessWrap}>
           <View style={styles.accessPanel}>
             <View style={styles.goldIconTile}>
@@ -460,7 +460,7 @@ export default function VerifierKycQueuePage() {
 
   return (
     <View style={styles.screen}>
-      <AppHeader showBack={false} showNavLinks={true} showPostPropertyBtn={false} />
+      <AppHeader showBack={false} />
 
       <ScrollView
         style={{ flex: 1 }}

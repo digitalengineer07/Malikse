@@ -45,8 +45,71 @@ function resolveApiUrl(): string {
 }
 
 const API_URL = resolveApiUrl();
+const LOCALHOST_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(?:\/|$)/i;
+const DEV_API_FALLBACK_KEY = "malikse_dev_api_fallback_ts";
+const DEV_API_FALLBACK_TTL_MS = 120_000;
 
 const api = axios.create({ baseURL: API_URL, timeout: 15000, withCredentials: true, headers: { "X-Session-Mode": "cookie" } });
+
+let activeBaseProbe: Promise<string> | null = null;
+
+function rememberDevApiFallback(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(DEV_API_FALLBACK_KEY, String(Date.now()));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function hasRecentDevApiFallback(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const raw = window.sessionStorage.getItem(DEV_API_FALLBACK_KEY);
+    if (!raw) return false;
+    const ts = Number(raw);
+    return Number.isFinite(ts) && Date.now() - ts < DEV_API_FALLBACK_TTL_MS;
+  } catch {
+    return false;
+  }
+}
+
+/** Avoid 4s+ localhost connection-refused stalls in dev when only the web server is running. */
+export function ensureActiveApiBase(): Promise<string> {
+  const currentBase = String(api.defaults.baseURL || API_URL);
+  if (!import.meta.env.DEV || import.meta.env.MODE === "test" || !LOCALHOST_RE.test(currentBase)) {
+    return Promise.resolve(currentBase);
+  }
+  if (hasRecentDevApiFallback()) {
+    api.defaults.baseURL = PRODUCTION_API;
+    return Promise.resolve(PRODUCTION_API);
+  }
+  if (typeof fetch === "undefined") {
+    return Promise.resolve(currentBase);
+  }
+  if (!activeBaseProbe) {
+    activeBaseProbe = (async () => {
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 450) : null;
+      try {
+        const res = await fetch(`${currentBase}/health`, {
+          method: "GET",
+          credentials: "omit",
+          signal: controller?.signal,
+        });
+        if (res.ok) return currentBase;
+      } catch {
+        // Local backend not running; switch immediately to cloud API
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+      api.defaults.baseURL = PRODUCTION_API;
+      rememberDevApiFallback();
+      return PRODUCTION_API;
+    })();
+  }
+  return activeBaseProbe;
+}
 
 let isRefreshing = false;
 let failedQueue: any[] = [];
@@ -62,13 +125,30 @@ const processQueue = (error: any, token: string | null = null) => {
   failedQueue = [];
 };
 
-api.interceptors.request.use((config) => {
+api.interceptors.request.use(async (config) => {
+  if (!(config as any)._fallbackRetried) {
+    const resolvedBase = await ensureActiveApiBase();
+    if (!config.baseURL || LOCALHOST_RE.test(String(config.baseURL))) {
+      config.baseURL = resolvedBase;
+    }
+  }
   const token = useAuthStore.getState().accessToken;
   if (token && !config.headers.Authorization) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
+
+export function isLocalDevFallbackEligible(
+  error: any,
+  isDev = import.meta.env.DEV,
+  fallbackBase = api.defaults.baseURL || ""
+): boolean {
+  if (!isDev || !error?.config || error.config._fallbackRetried) return false;
+  if (error.response || axios.isCancel(error) || error.code === "ERR_CANCELED") return false;
+  const base = String(error.config.baseURL || fallbackBase);
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(?:\/|$)/i.test(base);
+}
 
 api.interceptors.response.use(
   (response) => {
@@ -78,6 +158,16 @@ api.interceptors.response.use(
   },
   async (error) => {
     const originalRequest = error.config;
+
+    if (isLocalDevFallbackEligible(error)) {
+      originalRequest._fallbackRetried = true;
+      originalRequest.baseURL = PRODUCTION_API;
+      if (typeof originalRequest.url === "string" && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(originalRequest.url)) {
+        originalRequest.url = originalRequest.url.replace(/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i, PRODUCTION_API);
+      }
+      api.defaults.baseURL = PRODUCTION_API;
+      return api(originalRequest);
+    }
 
     if (error.response?.status === 401 && originalRequest && !originalRequest._retry && !["/auth/login", "/auth/register", "/auth/register/verify", "/auth/refresh", "/auth/forgot-password", "/auth/forgot-password/resend", "/auth/reset-password"].includes(originalRequest.url)) {
 
@@ -107,7 +197,8 @@ api.interceptors.response.use(
       }
 
       try {
-        const { data } = await axios.post(`${API_URL}/auth/refresh`, {}, { timeout: 10000, withCredentials: true, headers: { "X-Session-Mode": "cookie" } });
+        const refreshBase = api.defaults.baseURL || API_URL;
+        const { data } = await axios.post(`${refreshBase}/auth/refresh`, {}, { timeout: 10000, withCredentials: true, headers: { "X-Session-Mode": "cookie" } });
         if (useAuthStore.getState().refreshToken !== refreshToken || useAuthStore.getState().accessToken !== previousAccess) throw new Error("Session changed during refresh");
 
         useAuthStore.getState().setTokens({

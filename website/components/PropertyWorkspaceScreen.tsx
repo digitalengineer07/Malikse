@@ -1,21 +1,72 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Linking, Modal, ScrollView, Text, View } from "react-native";
-import Image from "./PropertyImage";
+import { Link } from "react-router-dom";
+import { MaterialIcons } from "@/web/icons";
+import {
+  capitalize,
+  formatDate,
+  ListingOverview,
+  type NavSectionItem,
+  WorkspaceCard,
+  WorkspaceLayout,
+} from "./VerificationWorkspaceLayout";
 import { Redirect, useFocusEffect, useLocalSearchParams, useRouter } from "@/web/navigation";
 import * as Location from "@/web/location";
-import { Action, Check, Field, ui, WorkflowScreen } from "./WorkflowUI";
+import { Action, ui, WorkflowScreen } from "./WorkflowUI";
 import { useAuthStore } from "../src/store/authStore";
 import { actorId, Listing, statusLabels, workflowService } from "../src/services/workflowService";
 import { documentService } from "../src/services/documentService";
 import api from "../src/services/authService";
-import MiniMapPreview from "./MiniMapPreview";
 import PublicPropertyDetails from "./PublicPropertyDetails";
 import OfferSheet from "./OfferSheet";
 import { inquiryService } from "../src/services/inquiryService";
 import { userService } from "../src/services/userService";
 import { AppTheme } from "../constants/theme";
 
-const checks: Record<string, string> = { ownership: "Ownership information reviewed", location: "Property location reviewed", boundaries: "Boundaries and access reviewed", area: "Property area reviewed", disclosures: "Loans, disputes and possession reviewed", documentsReviewed: "Available documents reviewed (uploads are optional)", advisorReport: "Advisor report and inspection reviewed" };
+const checks: Record<string, string> = {
+  ownership: "Ownership information reviewed",
+  location: "Property location reviewed",
+  boundaries: "Boundaries and access reviewed",
+  area: "Property area reviewed",
+  disclosures: "Loans, disputes and possession reviewed",
+  documentsReviewed: "Available documents reviewed (uploads are optional)",
+  advisorReport: "Advisor report and inspection reviewed",
+};
+
+const decisionMeta: Record<string, { label: string; tone: "ok" | "warn" | "danger" }> = {
+  approve: { label: "Approved", tone: "ok" },
+  correction: { label: "Corrections requested", tone: "warn" },
+  reject: { label: "Rejected", tone: "danger" },
+};
+
+const historyActionLabel: Record<string, string> = {
+  assigned: "Reviewer assigned",
+  claimed: "Review claimed",
+  approve: "Approved listing",
+  correction: "Corrections requested",
+  reject: "Listing rejected",
+  submitted: "Submitted for review",
+  resubmitted: "Resubmitted after edits",
+};
+
+function formatFileSize(bytes?: number) {
+  if (bytes == null || !Number.isFinite(bytes) || bytes <= 0) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function initialsOf(name?: string) {
+  const parts = (name || "").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function compactId(value?: string) {
+  if (!value) return "";
+  return value.length > 14 ? `${value.slice(0, 8)}…${value.slice(-4)}` : value;
+}
 
 export default function PropertyWorkspaceScreen({ publicView = false }: { publicView?: boolean }) {
   const { id: rawId } = useLocalSearchParams<{ id: string }>();
@@ -29,6 +80,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
   const [staff, setStaff] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [openingDocId, setOpeningDocId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [notes, setNotes] = useState("");
   const [signature, setSignature] = useState("");
@@ -38,10 +90,20 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
   const [showOffer, setShowOffer] = useState(false);
   const [offerResult, setOfferResult] = useState("");
   const [isSaved, setIsSaved] = useState(false);
+  const [staffFilter, setStaffFilter] = useState<"all" | "advisor" | "verifier">("all");
+  const [staffQuery, setStaffQuery] = useState("");
+
   useFocusEffect(useCallback(() => {
     let active = true;
     if (!publicView && authState !== "AUTHENTICATED") return;
-    setLoading(true); setError(""); setProperty(null); setDocs([]); setChecklist({}); setGps(undefined); setNotes(""); setSignature("");
+    setLoading(true);
+    setError("");
+    setProperty(null);
+    setDocs([]);
+    setChecklist({});
+    setGps(undefined);
+    setNotes("");
+    setSignature("");
     (async () => {
       try {
         const result = await workflowService.detail(id, publicView);
@@ -49,150 +111,717 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
         setProperty(result);
         if (!publicView) {
           const documents = await documentService.getDocuments(id);
-          if (active) { setDocs(documents); setDocCursor((documents as any).nextCursor); }
-          if (user?.role === "admin") { const response = await api.get("/admin/staff"); if (active) { setStaff(response.data); setStaffCursor(response.data.nextCursor); } }
+          if (active) {
+            setDocs(documents);
+            setDocCursor((documents as any).nextCursor);
+          }
+          if (user?.role === "admin") {
+            const response = await api.get("/admin/staff");
+            if (active) {
+              setStaff(response.data);
+              setStaffCursor(response.data.nextCursor);
+            }
+          }
         } else if (authState === "AUTHENTICATED" && user) {
           const saved = await userService.isWishlisted(id);
           if (active) setIsSaved(saved);
         }
-      } catch (cause: any) { if (active) setError(cause.response?.data?.message || "Could not load property"); }
-      finally { if (active) setLoading(false); }
+      } catch (cause: any) {
+        if (active) setError(cause.response?.data?.message || "Could not load property");
+      } finally {
+        if (active) setLoading(false);
+      }
     })();
     return () => { active = false; };
-  // Account changes and successful mutations must invalidate the loaded private record.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Account changes and successful mutations must invalidate the loaded private record.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, publicView, authState, user?.id, user?.role, revision]));
+
+  const canReassign = user?.role === "admin" && !!property &&
+    ["pending", "advisor_verified", "verified", "correction_required"].includes(property.status);
+
+  useEffect(() => {
+    if (!loading && canReassign && window.location.hash === "#assignment") {
+      document.getElementById("assignment")?.scrollIntoView({ block: "start" });
+    }
+  }, [loading, canReassign]);
+
+  const reviewers = useMemo(
+    () => staff.filter(person => ["advisor", "verifier"].includes(person.role)),
+    [staff]
+  );
+
+  const filteredReviewers = useMemo(() => {
+    const q = staffQuery.trim().toLowerCase();
+    return reviewers.filter(person => {
+      if (staffFilter !== "all" && person.role !== staffFilter) return false;
+      if (!q) return true;
+      return (
+        String(person.name || "").toLowerCase().includes(q) ||
+        String(person.mobile || "").toLowerCase().includes(q)
+      );
+    });
+  }, [reviewers, staffFilter, staffQuery]);
+
   if (!publicView && !hydrated) return <ActivityIndicator />;
   if (!publicView && (!user || authState !== "AUTHENTICATED")) return <Redirect href="/login" />;
+
   const run = async (action: () => Promise<unknown>) => {
     if (busy) return;
-    setBusy(true); setError("");
-    try { await action(); setRevision(value => value + 1); }
-    catch (cause: any) { setError(cause.response?.data?.message || cause.message || "Action failed"); }
-    finally { setBusy(false); }
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+      setRevision(value => value + 1);
+    } catch (cause: any) {
+      setError(cause.response?.data?.message || cause.message || "Action failed");
+    } finally {
+      setBusy(false);
+    }
   };
+
   const captureGps = async () => {
-    setBusy(true); setError("");
+    setBusy(true);
+    setError("");
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
       if (permission.status !== "granted") throw new Error("Location permission is required for a site check-in");
       const result = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
       setGps({ lat: result.coords.latitude, lng: result.coords.longitude });
-    } catch (cause: any) { setError(cause.message || "Unable to capture location"); }
-    finally { setBusy(false); }
+    } catch (cause: any) {
+      setError(cause.message || "Unable to capture location");
+    } finally {
+      setBusy(false);
+    }
   };
-  const canReview = !publicView && property && ((user?.role === "advisor" && property.status === "pending" && actorId(property.assignedAdvisorId) === user.id) || (user?.role === "verifier" && property.status === "pending" && actorId(property.assignedVerifierId) === user.id));
-  const keys = Object.keys(checks).filter(key => key !== "advisorReport");
-  if (publicView && !loading && property) return <PublicPropertyDetails property={property} isSaved={isSaved} onToggleSave={async () => {
-    if (!user || authState !== "AUTHENTICATED") return router.push("/login");
-    const previous = isSaved;
-    setIsSaved(!previous);
+
+  const openDocument = async (doc: any) => {
+    const docId = doc._id || doc.id;
+    setOpeningDocId(docId);
+    setError("");
     try {
-      const res = await userService.toggleWishlist(id);
-      setIsSaved(res.isWishlisted);
-    } catch { setIsSaved(previous); }
-  }} canOffer={!user || user.role === "user"} onOffer={() => {
-    if (!user || authState !== "AUTHENTICATED") router.push("/login");
-    else if (!user.isVerifiedIdentity) router.push("/kyc");
-    else setShowOffer(true);
-  }}>
-    {!!error && <Text accessibilityRole="alert" style={ui.error}>{error}</Text>}
-    {showOffer && <Modal transparent animationType="slide" onRequestClose={() => setShowOffer(false)}><View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "#10233470" }}><ScrollView style={{ maxHeight: "85%", width: "100%", maxWidth: 650, alignSelf: "center", backgroundColor: "white", borderTopLeftRadius: 28, borderTopRightRadius: 28 }}><OfferSheet propertyId={id} askingPrice={property.price} onCancel={() => setShowOffer(false)} onSubmit={async amount => {
-      setError("");
-      await inquiryService.submitInquiry({ propertyId: id, message: "I would like to make an offer.", offerAmount: amount }); setShowOffer(false); setOfferResult("Your offer was submitted.");
-    }} /></ScrollView></View></Modal>}
-    {!!offerResult && <Text style={ui.text}>{offerResult}</Text>}
-  </PublicPropertyDetails>;
-  return <WorkflowScreen title={publicView ? "Property details" : "Verification workspace"}>
-    <Action title="Refresh" secondary onPress={() => setRevision(value => value + 1)} disabled={busy} />
-    {!!error && <Text accessibilityRole="alert" style={ui.error}>{error}</Text>}
-    {loading && <ActivityIndicator color={AppTheme.colors.primary} />}
-    {!loading && property && <>
-      <View style={ui.card}>
-        <Text style={ui.heading}>{property.title || `${property.type} in ${property.location.district}`}</Text>
-        <Text style={ui.text}>{statusLabels[property.status]}</Text>
-        <Text style={ui.heading}>₹{property.price.toLocaleString("en-IN")}</Text>
-        <Text style={ui.text}>{property.type} · {property.location.district}, {property.location.state}</Text>
-        <Text style={ui.text}>Total: {property.totalArea} sq.ft · Sellable: {property.sellableArea} sq.ft · {property.negotiable ? "Negotiable" : "Fixed price"}</Text>
-        {!!property.description && <Text style={ui.text}>{property.description}</Text>}
-        <Text style={ui.text}>Boundary: {property.boundary || "Not provided"} · Road width: {property.roadWidth ?? "Not provided"}</Text>
-        <Text style={ui.text}>Loan: {property.disclosures?.hasLoan ? "Yes" : "No"} · Dispute: {property.disclosures?.hasDispute ? "Yes" : "No"} · Possession: {property.disclosures?.possessionStatus || "Not provided"}</Text>
-        <Text style={ui.muted}>GPS: {property.location.lat}, {property.location.lng}</Text>
-        <MiniMapPreview property={{ id: property._id, type: property.type, status: property.status, price: property.price, location: property.location, parcelPoints: property.parcelPoints }} />
-        {!!property.parcelPoints?.length && <Text style={ui.muted}>Recorded boundary: {property.parcelPoints.map(point => `${point.lat}, ${point.lng}`).join(" → ")}</Text>}
-        <Action title="Open location in maps" secondary onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${property.location.lat},${property.location.lng}`).catch(() => setError("Could not open maps"))} />
-        {property.media?.photos?.map((url, index) => <Image key={index} source={{ uri: url }} style={{ width: "100%", height: 220 }} thumbnailWidth={900} />)}
-        {property.media?.videos?.map((url, index) => <Action key={index} title={`View property video ${index + 1}`} secondary onPress={() => Linking.openURL(url).catch(() => setError("Could not open video"))} />)}
-        {publicView && <Text style={ui.muted}>Approved by the assigned Advisor or Verifier. This is not a guarantee of legal title.</Text>}
-        {publicView && (!user || user.role === "user") && <Action title="Make an offer" onPress={() => {
+      const url = await documentService.getDownloadLink(docId);
+      await Linking.openURL(url);
+    } catch {
+      setError("Could not open document. Please try again.");
+    } finally {
+      setOpeningDocId(null);
+    }
+  };
+
+  const canReview = !publicView && !!property && (
+    (user?.role === "advisor" && property.status === "pending" && actorId(property.assignedAdvisorId) === user.id) ||
+    (user?.role === "verifier" && property.status === "pending" && actorId(property.assignedVerifierId) === user.id)
+  );
+  const keys = Object.keys(checks).filter(key => key !== "advisorReport");
+
+  if (publicView && !loading && property) {
+    return (
+      <PublicPropertyDetails
+        property={property}
+        isSaved={isSaved}
+        onToggleSave={async () => {
+          if (!user || authState !== "AUTHENTICATED") return router.push("/login");
+          const previous = isSaved;
+          setIsSaved(!previous);
+          try {
+            const res = await userService.toggleWishlist(id);
+            setIsSaved(res.isWishlisted);
+          } catch {
+            setIsSaved(previous);
+          }
+        }}
+        canOffer={!user || user.role === "user"}
+        onOffer={() => {
           if (!user || authState !== "AUTHENTICATED") router.push("/login");
           else if (!user.isVerifiedIdentity) router.push("/kyc");
           else setShowOffer(true);
-        }} />}
-        {publicView && showOffer && <OfferSheet propertyId={id} askingPrice={property.price} onCancel={() => setShowOffer(false)} onSubmit={async amount => {
-          setError("");
-          await inquiryService.submitInquiry({ propertyId: id, message: "I would like to make an offer.", offerAmount: amount }); setShowOffer(false); setOfferResult("Your offer was submitted.");
-        }} />}
+        }}
+      >
+        {!!error && <Text accessibilityRole="alert" style={ui.error}>{error}</Text>}
+        {showOffer && (
+          <Modal transparent animationType="slide" onRequestClose={() => setShowOffer(false)}>
+            <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "#10233470" }}>
+              <ScrollView style={{ maxHeight: "85%", width: "100%", maxWidth: 650, alignSelf: "center", backgroundColor: "white", borderTopLeftRadius: 28, borderTopRightRadius: 28 }}>
+                <OfferSheet
+                  propertyId={id}
+                  askingPrice={property.price}
+                  onCancel={() => setShowOffer(false)}
+                  onSubmit={async amount => {
+                    setError("");
+                    await inquiryService.submitInquiry({ propertyId: id, message: "I would like to make an offer.", offerAmount: amount });
+                    setShowOffer(false);
+                    setOfferResult("Your offer was submitted.");
+                  }}
+                />
+              </ScrollView>
+            </View>
+          </Modal>
+        )}
         {!!offerResult && <Text style={ui.text}>{offerResult}</Text>}
-      </View>
-      {!publicView && <>
-        <View style={ui.card}>
-          <Text style={ui.heading}>Seller and property records</Text>
-          {property.ownerId && typeof property.ownerId === "object" && (
-            <Text style={ui.text}>{property.ownerId.name} · {property.ownerId.mobile}</Text>
+      </PublicPropertyDetails>
+    );
+  }
+
+  if (publicView) {
+    return (
+      <WorkflowScreen title="Property details">
+        <Action title="Refresh" secondary onPress={() => setRevision(value => value + 1)} disabled={busy || loading} />
+        {!!error && <Text accessibilityRole="alert" style={ui.error}>{error}</Text>}
+        {loading && <ActivityIndicator color={AppTheme.colors.primary} />}
+      </WorkflowScreen>
+    );
+  }
+
+  const reports = property ? [property.advisorReview, property.verifierReview].filter(Boolean) : [];
+  const historyEvents = property?.verificationHistory || [];
+  const checkedCount = keys.filter(key => !!checklist[key]).length;
+  const currentAdvisorId = property ? actorId(property.assignedAdvisorId) : undefined;
+  const currentVerifierId = property ? actorId(property.assignedVerifierId) : undefined;
+
+  const missingForApproval: string[] = [];
+  if (keys.some(key => !checklist[key])) missingForApproval.push("tick all checklist items");
+  if (notes.trim().length < 5) missingForApproval.push("add at least 5 characters of report notes");
+  if (signature.trim().length < 2) missingForApproval.push("enter your full name as signature");
+
+  const navItems: NavSectionItem[] = property
+    ? [
+        { id: "sec-verification", label: "Verification" },
+        { id: "sec-overview", label: "Overview" },
+        { id: "sec-location", label: "Location & Land" },
+        ...(canReview ? [{ id: "sec-inspection", label: "Inspection", highlight: true }] : []),
+        ...(reports.length ? [{ id: "sec-reports", label: "Reports", count: reports.length }] : []),
+        { id: "sec-people", label: "People" },
+        { id: "sec-documents", label: "Documents", count: docs.length },
+        ...(canReassign ? [{ id: "assignment", label: "Assign Reviewer", highlight: true }] : []),
+        { id: "sec-history", label: "History", count: historyEvents.length },
+      ]
+    : [];
+
+  const documentsPanel = (
+    <div className="vw-docs-wrap">
+      {!docs.length ? (
+        <div className="vw-empty-box">
+          <span className="vw-empty-icon" aria-hidden="true">
+            <MaterialIcons name="description" size={22} color="currentColor" />
+          </span>
+          <div>
+            <strong>No documents uploaded</strong>
+            <p>Supporting registry or ownership uploads are optional and will appear here once attached.</p>
+          </div>
+        </div>
+      ) : (
+        <div className="vw-doc-list">
+          {docs.map(doc => {
+            const docId = doc._id || doc.id;
+            const isOpening = openingDocId === docId;
+            const metaBits = [
+              formatFileSize(doc.fileSize),
+              formatDate(doc.createdAt, false),
+            ].filter(Boolean);
+            return (
+              <button
+                key={docId}
+                type="button"
+                className="vw-doc-item"
+                disabled={isOpening}
+                onClick={() => openDocument(doc)}
+              >
+                <span className="vw-doc-icon" aria-hidden="true">
+                  <MaterialIcons name="description" size={19} color="currentColor" />
+                </span>
+                <div className="vw-doc-meta">
+                  <div className="vw-doc-top">
+                    {doc.type && <span className="vw-doc-type">{doc.type}</span>}
+                    {metaBits.length > 0 && <span className="vw-doc-sub">{metaBits.join(" · ")}</span>}
+                  </div>
+                  <strong title={doc.fileName}>{doc.fileName || "Supporting document"}</strong>
+                </div>
+                <span className="vw-doc-cta">
+                  {isOpening ? "Opening…" : "Open"}
+                  {!isOpening && <MaterialIcons name="open-in-new" size={13} color="currentColor" />}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {docCursor && (
+        <button
+          type="button"
+          className="vw-btn vw-btn--secondary vw-btn--full"
+          onClick={async () => {
+            try {
+              const rows = await documentService.getDocuments(id, docCursor);
+              setDocs(old => [...old, ...rows]);
+              setDocCursor((rows as any).nextCursor);
+            } catch {
+              setError("Could not load documents");
+            }
+          }}
+        >
+          <MaterialIcons name="add" size={17} color="currentColor" />
+          <span>Load more documents</span>
+        </button>
+      )}
+    </div>
+  );
+
+  const leftExtras = property && (
+    <>
+      {canReview && (
+        <WorkspaceCard
+          id="sec-inspection"
+          className="vw-card--inspection"
+          icon="fact-check"
+          title={user?.role === "advisor" ? "Advisor inspection workbench" : "Verifier inspection workbench"}
+          subtitle="Complete every check, record notes, and submit your signed verification decision"
+          badge={
+            <span className={`vw-pill ${checkedCount === keys.length ? "vw-pill--ok" : "vw-pill--gold"}`}>
+              {checkedCount} / {keys.length} checked
+            </span>
+          }
+        >
+          <div className="vw-check-grid" role="group" aria-label="Inspection checklist">
+            {keys.map(key => {
+              const checked = !!checklist[key];
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="checkbox"
+                  aria-checked={checked}
+                  className={`vw-check-tile ${checked ? "is-checked" : ""}`}
+                  onClick={() => setChecklist(previous => ({ ...previous, [key]: !previous[key] }))}
+                >
+                  <span className="vw-check-box" aria-hidden="true">
+                    {checked && <MaterialIcons name="check" size={15} color="currentColor" />}
+                  </span>
+                  <span className="vw-check-label">{checks[key]}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {["advisor", "verifier"].includes(user?.role || "") && (
+            <div className="vw-gps-bar">
+              <div className="vw-gps-copy">
+                <strong>Site GPS check-in</strong>
+                <span>
+                  {gps
+                    ? `Captured at ${gps.lat.toFixed(6)}, ${gps.lng.toFixed(6)}`
+                    : "Optional — capture live coordinates if you visited the property site."}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="vw-btn vw-btn--secondary"
+                disabled={busy}
+                onClick={captureGps}
+              >
+                <MaterialIcons name="my-location" size={16} color="currentColor" />
+                <span>{gps ? "Recapture GPS" : "Capture site GPS"}</span>
+              </button>
+            </div>
           )}
-          <Text style={ui.text}>Block: {property.location.block || "—"} · Mauza: {property.location.mauza || "—"} · Police station: {property.location.policeStation || "—"}</Text>
-          <Text style={ui.text}>Khata: {property.khata || "—"} · Khesra: {property.khesra || "—"} · Holding: {property.holdingNumber || "—"}</Text>
-          <Text style={ui.text}>Advisor: {property.assignedAdvisorId && typeof property.assignedAdvisorId === "object" ? property.assignedAdvisorId.name : property.assignedAdvisorId || "Awaiting assignment"}</Text>
-          <Text style={ui.text}>Verifier: {property.assignedVerifierId && typeof property.assignedVerifierId === "object" ? property.assignedVerifierId.name : property.assignedVerifierId || "Awaiting assignment"}</Text>
-          <Text style={ui.heading}>Documents (optional)</Text>
-          {docs.length === 0 && <Text style={ui.muted}>No documents uploaded.</Text>}
-          {user?.role === "admin" && staffCursor && <Action title="Load more staff choices" secondary onPress={async () => { try { const response = await api.get("/admin/staff", { params: { cursor: staffCursor } }); setStaff(old => [...old, ...response.data]); setStaffCursor(response.data.nextCursor); } catch { setError("Could not load staff"); } }} />}
-          {docCursor && <Action title="More documents" secondary onPress={async () => { try { const rows = await documentService.getDocuments(id, docCursor); setDocs(old => [...old, ...rows]); setDocCursor((rows as any).nextCursor); } catch { setError("Could not load documents"); } }} />}
-          {docs.map(doc => <Action key={doc._id || doc.id} title={`${doc.type}: ${doc.fileName}`} secondary onPress={async () => { try { const url = await documentService.getDownloadLink(doc._id || doc.id); await Linking.openURL(url); } catch { setError("Could not open document. Please try again."); } }} />)}
-        </View>
-        {property.rejectionReason && <Text style={ui.error}>Review feedback: {property.rejectionReason}</Text>}
-        {user?.role === "user" && ["draft", "correction_required"].includes(property.status) && <Action title="Edit and submit for review" onPress={() => router.push({ pathname: "/listing/create", params: { id } })} />}
-        {[property.advisorReview, property.verifierReview].filter(Boolean).map(report => <View key={report!.role} style={ui.card}>
-          <Text style={ui.heading}>{report!.role === "advisor" ? "Advisor" : "Verifier"} report · {report!.decision}</Text>
-          <Text style={ui.text}>{report!.notes}</Text>
-          <Text style={ui.muted}>Signed: {report!.signature} · {new Date(report!.submittedAt).toLocaleString()}</Text>
-          {Object.entries(report!.checklist || {}).map(([key, value]) => <Text key={key} style={ui.text}>{value ? "✓" : "—"} {checks[key] || key}</Text>)}
-          {report!.gpsCheckIn && <Text style={ui.text}>Site check-in: {report!.gpsCheckIn.lat}, {report!.gpsCheckIn.lng} · {new Date(report!.gpsCheckIn.timestamp).toLocaleString()}</Text>}
-        </View>)}
-        {canReview && <View style={ui.card}>
-          <Text style={ui.heading}>{user?.role === "advisor" ? "Advisor inspection" : "Verifier inspection"}</Text>
-          {keys.map(key => <Check key={key} label={checks[key]} checked={!!checklist[key]} onPress={() => setChecklist(previous => ({ ...previous, [key]: !previous[key] }))} />)}
-          {["advisor", "verifier"].includes(user?.role || "") && <><Action title="Capture site GPS check-in (if visited)" secondary disabled={busy} onPress={captureGps} />{gps && <Text style={ui.text}>{gps.lat}, {gps.lng}</Text>}</>}
-          <Field label="Report notes / correction or rejection reason" value={notes} onChangeText={setNotes} multiline />
-          <Field label="Your full name as report signature" value={signature} onChangeText={setSignature} />
-          {(() => {
-            const missing: string[] = [];
-            if (keys.some(key => !checklist[key])) missing.push("tick all checklist items");
-            if (notes.trim().length < 5) missing.push("add at least 5 characters of report notes");
-            if (signature.trim().length < 2) missing.push("enter your full name as signature");
-            if (missing.length > 0) return <Text style={ui.muted}>To approve: {missing.join(" · ")}.</Text>;
-            return <Text style={ui.muted}>All set — pick an action below.</Text>;
-          })()}
-          <View style={ui.row}>{(["approve", "correction", "reject"] as const).map(decision => <Action key={decision} title={decision === "approve" ? "Approve and publish" : decision === "correction" ? "Request corrections" : "Reject"} disabled={busy || signature.trim().length < 2 || notes.trim().length < 5 || (decision === "approve" && keys.some(key => !checklist[key]))} secondary={decision !== "approve"} onPress={() => run(() => workflowService.review(id, { decision, notes, signature, checklist, gpsCheckIn: gps }))} />)}</View>
-        </View>}
-        {user?.role === "admin" && ["pending", "advisor_verified", "verified", "correction_required"].includes(property.status) && <View style={ui.card}>
-          <Text style={ui.heading}>Assign / reassign reviewer</Text>
-          {!staff.some(person => person.isActive !== false && ["advisor", "verifier"].includes(person.role)) && <Text style={ui.muted}>Create an account for this reviewer role first.</Text>}
-          {staff.filter(person => ["advisor", "verifier"].includes(person.role)).map(person => <Action key={person.id} title={`${person.name} (${person.mobile})`} secondary disabled={busy} onPress={() => run(() => workflowService.assign(id, person.id))} />)}
-          <Action title="Manage staff accounts" secondary onPress={() => router.push("/admin/staff")} />
-        </View>}
-        <View style={ui.card}>
-          <Text style={ui.heading}>Verification history</Text>
-          {!property.verificationHistory?.length && <Text style={ui.muted}>No recorded review events yet.</Text>}
-          {property.verificationHistory?.map((event, index) => <View key={index} style={{ gap: 4 }}>
-            <Text style={ui.text}>{event.action} · {event.role} · {new Date(event.at).toLocaleString()}</Text>
-            <Text style={ui.muted}>{statusLabels[event.fromStatus]} → {statusLabels[event.toStatus]}</Text>
-            <Text selectable style={ui.muted}>Actor: {event.actorId}{event.staffId ? ` · Assigned: ${event.staffId}` : ""}</Text>
-            {event.report && <Text style={ui.text}>{event.report.signature}: {event.report.notes}</Text>}
-          </View>)}
-        </View>
-      </>}
-    </>}
-  </WorkflowScreen>;
+
+          <div className="vw-form-grid">
+            <label className="vw-field">
+              <span>Report notes / correction or rejection reason</span>
+              <textarea
+                rows={4}
+                placeholder="Summarize physical inspection findings, document verification status, or required corrections…"
+                value={notes}
+                onChange={e => setNotes(e.target.value)}
+              />
+            </label>
+
+            <label className="vw-field">
+              <span>Your full name as report signature</span>
+              <input
+                type="text"
+                placeholder="Enter your full name"
+                value={signature}
+                onChange={e => setSignature(e.target.value)}
+              />
+            </label>
+          </div>
+
+          <div className={`vw-readiness ${missingForApproval.length === 0 ? "is-ready" : ""}`} role="status">
+            <MaterialIcons
+              name={missingForApproval.length === 0 ? "check-circle" : "info-outline"}
+              size={18}
+              color="currentColor"
+            />
+            <span>
+              {missingForApproval.length > 0
+                ? `To approve: ${missingForApproval.join(" · ")}.`
+                : "All checks and signature complete — choose an action below."}
+            </span>
+          </div>
+
+          <div className="vw-decision-row">
+            {(["approve", "correction", "reject"] as const).map(decision => {
+              const disabled =
+                busy ||
+                signature.trim().length < 2 ||
+                notes.trim().length < 5 ||
+                (decision === "approve" && keys.some(key => !checklist[key]));
+              const variant =
+                decision === "approve"
+                  ? "vw-btn--primary"
+                  : decision === "correction"
+                    ? "vw-btn--secondary"
+                    : "vw-btn--danger";
+              const icon =
+                decision === "approve"
+                  ? "check-circle"
+                  : decision === "correction"
+                    ? "edit-note"
+                    : "cancel";
+              return (
+                <button
+                  key={decision}
+                  type="button"
+                  className={`vw-btn ${variant}`}
+                  disabled={disabled}
+                  onClick={() =>
+                    run(() =>
+                      workflowService.review(id, {
+                        decision,
+                        notes,
+                        signature,
+                        checklist,
+                        gpsCheckIn: gps,
+                      })
+                    )
+                  }
+                >
+                  <MaterialIcons name={icon} size={17} color="currentColor" />
+                  <span>
+                    {decision === "approve"
+                      ? "Approve and publish"
+                      : decision === "correction"
+                        ? "Request corrections"
+                        : "Reject"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </WorkspaceCard>
+      )}
+
+      {reports.length > 0 && (
+        <div id="sec-reports" className="vw-reports-stack">
+          {reports.map(report => {
+            const meta = decisionMeta[report!.decision] || {
+              label: capitalize(report!.decision) || "Submitted",
+              tone: "warn" as const,
+            };
+            const entries = Object.entries(report!.checklist || {});
+            return (
+              <WorkspaceCard
+                key={report!.role}
+                icon="assignment-turned-in"
+                title={(report!.role === "advisor" ? "Advisor" : "Verifier") + " inspection report"}
+                subtitle={`Submitted ${formatDate(report!.submittedAt) || "recently"}`}
+                badge={
+                  <span className={`vw-pill vw-pill--${meta.tone}`}>{meta.label}</span>
+                }
+              >
+                {report!.notes && (
+                  <blockquote className="vw-report-notes">
+                    <span className="vw-section-label">Reviewer notes</span>
+                    <p>{report!.notes}</p>
+                  </blockquote>
+                )}
+
+                {entries.length > 0 && (
+                  <div className="vw-report-checks">
+                    {entries.map(([key, value]) => (
+                      <div key={key} className={`vw-report-check ${value ? "is-yes" : ""}`}>
+                        <span className="vw-report-check-icon" aria-hidden="true">
+                          <MaterialIcons name={value ? "check" : "remove"} size={14} color="currentColor" />
+                        </span>
+                        <span>{checks[key] || capitalize(key)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="vw-report-footer">
+                  <span className="vw-report-meta">
+                    <MaterialIcons name="draw" size={15} color="currentColor" />
+                    Signed by <strong>{report!.signature}</strong>
+                  </span>
+                  {report!.gpsCheckIn && (
+                    <a
+                      className="vw-report-gps"
+                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                        `${report!.gpsCheckIn.lat},${report!.gpsCheckIn.lng}`
+                      )}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <MaterialIcons name="location-on" size={14} color="currentColor" />
+                      <span>
+                        Site check-in: {report!.gpsCheckIn.lat.toFixed(5)},{" "}
+                        {report!.gpsCheckIn.lng.toFixed(5)}
+                        {formatDate(report!.gpsCheckIn.timestamp)
+                          ? ` · ${formatDate(report!.gpsCheckIn.timestamp)}`
+                          : ""}
+                      </span>
+                    </a>
+                  )}
+                </div>
+              </WorkspaceCard>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+
+  const rightExtras = property && (
+    <>
+      {canReassign && (
+        <WorkspaceCard
+          id="assignment"
+          icon="assignment-ind"
+          title="Assign or reassign reviewer"
+          subtitle="Link an advisor or verifier to inspect this listing"
+          action={
+            <Link className="vw-card-link" to="/admin/staff">
+              Manage staff ↗
+            </Link>
+          }
+        >
+          {!reviewers.some(person => person.isActive !== false) ? (
+            <div className="vw-empty-box">
+              <span className="vw-empty-icon" aria-hidden="true">
+                <MaterialIcons name="person-add" size={22} color="currentColor" />
+              </span>
+              <div>
+                <strong>No active reviewers available</strong>
+                <p>Create an advisor or verifier account in Staff Directory first.</p>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="vw-staff-controls">
+                <div className="vw-seg-tabs" role="tablist" aria-label="Filter reviewers by role">
+                  {([
+                    ["all", `All (${reviewers.length})`],
+                    ["advisor", `Advisors (${reviewers.filter(p => p.role === "advisor").length})`],
+                    ["verifier", `Verifiers (${reviewers.filter(p => p.role === "verifier").length})`],
+                  ] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      role="tab"
+                      aria-selected={staffFilter === key}
+                      className={`vw-seg-tab ${staffFilter === key ? "is-active" : ""}`}
+                      onClick={() => setStaffFilter(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                {reviewers.length > 3 && (
+                  <label className="vw-search-box">
+                    <MaterialIcons name="search" size={17} color="currentColor" />
+                    <input
+                      type="search"
+                      placeholder="Filter by name or mobile…"
+                      value={staffQuery}
+                      onChange={e => setStaffQuery(e.target.value)}
+                    />
+                  </label>
+                )}
+              </div>
+
+              <div className="vw-staff-list site-scrollbar">
+                {filteredReviewers.length === 0 ? (
+                  <p className="vw-empty">No reviewers match your filter.</p>
+                ) : (
+                  filteredReviewers.map(person => {
+                    const isCurrent =
+                      person.id === currentAdvisorId || person.id === currentVerifierId;
+                    const inactive = person.isActive === false;
+                    return (
+                      <div
+                        key={person.id}
+                        className={`vw-staff-row ${isCurrent ? "is-current" : ""} ${inactive ? "is-inactive" : ""}`}
+                      >
+                        <span
+                          className={`vw-avatar ${person.role === "advisor" ? "vw-avatar--gold" : "vw-avatar--ok"}`}
+                          aria-hidden="true"
+                        >
+                          {initialsOf(person.name)}
+                        </span>
+                        <div className="vw-staff-copy">
+                          <div className="vw-staff-name-row">
+                            <strong>{person.name}</strong>
+                            <span className="vw-staff-role">{capitalize(person.role)}</span>
+                            {isCurrent && <span className="vw-current-tag">Current</span>}
+                          </div>
+                          <span>{person.mobile || "No mobile"}</span>
+                        </div>
+                        <button
+                          type="button"
+                          className={`vw-assign-btn ${isCurrent ? "is-current" : ""}`}
+                          disabled={busy || inactive}
+                          onClick={() => run(() => workflowService.assign(id, person.id))}
+                        >
+                          {isCurrent ? "Reassign" : "Assign"}
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          )}
+
+          {user?.role === "admin" && staffCursor && (
+            <button
+              type="button"
+              className="vw-btn vw-btn--secondary vw-btn--full"
+              onClick={async () => {
+                try {
+                  const response = await api.get("/admin/staff", { params: { cursor: staffCursor } });
+                  setStaff(old => [...old, ...response.data]);
+                  setStaffCursor(response.data.nextCursor);
+                } catch {
+                  setError("Could not load staff");
+                }
+              }}
+            >
+              <MaterialIcons name="expand-more" size={17} color="currentColor" />
+              <span>Load more staff choices</span>
+            </button>
+          )}
+        </WorkspaceCard>
+      )}
+
+      <WorkspaceCard
+        id="sec-history"
+        title="Verification history"
+        subtitle="Chronological audit trail of assignments and review actions"
+        icon="history"
+        badge={
+          <span className="vw-pill">
+            {historyEvents.length} event{historyEvents.length === 1 ? "" : "s"}
+          </span>
+        }
+      >
+        {!historyEvents.length ? (
+          <div className="vw-empty-box">
+            <span className="vw-empty-icon" aria-hidden="true">
+              <MaterialIcons name="history" size={22} color="currentColor" />
+            </span>
+            <div>
+              <strong>No recorded review events yet</strong>
+              <p>Assignments, inspection reports, and status changes will appear here.</p>
+            </div>
+          </div>
+        ) : (
+          <ol className="vw-timeline">
+            {historyEvents.map((event, index) => (
+              <li key={index} className="vw-timeline-item">
+                <span className="vw-timeline-dot" aria-hidden="true" />
+                <div className="vw-timeline-card">
+                  <div className="vw-timeline-head">
+                    <strong>
+                      {historyActionLabel[event.action] || capitalize(event.action) || "Activity"}
+                    </strong>
+                    <span className="vw-timeline-role">{capitalize(event.role)}</span>
+                  </div>
+
+                  <div className="vw-timeline-transition">
+                    <span>{statusLabels[event.fromStatus] || event.fromStatus}</span>
+                    <MaterialIcons name="arrow-forward" size={13} color="currentColor" />
+                    <strong>{statusLabels[event.toStatus] || event.toStatus}</strong>
+                  </div>
+
+                  <div className="vw-timeline-meta">
+                    <time dateTime={event.at}>{formatDate(event.at) || event.at}</time>
+                    <span title={event.actorId}>Actor: {compactId(event.actorId)}</span>
+                    {event.staffId && (
+                      <span title={event.staffId}>Assigned: {compactId(event.staffId)}</span>
+                    )}
+                  </div>
+
+                  {event.report && (
+                    <p className="vw-timeline-note">
+                      <strong>{event.report.signature}:</strong> {event.report.notes}
+                    </p>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+      </WorkspaceCard>
+    </>
+  );
+
+  return (
+    <WorkspaceLayout
+      role={user!.role}
+      property={property}
+      loading={loading}
+      busy={busy}
+      error={error}
+      refresh={() => setRevision(value => value + 1)}
+      navItems={navItems}
+      docsCount={docs.length}
+    >
+      {!loading && property && (
+        <>
+          {property.rejectionReason && (
+            <div className="vw-alert vw-alert--feedback" role="alert">
+              <span className="vw-alert-icon" aria-hidden="true">
+                <MaterialIcons name="feedback" size={20} color="currentColor" />
+              </span>
+              <div>
+                <strong>Review feedback</strong>
+                <p>{property.rejectionReason}</p>
+              </div>
+            </div>
+          )}
+
+          {user?.role === "user" && ["draft", "correction_required"].includes(property.status) && (
+            <div className="vw-cta-banner">
+              <div>
+                <span className="vw-cta-eyebrow">Seller action required</span>
+                <h2>Update and resubmit your property listing</h2>
+                <p>Review the feedback above, make the requested updates, and send this listing back for verification.</p>
+              </div>
+              <button
+                type="button"
+                className="vw-btn vw-btn--gold"
+                onClick={() => router.push({ pathname: "/listing/create", params: { id } })}
+              >
+                <MaterialIcons name="edit" size={17} color="currentColor" />
+                <span>Edit and submit for review</span>
+              </button>
+            </div>
+          )}
+
+          <ListingOverview
+            property={property}
+            documents={documentsPanel}
+            docsCount={docs.length}
+            canReassign={canReassign}
+            leftExtras={leftExtras}
+            rightExtras={rightExtras}
+          />
+        </>
+      )}
+    </WorkspaceLayout>
+  );
 }

@@ -14,7 +14,7 @@
   -webkit-font-smoothing: antialiased;
 }
 .privacy-shell * { box-sizing: border-box; }
-.privacy-shell a { color: #14263E; font-weight: 700; text-underline-offset: 4px; }
+.privacy-main a { color: #14263E; font-weight: 700; text-underline-offset: 4px; }
 .privacy-shell :focus-visible { outline: 2px solid #FCC61C; outline-offset: 3px; }
 
 /* Navy Header Matching AppHeader */
@@ -349,6 +349,10 @@
   text-transform: uppercase;
   padding: 12px 14px;
 }
+.policy-table th:last-child,
+.policy-table td:last-child {
+  white-space: nowrap;
+}
 .policy-table td {
   padding: 12px 14px;
   border-top: 1px solid rgba(20, 38, 62, 0.07);
@@ -380,7 +384,7 @@
   flex-direction: column;
   gap: 5px;
   position: sticky;
-  top: 86px;
+  top: 108px;
   background: #FFFFFF;
   border: 1px solid rgba(20, 38, 62, 0.08);
   border-radius: 20px;
@@ -629,6 +633,13 @@
 .policy-contact-banner h2 { color: #FFFFFF !important; }
 .policy-contact-banner p { color: rgba(255, 255, 255, 0.78) !important; max-width: 600px; }
 .policy-contact-banner strong { color: #FFFFFF !important; }
+.policy-contact-banner a:not(.policy-contact-cta) {
+  color: #FCC61C;
+  text-decoration: underline;
+}
+.policy-contact-banner a:not(.policy-contact-cta):hover {
+  color: #FFF1C0;
+}
 .policy-contact-cta {
   display: inline-flex;
   align-items: center;

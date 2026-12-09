@@ -2,8 +2,12 @@ import React, { Suspense, lazy, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Routes, Route, Link } from "react-router-dom";
 import { useAuthStore } from "../src/store/authStore";
-import { authService } from "../src/services/authService";
+import { authService, ensureActiveApiBase } from "../src/services/authService";
+import { prefetchHomeRecommendations } from "../src/services/recommendationsCache";
 import AppBackground from "../components/AppBackground";
+import AppTopBar from "../components/app-promo/AppTopBar";
+import AppInstallSheet from "../components/app-promo/AppInstallSheet";
+import IosNotifyModal from "../components/app-promo/IosNotifyModal";
 import "leaflet/dist/leaflet.css";
 import "./styles.css";
 
@@ -23,21 +27,40 @@ if (typeof window !== "undefined") {
   };
 }
 const modules = import.meta.glob<{default: React.ComponentType}>("../routes/**/*.tsx");
-const pages = Object.entries(modules).filter(([file])=>!file.includes("_layout") && (!file.endsWith(".tsx") || file.endsWith(".web.tsx") || !modules[file.replace(/\.tsx$/, ".web.tsx")])).map(([file,load])=>({
- path: file.replace("../routes", "").replace(/\/\([^/]+\)/g, "").replace(/(?:\.web)?\.tsx$/, "").replace(/\[([^/]+)\]/g, ":$1").replace(/\/index$/, "") || "/",
- Component: lazy(load)
-}));
+const homeRouteLoader = modules["../routes/(tabs)/home.tsx"];
+if (typeof window !== "undefined") {
+  const initialPath = window.location.pathname.replace(/\/+$/, "") || "/";
+  if (initialPath === "/" || initialPath === "/home") {
+    void homeRouteLoader?.();
+    void ensureActiveApiBase().then(() => {
+      prefetchHomeRecommendations(useAuthStore.getState().user?.id);
+    });
+  }
+}
+const pages = Object.entries(modules)
+  .filter(([file])=>!file.includes("_layout") && (!file.endsWith(".tsx") || file.endsWith(".web.tsx") || !modules[file.replace(/\.tsx$/, ".web.tsx")]))
+  .map(([file,load])=>{
+    const routePath = file.replace("../routes", "").replace(/\/\([^/]+\)/g, "").replace(/(?:\.web)?\.tsx$/, "").replace(/\[([^/]+)\]/g, ":$1").replace(/\/index$/, "") || "/";
+    const loader = routePath === "/" ? homeRouteLoader : load;
+    return {
+      path: routePath,
+      Component: lazy(loader)
+    };
+  });
 function App() {
  useEffect(()=>{if(useAuthStore.getState().accessToken) void authService.getMe().catch(()=>{});},[]);
  return (
    <>
      <AppBackground />
+     <AppTopBar />
      <Suspense fallback={<div className="page-status" role="status">Loading MalikSe…</div>}>
        <Routes>
          {pages.map(({path,Component})=><Route key={path} path={path} element={<Component/>}/>)}
          <Route path="*" element={<main className="page-status"><h1>Page not found</h1><Link to="/home">Browse properties</Link></main>}/>
        </Routes>
      </Suspense>
+     <AppInstallSheet />
+     <IosNotifyModal />
    </>
  );
 }

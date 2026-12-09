@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { errorHandler, installRuntimeMiddleware, notFound } from "./middleware/runtime.middleware";
 import accountDeletionRoutes from "./routes/accountDeletion.routes";
 import adminRoutes from "./routes/admin.routes";
+import appWaitlistRoutes from "./routes/appWaitlist.routes";
 import advisorRoutes from "./routes/advisor.routes";
 import authRoutes from "./routes/auth.routes";
 import contactChangeRouter from "./routes/contactChange.routes";
@@ -18,6 +19,7 @@ import pushRoutes from "./routes/push.routes";
 import recommendationRoutes from "./routes/recommendation.routes";
 import supportRoutes from "./routes/support.routes";
 import userRoutes from "./routes/user.routes";
+import websiteInsightsRoutes from "./routes/websiteInsights.routes";
 import { validatePagination } from "./services/pagination";
 
 export function createApp(isReady = () => mongoose.connection.readyState === 1) {
@@ -42,12 +44,18 @@ export function createApp(isReady = () => mongoose.connection.readyState === 1) 
   app.use("/deals", dealRoutes);
   app.use("/verification/kyc", kycVerificationRoutes);
   app.use("/verification", advisorRoutes);
+  app.use("/api/admin", (req, res, next) => {
+    if (req.path === "/staff" || req.path.startsWith("/staff/")) return adminRoutes(req, res, next);
+    next();
+  });
   app.use("/admin", adminRoutes);
+  app.use("/website-insights", websiteInsightsRoutes);
   app.use("/users/kyc", kycRoutes);
   app.use("/users", userRoutes);
   app.use("/inquiries", inquiryRoutes);
   app.use("/push", pushRoutes);
   app.use("/support", supportRoutes);
+  app.use("/api/app-waitlist", appWaitlistRoutes);
   app.use(notFound);
   app.use(errorHandler);
   return app;

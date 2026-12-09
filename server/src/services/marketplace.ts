@@ -4,14 +4,16 @@ import { User } from "../models/User.model";
 import { accountEnabled, identityApproved } from "./security";
 
 export const publishedFilter = {
-  status: "verified",
+  status: "verified" as const,
   reservedDealId: null,
   "badges.fullyVerified": true,
+  "advisorReview.decision": { $ne: "reject" as const },
+  "verifierReview.decision": { $ne: "reject" as const },
   $and: [
     {
       $or: [
-        { "advisorReview.decision": "approve" },
-        { "verifierReview.decision": "approve" },
+        { "advisorReview.decision": "approve" as const },
+        { "verifierReview.decision": "approve" as const },
       ],
     },
   ],

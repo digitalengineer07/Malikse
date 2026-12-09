@@ -47,7 +47,9 @@ export default defineConfig(({ mode, command }) => {
     "/documents",
     "/verification",
     "/admin",
+    "/api/admin/staff",
     "/push",
+    "/api/app-waitlist",
     "/property-photos",
     "/account-deletion",
     "/regions",
@@ -58,6 +60,12 @@ export default defineConfig(({ mode, command }) => {
       route,
       {
         target: targetApi,
+        // Let Vite serve the SPA when a browser opens a route such as /admin/dashboard.
+        bypass(req: import("node:http").IncomingMessage) {
+          if ((req.method === "GET" || req.method === "HEAD") && req.headers.accept?.includes("text/html")) {
+            return "/index.html";
+          }
+        },
         changeOrigin: true,
         secure: false,
       },

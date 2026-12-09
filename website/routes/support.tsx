@@ -123,7 +123,7 @@ export default function SupportPage() {
   const isAdmin = user?.role === "admin";
   const [adminTickets, setAdminTickets] = useState<any[]>([]);
   const [adminTicketsLoading, setAdminTicketsLoading] = useState(false);
-  const [adminReportsOnly, setAdminReportsOnly] = useState(true);
+  const [adminReportsOnly, setAdminReportsOnly] = useState(() => searchParams.get("tickets") !== "all");
   const [adminStatusFilter, setAdminStatusFilter] = useState<"all" | "open" | "awaiting_reply" | "resolved">("open");
   const [activeAdminTicket, setActiveAdminTicket] = useState<any | null>(null);
   const [adminReplyBody, setAdminReplyBody] = useState("");
@@ -293,22 +293,18 @@ export default function SupportPage() {
 
         <div className="policy-highlights-grid">
           <div className="policy-highlight-box">
-            <span>Email Support</span>
             <strong>{privacyContact}</strong>
             <p>Account recovery, listing verification, KYC checks, and app store compliance inquiries.</p>
           </div>
           <div className="policy-highlight-box">
-            <span>Working Hours</span>
             <strong>Mon – Sat · 9 AM – 7 PM IST</strong>
             <p>Requests are acknowledged within 24–48 business hours.</p>
           </div>
           <div className="policy-highlight-box">
-            <span>Corporate Office</span>
             <strong>Patna, Bihar 801503</strong>
             <p>AgHomesIndia, 4th Floor, Om Ganga Complex, Saguna Danapur Station Road.</p>
           </div>
           <div className="policy-highlight-box">
-            <span>Self-Service</span>
             <strong>Privacy &amp; Deletion</strong>
             <p>Instant access to <Link to="/delete-account">Account Deletion</Link> and our <Link to="/privacy-policy">Privacy Policy</Link>.</p>
           </div>
@@ -562,7 +558,6 @@ export default function SupportPage() {
                     onClick={() => setOpenFaqId(isOpen ? "" : item.id)}
                   >
                     <span className="support-faq-qwrap">
-                      <span className="support-faq-badge">{item.category}</span>
                       <span className="support-faq-q">{item.question}</span>
                     </span>
                     <span className="support-faq-chevron" aria-hidden="true">⌄</span>

@@ -202,7 +202,7 @@ export default function StaffUsersPage() {
   if (!isStaff) {
     return (
       <View style={styles.screen}>
-        <AppHeader showBack={false} showNavLinks={true} showPostPropertyBtn={false} />
+        <AppHeader showBack={false} />
         <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
           <View style={styles.authCard}>
             <MaterialIcons name="lock-outline" size={30} color={navy} />

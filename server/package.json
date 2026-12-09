@@ -58,7 +58,7 @@
     "helmet": "^8.3.0",
     "ioredis": "^5.11.1",
     "jsonwebtoken": "^9.0.2",
-    "mongoose": "^8.24.10",
+    "mongoose": "^9.13.3",
     "multer": "^2.5.0",
     "nodemailer": "^10.2.1",
     "qs": "^6.16.0",
@@ -78,13 +78,14 @@
     "@types/qs": "^6.15.1",
     "@types/ws": "^8.18.2",
     "autocannon": "^9.0.0",
-    "mongodb-memory-server-core": "^10.4.3",
+    "mongodb-memory-server-core": "^12.0.0",
     "nodemon": "^3.1.11",
     "pm2": "^7.0.4",
     "ts-node": "^10.9.2",
     "typescript": "^5.5.3"
   },
   "overrides": {
+    "websocket-driver": "^0.8.3",
     "ws": "^8.23.1"
   }
 }
