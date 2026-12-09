@@ -1,3 +1,6 @@
+import { Link } from "react-router-dom";
+import "./AdminWorkspace.css";
+import { Navigate, useLocation } from "react-router-dom";
 import { MaterialIcons } from "@/web/icons";
 import { useRouter, type Href } from "@/web/navigation";
 import React, { useEffect, useState } from "react";
@@ -63,6 +66,7 @@ export default function RoleDashboard({
   sections,
 }: RoleDashboardProps) {
   const router = useRouter();
+  const location = useLocation();
   const { user, authState } = useAuthStore();
   const { width } = useWindowDimensions();
 
@@ -79,7 +83,7 @@ export default function RoleDashboard({
   const [loadingStats, setLoadingStats] = useState(true);
 
   useEffect(() => {
-    if (authState !== "AUTHENTICATED" || !user) return;
+    if (role === "admin" || authState !== "AUTHENTICATED" || user?.role !== role) return;
     let active = true;
 
     Promise.allSettled([
@@ -109,7 +113,43 @@ export default function RoleDashboard({
     return () => {
       active = false;
     };
-  }, [user?.id, authState]);
+  }, [user?.id, user?.role, authState, role]);
+
+  const [summaryRevision, refreshSummary] = useState(0);
+  const [summaryState, setSummaryState] = useState<"loading" | "ready" | "error">("loading");
+  const [reviewCounts, setReviewCounts] = useState<{
+    properties: number;
+    advisorPending: number;
+    verifierPending: number;
+    pendingKyc?: number;
+    recentVerified?: number;
+    totalVerified?: number;
+    openTickets?: number;
+    reports?: number;
+  }>();
+  useEffect(() => {
+    if (role !== "admin" || authState !== "AUTHENTICATED" || user?.role !== "admin") return;
+    const controller = new AbortController();
+    setSummaryState("loading");
+    setReviewCounts(undefined);
+    api.get("/admin/dashboard/website-summary", { signal: controller.signal }).then(({ data }) => {
+      const { advisorPending, verifierPending } = data.properties;
+      if (controller.signal.aborted) return;
+      if (typeof advisorPending === "number" && typeof verifierPending === "number") {
+        setSummaryState("ready");
+        setReviewCounts({
+          advisorPending, verifierPending,
+          properties: advisorPending + verifierPending,
+          pendingKyc: data.verification?.pendingKyc,
+          recentVerified: data.verification?.recentVerified,
+          openTickets: data.support.open,
+          reports: data.support.reports,
+          totalVerified: data.properties.verified,
+        });
+      } else setSummaryState("error");
+    }).catch(() => { if (!controller.signal.aborted) setSummaryState("error"); });
+    return () => controller.abort();
+  }, [role, authState, user?.id, user?.role, summaryRevision]);
 
   const formatPrice = (n: number | string) => {
     const num = Number(n);
@@ -119,10 +159,23 @@ export default function RoleDashboard({
     return `₹${num.toLocaleString("en-IN")}`;
   };
 
+  if (role === "admin" && (authState !== "AUTHENTICATED" || user?.role !== role)) {
+    if (authState === "LOADING") {
+      return <div className="page-status" role="status">Checking your session…</div>;
+    }
+
+    if (authState === "AUTHENTICATED" && user) {
+      return <Navigate to="/profile" replace />;
+    }
+
+    const returnTo = location.pathname + location.search + location.hash;
+    return <Navigate to={"/login?returnTo=" + encodeURIComponent(returnTo)} replace />;
+  }
+
   if (authState !== "AUTHENTICATED" || user?.role !== role) {
     return (
       <View style={styles.screen}>
-        <AppHeader showNavLinks={false} showPostPropertyBtn={false} showHomeButton showBack={false} />
+        <AppHeader showBack={false} />
         <View style={styles.accessWrap}>
           <View style={styles.accessPanel}>
             <View style={styles.goldIconTile}>
@@ -143,6 +196,106 @@ export default function RoleDashboard({
         </View>
       </View>
     );
+  }
+
+  if (role === "admin" && user) {
+    const groups = [
+      { title: "People", routes: ["/admin/staff", "/admin/users"] },
+      { title: "Listings", routes: ["/admin/properties", "/search"] },
+      { title: "Operations", routes: ["/support", "/admin/website-insights"] },
+    ];
+    const stats = [
+      { label: "Properties awaiting review", value: reviewCounts?.properties, icon: "fact-check", route: "/admin/properties?view=awaiting" },
+      { label: "Pending KYC requests", value: reviewCounts?.pendingKyc, icon: "badge", route: "/admin/users?view=pending_kyc" },
+      { label: "Verified in the last 7 days", value: reviewCounts?.recentVerified, icon: "history", route: "/admin/properties?view=recent", tone: "ok" },
+      { label: "Currently verified properties", value: reviewCounts?.totalVerified, icon: "verified-user", route: "/admin/properties?view=verified", tone: "dark" },
+    ] as const;
+
+    return <>
+      <AppHeader showBack={false} />
+      <div className="admin-workspace" data-testid="marketplace-page-scroll">
+        <section className="whero" aria-labelledby="workspace-title">
+          <div className="wrap">
+            <div><span className="workspace-badge">Admin workspace</span><h1 className="disp" id="workspace-title">{title}</h1><p>{subtitle}</p></div>
+            <div className="hero-actions">
+            <button
+              type="button"
+              disabled={summaryState === "loading"}
+              onClick={() => refreshSummary(value => value + 1)}
+            >
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M20 5v5h-5M20 10a8 8 0 1 0-.8 6" />
+              </svg>
+              {summaryState === "loading" ? "Refreshing…" : summaryState === "error" ? "Retry counts" : "Refresh counts"}
+            </button>
+              <Link to="/search" className="market-link">Explore spaces</Link>
+            </div>
+          </div>
+        </section>
+        <main className="wrap workspace">
+          <section aria-label="Verification overview" className="stats">
+            {stats.map(stat => <Link key={stat.label} to={stat.route} className={`stat ${"tone" in stat ? stat.tone : ""}`}>
+              <span className="ico" aria-hidden="true"><MaterialIcons name={stat.icon} size={24} /></span>
+              <span className="stat-copy">
+              <strong>{stat.value?.toLocaleString("en-IN") ?? (summaryState === "loading" ? "…" : "—")}</strong>
+              <span>{stat.label}</span></span>
+            </Link>)}
+          </section>
+          <div className="work-row">
+            <section className="directory" aria-labelledby="workspace-tools">
+              <h2 id="workspace-tools">Workspace tools</h2>
+              {groups.map(group => <section className="tool-group" key={group.title}>
+                <h3>{group.title}</h3>
+                <div className="tool-grid">
+                  {group.routes.map(route => {
+                    const tool = sections?.find(section => section.route === route);
+                    return tool && <Link key={route} to={route} className="tool-card">
+                      <span className="tool-top" aria-hidden="true"><span className="ico"><MaterialIcons name={tool.icon || "dashboard"} size={23} /></span><span className="arrow">→</span></span>
+                      <span className="copy"><b>{tool.title}</b><small>{tool.description}</small></span>
+                    </Link>;
+                  })}
+                  {group.title === "Listings" && <Link to="/admin/properties?view=history" className="tool-card history-card">
+                    <span className="ico" aria-hidden="true"><MaterialIcons name="history" size={23} /></span>
+                    <span className="copy"><b>Review history</b><small>View past property verification decisions.</small></span>
+                    <span className="arrow" aria-hidden="true">→</span>
+                  </Link>}
+                </div>
+              </section>)}
+            </section>
+          <aside className="shortcuts" aria-label="Admin shortcuts">
+            <section className="panel" aria-labelledby="queue-title">
+              <h2 id="queue-title">Needs your attention</h2>
+              <div className="queue-list">
+                {([
+                  ["/admin/properties?view=advisor_queue", "fact-check", "Advisor review", "New property submissions", reviewCounts?.advisorPending],
+                  ["/admin/properties?view=verifier_queue", "verified-user", "Verifier review", "Properties cleared by an advisor", reviewCounts?.verifierPending],
+                  ["/admin/users?view=pending_kyc", "badge", "Identity checks", "Pending KYC documents", reviewCounts?.pendingKyc],
+                  ["/support", "flag", "Reported items", "Open reports on listings, chats and users", reviewCounts?.reports],
+                  ["/support?tickets=all", "support-agent", "Support tickets", "All open customer requests", reviewCounts?.openTickets],
+                ] as const).map(([route, icon, label, detail, count]) => <Link key={route} to={route} className="queue-link">
+                  <span className="ico"><MaterialIcons name={icon} size={20} /></span>
+                  <span className="copy"><b>{label}</b><small>{detail}</small></span>
+                  {count != null && <span className={"count" + (count > 0 ? " live" : "")}>{count}</span>}<span aria-hidden="true">›</span>
+                </Link>)}
+              </div>
+            </section>
+            <section className="panel" aria-labelledby="quick-title">
+              <h2 id="quick-title">Quick actions</h2>
+              <div className="quick">
+                {([
+                  ["/admin/staff", "person-add", "Add staff account"],
+                  ["/admin/users?view=pending_kyc", "badge", "Review KYC"],
+                  ["/admin/website-insights", "show-chart", "Edit market brief"],
+                  ["/admin/properties?view=awaiting", "fact-check", "Review submissions"],
+                ] as const).map(([route, icon, label]) => <Link key={route} to={route}><span className="ico"><MaterialIcons name={icon} size={22} /></span>{label}</Link>)}
+              </div>
+            </section>
+          </aside>
+          </div>
+        </main>
+        <WebFooter />
+      </div>
+    </>;
   }
 
   const displaySections: DashboardSection[] =

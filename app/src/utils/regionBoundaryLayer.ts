@@ -39,8 +39,8 @@ export function addRegionBoundaries(L: any, map: any, options: RegionBoundaryOpt
     if (!group || feature.type !== 3 || !feature.geometry?.length || disposed) return;
     const rings = feature.geometry;
     let low = extent, high = 0;
-    rings.forEach((ring: any[]) => ring.forEach(point => { low = Math.min(low, point.y);high = Math.max(high, point.y); }));
-    low = Math.max(0, low);high = Math.min(extent, high);
+    rings.forEach((ring: any[]) => ring.forEach(point => { low = Math.min(low, point.y); high = Math.max(high, point.y); }));
+    low = Math.max(0, low); high = Math.min(extent, high);
     if (high <= low) return;
     let best: { x: number; y: number; score: number } | undefined;
     for (let row = 1; row < 16; row++) {
@@ -63,14 +63,14 @@ export function addRegionBoundaries(L: any, map: any, options: RegionBoundaryOpt
     const previous = tags.get(group.key);
     if (previous && previous.score >= best.score) return;
     const position = map.unproject(L.point((coordinates.x + best.x / extent) * 256, (coordinates.y + best.y / extent) * 256), coordinates.z);
-    if (previous) { previous.marker.setLatLng(position);previous.score = best.score;return; }
+    if (previous) { previous.marker.setLatLng(position); previous.score = best.score; return; }
     const color = colors.get(canonical(group.key));
     const label = document.createElement("button");
-    label.type = "button";label.textContent = group.count.toLocaleString("en-IN");
+    label.type = "button"; label.textContent = group.count.toLocaleString("en-IN");
     label.setAttribute("aria-label", `${group.name}, ${group.count} available properties. Select ${options.level}`);
     label.title = `${group.name} · ${group.count.toLocaleString("en-IN")} properties`;
     label.style.cssText = `transform:translate(-50%,-50%);min-width:30px;height:26px;padding:2px 7px;border:1.5px solid ${color};border-radius:8px;background:#102039;color:white;font:700 12px system-ui;white-space:nowrap;cursor:pointer;box-shadow:0 0 8px ${color}80`;
-    label.onclick = (event: any) => { event.stopPropagation();select(group.key); };
+    label.onclick = (event: any) => { event.stopPropagation(); select(group.key); };
     const marker = L.marker(position, { keyboard: false, icon: L.divIcon({ html: label, className: "region-count-tag", iconSize: [0, 0], iconAnchor: [0, 0] }) }).addTo(map);
     tags.set(group.key, { marker, score: best.score });
   };
@@ -113,12 +113,12 @@ export function addRegionBoundaries(L: any, map: any, options: RegionBoundaryOpt
     const input = document.createElement("select");
     input.setAttribute("aria-label", `Select ${options.level} with available properties`);
     input.style.cssText = "max-width:230px;min-height:44px;background:white;color:#19334a;border:0;padding:8px;border-radius:4px";
-    const placeholder = document.createElement("option");placeholder.textContent = "Select an area";placeholder.value = "";input.appendChild(placeholder);
-    missing.forEach(group => { const item = document.createElement("option");item.value = group.key;item.textContent = `${group.name} · ${group.count}`;input.appendChild(item); });
+    const placeholder = document.createElement("option"); placeholder.textContent = "Select an area"; placeholder.value = ""; input.appendChild(placeholder);
+    missing.forEach(group => { const item = document.createElement("option"); item.value = group.key; item.textContent = `${group.name} · ${group.count}`; input.appendChild(item); });
     input.onchange = () => { if (input.value) select(input.value); };
-    container.appendChild(input);L.DomEvent.disableClickPropagation(container);L.DomEvent.disableScrollPropagation(container);
+    container.appendChild(input); L.DomEvent.disableClickPropagation(container); L.DomEvent.disableScrollPropagation(container);
     return container;
   };
   if (missing.length) chooser.addTo(map);
-  return () => { disposed = true;tags.forEach(tag => map.removeLayer(tag.marker));tags.clear();map.removeLayer(tooltip);map.removeLayer(grid);if (missing.length) map.removeControl(chooser); };
+  return () => { disposed = true; tags.forEach(tag => map.removeLayer(tag.marker)); tags.clear(); map.removeLayer(tooltip); map.removeLayer(grid); if (missing.length) map.removeControl(chooser); };
 }

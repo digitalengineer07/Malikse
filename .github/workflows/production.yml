@@ -1,8 +1,9 @@
 name: Production checks
 on:
   push:
-    branches: [production]
+    branches: [production, temp_testing]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

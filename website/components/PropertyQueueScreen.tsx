@@ -1,4 +1,5 @@
-import React, { useCallback, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -21,6 +22,7 @@ import { actorId, Listing, statusLabels, workflowService } from "../src/services
 import { dashboardRoutes } from "../src/utils/accountRoutes";
 import AppHeader from "./AppHeader";
 import WebFooter from "./WebFooter";
+import VerificationQueue, { QUEUE_PAGE_SIZE } from "./admin/VerificationQueue";
 
 const leftWatermarkAsset = { uri: new URL("../assets/malikse-left-bottom-watermark.png", import.meta.url).href };
 const rightWatermarkAsset = { uri: new URL("../assets/malikse-right-bottom-watermark.png", import.meta.url).href };
@@ -44,6 +46,11 @@ function resolveAssetUri(asset: any): string {
 
 const statusShortLabels: Record<string, string> = {
   all: "All",
+  awaiting: "Awaiting review",
+  advisor_queue: "Advisor review",
+  verifier_queue: "Verifier review",
+  recent: "Verified in the last 7 days",
+  history: "Review history",
   draft: "Draft",
   queued: "Queued",
   pending: "Pending Advisor",
@@ -69,7 +76,33 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
   const [nextCursor, setNextCursor] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [filter, setFilter] = useState("all");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const view = searchParams.get("view") || "all";
+  const [search, setSearch] = useState("");
+  const [pagination, setPagination] = useState({ view, search: "", page: 1 });
+  const [total, setTotal] = useState(0);
+  const legacy = useRef<{ key: string; items: Listing[] } | null>(null);
+  if (pagination.view !== view) {
+    setPagination({ view, search: search.trim(), page: 1 });
+    setLoading(true);
+  }
+  const page = pagination.page;
+  const pageCount = Math.max(1, Math.ceil(total / QUEUE_PAGE_SIZE));
+  useEffect(() => {
+    if (search.trim() === pagination.search) return;
+    const timer = setTimeout(() => {
+      setLoading(true);
+      setPagination({ view, search: search.trim(), page: 1 });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [view, search, pagination.search]);
+  const [localFilter, setLocalFilter] = useState("all");
+  const filter = role === "admin" ? (Object.hasOwn(statusShortLabels, view) ? view : "all") : localFilter;
+  const setFilter = (value: string) => {
+    if (role === "admin") setSearchParams(value === "all" ? {} : { view: value });
+    else setLocalFilter(value);
+  };
+  const serverFilter = role === "admin" ? filter : "all";
   const [revision, setRevision] = useState(0);
   const [dropdownOpen, setDropdownOpen] = useState(false);
 
@@ -79,14 +112,28 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
   useFocusEffect(
     useCallback(() => {
       let active = true;
+      const controller = new AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;
       if (user?.role !== role || authState !== "AUTHENTICATED") return;
       setLoading(true);
       setError("");
 
+      const read = async () => {
+        if (role !== "admin") return workflowService.queue(role);
+        const key = JSON.stringify([user.id, serverFilter, pagination.search, revision]);
+        const cached = legacy.current?.key === key ? legacy.current.items : undefined;
+        const result = cached
+          ? { items: cached.slice((page - 1) * QUEUE_PAGE_SIZE, page * QUEUE_PAGE_SIZE), total: cached.length }
+          : await workflowService.adminQueuePage(serverFilter, pagination.search, page, QUEUE_PAGE_SIZE, controller.signal);
+        if (!active) return [];
+        if ("legacyItems" in result && result.legacyItems) legacy.current = { key, items: result.legacyItems };
+        const lastPage = Math.max(1, Math.ceil(result.total / QUEUE_PAGE_SIZE));
+        setTotal(result.total);
+        if (page > lastPage) setPagination(current => ({ ...current, page: lastPage }));
+        return result.items;
+      };
       const refresh = () =>
-        workflowService
-          .queue(role)
+        read()
           .then((data) => {
             if (!active) return;
             setProperties(data);
@@ -95,12 +142,13 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
               setListingsCount(data.length);
             }
             if (data.some((property) => property.status === "queued")) {
-              timer = setTimeout(refresh, 3000);
+              timer = setTimeout(() => { legacy.current = null; refresh(); }, 3000);
             }
           })
           .catch((cause) => {
             if (active) {
               setProperties([]);
+              setNextCursor(undefined);
               setError(cause.response?.data?.message || "Could not load properties");
             }
           })
@@ -111,9 +159,10 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
       void refresh();
       return () => {
         active = false;
+        controller.abort();
         clearTimeout(timer);
       };
-    }, [user?.id, user?.role, authState, role, revision, setListingsCount])
+    }, [user?.id, user?.role, authState, role, revision, serverFilter, page, pagination.search, setListingsCount])
   );
 
   if (!hydrated) {
@@ -143,9 +192,10 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
 
   const loadMore = async () => {
     if (busy || !nextCursor) return;
+    setError("");
     setBusy(true);
     try {
-      const rows = await workflowService.queue(role, nextCursor);
+      const rows = await workflowService.queue(role, nextCursor, serverFilter);
       setProperties((old) => [...old, ...rows]);
       setNextCursor((rows as any).nextCursor);
     } catch {
@@ -154,6 +204,19 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
       setBusy(false);
     }
   };
+
+  if (role === "admin") {
+    return <VerificationQueue listings={properties} filter={filter} onFilter={setFilter}
+      labels={statusShortLabels} error={error} loading={loading}
+      search={search} onSearch={setSearch} appliedSearch={pagination.search}
+      revision={revision} refresh={() => setRevision(value => value + 1)}
+      page={page} pageCount={pageCount} onPageChange={target => {
+        if (loading || target === page || target < 1 || target > pageCount) return;
+        setLoading(true);
+        setError("");
+        setPagination(current => ({ ...current, page: target }));
+      }} />;
+  }
 
   const filtered = properties.filter((property) => filter === "all" || property.status === filter);
   const filterOptions = [
@@ -166,7 +229,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
     "rejected",
     "verified",
   ].filter(
-    (status) => role === "user" || role === "admin" || !["draft", "queued"].includes(status)
+    (status) => role === "user" || !["draft", "queued"].includes(status)
   );
 
   const getStatusBadgeStyle = (status: string) => {
@@ -192,15 +255,11 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
       ? language === "hi"
         ? "मेरी लिस्टिंग"
         : "My listings"
-      : role === "admin"
-      ? "Property verification tracking"
       : `${role === "advisor" ? "Advisor" : "Verifier"} review queue`;
 
   const roleBadgeText =
     role === "user"
       ? "SELLER LISTINGS"
-      : role === "admin"
-      ? "ADMIN AUDIT"
       : `${role.toUpperCase()} QUEUE`;
 
   const countsByStatus = {
@@ -676,7 +735,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                         }
                       >
                         <Text style={styles.cardActionSecondaryText}>
-                          {role === "user" || role === "admin"
+                          {role === "user"
                             ? "Details and history"
                             : "Open review"}
                         </Text>

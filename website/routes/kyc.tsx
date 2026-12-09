@@ -271,7 +271,7 @@ export default function KycScreen() {
   if (authState !== "AUTHENTICATED" || !user) {
     return (
       <View style={styles.screen}>
-        <AppHeader showNavLinks={false} showPostPropertyBtn={false} showHomeButton showBack={false} />
+        <AppHeader showBack={false} />
         <View style={styles.accessWrap}>
           <View style={styles.accessPanel}>
             <View style={styles.goldIconTile}>

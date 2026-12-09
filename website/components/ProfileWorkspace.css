@@ -1,0 +1,12 @@
+.profile-settings-layout { color: #14263e; min-width: 0; }
+.profile-settings-layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 14px; }
+.profile-settings-group { display: grid; gap: 9px; min-width: 0; }
+@media (max-width: 760px) {
+  .profile-settings-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+.profile-settings-group h2 {
+  margin: 0 0 3px;
+  font: 650 clamp(19px, 2vw, 24px)/1.2 Fraunces, Georgia, serif;
+  color: #14263e;
+}

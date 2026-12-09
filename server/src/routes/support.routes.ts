@@ -26,7 +26,7 @@ router.use((request: AuthRequest, res, next) => {
   next();
 });
 const scope = (req: AuthRequest) => ({
-  channel: isStaffChat(req) ? "verifier_chat" : { $ne: "verifier_chat" },
+  channel: isStaffChat(req) ? ("verifier_chat" as const) : ({ $ne: "verifier_chat" as const }),
   ...(req.user!.role === "admin" ? {} : { requester: req.user!.id }),
 });
 const listFields = "category subject status referenceKind referenceId createdAt updatedAt";
@@ -59,12 +59,13 @@ router.get("/", ticketHandler(async (request, res) => {
   const req = request as AuthRequest;
   const status = req.query.status;
   if (status !== undefined && !supportStatuses.some(value => value === status)) return res.status(400).json({ message: "Invalid ticket status." });
+  const validStatus = typeof status === "string" ? (status as (typeof supportStatuses)[number]) : undefined;
   const reportsOnly = req.query.reportsOnly === "1" || req.query.reportsOnly === "true";
   const includeRequester = req.user!.role === "admin";
   const query = SupportTicket.find({
     ...scope(req),
-    ...(status ? { status } : {}),
-    ...(reportsOnly ? { referenceKind: { $in: ["property", "conversation", "user"] } } : {}),
+    ...(validStatus ? { status: validStatus } : {}),
+    ...(reportsOnly ? { referenceKind: { $in: ["property", "conversation", "user"] as ("property" | "conversation" | "user")[] } } : {}),
   })
     .select(includeRequester ? `${listFields} requester` : listFields);
   if (includeRequester) query.populate("requester", "name role");

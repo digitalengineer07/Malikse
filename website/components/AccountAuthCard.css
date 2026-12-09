@@ -1,0 +1,41 @@
+#malikse-auth-form div:has(> input:focus) {
+  border-color: #ad7b15;
+  box-shadow: inset 0 0 0 1px #ad7b15;
+}
+#malikse-auth-form input:focus { outline: none; }
+#malikse-auth-form :is(button, [role="button"], [role="checkbox"], [role="link"]):focus-visible {
+  outline: 2px solid #956800;
+  outline-offset: -2px;
+}
+@media (max-width: 639px) {
+  #malikse-auth-form input { font-size: 16px; }
+}
+
+.auth-shortlist { margin-block: 12px; text-align: center; color: #f3f6fa; }
+.auth-shortlist h2 { margin: 0 0 10px; font-size: 14px; }
+.auth-shortlist ol {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.auth-shortlist ol::before {
+  position: absolute;
+  content: "";
+  top: 16px;
+  inset-inline: 17%;
+  border-top: 1px dashed #6b6550;
+}
+.auth-shortlist li { position: relative; display: grid; justify-items: center; align-content: start; gap: 5px; font-size: 11px; font-weight: 700; }
+.auth-shortlist li > span {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid #756739;
+  border-radius: 50%;
+  background: #1c3049;
+}

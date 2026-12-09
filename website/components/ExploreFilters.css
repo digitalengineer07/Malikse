@@ -1,0 +1,209 @@
+.explore-search-actions {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.explore-search-actions[data-mobile="true"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 7px;
+  margin-top: 2px;
+}
+.explore-search-actions[data-mobile="true"] > * { min-width: 0; }
+@media (max-width: 379px) {
+  .explore-search-actions[data-mobile="true"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .explore-search-actions[data-mobile="true"] > :first-child { grid-column: 1 / -1; }
+}
+.explore-filter-anchor { position: relative; }
+.explore-search-actions[data-mobile="true"] .explore-filter-anchor { position: static; }
+
+.explore-filter-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 46px;
+  padding: 0 15px;
+  border: 1px solid #e6bc4d;
+  border-radius: 999px;
+  background: #fff2c4;
+  color: #14263e;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.explore-filter-trigger[aria-expanded="true"] { background: #14263e; color: #ffc61c; border-color: #14263e; }
+.explore-filter-trigger:focus-visible { outline: 2px solid #956800; outline-offset: 2px; }
+.explore-search-actions[data-mobile="true"] .explore-filter-trigger {
+  width: 100%;
+  height: 46px;
+  padding-inline: 7px;
+  gap: 4px;
+}
+
+.explore-filters {
+  position: absolute;
+  z-index: 70;
+  top: calc(100% + 8px);
+  right: 0;
+  box-sizing: border-box;
+  width: 280px;
+  padding: 14px;
+  color: #14263e;
+  background: linear-gradient(180deg, #fffdf6 0%, #fff 52%);
+  border: 1px solid #e1e5ec;
+  border-radius: 20px;
+  box-shadow: 0 12px 28px #14263e2b, 0 2px 6px #14263e12;
+}
+
+.explore-search-actions[data-mobile="true"] .explore-filters { width: min(280px, 100%); }
+
+.explore-filters-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.explore-filters-header h2 { margin: 0; font-size: 18px; line-height: 1.25; }
+
+.explore-filters-grid {
+  display: grid;
+  gap: 14px;
+}
+.explore-filter-group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.explore-filter-group legend,
+.explore-filter-budget > label {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 18px;
+}
+.explore-filter-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.explore-filters button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid #dce1e8;
+  border-radius: 10px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.explore-filter-types button { padding-inline: 10px; border-radius: 999px; }
+.explore-filters button:hover:enabled { border-color: #af8423; }
+.explore-filters button[aria-pressed="true"] { background: #fff2c4; border-color: #d9ae3d; }
+.explore-filters button:disabled { color: #545e6d; background: #f2efe6; cursor: default; }
+.explore-filters :focus-visible { outline: 2px solid #956800; outline-offset: 2px; }
+.explore-filters .explore-filters-reset {
+  padding-inline: 8px;
+  border-color: transparent;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.explore-filters .explore-filters-reset:disabled { color: #697483; text-decoration: none; }
+
+.explore-filter-budget {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+}
+.explore-filter-budget > label { grid-column: 1 / -1; margin: 0; }
+.explore-filter-budget button {
+  padding-inline: 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.explore-filter-price {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid #dce1e8;
+  border-radius: 12px;
+  background: #f8f7f3;
+}
+.explore-filter-price > span { color: #526174; font-weight: 700; }
+.explore-filter-price:focus-within { border-color: #b78414; box-shadow: 0 0 0 2px #fcc61c38; }
+.explore-filter-price input:focus-visible { outline: none; }
+.explore-filter-price input { width: 100%; min-width: 0; border: 0; background: transparent; color: inherit; font: inherit; font-size: 16px; }
+.explore-filter-price input::placeholder { color: #59687a; opacity: 1; }
+.explore-filter-budget button:enabled { background: #fff2c4; border-color: #e8b82d; }
+.explore-filter-budget button:enabled:hover,
+.explore-filter-budget button:enabled:active,
+.explore-filter-budget button[data-applied="true"] {
+  background: #fcc61c;
+  border-color: #e3ae13;
+  color: #14263e;
+}
+
+@media (max-width: 679px) {
+  .explore-filters button, .explore-filter-price { min-height: 44px; }
+}
+
+.explore-map-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  color: #14263e;
+}
+.explore-active-filters {
+  display: flex;
+  flex: 1 1 260px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 700;
+}
+.explore-active-filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid #14263e;
+  border-radius: 999px;
+  background: #14263e;
+  color: #fff2c4;
+  font: inherit;
+  cursor: pointer;
+}
+.explore-active-filters button > span:first-child { overflow-wrap: anywhere; }
+.explore-active-filters button:hover { background: #263e60; }
+.explore-active-filters button:focus-visible { outline: 2px solid #956800; outline-offset: 2px; }
+.explore-active-filters .explore-clear-filters { background: #fff2c4; border-color: #e5bf54; color: #14263e; }
+.explore-active-filters .explore-clear-filters:hover { background: #fcc61c; }
+@media (max-width: 679px) {
+  .explore-active-filters { flex-basis: 100%; }
+  .explore-active-filters button { min-height: 40px; }
+}

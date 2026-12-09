@@ -1,3 +1,6 @@
+import { MaterialIcons } from "@/web/icons";
+import { currentMapLocation } from "../src/services/currentMapLocation";
+import "./VerifiedPropertyMap.css";
 import React, { useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import type { Property } from "../src/types/property.types";
@@ -11,15 +14,21 @@ export default function VerifiedPropertyMap({
   onSelect,
   focus,
   mapLayer = "standard",
+  showControls = false,
 }: {
   properties: Property[];
   onSelect: (property: Property) => void;
   focus?: MapFocus;
   mapLayer?: MapLayerMode;
+  showControls?: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
   const [mapReady, setMapReady] = useState(false);
+  const [zoomLimits, setZoomLimits] = useState({ min: false, max: false });
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState("");
+  const myLocationLayer = useRef<import("leaflet").CircleMarker | null>(null);
 
   const leafletRef = useRef<any>(null);
   const mapRef = useRef<import("leaflet").Map | undefined>(undefined);
@@ -47,8 +56,16 @@ export default function VerifiedPropertyMap({
         const map = L.map(container.current, {
           scrollWheelZoom: true,
           zoomControl: false,
+          ...(showControls ? { minZoom: 3, maxZoom: 20 } : {}),
         }).setView([25.6, 85.1], 7);
         map.attributionControl?.setPrefix(false);
+        const updateZoomLimits = () => {
+          if (!showControls) return;
+          const zoom = map.getZoom();
+          setZoomLimits({ min: zoom <= map.getMinZoom(), max: zoom >= map.getMaxZoom() });
+        };
+        map.on("zoomend zoomlevelschange", updateZoomLimits);
+        updateZoomLimits();
 
         leafletRef.current = L;
         mapRef.current = map;
@@ -70,12 +87,13 @@ export default function VerifiedPropertyMap({
       resize?.disconnect();
       mapRef.current?.remove();
       mapRef.current = undefined;
+      myLocationLayer.current = null;
       tileLayerRef.current = undefined;
       markersLayerRef.current = undefined;
       focusLayerRef.current = undefined;
       leafletRef.current = undefined;
     };
-  }, []);
+  }, [showControls]);
 
   // 2. Swap only base tiles when layer mode or single-parcel view toggles.
   const useSingleParcelBase =
@@ -183,7 +201,8 @@ export default function VerifiedPropertyMap({
     const hasActiveFocus = Boolean(
       currentFocus && validMapPoint(currentFocus) && Number.isFinite(currentFocus.zoom)
     );
-    if (!hasActiveFocus && points.length && markersChanged) {
+    if (points.length && markersChanged) {
+      if (currentFocus && hasActiveFocus) points.push([currentFocus.lat, currentFocus.lng]);
       map.fitBounds(L.latLngBounds(points), {
         padding: [65, 65],
         maxZoom: properties.length === 1 ? 19 : 14,
@@ -243,12 +262,54 @@ export default function VerifiedPropertyMap({
 
     if (focusKey !== lastFocusKeyRef.current) {
       lastFocusKeyRef.current = focusKey;
-      map.flyTo([focus.lat, focus.lng], Math.max(1, Math.min(19, focus.zoom)), {
-        animate: true,
-        duration: 0.55,
-      });
+      if (!markersLayerRef.current?.getLayers().length) {
+        map.flyTo([focus.lat, focus.lng], Math.max(1, Math.min(19, focus.zoom)), {
+          animate: true,
+          duration: 0.55,
+        });
+      }
     }
   }, [mapReady, focus]);
+
+  const changeZoom = (delta: number) => {
+    const map = mapRef.current;
+    if (!map) return;
+    const zoom = Math.max(map.getMinZoom(), Math.min(map.getMaxZoom(), map.getZoom() + delta));
+    map.setZoom(zoom, { animate: !window.matchMedia("(prefers-reduced-motion: reduce)").matches });
+  };
+
+  const locate = async () => {
+    const map = mapRef.current;
+    const L = leafletRef.current;
+    if (!map || !L) return;
+    setLocating(true);
+    setLocationError("");
+    try {
+      const point = await currentMapLocation();
+      if (mapRef.current !== map) return;
+      const coordinates: [number, number] = [point.lat, point.lng];
+      myLocationLayer.current?.remove();
+      myLocationLayer.current = L.circleMarker(coordinates, {
+        radius: 7,
+        color: "#fff",
+        weight: 3,
+        fillColor: "#2563eb",
+        fillOpacity: 1,
+      }).bindTooltip("Your location").addTo(map);
+      const zoom = Math.max(map.getZoom(), 13);
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        map.setView(coordinates, zoom, { animate: false });
+      } else {
+        map.flyTo(coordinates, zoom, { duration: 0.7 });
+      }
+    } catch (error) {
+      if (mapRef.current === map) {
+        setLocationError(error instanceof Error ? error.message : "Your location could not be determined.");
+      }
+    } finally {
+      if (mapRef.current === map) setLocating(false);
+    }
+  };
 
   return (
     <View style={styles.map}>
@@ -258,6 +319,22 @@ export default function VerifiedPropertyMap({
           aria-label="Map of verified properties"
           style={{ width: "100%", height: "100%" }}
         />
+      )}
+      {showControls && mapReady && (
+        <div className="verified-map-controls" role="group" aria-label="Map controls">
+          <div className="verified-map-zoom">
+            <button type="button" aria-label="Zoom in" title="Zoom in" disabled={zoomLimits.max} onClick={() => changeZoom(1)}>
+              <MaterialIcons name="add" size={20} />
+            </button>
+            <button type="button" aria-label="Zoom out" title="Zoom out" disabled={zoomLimits.min} onClick={() => changeZoom(-1)}>
+              <MaterialIcons name="remove" size={20} />
+            </button>
+          </div>
+          <button type="button" aria-label={locating ? "Finding your location" : "Show my location"} title="Show my location" disabled={locating} aria-busy={locating} onClick={() => void locate()}>
+            <MaterialIcons name="my-location" size={19} />
+          </button>
+          {locationError && <div role="status" className="verified-map-location-error">{locationError}</div>}
+        </div>
       )}
       {(failed || Platform.OS !== "web") && (
         <View style={styles.fallback}>

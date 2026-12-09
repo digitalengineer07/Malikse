@@ -81,7 +81,7 @@ router.get("/summary", readLimit, async (req: any, res) => {
     const isAdmin = req.user.role === "admin";
     const scopeFilter = isAdmin ? {} : { "identityReview.reviewerId": req.user.id };
     const activeUserGuard = {
-      role: "user",
+      role: "user" as const,
       isActive: { $ne: false },
       isSuspended: { $ne: true },
       deletionRequestedAt: { $exists: false },

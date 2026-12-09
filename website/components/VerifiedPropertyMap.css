@@ -1,0 +1,47 @@
+.verified-map-controls {
+  position: absolute;
+  top: 58px;
+  right: 14px;
+  z-index: 510;
+  display: grid;
+  gap: 8px;
+  justify-items: end;
+}
+.verified-map-zoom,
+.verified-map-controls > button {
+  border: 1px solid #dce2ea;
+  border-radius: 14px;
+  box-shadow: 0 4px 14px #14263e2b;
+  background: #fff;
+}
+.verified-map-controls button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: #14263e;
+  cursor: pointer;
+}
+.verified-map-zoom button { border: 0; border-radius: 13px 13px 0 0; background: transparent; }
+.verified-map-zoom button + button { border-top: 1px solid #e5e9ef; border-radius: 0 0 13px 13px; }
+.verified-map-controls button:hover:enabled { background: #fff1be; }
+.verified-map-controls button:active:enabled { background: #fcc61c; }
+.verified-map-controls button:focus-visible { outline: 2px solid #956800; outline-offset: -3px; }
+.verified-map-controls button:disabled { color: #63748a; cursor: default; }
+.verified-map-controls button[aria-busy="true"] { background: #fff1be; cursor: progress; }
+.verified-map-location-error {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: min(240px, 65vw);
+  padding: 8px 10px;
+  border-radius: 10px;
+  color: #14263e;
+  background: #fff;
+  box-shadow: 0 4px 14px #14263e2b;
+  font-size: 12px;
+}
+@media (max-width: 679px) {
+  .verified-map-controls { top: 50px; right: 10px; }
+}

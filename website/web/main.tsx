@@ -4,6 +4,9 @@ import { BrowserRouter, Routes, Route, Link } from "react-router-dom";
 import { useAuthStore } from "../src/store/authStore";
 import { authService } from "../src/services/authService";
 import AppBackground from "../components/AppBackground";
+import AppTopBar from "../components/app-promo/AppTopBar";
+import AppInstallSheet from "../components/app-promo/AppInstallSheet";
+import IosNotifyModal from "../components/app-promo/IosNotifyModal";
 import "leaflet/dist/leaflet.css";
 import "./styles.css";
 
@@ -32,12 +35,15 @@ function App() {
  return (
    <>
      <AppBackground />
+     <AppTopBar />
      <Suspense fallback={<div className="page-status" role="status">Loading MalikSe…</div>}>
        <Routes>
          {pages.map(({path,Component})=><Route key={path} path={path} element={<Component/>}/>)}
          <Route path="*" element={<main className="page-status"><h1>Page not found</h1><Link to="/home">Browse properties</Link></main>}/>
        </Routes>
      </Suspense>
+     <AppInstallSheet />
+     <IosNotifyModal />
    </>
  );
 }

@@ -1,0 +1,26 @@
+.explore-property-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  box-sizing: border-box;
+  border-radius: 20px;
+  border: 1px solid #e1e6eb;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 10px 24px -18px #14263e55;
+}
+.explore-property-card:focus-within {
+  outline: 2px solid #956800;
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .explore-property-card:hover {
+    border-color: #dfbd57;
+    box-shadow: 0 15px 28px -17px #14263e66;
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .explore-property-card { transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease; }
+  .explore-property-card:hover { transform: translateY(-3px); }
+}

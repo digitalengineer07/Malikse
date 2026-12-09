@@ -1,3 +1,4 @@
+import "./AccountAuthCard.css";
 import React, { useState, useRef, useEffect } from "react";
 import {
   View,
@@ -56,6 +57,26 @@ function GoogleLogo({ size = 18 }: { size?: number }) {
     );
   }
   return null;
+}
+
+function PropertyShortlistTimeline({ label }: { label: (en: string, hi: string) => string }) {
+  return (
+    <section className="auth-shortlist" aria-labelledby="auth-shortlist-title">
+      <h2 id="auth-shortlist-title">{label("From shortlist to inquiry", "पसंद से पूछताछ तक")}</h2>
+      <ol>
+        {[
+          ["favorite-border", label("Save favourites", "पसंदीदा सहेजें")],
+          ["compare-arrows", label("Compare properties", "प्रॉपर्टी की तुलना करें")],
+          ["chat-bubble-outline", label("Ask about a listing", "लिस्टिंग के बारे में पूछें")],
+        ].map(([icon, title]) => (
+          <li key={icon}>
+            <span aria-hidden="true"><MaterialIcons name={icon} size={18} color="#FCC61C" /></span>
+            {title}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
 }
 
 export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
@@ -815,6 +836,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView
+          testID="marketplace-page-scroll"
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={true}
@@ -853,7 +875,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
           >
             {/* Main Dual-Pane Auth Card */}
             <View style={[styles.authCardWrapper, !isDesktop && { marginBottom: 14 }]}>
-              <View style={[styles.authCard, { flexDirection: isDesktop ? "row" : "column" }]}>
+              <View style={[styles.authCard, isDesktop ? styles.authCardDesktop : styles.authCardMobile]}>
                 {/* Left Showcase & Trust Pane (Desktop Only) */}
                 {isDesktop && (
                   <View style={styles.leftPane}>
@@ -1049,6 +1071,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                           </View>
                         </View>
 
+                        <PropertyShortlistTimeline label={label} />
+
                         {/* Bottom Security Assurance Strip */}
                         <View style={styles.leftTrustFooter}>
                           <View style={styles.compactTrustRow}>
@@ -1197,6 +1221,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                           </View>
                         </View>
 
+                        <PropertyShortlistTimeline label={label} />
+
                         {/* Bottom Social Proof & Trust Strip */}
                         <View style={styles.leftTrustFooter}>
                           <View style={styles.socialProofRow}>
@@ -1228,16 +1254,18 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
                 {/* Right Form Pane */}
                 <View
-                  style={[
-                    styles.rightPane,
-                    isDesktop ? { width: "54%" } : { width: "100%", paddingHorizontal: 18, paddingVertical: 22 },
-                  ]}
+                  nativeID="malikse-auth-form"
+                  style={[styles.rightPane, isDesktop ? styles.rightPaneDesktop : styles.rightPaneMobile]}
                 >
+                  <View pointerEvents="none" accessible={false} style={styles.formAccentTop} />
+                  <View pointerEvents="none" accessible={false} style={styles.formAccentBottom} />
                   {/* Segmented Tab Pill Selector OR Forgot Password Header */}
                   {isForgot ? (
                     <View style={styles.forgotHeaderRow}>
                       <TouchableOpacity
                         style={styles.backToSignInBtn}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: !isRegister }}
                         onPress={() => handleTabSwitch("login")}
                         activeOpacity={0.75}
                       >
@@ -1267,6 +1295,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
                       <TouchableOpacity
                         style={[styles.tabButton, isRegister && styles.tabButtonActive]}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isRegister }}
                         onPress={() => handleTabSwitch("register")}
                         activeOpacity={0.8}
                       >
@@ -1355,6 +1385,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                           <View style={styles.methodToggleRow}>
                             <TouchableOpacity
                               style={[styles.methodPill, forgotMethod === "mobile" && styles.methodPillActive]}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: forgotMethod === "mobile" }}
                               onPress={() => {
                                 setForgotMethod("mobile");
                                 setError("");
@@ -1373,6 +1405,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
                             <TouchableOpacity
                               style={[styles.methodPill, forgotMethod === "email" && styles.methodPillActive]}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: forgotMethod === "email" }}
                               onPress={() => {
                                 setForgotMethod("email");
                                 setError("");
@@ -1407,7 +1441,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                   onChangeText={(t) => setForgotMobile(t.replace(/\D/g, "").slice(0, 10))}
                                   editable={!loading}
                                   placeholder={label("10-digit mobile number", "10 अंकों का मोबाइल नंबर")}
-                                  placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                                  placeholderTextColor="#65748A"
                                   keyboardType="phone-pad"
                                   maxLength={10}
                                   autoComplete="tel"
@@ -1434,7 +1468,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                   onChangeText={setForgotEmail}
                                   editable={!loading}
                                   placeholder={label("e.g. name@example.com", "उदा. name@example.com")}
-                                  placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                                  placeholderTextColor="#65748A"
                                   keyboardType="email-address"
                                   autoCapitalize="none"
                                   autoCorrect={false}
@@ -1464,7 +1498,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                 onChangeText={(t) => setForgotOtp(t.replace(/\D/g, "").slice(0, 6))}
                                 editable={!loading && forgotExpireSecondsLeft > 0}
                                 placeholder="0 0 0 0 0 0"
-                                placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                                placeholderTextColor="#65748A"
                                 keyboardType="number-pad"
                                 maxLength={6}
                                 autoFocus
@@ -1516,7 +1550,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                 editable={!loading}
                                 secureTextEntry={!showNewPassword}
                                 placeholder={label("Minimum 6 characters", "कम से कम 6 अक्षर")}
-                                placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                                placeholderTextColor="#65748A"
                                 autoCapitalize="none"
                                 autoCorrect={false}
                               />
@@ -1556,7 +1590,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                 editable={!loading}
                                 secureTextEntry={!showConfirmPassword}
                                 placeholder={label("Re-enter new password", "नया पासवर्ड पुनः दर्ज करें")}
-                                placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                                placeholderTextColor="#65748A"
                                 autoCapitalize="none"
                                 autoCorrect={false}
                                 onSubmitEditing={handleSubmit}
@@ -1609,7 +1643,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                               onChangeText={(t) => setOtp(t.replace(/\D/g, "").slice(0, 6))}
                               editable={!loading && expireSecondsLeft > 0}
                               placeholder="0 0 0 0 0 0"
-                              placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                              placeholderTextColor="#65748A"
                               keyboardType="number-pad"
                               maxLength={6}
                               autoFocus
@@ -1671,6 +1705,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                           <View style={styles.methodToggleRow}>
                             <TouchableOpacity
                               style={[styles.methodPill, registerMethod === "mobile" && styles.methodPillActive]}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: registerMethod === "mobile" }}
                               onPress={() => {
                                 setRegisterMethod("mobile");
                                 setError("");
@@ -1689,6 +1725,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
                             <TouchableOpacity
                               style={[styles.methodPill, registerMethod === "email" && styles.methodPillActive]}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: registerMethod === "email" }}
                               onPress={() => {
                                 setRegisterMethod("email");
                                 setError("");
@@ -1712,6 +1750,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                           <View style={styles.methodToggleRow}>
                             <TouchableOpacity
                               style={[styles.methodPill, loginMethod === "mobile" && styles.methodPillActive]}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: loginMethod === "mobile" }}
                               onPress={() => {
                                 setLoginMethod("mobile");
                                 setError("");
@@ -1730,6 +1770,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
                             <TouchableOpacity
                               style={[styles.methodPill, loginMethod === "email" && styles.methodPillActive]}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: loginMethod === "email" }}
                               onPress={() => {
                                 setLoginMethod("email");
                                 setError("");
@@ -1762,7 +1804,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                 onChangeText={setName}
                                 editable={!loading}
                                 placeholder={label("e.g. Ramesh Kumar", "उदा. रमेश कुमार")}
-                                placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                                placeholderTextColor="#65748A"
                                 autoCapitalize="words"
                                 autoComplete="name"
                               />
@@ -1784,7 +1826,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                 onChangeText={setEmail}
                                 editable={!loading}
                                 placeholder={label("e.g. name@example.com", "उदा. name@example.com")}
-                                placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                                placeholderTextColor="#65748A"
                                 keyboardType="email-address"
                                 autoCapitalize="none"
                                 autoCorrect={false}
@@ -1816,7 +1858,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                 onChangeText={(t) => setMobile(t.replace(/\D/g, "").slice(0, 10))}
                                 editable={!loading}
                                 placeholder={label("10-digit mobile number", "10 अंकों का मोबाइल नंबर")}
-                                placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                                placeholderTextColor="#65748A"
                                 keyboardType="phone-pad"
                                 maxLength={10}
                                 autoComplete="tel"
@@ -1839,7 +1881,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                 onChangeText={setLoginEmail}
                                 editable={!loading}
                                 placeholder={label("e.g. name@example.com", "उदा. name@example.com")}
-                                placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                                placeholderTextColor="#65748A"
                                 keyboardType="email-address"
                                 autoCapitalize="none"
                                 autoCorrect={false}
@@ -1883,7 +1925,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                   ? label("Minimum 6 characters", "कम से कम 6 अक्षर")
                                   : label("Enter your password", "अपना पासवर्ड दर्ज करें")
                               }
-                              placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                              placeholderTextColor="#65748A"
                               autoCapitalize="none"
                               autoCorrect={false}
                               onSubmitEditing={handleSubmit}
@@ -1923,7 +1965,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                 onChangeText={setEmail}
                                 editable={!loading}
                                 placeholder="name@example.com"
-                                placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                                placeholderTextColor="#65748A"
                                 keyboardType="email-address"
                                 autoCapitalize="none"
                                 autoCorrect={false}
@@ -2071,7 +2113,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                       <View style={styles.fastConnectDivider}>
                         <View style={styles.fastConnectLine} />
                         <Text style={styles.fastConnectText}>
-                          {label("OR FAST CONNECT", "या सीधे जुड़ें")}
+                          {label("Or continue with", "या इससे जारी रखें")}
                         </Text>
                         <View style={styles.fastConnectLine} />
                       </View>
@@ -2102,7 +2144,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                               <GoogleLogo size={18} />
                             )}
                             <Text style={styles.googleBtnText}>
-                              {googleBusy ? label("Loading Google…", "लोड हो रहा है…") : "Google"}
+                              {googleBusy ? label("Loading Google…", "लोड हो रहा है…") : label("Continue with Google", "Google से जारी रखें")}
                             </Text>
                           </TouchableOpacity>
                         )}
@@ -2394,13 +2436,13 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 1060,
     backgroundColor: "#FFFFFF",
-    borderRadius: 24,
+    borderRadius: 32,
     overflow: "hidden",
     borderWidth: 1,
     borderColor: "rgba(20, 38, 62, 0.08)",
     ...Platform.select({
       web: {
-        boxShadow: "0 1px 0 rgba(20, 38, 62, 0.05), 0 24px 48px -20px rgba(12, 26, 44, 0.36)",
+        boxShadow: "0 1px 0 rgba(20, 38, 62, 0.05), 0 24px 56px -24px rgba(12, 26, 44, 0.36)",
       },
       default: {
         shadowColor: "#14263E",
@@ -2411,6 +2453,9 @@ const styles = StyleSheet.create({
       },
     }),
   },
+
+  authCardDesktop: { flexDirection: "row", backgroundColor: "#14263E" },
+  authCardMobile: { flexDirection: "column", borderRadius: 22 },
 
   /* Left Showcase Pane (Home Navy + Sun Gold Aesthetic, Desktop Only) */
   leftPane: {
@@ -2775,23 +2820,56 @@ const styles = StyleSheet.create({
 
   /* Right Form Pane (White Home Search-Console Surface) */
   rightPane: {
+    position: "relative",
+    overflow: "hidden",
+    justifyContent: "center",
+    backgroundColor: "#FFFEFB",
+  },
+  rightPaneDesktop: {
+    width: "54%",
     paddingHorizontal: 36,
     paddingVertical: 32,
-    justifyContent: "center",
-    backgroundColor: "#FFFFFF",
+    borderTopLeftRadius: 32,
+    borderBottomLeftRadius: 32,
+  },
+  rightPaneMobile: { width: "100%", paddingHorizontal: 17, paddingVertical: 22 },
+  formAccentTop: {
+    position: "absolute",
+    top: -89,
+    right: -74,
+    width: 198,
+    height: 168,
+    borderRadius: 999,
+    borderWidth: 20,
+    borderColor: "rgba(252, 198, 28, 0.12)",
+    transform: [{ rotate: "-22deg" }],
+  },
+  formAccentBottom: {
+    position: "absolute",
+    bottom: -118,
+    left: -72,
+    width: 220,
+    height: 160,
+    borderRadius: 999,
+    backgroundColor: "rgba(252, 198, 28, 0.08)",
+    transform: [{ rotate: "-18deg" }],
   },
   tabSelector: {
     flexDirection: "row",
-    backgroundColor: "#F7F4EC",
-    borderRadius: 14,
+    backgroundColor: "#F0EEE7",
+    borderRadius: 999,
     padding: 4,
-    marginBottom: 22,
+    marginBottom: 18,
+    gap: 4,
   },
   tabButton: {
     flex: 1,
-    paddingVertical: 9.5,
+    minHeight: 44,
+    justifyContent: "center",
+    paddingHorizontal: 7,
+    paddingVertical: 7,
     alignItems: "center",
-    borderRadius: 10,
+    borderRadius: 999,
   },
   tabButtonActive: {
     backgroundColor: "#14263E",
@@ -2807,8 +2885,9 @@ const styles = StyleSheet.create({
   tabButtonText: {
     fontFamily: font,
     fontSize: 13.5,
+    textAlign: "center",
     fontWeight: "700",
-    color: "rgba(20, 38, 62, 0.58)",
+    color: "#526174",
   },
   tabButtonTextActive: {
     fontFamily: font,
@@ -2864,7 +2943,8 @@ const styles = StyleSheet.create({
   },
   formTitle: {
     fontFamily: fontDisplay,
-    fontSize: 28,
+    fontSize: 32,
+    lineHeight: 38,
     fontWeight: "600",
     color: "#14263E",
     letterSpacing: -0.5,
@@ -2874,7 +2954,7 @@ const styles = StyleSheet.create({
     fontFamily: font,
     fontSize: 13.5,
     fontWeight: "500",
-    color: "rgba(20, 38, 62, 0.62)",
+    color: "#526174",
     lineHeight: 20,
   },
 
@@ -2949,10 +3029,11 @@ const styles = StyleSheet.create({
   inputWrap: {
     flexDirection: "row",
     alignItems: "center",
-    borderWidth: 1.5,
-    borderColor: "rgba(20, 38, 62, 0.12)",
-    borderRadius: 14,
-    backgroundColor: "#FAF8F2",
+    borderWidth: 1,
+    borderColor: "#D6DEE8",
+    borderRadius: 13,
+    backgroundColor: "#FFFFFF",
+    minHeight: 48,
     position: "relative",
     overflow: "hidden",
   },
@@ -2961,7 +3042,7 @@ const styles = StyleSheet.create({
     paddingRight: 6,
   },
   countryCodeBadge: {
-    backgroundColor: "#FFF1C0",
+    backgroundColor: "#F7F4EC",
     paddingHorizontal: 13,
     paddingVertical: 12.5,
     borderRightWidth: 1,
@@ -2976,12 +3057,12 @@ const styles = StyleSheet.create({
   textInput: {
     fontFamily: font,
     flex: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 12.5,
+    minWidth: 0,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
     fontSize: 14,
     fontWeight: "600",
     color: "#14263E",
-    outlineStyle: "none" as any,
   },
   phoneInput: {
     paddingLeft: 12,
@@ -2996,7 +3077,7 @@ const styles = StyleSheet.create({
   methodToggleRow: {
     flexDirection: "row",
     backgroundColor: "#F7F4EC",
-    borderRadius: 12,
+    borderRadius: 999,
     padding: 3.5,
     marginBottom: 4,
     gap: 4,
@@ -3008,15 +3089,16 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 9,
+    minHeight: 40,
+    paddingVertical: 6,
+    paddingHorizontal: 6,
+    borderRadius: 999,
     gap: 6,
   },
   methodPillActive: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "#FFF2C4",
     borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.08)",
+    borderColor: "#E8CE83",
     ...Platform.select({
       web: {
         boxShadow: "0 2px 8px rgba(20, 38, 62, 0.08)",
@@ -3030,7 +3112,7 @@ const styles = StyleSheet.create({
     fontFamily: font,
     fontSize: 12.5,
     fontWeight: "600",
-    color: "rgba(20, 38, 62, 0.58)",
+    color: "#526174",
   },
   methodPillTextActive: {
     fontFamily: font,
@@ -3112,11 +3194,11 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: "#FCC61C",
     borderRadius: 999,
-    minHeight: 50,
+    minHeight: 52,
     paddingVertical: 13,
     paddingHorizontal: 22,
     marginTop: 4,
-    marginBottom: 6,
+    marginBottom: 8,
     ...Platform.select({
       web: {
         boxShadow: "0 14px 24px -12px rgba(232, 174, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.5)",
@@ -3155,10 +3237,10 @@ const styles = StyleSheet.create({
   checkboxBox: {
     width: 18,
     height: 18,
-    borderRadius: 5,
+    borderRadius: 6,
     borderWidth: 1.5,
     borderColor: "rgba(20, 38, 62, 0.25)",
-    backgroundColor: "#FAF8F2",
+    backgroundColor: "#FFFFFF",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -3196,8 +3278,8 @@ const styles = StyleSheet.create({
     fontFamily: font,
     fontSize: 10.5,
     fontWeight: "800",
-    color: "rgba(20, 38, 62, 0.45)",
-    letterSpacing: 1.2,
+    color: "#526174",
+    letterSpacing: 0.1,
   },
 
   /* Fast Connect Buttons */
@@ -3209,8 +3291,8 @@ const styles = StyleSheet.create({
   },
   googleBtn: {
     flex: 1,
-    height: 44,
-    borderRadius: 14,
+    height: 46,
+    borderRadius: 999,
     borderWidth: 1,
     borderColor: "rgba(20, 38, 62, 0.12)",
     backgroundColor: "#FFFFFF",
