@@ -85,6 +85,8 @@
     "typescript": "^5.5.3"
   },
   "overrides": {
+    "mongodb": "^7.9.1",
+    "websocket-driver": "^0.8.3",
     "ws": "^8.23.1"
   }
 }
