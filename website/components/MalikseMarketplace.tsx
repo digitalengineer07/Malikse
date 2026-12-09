@@ -60,7 +60,7 @@ import type { Deal } from "../src/types/deal.types";
 import { dashboardRoutes } from "../src/utils/accountRoutes";
 import { validMapPoint, type MapFocus, type MapPoint } from "../src/utils/nativeMapHtml";
 import AppHeader from "./AppHeader";
-import AppPromoSection from "./app-promo/AppPromoSection";
+import AppShowcase from "./app-promo/AppShowcase";
 import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import MapParcelPicker, { LatLngPoint } from "./MapParcelPicker";
 import PropertyImage from "./PropertyImage";
@@ -2940,7 +2940,7 @@ export function HomeScreen() {
         />
       </View>
 
-      <AppPromoSection />
+      <AppShowcase />
     </MarketplaceShell>
   );
 }
@@ -9753,30 +9753,35 @@ const postCategories = [
     title: "Plot / Land",
     sub: "Residential & Commercial",
     icon: "landscape",
+    titleExample: "2,400 sq ft corner plot on Bailey Road",
   },
   {
     id: "flat",
     title: "Flat / Apartment",
     sub: "Flats & Builder Floors",
     icon: "apartment",
+    titleExample: "2 BHK flat in Kankarbagh",
   },
   {
     id: "house",
     title: "House / Villa",
     sub: "Independent Houses",
     icon: "home",
+    titleExample: "3 BHK house with parking in Danapur",
   },
   {
     id: "shop",
     title: "Commercial Shop",
     sub: "Shops & Showrooms",
     icon: "storefront",
+    titleExample: "500 sq ft street-facing shop in Boring Road",
   },
   {
     id: "office",
     title: "Office Space",
     sub: "Offices & Workspaces",
     icon: "business",
+    titleExample: "1,200 sq ft furnished office in Patliputra",
   },
 ];
 
@@ -10518,99 +10523,108 @@ export function PostScreen() {
           <View style={postStyles.cardContainer}>
             {/* STEP 1: Property Type & Title */}
             {step === 1 && (
-              <View style={{ gap: 24 }}>
+              <View style={{ gap: 20 }}>
                 <View style={{ gap: 4 }}>
-                  <Text style={postStyles.cardHeaderTitle}>What type of property are you listing?</Text>
+                  <Text style={postStyles.cardHeaderTitle}>Property basics</Text>
                   <Text style={postStyles.cardHeaderSubtitle}>
-                    Select your property category to configure the right listing details and map options.
+                    Choose a property type, then add a title and optional description.
                   </Text>
                 </View>
 
-                {/* 5 Property Category Cards */}
-                <View style={postStyles.categoryGrid}>
-                  {postCategories.map((cat) => {
-                    const isSelected = form.type === cat.id;
-                    return (
-                      <TouchableOpacity
-                        key={cat.id}
-                        style={[
-                          postStyles.categoryCard,
-                          isSelected && postStyles.categoryCardSelected,
-                        ]}
-                        onPress={() => set("type")(cat.id)}
-                        activeOpacity={0.85}
-                      >
-                        {isSelected && (
-                          <View style={postStyles.categoryCheckBadge}>
-                            <MaterialIcons name="check" size={12} color="#14263E" />
-                          </View>
-                        )}
-                        <View
+                <View style={{ gap: 8 }}>
+                  <Text style={postStyles.inputLabel}>Property type</Text>
+                  <View style={postStyles.categoryGrid}>
+                    {postCategories.map((cat) => {
+                      const isSelected = form.type === cat.id;
+                      return (
+                        <TouchableOpacity
+                          key={cat.id}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: isSelected }}
+                          accessibilityLabel={cat.title}
+                          accessibilityHint={cat.sub}
                           style={[
-                            postStyles.categoryIconBox,
-                            isSelected && postStyles.categoryIconBoxSelected,
+                            postStyles.categoryCard,
+                            isSelected && postStyles.categoryCardSelected,
                           ]}
+                          onPress={() => set("type")(cat.id)}
+                          activeOpacity={0.85}
                         >
-                          <MaterialIcons
-                            name={cat.icon as any}
-                            size={24}
-                            color={isSelected ? "#14263E" : "#8A6500"}
-                          />
-                        </View>
-                        <View style={postStyles.categoryTextWrapper}>
-                          <Text
+                          {isSelected && (
+                            <View style={postStyles.categoryCheckBadge}>
+                              <MaterialIcons name="check" size={12} color="#14263E" />
+                            </View>
+                          )}
+                          <View
                             style={[
-                              postStyles.categoryCardTitle,
-                              isSelected && postStyles.categoryCardTitleSelected,
+                              postStyles.categoryIconBox,
+                              isSelected && postStyles.categoryIconBoxSelected,
                             ]}
-                            numberOfLines={1}
                           >
-                            {cat.title}
-                          </Text>
-                          <Text
-                            style={[
-                              postStyles.categoryCardSub,
-                              isSelected && postStyles.categoryCardSubSelected,
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {cat.sub}
-                          </Text>
-                        </View>
-                      </TouchableOpacity>
-                    );
-                  })}
+                            <MaterialIcons
+                              name={cat.icon as any}
+                              size={24}
+                              color={isSelected ? "#14263E" : "#8A6500"}
+                            />
+                          </View>
+                          <View style={postStyles.categoryTextWrapper}>
+                            <Text
+                              style={[
+                                postStyles.categoryCardTitle,
+                                isSelected && postStyles.categoryCardTitleSelected,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {cat.title}
+                            </Text>
+                            <Text
+                              style={[
+                                postStyles.categoryCardSub,
+                                isSelected && postStyles.categoryCardSubSelected,
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {cat.sub}
+                            </Text>
+                          </View>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
                 </View>
 
-                <View style={{ gap: 16, marginTop: 4 }}>
+                <View style={{ gap: 18 }}>
                   <View style={{ gap: 6 }}>
                     <Text style={postStyles.inputLabel}>
-                      Property Title <Text style={{ color: "#EF4444" }}>*</Text>
+                      Listing title <Text style={{ color: "#EF4444" }}>*</Text>
                     </Text>
                     <TextInput
                       style={postStyles.customInput}
-                      placeholder="e.g. 2,400 sq ft Commercial Corner Plot on 40ft Main Road, Bailey Road"
-                      placeholderTextColor="#94A3B8"
+                      placeholder={`e.g. ${(postCategories.find((category) => category.id === form.type) ?? postCategories[0]).titleExample}`}
+                      placeholderTextColor="#64748B"
+                      accessibilityLabel="Listing title (required)"
                       value={form.title}
                       onChangeText={set("title")}
                     />
                     <Text style={postStyles.inputHelperText}>
-                      A clear, specific title gets up to 3x more views from verified buyers.
+                      Include the property type, size, and area.
                     </Text>
                   </View>
 
                   <View style={{ gap: 6 }}>
-                    <Text style={postStyles.inputLabel}>Property Description</Text>
+                    <Text style={postStyles.inputLabel}>Description (optional)</Text>
                     <TextInput
                       style={[postStyles.customInput, { minHeight: 110, textAlignVertical: "top" }]}
-                      placeholder="Provide details about road access, boundary walls, plot frontage, distance from main road, utilities, and registry documents..."
-                      placeholderTextColor="#94A3B8"
+                      placeholder="What should buyers know about this property?"
+                      placeholderTextColor="#64748B"
+                      accessibilityLabel="Description (optional)"
                       value={form.description}
                       onChangeText={set("description")}
                       multiline
                     />
                     <Text style={postStyles.inputHelperText}>
-                      Mention key details like connectivity, nearby hospitals/schools, and water/electricity.
+                      Add details such as road access, water, electricity, or nearby landmarks.
                     </Text>
                   </View>
                 </View>
@@ -11437,7 +11451,7 @@ const postStyles = StyleSheet.create({
   },
   categoryCard: {
     flex: 1,
-    minWidth: 160,
+    minWidth: 136,
     flexDirection: "column",
     alignItems: "center",
     justifyContent: "center",
@@ -11445,10 +11459,10 @@ const postStyles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#E4E3DD",
     borderRadius: 18,
-    paddingVertical: 18,
+    paddingVertical: 14,
     paddingHorizontal: 12,
     position: "relative",
-    minHeight: 136,
+    minHeight: 116,
   },
   categoryCardSelected: {
     borderColor: "#D9BE63",
@@ -11456,13 +11470,13 @@ const postStyles = StyleSheet.create({
     borderWidth: 2,
   },
   categoryIconBox: {
-    width: 48,
-    height: 48,
+    width: 40,
+    height: 40,
     borderRadius: 14,
     backgroundColor: "#FFF1C0",
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 10,
+    marginBottom: 8,
   },
   categoryIconBoxSelected: {
     backgroundColor: "#FCC61C",

@@ -1,4 +1,5 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { MaterialIcons } from "@/web/icons";
 import { useAuthStore } from "../src/store/authStore";
@@ -26,7 +27,82 @@ const sources = [
   ["Survey of India", "https://surveyofindia.gov.in/"],
 ];
 
+function FooterShortcut({ footer }: { footer: React.RefObject<HTMLElement | null> }) {
+  const scroller = useRef<HTMLElement | null>(null);
+  const [direction, setDirection] = useState<"down" | "up" | null>(null);
+
+  useEffect(() => {
+    const target = footer.current;
+    if (!target) return;
+    let frame = 0;
+
+    function measure() {
+      frame = 0;
+      if (!target) return;
+      const container = scroller.current;
+      const top = container ? container.scrollTop : window.scrollY;
+      const height = container ? container.clientHeight : window.innerHeight;
+      const max = (container ?? document.documentElement).scrollHeight - height;
+      const start = container?.getBoundingClientRect().top ?? 0;
+      const footerTop = target.getBoundingClientRect().top - start;
+      const atFooter = top > 1 && (footerTop <= Math.max(120, height * 0.35) || max - top <= 3);
+      setDirection(max < 2 || !target.getClientRects().length ? null : atFooter ? "up" : "down");
+    }
+    function schedule() {
+      if (!frame) frame = requestAnimationFrame(measure);
+    }
+    // Some routes scroll inside a React Native Web ScrollView, others use the document.
+    function locateScroller() {
+      let node = footer.current?.parentElement;
+      while (node && node !== document.body) {
+        if (/(auto|scroll|overlay)/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight + 1) break;
+        node = node.parentElement;
+      }
+      scroller.current = node && node !== document.body ? node : null;
+      schedule();
+    }
+    const resize = new ResizeObserver(locateScroller);
+    for (let node: HTMLElement | null = target; node; node = node.parentElement) resize.observe(node);
+    locateScroller();
+    document.addEventListener("scroll", schedule, { capture: true, passive: true });
+    window.addEventListener("resize", locateScroller);
+    return () => {
+      resize.disconnect();
+      document.removeEventListener("scroll", schedule, true);
+      window.removeEventListener("resize", locateScroller);
+      cancelAnimationFrame(frame);
+    };
+  }, [footer]);
+
+  const root = document.getElementById("root");
+  if (!direction || !root) return null;
+  const up = direction === "up";
+  const label = up ? "Back to top" : "Go to footer";
+  function jump(event: React.MouseEvent<HTMLButtonElement>) {
+    if (!footer.current) return;
+    const container = scroller.current;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const offset = container ? container.scrollTop - container.getBoundingClientRect().top : window.scrollY;
+    const top = up ? 0 : offset + footer.current.getBoundingClientRect().top - (container ? 20 : 92);
+    (container ?? window).scrollTo({ top, behavior: reduced ? "instant" : "smooth" });
+    if (!reduced) {
+      event.currentTarget.animate(
+        [{ scale: "1" }, { scale: ".87", offset: .35 }, { scale: "1.06", offset: .75 }, { scale: "1" }],
+        { duration: 270, easing: "ease-out" }
+      );
+    }
+  }
+  return createPortal(
+    <button className="malik-footer-jump" type="button" aria-label={label} title={label} data-direction={direction} onClick={jump}>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 4v16m-7-7 7 7 7-7" />
+      </svg>
+    </button>, root
+  );
+}
+
 export default function WebFooter() {
+  const footer = useRef<HTMLElement>(null);
   const signedIn = useAuthStore(state => state.authState === "AUTHENTICATED");
   const { trackView } = useAppPromo();
 
@@ -46,7 +122,8 @@ export default function WebFooter() {
   );
 
   return (
-    <footer className="malik-footer">
+    <footer className="malik-footer" ref={footer}>
+      <FooterShortcut footer={footer} />
       <div className="malik-footer-inner">
         <div className="malik-footer-grid">
           <div className="malik-footer-brand">
