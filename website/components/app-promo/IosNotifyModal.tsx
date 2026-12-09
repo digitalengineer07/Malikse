@@ -78,12 +78,15 @@ export default function IosNotifyModal() {
     setSuccessMsg("");
 
     try {
-      await api.post("/api/app-waitlist", {
+      const response = await api.post("/api/app-waitlist", {
         email: cleaned,
         source: notifySource || "website",
       });
       trackNotifySubmit(notifySource || "website");
-      setSuccessMsg("You're on the list! We'll email you when the iOS app launches.");
+      setSuccessMsg(
+        response.data?.message ||
+          "You're on the list! We'll email you when the iOS app launches."
+      );
       setEmail("");
     } catch (err) {
       if (axios.isAxiosError(err)) {
@@ -117,9 +120,12 @@ export default function IosNotifyModal() {
         aria-labelledby="ios-notify-title"
       >
         <div className="ap-modal-head">
-          <span className="ap-modal-icon" aria-hidden="true">
-            <MaterialIcons name="phone-iphone" size={24} color="#14263E" />
-          </span>
+          <div className="ap-modal-title-row">
+            <span className="ap-modal-icon" aria-hidden="true">
+              <MaterialIcons name="phone-iphone" size={22} color="#14263E" />
+            </span>
+            <h2 id="ios-notify-title">Get notified on iOS launch</h2>
+          </div>
           <button
             type="button"
             className="ap-modal-close"
@@ -130,27 +136,32 @@ export default function IosNotifyModal() {
           </button>
         </div>
 
-        <h2 id="ios-notify-title">Get notified when the iOS app launches</h2>
-        <p>
-          Leave your email and we&apos;ll send a single message as soon as MalikSe arrives on the App Store.
+        <p className="ap-modal-desc">
+          Enter your email below and we&apos;ll send a one-time notification as soon as MalikSe arrives on the App Store.
         </p>
 
         <form className="ap-modal-form" onSubmit={handleSubmit} noValidate>
-          <label className="ap-modal-label" htmlFor="ios-waitlist-email">
-            Email address
-          </label>
-          <input
-            ref={inputRef}
-            id="ios-waitlist-email"
-            className="ap-modal-input"
-            type="email"
-            inputMode="email"
-            autoComplete="email"
-            placeholder="you@example.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            disabled={busy}
-          />
+          <div className="ap-modal-field">
+            <label className="ap-modal-label" htmlFor="ios-waitlist-email">
+              Email address
+            </label>
+            <input
+              ref={inputRef}
+              id="ios-waitlist-email"
+              className="ap-modal-input"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (errorMsg) setErrorMsg("");
+                if (successMsg) setSuccessMsg("");
+              }}
+              disabled={busy}
+            />
+          </div>
 
           {errorMsg && (
             <p className="ap-modal-status is-err" role="alert">

@@ -49,6 +49,10 @@ import api, { authService } from "../src/services/authService";
 import { dealService } from "../src/services/dealService";
 import { inquiryService } from "../src/services/inquiryService";
 import { prepareUpload } from "../src/services/prepareUpload";
+import {
+  fetchRecommendationWithCache,
+  readCachedRecommendation,
+} from "../src/services/recommendationsCache";
 import { fetchRegionCounts } from "../src/services/regionService";
 import { userService } from "../src/services/userService";
 import { useAuthStore } from "../src/store/authStore";
@@ -190,27 +194,58 @@ function Field({
   );
 }
 function useData(path: string | null, deps: any[] = [], readAllPages = false) {
-  const [data, setData] = useState<any>(null),
+  const userId = useAuthStore((s) => s.user?.id);
+  const initialCached =
+    path && path.startsWith("/recommendations") && !readAllPages
+      ? readCachedRecommendation(path, userId)
+      : null;
+  const [data, setData] = useState<any>(() => (initialCached ? initialCached.data : null)),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(false),
-    [nextCursor, setNextCursor] = useState("");
+    [nextCursor, setNextCursor] = useState(() => initialCached?.nextCursor || "");
   const activePath = useRef(path);
   activePath.current = path;
   const requestVersion = useRef(0);
   const refreshController = useRef<AbortController | null>(null);
   const retryTimeoutRef = useRef<any>(null);
 
-  const refresh = useCallback(async (isRetry = false) => {
+  const refresh = useCallback(async (isRetry: unknown = false) => {
     if (!path || activePath.current !== path) return;
+    const silent = isRetry === true;
+    const isRecFeed = path.startsWith("/recommendations") && !readAllPages;
+    const cached = isRecFeed ? readCachedRecommendation(path, userId) : null;
+    if (cached && !silent) {
+      setData(cached.data);
+      setNextCursor(cached.nextCursor);
+    }
     refreshController.current?.abort();
     const controller = new AbortController();
     refreshController.current = controller;
     const version = ++requestVersion.current;
     const isCurrent = () => activePath.current === path && version === requestVersion.current;
     if (retryTimeoutRef.current) clearTimeout(retryTimeoutRef.current);
-    if (!isRetry) setLoading(true);
+    if (!silent && !cached) setLoading(true);
     setError("");
     try {
+      if (isRecFeed) {
+        const result = await fetchRecommendationWithCache(
+          path,
+          userId,
+          async () => {
+            const response = await api.get(path, { signal: controller.signal });
+            return {
+              data: Array.isArray(response.data) ? response.data : [],
+              nextCursor: String(response.headers?.["x-next-cursor"] || ""),
+            };
+          },
+          { force: silent }
+        );
+        if (!isCurrent()) return;
+        setData(result.data);
+        setNextCursor(result.nextCursor);
+        return;
+      }
+
       const response = await api.get(path, { signal: controller.signal });
       if (!isCurrent()) return;
       let cursor = response.headers["x-next-cursor"] || "";
@@ -239,18 +274,18 @@ function useData(path: string | null, deps: any[] = [], readAllPages = false) {
       if (!isCurrent()) return;
       const msg = errorText(e);
       // Auto-retry once after 1.5s if temporary startup or network glitch
-      if (!isRetry && (msg === "Network Error" || e?.response?.status === 503)) {
+      if (!silent && (msg === "Network Error" || e?.response?.status === 503)) {
         if (retryTimeoutRef.current) clearTimeout(retryTimeoutRef.current);
         retryTimeoutRef.current = setTimeout(() => {
           void refresh(true);
         }, 1500);
-      } else {
+      } else if (!cached) {
         setError(msg);
       }
     } finally {
       if (isCurrent()) setLoading(false);
     }
-  }, [path, readAllPages, ...deps]);
+  }, [path, readAllPages, userId, ...deps]);
 
   useFocusEffect(
     useCallback(() => {
@@ -1333,8 +1368,13 @@ export function HomeScreen() {
     loadPreferences();
   }, [loadPreferences]);
 
+  const didInitialFocusRef = useRef(false);
   useFocusEffect(
     useCallback(() => {
+      if (!didInitialFocusRef.current) {
+        didInitialFocusRef.current = true;
+        return;
+      }
       loadPreferences();
       setRefreshSeed(Date.now());
     }, [loadPreferences])
