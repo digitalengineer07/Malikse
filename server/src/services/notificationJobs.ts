@@ -71,7 +71,7 @@ export async function startNotificationJobs() {
     for (let batch = 0; batch < 10; batch++) {
       const item = await Notification.findOneAndUpdate({ _id: task.data.id, deliveredAt: null,
         $or: [{ leaseUntil: null }, { leaseUntil: { $lte: new Date() } }] },
-        { $set: { leaseUntil: new Date(Date.now() + 60000) } }, { new: true });
+        { $set: { leaseUntil: new Date(Date.now() + 60000) } }, { returnDocument: "after" });
       if (!item) return;
       await expandListingBroadcast(item);
       if (stopping) return;

@@ -134,7 +134,7 @@ router.put("/profile", authGuard, async (req: AuthRequest, res) => {
     const user = await User.findByIdAndUpdate(
       req.user?.id,
       { $set: changes },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     ).select("-passwordHash -refreshTokenHash");
     if (!user) return res.status(404).json({ message: "User not found" });
     res.json(publicUser(user));
@@ -250,7 +250,7 @@ router.post("/blocks/:targetUserId", authGuard, async (req: AuthRequest, res) =>
     const updated = await User.findByIdAndUpdate(
       req.user!.id,
       { $addToSet: { blockedUsers: new Types.ObjectId(targetId) } },
-      { new: true }
+      { returnDocument: "after" }
     ).select("blockedUsers").lean();
     if (!updated) return res.status(404).json({ message: "User not found" });
     return res.json({
@@ -272,7 +272,7 @@ router.delete("/blocks/:targetUserId", authGuard, async (req: AuthRequest, res) 
     const updated = await User.findByIdAndUpdate(
       req.user!.id,
       { $pull: { blockedUsers: new Types.ObjectId(targetId) } },
-      { new: true }
+      { returnDocument: "after" }
     ).select("blockedUsers").lean();
     if (!updated) return res.status(404).json({ message: "User not found" });
     return res.json({
@@ -306,7 +306,7 @@ router.post("/wishlist/:propertyId", authGuard, async (req: AuthRequest, res) =>
     const objectId = new Types.ObjectId(propId);
     const updated = await User.findOneAndUpdate({ _id: user._id, $or: [{ wishlist: objectId }, { $expr: { $lt: [{ $size: "$wishlist" }, 1000] } }] }, [
       { $set: { wishlist: { $cond: [{ $in: [objectId, "$wishlist"] }, { $filter: { input: "$wishlist", as: "id", cond: { $ne: ["$$id", objectId] } } }, { $concatArrays: ["$wishlist", [objectId]] }] } } },
-    ], { new: true }).select("wishlist").lean();
+    ], { returnDocument: "after" }).select("wishlist").lean();
     if (!updated) return res.status(409).json({ error: "Your saved list is full. Remove a property before adding another." });
     res.json({ success: true, isWishlisted: updated.wishlist.some(id => String(id) === String(objectId)) });
   } catch (err) {

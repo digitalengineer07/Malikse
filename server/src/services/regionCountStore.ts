@@ -47,8 +47,13 @@ async function rebuild() {
   const state = await RegionCountState.findOneAndUpdate({
     _id: id, $expr: { $ne: ["$revision", "$builtRevision"] },
     $or: [{ leaseUntil: { $lte: new Date() } }, { leaseUntil: { $exists: false } }],
-  }, { $set: { leaseToken: token, leaseUntil: new Date(Date.now() + 60_000) } }, { new: true }).lean();
-  if (!state) { schedule();return; }
+  }, { $set: { leaseToken: token, leaseUntil: new Date(Date.now() + 60_000) } }, { returnDocument: "after" }).lean();
+  if (!state) {
+    // Only keep polling when counts are still dirty and another replica holds the lease.
+    const current = await RegionCountState.findById(id).select("revision builtRevision").lean();
+    if (current && current.revision !== current.builtRevision) schedule();
+    return;
+  }
   const generation = randomUUID();
   let published = false;
   try {
@@ -96,7 +101,7 @@ async function rebuild() {
   } finally {
     if (!published) await RegionCount.deleteMany({ generation });
     await RegionCountState.updateOne({ _id: id, leaseToken: token }, { $unset: { leaseToken: 1, leaseUntil: 1 } });
-    schedule();
+    if (!published) schedule();
   }
 }
 

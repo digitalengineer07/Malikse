@@ -23,7 +23,7 @@ router.post("/", async (req: any, res) => {
     const newEmail = email.trim().toLowerCase();
     if (await User.exists({ email: newEmail, _id: { $ne: user._id } })) return res.status(409).json({ message: "Email is unavailable" });
     const challenge = randomUUID(), oldCode = code(), newCode = code();
-    const claimed = await ContactChange.findOneAndUpdate({ _id: req.user.id, $or: [{ resendAt: { $lte: new Date() } }, { resendAt: { $exists: false } }] }, { $set: { challenge, email: newEmail, previousEmail: user.email, previousMobile: user.mobile, sessionVersion: user.sessionVersion ?? 0, oldChannel, oldProvider: "local", oldHash: digest(challenge, "old", oldCode), newHash: digest(challenge, "new", newCode), attempts: 0, ready: false, expiresAt: new Date(Date.now() + 120000), resendAt: new Date(Date.now() + 60000) } }, { upsert: true, new: true });
+    const claimed = await ContactChange.findOneAndUpdate({ _id: req.user.id, $or: [{ resendAt: { $lte: new Date() } }, { resendAt: { $exists: false } }] }, { $set: { challenge, email: newEmail, previousEmail: user.email, previousMobile: user.mobile, sessionVersion: user.sessionVersion ?? 0, oldChannel, oldProvider: "local", oldHash: digest(challenge, "old", oldCode), newHash: digest(challenge, "new", newCode), attempts: 0, ready: false, expiresAt: new Date(Date.now() + 120000), resendAt: new Date(Date.now() + 60000) } }, { upsert: true, returnDocument: "after" });
     if (!claimed) return res.status(429).json({ message: "Wait one minute before retrying" });
     if (!(process.env.NODE_ENV === "test" && process.env.OTP_STUB_CODE)) {
       if (oldChannel === "email") await sendEmailOtp(user.email!, oldCode);
@@ -39,14 +39,14 @@ router.post("/verify", async (req: any, res) => {
   try {
     const { challenge, oldCode, newCode } = req.body;
     if (typeof challenge !== "string" || !/^\d{6}$/.test(oldCode) || !/^\d{6}$/.test(newCode)) return res.status(400).json({ message: "Enter both six-digit codes" });
-    const pending = await ContactChange.findOneAndUpdate({ _id: req.user.id, challenge, ready: true, expiresAt: { $gt: new Date() }, attempts: { $lt: 5 } }, { $inc: { attempts: 1 } }, { new: true });
+    const pending = await ContactChange.findOneAndUpdate({ _id: req.user.id, challenge, ready: true, expiresAt: { $gt: new Date() }, attempts: { $lt: 5 } }, { $inc: { attempts: 1 } }, { returnDocument: "after" });
     if (!pending) return res.status(400).json({ message: "Codes expired or attempt limit reached. Request new codes or contact support." });
     const same = (a: string, b: string) => timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
     const oldValid = pending.oldProvider === "twilio-verify" ? await checkTwilioVerification(pending.previousMobile!, oldCode) : same(pending.oldHash!, digest(challenge, "old", oldCode));
     if (!oldValid || !same(pending.newHash!, digest(challenge, "new", newCode))) return res.status(400).json({ message: "Incorrect verification code" });
     const claimed = await ContactChange.findOneAndDelete({ _id: req.user.id, challenge, ready: true, expiresAt: { $gt: new Date() } });
     if (!claimed) return res.status(409).json({ message: "Request already used" });
-    const user = await User.findOneAndUpdate({ _id: req.user.id, email: pending.previousEmail ?? { $exists: false }, mobile: pending.previousMobile ?? { $exists: false }, sessionVersion: pending.sessionVersion === 0 ? { $in: [0, null] } : pending.sessionVersion, isActive: { $ne: false }, isSuspended: { $ne: true } }, { $set: { email: pending.email, emailVerifiedAt: new Date() } }, { new: true });
+    const user = await User.findOneAndUpdate({ _id: req.user.id, email: pending.previousEmail ?? { $exists: false }, mobile: pending.previousMobile ?? { $exists: false }, sessionVersion: pending.sessionVersion === 0 ? { $in: [0, null] } : pending.sessionVersion, isActive: { $ne: false }, isSuspended: { $ne: true } }, { $set: { email: pending.email, emailVerifiedAt: new Date() } }, { returnDocument: "after" });
     if (!user) return res.status(409).json({ message: "Account changed. Start again." });
     res.json(publicUser(user));
   } catch { res.status(409).json({ message: "Could not change email. Start again or contact support." }); }

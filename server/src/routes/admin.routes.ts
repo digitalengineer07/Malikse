@@ -281,7 +281,7 @@ router.put("/users/:userId/identity", authGuard, roleGuard("admin"), async (req:
         },
         $inc: { kycRevision: 1 },
       },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
     if (!user) return res.status(404).json({ message: "Active user not found" });
     return res.json({ id: user._id, isVerifiedIdentity: user.isVerifiedIdentity });
