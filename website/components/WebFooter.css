@@ -1,6 +1,6 @@
 .malik-footer-jump {
   position: fixed;
-  z-index: 30;
+  z-index: 450;
   right: max(20px, env(safe-area-inset-right));
   bottom: calc(20px + env(safe-area-inset-bottom));
   display: grid;

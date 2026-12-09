@@ -1,9 +1,19 @@
-import { useRef, useEffect, useId } from "react";
+import { useRef, useEffect, useId, useState, useCallback } from "react";
+import { createPortal } from "react-dom";
+import { usePathname } from "@/web/navigation";
 import playBadge from "./google-play.png";
-import { getPlayStoreUrl } from "../../src/config/appPromo";
+import { getPlayStoreUrl, type AppPromoPlacement } from "../../src/config/appPromo";
 import { useAppPromo } from "../../src/hooks/useAppPromo";
 import { PhoneShowcase } from "./PhoneShowcase";
+import {
+  consumeHomeShowcasePopup,
+  getHomeShowcaseBootSnapshot,
+  isHomePathname,
+  shouldOpenHomeShowcasePopup,
+} from "../../src/utils/homeRefreshBoot";
 import "./AppShowcase.css";
+
+export { isHomePathname, shouldOpenHomeShowcasePopup };
 
 export function FeatureCards() {
   return (
@@ -45,16 +55,16 @@ export function FeatureCards() {
     </div>
   );
 }
-export function StoreButtons() {
+export function StoreButtons({ placement = "home_section" }: { placement?: AppPromoPlacement }) {
   const { trackClick, openNotifyModal } = useAppPromo();
   return (
     <div className="bt">
       <a
         className="gp"
-        href={getPlayStoreUrl("home_section")}
+        href={getPlayStoreUrl(placement)}
         target="_blank"
         rel="noopener noreferrer"
-        onClick={() => trackClick("home_section", "android")}
+        onClick={() => trackClick(placement, "android")}
       >
         <img
           src={playBadge}
@@ -72,7 +82,7 @@ export function StoreButtons() {
           <b>iOS app</b>
           <span>Coming soon</span>
         </div>
-        <button type="button" onClick={() => openNotifyModal("home_section")}>
+        <button type="button" onClick={() => openNotifyModal(placement)}>
           <svg viewBox="0 0 24 24" style={{ width: "17px", height: "17px" }}>
             <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0" />
           </svg>
@@ -82,7 +92,16 @@ export function StoreButtons() {
     </div>
   );
 }
-export default function AppShowcase() {
+
+function ShowcaseCard({
+  placement = "home_section",
+  isModal = false,
+  onClose,
+}: {
+  placement?: AppPromoPlacement;
+  isModal?: boolean;
+  onClose?: () => void;
+}) {
   const heading = useId();
   const sectionRef = useRef<HTMLElement>(null);
   const { trackView } = useAppPromo();
@@ -90,13 +109,13 @@ export default function AppShowcase() {
   useEffect(() => {
     const el = sectionRef.current;
     if (!el || typeof IntersectionObserver === "undefined") {
-      trackView("home_section");
+      trackView(placement);
       return;
     }
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) {
-          trackView("home_section");
+          trackView(placement);
           observer.disconnect();
         }
       },
@@ -104,11 +123,28 @@ export default function AppShowcase() {
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [trackView]);
+  }, [trackView, placement]);
 
   return (
-    <div className="ms-showcase">
+    <div
+      className={isModal ? "ms-showcase is-modal" : "ms-showcase"}
+      role={isModal ? "dialog" : undefined}
+      aria-modal={isModal ? true : undefined}
+      aria-labelledby={isModal ? heading : undefined}
+    >
       <section ref={sectionRef} className="promo" aria-labelledby={heading}>
+        {isModal && onClose && (
+          <button
+            type="button"
+            className="ms-showcase-close"
+            aria-label="Close MalikSe app popup"
+            onClick={onClose}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        )}
         <div>
           <span className="tag">
             <i></i>
@@ -126,7 +162,7 @@ export default function AppShowcase() {
             the MalikSe app.
           </p>
           <FeatureCards />
-          <StoreButtons />
+          <StoreButtons placement={placement} />
           <div className="tr">
             <span>
               <svg viewBox="0 0 24 24">
@@ -151,5 +187,65 @@ export default function AppShowcase() {
         <PhoneShowcase />
       </section>
     </div>
+  );
+}
+
+export default function AppShowcase() {
+  const pathname = usePathname();
+  const { notifyModalOpen } = useAppPromo(pathname);
+  const [popupOpen, setPopupOpen] = useState<boolean>(() => {
+    const boot = getHomeShowcaseBootSnapshot();
+    const shouldOpen = shouldOpenHomeShowcasePopup({
+      currentPathname: pathname || boot.initialPathname,
+      initialPathname: boot.initialPathname,
+      navigationType: boot.navigationType,
+      hasConsumed: boot.hasConsumed,
+    });
+    if (shouldOpen) {
+      consumeHomeShowcasePopup();
+    }
+    return shouldOpen;
+  });
+
+  const closePopup = useCallback(() => {
+    consumeHomeShowcasePopup();
+    setPopupOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (!isHomePathname(pathname || "")) {
+      setPopupOpen(false);
+    }
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!popupOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !notifyModalOpen) {
+        e.preventDefault();
+        closePopup();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [popupOpen, notifyModalOpen, closePopup]);
+
+  return (
+    <>
+      <ShowcaseCard placement="home_section" />
+      {popupOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="ms-showcase-backdrop"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) closePopup();
+            }}
+          >
+            <ShowcaseCard placement="modal" isModal onClose={closePopup} />
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }

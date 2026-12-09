@@ -27,6 +27,49 @@ const sources = [
   ["Survey of India", "https://surveyofindia.gov.in/"],
 ];
 
+const SCROLL_EDGE_TOLERANCE = 24;
+
+export function resolveScrollArrowDirection(
+  top: number,
+  max: number,
+  previous: "down" | "up" | null
+): "down" | "up" | null {
+  if (max < SCROLL_EDGE_TOLERANCE) return null;
+  if (max - top <= SCROLL_EDGE_TOLERANCE) return "up";
+  if (top <= SCROLL_EDGE_TOLERANCE) return "down";
+  return previous ?? "down";
+}
+
+function findScrollableAncestor(startNode: HTMLElement | null): HTMLElement | null {
+  let node = startNode?.parentElement ?? null;
+  while (node && node !== document.body && node !== document.documentElement) {
+    const overflowY = getComputedStyle(node).overflowY;
+    if (/(auto|scroll|overlay)/.test(overflowY) && node.scrollHeight > node.clientHeight + 2) {
+      return node;
+    }
+    node = node.parentElement;
+  }
+  return null;
+}
+
+export function scrollTargetTo(container: HTMLElement | null, top: number, behavior: ScrollBehavior): void {
+  if (!container) {
+    window.scrollTo({ top, behavior });
+    return;
+  }
+  // react-native-web ScrollView overrides instance .scrollTo({ x, y }) with a wrapper that ignores { top }.
+  // Call native Element.prototype.scrollTo (or .scroll) so DOM { top, behavior } always works.
+  if (typeof Element !== "undefined" && typeof Element.prototype.scrollTo === "function") {
+    (Element.prototype.scrollTo as (options?: ScrollToOptions) => void).call(container, { top, behavior });
+    return;
+  }
+  if (typeof container.scroll === "function") {
+    container.scroll({ top, behavior });
+    return;
+  }
+  container.scrollTop = top;
+}
+
 function FooterShortcut({ footer }: { footer: React.RefObject<HTMLElement | null> }) {
   const scroller = useRef<HTMLElement | null>(null);
   const [direction, setDirection] = useState<"down" | "up" | null>(null);
@@ -38,37 +81,38 @@ function FooterShortcut({ footer }: { footer: React.RefObject<HTMLElement | null
 
     function measure() {
       frame = 0;
-      if (!target) return;
-      const container = scroller.current;
-      const top = container ? container.scrollTop : window.scrollY;
-      const height = container ? container.clientHeight : window.innerHeight;
-      const max = (container ?? document.documentElement).scrollHeight - height;
-      const start = container?.getBoundingClientRect().top ?? 0;
-      const footerTop = target.getBoundingClientRect().top - start;
-      const atFooter = top > 1 && (footerTop <= Math.max(120, height * 0.35) || max - top <= 3);
-      setDirection(max < 2 || !target.getClientRects().length ? null : atFooter ? "up" : "down");
+      const el = footer.current;
+      if (!el || !el.getClientRects().length) {
+        setDirection(null);
+        return;
+      }
+      const container = scroller.current && scroller.current.scrollHeight > scroller.current.clientHeight + 2
+        ? scroller.current
+        : findScrollableAncestor(el);
+      scroller.current = container;
+      const scrollEl = container ?? (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
+      const top = container ? container.scrollTop : (window.scrollY ?? scrollEl.scrollTop);
+      const clientHeight = container ? container.clientHeight : window.innerHeight;
+      const max = Math.max(0, scrollEl.scrollHeight - clientHeight);
+      setDirection((prev) => resolveScrollArrowDirection(top, max, prev));
     }
     function schedule() {
       if (!frame) frame = requestAnimationFrame(measure);
     }
-    // Some routes scroll inside a React Native Web ScrollView, others use the document.
     function locateScroller() {
-      let node = footer.current?.parentElement;
-      while (node && node !== document.body) {
-        if (/(auto|scroll|overlay)/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight + 1) break;
-        node = node.parentElement;
-      }
-      scroller.current = node && node !== document.body ? node : null;
+      scroller.current = findScrollableAncestor(footer.current);
       schedule();
     }
     const resize = new ResizeObserver(locateScroller);
     for (let node: HTMLElement | null = target; node; node = node.parentElement) resize.observe(node);
     locateScroller();
     document.addEventListener("scroll", schedule, { capture: true, passive: true });
+    window.addEventListener("scroll", schedule, { passive: true });
     window.addEventListener("resize", locateScroller);
     return () => {
       resize.disconnect();
       document.removeEventListener("scroll", schedule, true);
+      window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", locateScroller);
       cancelAnimationFrame(frame);
     };
@@ -77,14 +121,20 @@ function FooterShortcut({ footer }: { footer: React.RefObject<HTMLElement | null
   const root = document.getElementById("root");
   if (!direction || !root) return null;
   const up = direction === "up";
-  const label = up ? "Back to top" : "Go to footer";
+  const label = up ? "Scroll to top" : "Scroll to bottom";
   function jump(event: React.MouseEvent<HTMLButtonElement>) {
-    if (!footer.current) return;
-    const container = scroller.current;
+    const el = footer.current;
+    if (!el) return;
+    const container = scroller.current && scroller.current.scrollHeight > scroller.current.clientHeight + 2
+      ? scroller.current
+      : findScrollableAncestor(el);
+    scroller.current = container;
+    const scrollEl = container ?? (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
+    const clientHeight = container ? container.clientHeight : window.innerHeight;
+    const max = Math.max(0, scrollEl.scrollHeight - clientHeight);
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const offset = container ? container.scrollTop - container.getBoundingClientRect().top : window.scrollY;
-    const top = up ? 0 : offset + footer.current.getBoundingClientRect().top - (container ? 20 : 92);
-    (container ?? window).scrollTo({ top, behavior: reduced ? "instant" : "smooth" });
+    const top = up ? 0 : max;
+    scrollTargetTo(container, top, reduced ? "auto" : "smooth");
     if (!reduced) {
       event.currentTarget.animate(
         [{ scale: "1" }, { scale: ".87", offset: .35 }, { scale: "1.06", offset: .75 }, { scale: "1" }],

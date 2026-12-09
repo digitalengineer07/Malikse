@@ -43,6 +43,17 @@ input,textarea,button{font:inherit}
 a{color:inherit}
 input,textarea{outline:none}
 input:focus,textarea:focus,[role=textbox]:focus{outline:none!important;box-shadow:none!important}
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active,
+input:autofill{
+  -webkit-box-shadow:0 0 0 1000px #ffffff inset!important;
+  box-shadow:0 0 0 1000px #ffffff inset!important;
+  -webkit-text-fill-color:#14263E!important;
+  caret-color:#14263E;
+  transition:background-color 99999s ease-in-out 0s;
+}
 a:focus-visible,button:focus-visible,[role=button]:focus-visible{outline:2px solid #FCC61C;outline-offset:2px}
 .page-status{margin:auto;padding:32px;text-align:center}
 .leaflet-container{font-family:'Manrope',Arial,sans-serif}
