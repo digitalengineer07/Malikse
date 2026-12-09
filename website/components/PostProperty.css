@@ -1,0 +1,394 @@
+/* ==========================================================================
+   MalikSe — Post Property & Staff Account Notice (/post)
+   ========================================================================== */
+
+.post-page {
+  --navy: #14263e;
+  --navy-deep: #0d1a2b;
+  --sun: #fcc61c;
+  --sun-hover: #ffd54a;
+  --soft: #fff1c0;
+  --soft-pale: #fffaea;
+  --cream: #f7f4ec;
+  --surface: #ffffff;
+  --line: #e4e3dd;
+  --muted: #526478;
+  --ok: #0b8a3e;
+  --ok-bg: #e6f6ec;
+  --shadow-card: 0 1px 2px rgba(20, 38, 62, 0.05), 0 16px 32px -24px rgba(20, 38, 62, 0.35);
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
+  flex: 1;
+  background: var(--cream);
+  color: var(--navy);
+  font-family: Manrope, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  padding-bottom: clamp(40px, 5vw, 72px);
+}
+
+.post-page *,
+.post-page *::before,
+.post-page *::after {
+  box-sizing: border-box;
+}
+
+.post-page :focus-visible {
+  outline: 2px solid #b28200;
+  outline-offset: 2px;
+}
+
+.post-wrap {
+  width: 100%;
+  max-width: 1228px;
+  margin-inline: auto;
+  padding-inline: clamp(16px, 3vw, 32px);
+}
+
+/* ---------- Hero Band ---------- */
+
+.post-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(28px, 4vw, 44px) 0 clamp(76px, 8vw, 92px);
+  background:
+    radial-gradient(ellipse 55% 65% at 12% 10%, rgba(44, 79, 124, 0.42), transparent 65%),
+    linear-gradient(160deg, var(--navy) 0%, var(--navy-deep) 100%);
+  color: #ffffff;
+}
+
+.post-hero::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  width: 340px;
+  height: 340px;
+  right: -120px;
+  bottom: -185px;
+  border-radius: 50%;
+  background: var(--sun);
+  opacity: 0.92;
+}
+
+.post-hero::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  width: 120px;
+  height: 360px;
+  right: 22%;
+  top: -150px;
+  border-radius: 999px;
+  transform: rotate(-28deg);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0));
+}
+
+.post-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.post-hero-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+
+.post-hero-back:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.post-hero-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: rgba(252, 198, 28, 0.16);
+  border: 1px solid rgba(252, 198, 28, 0.34);
+  color: var(--sun);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.post-eyebrow {
+  display: inline-block;
+  margin-bottom: 10px;
+  color: var(--sun);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.post-hero h1 {
+  margin: 0;
+  font-family: Fraunces, Georgia, serif;
+  font-variation-settings: "opsz" 72, "SOFT" 40;
+  font-weight: 600;
+  font-size: clamp(30px, 4.2vw, 46px);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+}
+
+.post-hero p {
+  margin: 12px 0 0;
+  max-width: 600px;
+  font-size: 15px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+/* ---------- Floating Stage ---------- */
+
+.post-stage {
+  position: relative;
+  z-index: 2;
+  margin-top: -44px;
+}
+
+.post-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  padding: clamp(24px, 3vw, 32px);
+  box-shadow: var(--shadow-card);
+}
+
+/* ---------- Shared Card Elements ---------- */
+
+.post-icon-tile {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--soft);
+  color: var(--navy);
+}
+
+.post-icon-tile.is-lg {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+}
+
+.post-icon-tile.is-ok {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.post-center-card h2 {
+  margin: 0;
+  font-family: Fraunces, Georgia, serif;
+  font-variation-settings: "opsz" 72, "SOFT" 40;
+  font-weight: 600;
+  font-size: clamp(22px, 2.6vw, 28px);
+  line-height: 1.18;
+  color: var(--navy);
+}
+
+.post-lead {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+.post-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+
+.post-btn-sun,
+.post-btn-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 14px;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+
+.post-btn-sun {
+  padding: 0 20px;
+  border: 0;
+  background: var(--sun);
+  color: var(--navy);
+  font-weight: 800;
+  box-shadow: 0 10px 18px -8px rgba(232, 174, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.post-btn-sun:hover {
+  background: var(--sun-hover);
+}
+
+.post-btn-outline {
+  padding: 0 18px;
+  border: 1px solid var(--line);
+  background: #ffffff;
+  color: var(--navy);
+  font-weight: 700;
+}
+
+.post-btn-outline:hover {
+  background: var(--soft-pale);
+  border-color: #d9be63;
+}
+
+/* ---------- Guest & Done Centered Cards ---------- */
+
+.post-center-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 16px;
+  padding: clamp(28px, 4vw, 40px);
+}
+
+.post-center-card .post-lead {
+  max-width: 560px;
+}
+
+.post-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.post-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--cream);
+  border: 1px solid var(--line);
+  color: var(--navy);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.post-chip.is-ok {
+  background: var(--ok-bg);
+  border-color: rgba(11, 138, 62, 0.24);
+  color: var(--ok);
+}
+
+.post-chip.is-sun {
+  background: var(--soft-pale);
+  border-color: #ecd47a;
+}
+
+/* ---------- 3-Tile Trust Grid ---------- */
+
+.post-trust-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.post-trust-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 20px;
+  border-radius: 22px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.post-trust-card strong,
+.post-trust-card small {
+  display: block;
+}
+
+.post-trust-card strong {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--navy);
+}
+
+.post-trust-card small {
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+/* ---------- Responsive ---------- */
+
+@media (max-width: 860px) {
+  .post-trust-grid {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+}
+
+@media (max-width: 639px) {
+  .post-hero {
+    padding: 24px 0 60px;
+  }
+
+  .post-hero::before {
+    width: 220px;
+    height: 220px;
+    right: -90px;
+    bottom: -120px;
+    opacity: 0.7;
+  }
+
+  .post-stage {
+    margin-top: -32px;
+  }
+
+  .post-card {
+    border-radius: 20px;
+    padding: 20px;
+  }
+
+  .post-trust-card {
+    padding: 16px;
+    border-radius: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .post-page * {
+    transition: none !important;
+  }
+}

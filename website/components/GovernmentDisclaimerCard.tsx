@@ -1,5 +1,5 @@
 import React from "react";
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { MaterialIcons } from "@/web/icons";
 import {
   GOVERNMENT_DISCLAIMER,
@@ -25,6 +25,7 @@ export default function GovernmentDisclaimerCard({
   variant = "default",
 }: GovernmentDisclaimerCardProps) {
   const language = useLanguageStore((state) => state.language);
+  const { width } = useWindowDimensions();
   const lang = language === "hi" ? "hi" : "en";
 
   const sources: OfficialGovSource[] = OFFICIAL_GOV_SOURCES.filter((item) => {
@@ -87,22 +88,39 @@ export default function GovernmentDisclaimerCard({
   }
 
   const reference = variant === "reference";
+  const isWideReference = reference && width >= 860;
   return (
-    <View style={[styles.card, compact && styles.cardCompact, reference && styles.referenceCard]} accessible>
-      <View style={styles.headerRow}>
-        <View style={[styles.iconWrap, reference && styles.referenceIcon]}>
-          <MaterialIcons name="info-outline" size={18} color={reference ? "#14263E" : "#92400E"} />
+    <View
+      style={[
+        styles.card,
+        compact && styles.cardCompact,
+        reference && styles.referenceCard,
+        isWideReference && styles.referenceCardWide,
+      ]}
+      accessible
+    >
+      <View style={isWideReference ? styles.referenceLeftCol : styles.referenceBlockCol}>
+        <View style={styles.headerRow}>
+          <View style={[styles.iconWrap, reference && styles.referenceIcon]}>
+            <MaterialIcons name="info-outline" size={18} color={reference ? "#14263E" : "#92400E"} />
+          </View>
+          <Text style={[styles.title, reference && styles.referenceTitle]}>{GOVERNMENT_DISCLAIMER.title[lang]}</Text>
         </View>
-        <Text style={[styles.title, reference && styles.referenceTitle]}>{GOVERNMENT_DISCLAIMER.title[lang]}</Text>
+
+        <Text style={[styles.body, reference && styles.referenceBody]}>{GOVERNMENT_DISCLAIMER.body[lang]}</Text>
+
+        {showEstimatesNote && (
+          <Text style={[styles.note, reference && styles.referenceNote]}>{GOVERNMENT_DISCLAIMER.estimatesNote[lang]}</Text>
+        )}
       </View>
 
-      <Text style={[styles.body, reference && styles.referenceBody]}>{GOVERNMENT_DISCLAIMER.body[lang]}</Text>
-
-      {showEstimatesNote && (
-        <Text style={[styles.note, reference && styles.referenceNote]}>{GOVERNMENT_DISCLAIMER.estimatesNote[lang]}</Text>
-      )}
-
-      <View style={[styles.sourcesSection, reference && styles.referenceSourcesSection]}>
+      <View
+        style={[
+          styles.sourcesSection,
+          reference && styles.referenceSourcesSection,
+          isWideReference && styles.referenceRightCol,
+        ]}
+      >
         <Text style={styles.sourcesHeading}>
           {lang === "hi"
             ? "आधिकारिक सरकारी जानकारी स्रोत (.gov.in):"
@@ -117,7 +135,7 @@ export default function GovernmentDisclaimerCard({
               onPress={() => openSource(source.url)}
               style={({ pressed }) => [styles.sourceLinkRow, reference && styles.referenceLink, pressed && styles.pressed]}
             >
-              <MaterialIcons name="open-in-new" size={15} color="#0A45B5" />
+              <MaterialIcons name="open-in-new" size={15} color={reference ? "#14263E" : "#0A45B5"} />
               <View style={styles.sourceTextWrap}>
                 <Text style={styles.sourceLabel}>{source.label[lang]}</Text>
                 <Text style={[styles.sourceUrl, reference && styles.referenceUrl]}>{reference ? new URL(source.url).hostname : source.url}</Text>
@@ -141,19 +159,40 @@ const styles = StyleSheet.create({
   },
   referenceCard: {
     backgroundColor: "#FFFFFF",
-    borderColor: "#DFE5ED",
-    borderTopColor: "#E8B62D",
-    borderTopWidth: 3,
-    padding: 16,
-    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#E4E3DD",
+    padding: 20,
+    borderRadius: 22,
+    gap: 14,
+    shadowColor: "#14263E",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.05,
+    shadowRadius: 16,
+    elevation: 1,
   },
-  referenceIcon: { backgroundColor: "#FFF2C4" },
-  referenceTitle: { color: "#14263E", fontSize: 14.5 },
-  referenceBody: { color: "#34435A" },
-  referenceNote: { color: "#526174" },
-  referenceSourcesSection: { borderTopColor: "#E6EBF0" },
-  referenceLink: { backgroundColor: "#F8F7F2", borderColor: "#E8E4D9" },
-  referenceUrl: { color: "#465A75", textDecorationLine: "none" },
+  referenceCardWide: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 24,
+  },
+  referenceBlockCol: { gap: 8 },
+  referenceLeftCol: { flex: 1.25, minWidth: 0, gap: 8 },
+  referenceRightCol: {
+    flex: 1,
+    minWidth: 0,
+    paddingTop: 0,
+    borderTopWidth: 0,
+    paddingLeft: 20,
+    borderLeftWidth: 1,
+    borderLeftColor: "#ECEAE2",
+  },
+  referenceIcon: { width: 32, height: 32, borderRadius: 10, backgroundColor: "#FFF1C0" },
+  referenceTitle: { color: "#14263E", fontSize: 15, fontWeight: "700" },
+  referenceBody: { color: "#526478", fontSize: 13, lineHeight: 19.5 },
+  referenceNote: { color: "#526478", fontSize: 12.5, lineHeight: 18 },
+  referenceSourcesSection: { borderTopColor: "#ECEAE2", gap: 8 },
+  referenceLink: { backgroundColor: "#F7F4EC", borderColor: "#E4E3DD", borderRadius: 12, paddingVertical: 10, paddingHorizontal: 12 },
+  referenceUrl: { color: "#526478", textDecorationLine: "none" },
   cardCompact: {
     padding: 14,
     gap: 8,

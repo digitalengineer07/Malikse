@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { errorHandler, installRuntimeMiddleware, notFound } from "./middleware/runtime.middleware";
 import accountDeletionRoutes from "./routes/accountDeletion.routes";
 import adminRoutes from "./routes/admin.routes";
+import appWaitlistRoutes from "./routes/appWaitlist.routes";
 import advisorRoutes from "./routes/advisor.routes";
 import authRoutes from "./routes/auth.routes";
 import contactChangeRouter from "./routes/contactChange.routes";
@@ -54,6 +55,7 @@ export function createApp(isReady = () => mongoose.connection.readyState === 1) 
   app.use("/inquiries", inquiryRoutes);
   app.use("/push", pushRoutes);
   app.use("/support", supportRoutes);
+  app.use("/api/app-waitlist", appWaitlistRoutes);
   app.use(notFound);
   app.use(errorHandler);
   return app;

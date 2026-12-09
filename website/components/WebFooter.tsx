@@ -1,6 +1,9 @@
+import React, { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { MaterialIcons } from "@/web/icons";
 import { useAuthStore } from "../src/store/authStore";
+import { useAppPromo } from "../src/hooks/useAppPromo";
+import AppBadges from "./app-promo/AppBadges";
 import malikseLogo from "../assets/images/malikse-logo.png";
 import "./WebFooter.css";
 
@@ -25,6 +28,11 @@ const sources = [
 
 export default function WebFooter() {
   const signedIn = useAuthStore(state => state.authState === "AUTHENTICATED");
+  const { trackView } = useAppPromo();
+
+  useEffect(() => {
+    trackView("footer");
+  }, [trackView]);
 
   const supportLink = (
     <Link to="/support" className="malik-footer-support">
@@ -83,6 +91,14 @@ export default function WebFooter() {
             <div className="malik-footer-contact-support">{supportLink}</div>
           </div>
         </div>
+
+        <section className="ap-footer-bar" aria-label="Get the MalikSe app">
+          <div className="ap-footer-copy">
+            <h2>Get the MalikSe app</h2>
+            <p>Browse verified listings and receive instant alerts on Android.</p>
+          </div>
+          <AppBadges placement="footer" variant="dark" />
+        </section>
 
         <section className="malik-footer-disclosure" aria-label="Government disclaimer and official sources">
           <div>

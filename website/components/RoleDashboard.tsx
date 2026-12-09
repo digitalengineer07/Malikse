@@ -275,7 +275,7 @@ export default function RoleDashboard({
                 ] as const).map(([route, icon, label, detail, count]) => <Link key={route} to={route} className="queue-link">
                   <span className="ico"><MaterialIcons name={icon} size={20} /></span>
                   <span className="copy"><b>{label}</b><small>{detail}</small></span>
-                  {count != null && <span className="count">{count}</span>}<span aria-hidden="true">›</span>
+                  {count != null && <span className={"count" + (count > 0 ? " live" : "")}>{count}</span>}<span aria-hidden="true">›</span>
                 </Link>)}
               </div>
             </section>

@@ -49,6 +49,7 @@ export default defineConfig(({ mode, command }) => {
     "/admin",
     "/api/admin/staff",
     "/push",
+    "/api/app-waitlist",
     "/property-photos",
     "/account-deletion",
     "/regions",

@@ -1,0 +1,1136 @@
+/* ==========================================================================
+   MalikSe — Get the App Promotion System
+   Tokens: navy #14263E, navy-2 #1C3556, sun #FCC61C, sun-soft #FFF1C0,
+           cream #F7F4EC, ok #0B8A3E
+   ========================================================================== */
+
+:root {
+  --ap-navy: #14263e;
+  --ap-navy-2: #1c3556;
+  --ap-sun: #fcc61c;
+  --ap-sun-hover: #ffd64f;
+  --ap-sun-soft: #fff1c0;
+  --ap-cream: #f7f4ec;
+  --ap-ok: #0b8a3e;
+  --ap-muted: #526478;
+}
+
+/* Reserve bottom space while the Android install sheet is visible */
+body.malikse-app-sheet-open,
+body.malikse-app-sheet-open [data-testid="marketplace-page-scroll"],
+body.malikse-app-sheet-open .privacy-shell {
+  padding-bottom: 112px !important;
+}
+
+/* Global accessible focus ring across all app promo controls */
+:is(.ap-topbar, .ap-section, .ap-footer-bar, .ap-sheet, .ap-modal) :is(a, button, input):focus-visible {
+  outline: 3px solid #fcc61c !important;
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+   1. Top Announcement Bar (AppTopBar)
+   ========================================================================== */
+
+.ap-topbar {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  width: 100%;
+  min-height: 60px;
+  flex-shrink: 0;
+  background: var(--ap-sun);
+  color: var(--ap-navy);
+  border-bottom: 1px solid rgba(20, 38, 62, 0.14);
+  font-family: Manrope, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  z-index: 520;
+}
+
+.ap-topbar::before,
+.ap-topbar::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.ap-topbar::before {
+  left: -60px;
+  top: -48px;
+  width: 280px;
+  height: 170px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.ap-topbar::after {
+  right: 16%;
+  top: -46px;
+  width: 120px;
+  height: 168px;
+  border-radius: 999px;
+  background: rgba(196, 138, 0, 0.15);
+  transform: rotate(22deg);
+}
+
+.ap-topbar :is(a, button):focus-visible {
+  outline: 3px solid var(--ap-navy) !important;
+  outline-offset: 2px;
+}
+
+.ap-topbar-inner {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 1228px;
+  margin-inline: auto;
+  padding: 6px 14px 6px 24px;
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ap-topbar-main {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  flex: 1;
+  min-width: 0;
+}
+
+.ap-topbar-appicon {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--ap-sun);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow: 0 8px 18px -6px rgba(20, 38, 62, 0.36), 0 2px 6px rgba(20, 38, 62, 0.14);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ap-topbar-appicon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ap-topbar-title {
+  font-family: Fraunces, Georgia, serif;
+  font-weight: 600;
+  font-size: clamp(16px, 1.8vw, 21px);
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  color: var(--ap-navy);
+  text-align: center;
+}
+
+.ap-topbar-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 3px 10px;
+  border-radius: 16px;
+  text-decoration: none;
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.ap-topbar-play:hover {
+  transform: translateY(-1px);
+  opacity: 0.96;
+}
+
+.ap-topbar-play:active {
+  transform: translateY(0);
+}
+
+.ap-topbar-play-img {
+  display: block;
+  height: 42px;
+  width: auto;
+  border-radius: 14px;
+  filter: drop-shadow(0 8px 16px rgba(20, 38, 62, 0.28));
+}
+
+.ap-topbar-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--ap-navy);
+  color: #ffffff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 6px 14px -6px rgba(20, 38, 62, 0.42);
+  transition: background-color 0.15s ease;
+}
+
+.ap-topbar-cta:hover {
+  background: var(--ap-navy-2);
+}
+
+.ap-topbar-close {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  margin-right: -4px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ap-navy);
+  cursor: pointer;
+}
+
+.ap-topbar-close-circle {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: rgba(20, 38, 62, 0.11);
+  transition: background-color 0.15s ease;
+}
+
+.ap-topbar-close:hover .ap-topbar-close-circle {
+  background: rgba(20, 38, 62, 0.2);
+}
+
+/* ==========================================================================
+   2. Reusable Store Badges (AppBadges)
+   ========================================================================== */
+
+.ap-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 14px;
+}
+
+.ap-play-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 4px;
+  border-radius: 19px;
+  text-decoration: none;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.15s ease;
+}
+
+.ap-play-link:hover {
+  transform: translateY(-2px);
+}
+
+.ap-play-link:active {
+  transform: translateY(0);
+}
+
+.ap-play-badge-img {
+  display: block;
+  width: auto;
+  height: 48px;
+  max-width: 100%;
+  border-radius: 16px;
+  transition: filter 0.18s ease;
+}
+
+.ap-badges.is-dark .ap-play-badge-img {
+  filter: drop-shadow(0 10px 20px rgba(4, 10, 20, 0.48)) drop-shadow(0 2px 5px rgba(4, 10, 20, 0.32));
+}
+
+.ap-badges.is-dark .ap-play-link:hover .ap-play-badge-img {
+  filter: drop-shadow(0 14px 26px rgba(4, 10, 20, 0.58)) drop-shadow(0 0 14px rgba(252, 198, 28, 0.22));
+}
+
+.ap-badges.is-light .ap-play-badge-img {
+  filter: drop-shadow(0 8px 16px rgba(20, 38, 62, 0.22));
+}
+
+.ap-badges.is-light .ap-play-link:hover .ap-play-badge-img {
+  filter: drop-shadow(0 12px 22px rgba(20, 38, 62, 0.3));
+}
+
+.ap-ios-capsule {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+  font-family: Manrope, ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+.ap-badges.is-dark .ap-ios-capsule {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.ap-badges.is-light .ap-ios-capsule {
+  background: var(--ap-cream);
+  border: 1px solid rgba(20, 38, 62, 0.12);
+}
+
+.ap-ios-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: default;
+  user-select: none;
+  opacity: 0.88;
+}
+
+.ap-badges.is-dark .ap-ios-pill {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.ap-badges.is-light .ap-ios-pill {
+  color: var(--ap-navy);
+}
+
+.ap-ios-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.ap-badges.is-dark .ap-ios-tag {
+  background: rgba(252, 198, 28, 0.16);
+  color: var(--ap-sun);
+}
+
+.ap-badges.is-light .ap-ios-tag {
+  background: var(--ap-sun-soft);
+  color: #8a6500;
+}
+
+.ap-notify-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-family: Manrope, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.ap-notify-btn--subtle {
+  border: 1px solid rgba(252, 198, 28, 0.34);
+  background: rgba(252, 198, 28, 0.12);
+  color: var(--ap-sun);
+}
+
+.ap-badges.is-light .ap-notify-btn--subtle {
+  border-color: rgba(20, 38, 62, 0.18);
+  background: #ffffff;
+  color: var(--ap-navy);
+}
+
+.ap-notify-btn--subtle:hover {
+  background: var(--ap-sun);
+  border-color: var(--ap-sun);
+  color: var(--ap-navy);
+}
+
+.ap-notify-btn--primary {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  background: var(--ap-sun);
+  color: var(--ap-navy);
+  font-size: 13.5px;
+  box-shadow: 0 10px 22px -8px rgba(252, 198, 28, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.ap-notify-btn--primary:hover {
+  background: var(--ap-sun-hover);
+}
+
+.ap-ios-live-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--ap-navy);
+  font-family: Manrope, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-size: 13.5px;
+  font-weight: 800;
+  text-decoration: none;
+  box-shadow: 0 8px 20px -10px rgba(10, 22, 42, 0.45);
+}
+
+/* ==========================================================================
+   3. Homepage Promo Section (AppPromoSection)
+   ========================================================================== */
+
+.ap-section-wrap {
+  width: 100%;
+  max-width: 1228px;
+  margin: 56px auto 0;
+  padding-inline: clamp(14px, 3vw, 24px);
+  font-family: Manrope, ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+.ap-section {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1.18fr) minmax(340px, 436px);
+  align-items: center;
+  gap: clamp(28px, 3.6vw, 44px);
+  padding: clamp(28px, 3.4vw, 38px) clamp(26px, 3.2vw, 38px) clamp(28px, 3.4vw, 38px) clamp(28px, 3.8vw, 46px);
+  border-radius: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: #0e1b2e;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    radial-gradient(ellipse 68% 72% at 8% 12%, rgba(44, 79, 124, 0.44), transparent 64%),
+    linear-gradient(155deg, var(--ap-navy) 0%, #0d1a2c 100%);
+  background-size: 44px 44px, 44px 44px, 100% 100%, 100% 100%;
+  color: #ffffff;
+  box-shadow: 0 28px 60px -24px rgba(10, 22, 40, 0.56);
+}
+
+.ap-section-copy {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+  padding-block: 6px;
+  min-width: 0;
+}
+
+.ap-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(252, 198, 28, 0.14);
+  border: 1px solid rgba(252, 198, 28, 0.34);
+  color: var(--ap-sun);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.ap-eyebrow-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ap-sun);
+  box-shadow: 0 0 0 3px rgba(252, 198, 28, 0.24);
+}
+
+.ap-section h2 {
+  margin: 0;
+  font-family: Fraunces, Georgia, serif;
+  font-variation-settings: "opsz" 72, "SOFT" 40;
+  font-weight: 600;
+  font-size: clamp(28px, 3.5vw, 42px);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  color: #ffffff;
+}
+
+.ap-section h2 em {
+  font-style: italic;
+  font-weight: 600;
+  color: var(--ap-sun);
+}
+
+.ap-section-sub {
+  margin: 0;
+  max-width: 48ch;
+  font-size: 15.5px;
+  font-weight: 500;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.ap-benefits {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 4px 0 2px;
+  padding: 0;
+  list-style: none;
+}
+
+.ap-benefits li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 13px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.ap-benefits li:hover {
+  background: rgba(255, 255, 255, 0.075);
+  border-color: rgba(252, 198, 28, 0.34);
+}
+
+.ap-benefit-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ap-benefit-tick {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(11, 138, 62, 0.24);
+  border: 1px solid rgba(74, 222, 128, 0.45);
+  color: #86efac;
+}
+
+.ap-benefit-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ap-sun-soft);
+}
+
+.ap-benefit-text {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.ap-section-actions {
+  margin-top: 4px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+/* Right side: Studio Showcase Visual + Live Play Store QR Overlay */
+.ap-section-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  padding: 0;
+}
+
+.ap-section-stage::before {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  border-radius: 32px;
+  background: radial-gradient(circle at 55% 50%, rgba(252, 198, 28, 0.16), transparent 68%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.ap-showcase-frame {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 436px;
+  aspect-ratio: 1200 / 896;
+  border-radius: 20px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow:
+    0 0 0 6px rgba(255, 255, 255, 0.045),
+    0 24px 48px -16px rgba(4, 10, 20, 0.68),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  background: var(--ap-sun);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
+}
+
+.ap-showcase-frame:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 0 0 6px rgba(252, 198, 28, 0.12),
+    0 28px 54px -16px rgba(4, 10, 20, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.36);
+}
+
+.ap-showcase-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ap-qr-overlay {
+  position: absolute;
+  left: 61.46%;
+  top: 36.22%;
+  width: 18.33%;
+  height: 24.55%;
+  background: #ffffff;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ap-qr-overlay-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Desktop QR Card */
+.ap-qr-card {
+  width: 174px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 14px 15px;
+  border-radius: 20px;
+  background: #ffffff;
+  color: var(--ap-navy);
+  border: 1px solid rgba(20, 38, 62, 0.08);
+  box-shadow: 0 22px 40px -18px rgba(10, 22, 40, 0.42), 0 4px 10px -4px rgba(10, 22, 40, 0.16);
+}
+
+.ap-qr-eyebrow {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--ap-sun-soft);
+  color: #8a6500;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ap-qr-box {
+  position: relative;
+  padding: 8px;
+  border-radius: 14px;
+  background: var(--ap-cream);
+  border: 1px solid rgba(20, 38, 62, 0.08);
+}
+
+.ap-qr-corners {
+  position: absolute;
+  inset: 4px;
+  pointer-events: none;
+  background:
+    linear-gradient(to right, var(--ap-navy) 2px, transparent 2px) 0 0 / 12px 12px no-repeat,
+    linear-gradient(to bottom, var(--ap-navy) 2px, transparent 2px) 0 0 / 12px 12px no-repeat,
+    linear-gradient(to left, var(--ap-navy) 2px, transparent 2px) 100% 0 / 12px 12px no-repeat,
+    linear-gradient(to bottom, var(--ap-navy) 2px, transparent 2px) 100% 0 / 12px 12px no-repeat,
+    linear-gradient(to right, var(--ap-navy) 2px, transparent 2px) 0 100% / 12px 12px no-repeat,
+    linear-gradient(to top, var(--ap-navy) 2px, transparent 2px) 0 100% / 12px 12px no-repeat,
+    linear-gradient(to left, var(--ap-navy) 2px, transparent 2px) 100% 100% / 12px 12px no-repeat,
+    linear-gradient(to top, var(--ap-navy) 2px, transparent 2px) 100% 100% / 12px 12px no-repeat;
+}
+
+.ap-qr-svg {
+  display: block;
+  width: 128px;
+  height: 128px;
+  border-radius: 8px;
+}
+
+.ap-qr-text {
+  display: grid;
+  gap: 2px;
+  text-align: center;
+}
+
+.ap-qr-caption {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ap-navy);
+}
+
+.ap-qr-sub {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ap-muted);
+}
+
+/* ==========================================================================
+   4. Footer App Strip (inside WebFooter)
+   ========================================================================== */
+
+.ap-footer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+  margin-top: 24px;
+  padding: 18px 20px;
+  border: 1px solid rgba(151, 175, 209, 0.28);
+  border-radius: 22px;
+  background: rgba(25, 47, 73, 0.72);
+}
+
+.ap-footer-copy {
+  display: grid;
+  gap: 2px;
+}
+
+.ap-footer-copy h2 {
+  margin: 0;
+  color: #ffffff;
+  font-family: Fraunces, Georgia, serif;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.ap-footer-copy p {
+  margin: 0;
+  font-size: 13px;
+  color: rgba(219, 227, 239, 0.85);
+}
+
+/* ==========================================================================
+   5. Sticky Android Mobile Bottom Sheet (AppInstallSheet)
+   ========================================================================== */
+
+.ap-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1200;
+  background: #ffffff;
+  color: var(--ap-navy);
+  border-top: 1px solid rgba(20, 38, 62, 0.1);
+  border-radius: 24px 24px 0 0;
+  padding: 14px 16px max(16px, env(safe-area-inset-bottom));
+  box-shadow: 0 -12px 36px -10px rgba(20, 38, 62, 0.28);
+  font-family: Manrope, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  transform: translateY(100%);
+  animation: ap-sheet-slide-up 0.28s cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+@keyframes ap-sheet-slide-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.ap-sheet-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ap-sheet-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  flex: none;
+  object-fit: cover;
+  border: 1px solid rgba(20, 38, 62, 0.1);
+}
+
+.ap-sheet-info {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.ap-sheet-info strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ap-navy);
+}
+
+.ap-sheet-info span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ap-muted);
+}
+
+.ap-sheet-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.ap-sheet-install {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: var(--ap-sun);
+  color: var(--ap-navy);
+  font-size: 14px;
+  font-weight: 800;
+  text-decoration: none;
+  box-shadow: 0 10px 22px -8px rgba(252, 198, 28, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.ap-sheet-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid rgba(20, 38, 62, 0.14);
+  border-radius: 999px;
+  background: var(--ap-cream);
+  color: var(--ap-navy);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* ==========================================================================
+   6. iOS Waitlist Modal (IosNotifyModal)
+   ========================================================================== */
+
+.ap-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(12, 24, 42, 0.56);
+  backdrop-filter: blur(4px);
+  font-family: Manrope, ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+.ap-modal {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  padding: 28px;
+  border-radius: 26px;
+  background: #ffffff;
+  color: var(--ap-navy);
+  border: 1px solid rgba(20, 38, 62, 0.1);
+  box-shadow: 0 28px 56px -18px rgba(10, 22, 42, 0.48);
+}
+
+.ap-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.ap-modal-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: var(--ap-sun-soft);
+  color: var(--ap-navy);
+}
+
+.ap-modal-close {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -8px -8px 0 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ap-cream);
+  color: var(--ap-navy);
+  cursor: pointer;
+}
+
+.ap-modal-close:hover {
+  background: var(--ap-sun-soft);
+}
+
+.ap-modal h2 {
+  margin: 0 0 8px;
+  font-family: Fraunces, Georgia, serif;
+  font-variation-settings: "opsz" 72, "SOFT" 40;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.18;
+  color: var(--ap-navy);
+}
+
+.ap-modal p {
+  margin: 0 0 18px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ap-muted);
+}
+
+.ap-modal-form {
+  display: grid;
+  gap: 12px;
+}
+
+.ap-modal-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ap-navy);
+}
+
+.ap-modal-input {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1.5px solid #cfd8e3;
+  background: var(--ap-cream);
+  color: var(--ap-navy);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.ap-modal-input:focus {
+  outline: none !important;
+  background: #ffffff;
+  border-color: var(--ap-sun);
+  box-shadow: 0 0 0 3px rgba(252, 198, 28, 0.35) !important;
+}
+
+.ap-modal-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ap-sun);
+  color: var(--ap-navy);
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 12px 22px -8px rgba(252, 198, 28, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.ap-modal-submit:hover:not(:disabled) {
+  background: var(--ap-sun-hover);
+}
+
+.ap-modal-submit:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.ap-modal-status {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.ap-modal-status.is-ok {
+  background: #e6f6ec;
+  border: 1px solid rgba(11, 138, 62, 0.28);
+  color: var(--ap-ok);
+}
+
+.ap-modal-status.is-err {
+  background: #fff1f2;
+  border: 1px solid rgba(190, 18, 60, 0.28);
+  color: #be123c;
+}
+
+/* ==========================================================================
+   Responsive & Reduced Motion
+   ========================================================================== */
+
+@media (max-width: 1120px) {
+  .ap-section {
+    grid-template-columns: 1fr;
+    padding: 32px 28px 28px;
+  }
+
+  .ap-section-copy {
+    padding-block: 0;
+  }
+
+  .ap-section-stage {
+    justify-content: center;
+  }
+
+  .ap-showcase-frame {
+    max-width: 460px;
+  }
+}
+
+@media (max-width: 767px) {
+  .ap-topbar::after {
+    display: none;
+  }
+
+  .ap-topbar-inner {
+    padding: 6px 8px 6px 12px;
+    gap: 8px;
+  }
+
+  .ap-topbar-main {
+    gap: 8px 10px;
+    justify-content: flex-start;
+  }
+
+  .ap-topbar-appicon {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+  }
+
+  .ap-topbar-title {
+    font-size: 14.5px;
+    text-align: left;
+  }
+
+  .ap-topbar-play {
+    padding: 2px 6px;
+  }
+
+  .ap-topbar-play-img {
+    height: 40px;
+  }
+
+  .ap-qr-card {
+    display: none;
+  }
+
+  .ap-badges.is-full-mobile {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ap-badges.is-full-mobile .ap-play-link {
+    width: 100%;
+    border-radius: 20px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    padding: 10px 14px;
+  }
+
+  .ap-badges.is-full-mobile .ap-play-badge-img {
+    height: 46px;
+  }
+
+  .ap-badges.is-full-mobile .ap-ios-capsule {
+    justify-content: space-between;
+  }
+
+  .ap-section {
+    padding: 24px 18px 18px;
+    border-radius: 24px;
+    gap: 22px;
+  }
+
+  .ap-benefits {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .ap-benefits li {
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 13px;
+  }
+
+  .ap-benefit-kicker {
+    display: none;
+  }
+
+  .ap-section-stage {
+    padding: 0;
+  }
+
+  .ap-showcase-frame {
+    max-width: 100%;
+    border-radius: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ap-sheet {
+    animation: none;
+    transform: translateY(0);
+  }
+
+  .ap-showcase-frame:hover {
+    transform: none;
+  }
+
+  .ap-topbar-cta,
+  .ap-topbar-play,
+  .ap-topbar-close-circle,
+  .ap-play-link,
+  .ap-play-badge-img,
+  .ap-notify-btn,
+  .ap-benefits li,
+  .ap-showcase-frame {
+    transition: none;
+  }
+}

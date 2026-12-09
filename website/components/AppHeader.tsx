@@ -6,6 +6,8 @@ import { MaterialIcons } from "@/web/icons";
 import { useLanguageStore } from "../src/store/languageStore";
 import { useAuthStore } from "../src/store/authStore";
 import { useUserListingsStore } from "../src/store/userListingsStore";
+import { getAppStoreUrl, getPlayStoreUrl, IOS_APP_STORE_URL, IOS_STATUS } from "../src/config/appPromo";
+import { useAppPromo } from "../src/hooks/useAppPromo";
 import { dashboardRoutes } from "../src/utils/accountRoutes";
 import { FONT_BODY, FONT_DISPLAY, FONT_MONO } from "../constants/typography";
 import malikseLogo from "../assets/images/malikse-logo.png";
@@ -56,6 +58,22 @@ export default function AppHeader(props: AppHeaderProps) {
   const isProfileActive = pathname === "/profile";
 
   const { hasListings, checkUserListings } = useUserListingsStore();
+  const { isIos, openNotifyModal, trackClick } = useAppPromo(pathname);
+
+  const handleGetApp = () => {
+    setMobileMenuOpen(false);
+    if (isIos) {
+      if (IOS_STATUS === "live" && IOS_APP_STORE_URL) {
+        trackClick("nav_menu", "ios");
+        window.open(getAppStoreUrl("nav_menu"), "_blank", "noopener,noreferrer");
+      } else {
+        openNotifyModal("nav_menu");
+      }
+      return;
+    }
+    trackClick("nav_menu", "android");
+    window.open(getPlayStoreUrl("nav_menu"), "_blank", "noopener,noreferrer");
+  };
 
   React.useEffect(() => {
     if (authState === "AUTHENTICATED" && user?.id && user?.role === "user") {
@@ -396,6 +414,12 @@ export default function AppHeader(props: AppHeaderProps) {
               </View>
 
               <View style={styles.mobileLegalList}>
+                <TouchableOpacity style={styles.mobileLegalListItem} onPress={handleGetApp}>
+                  <MaterialIcons name="smartphone" size={15} color="#FCC61C" />
+                  <Text style={styles.mobileLegalText}>
+                    {language === "hi" ? "ऐप डाउनलोड करें" : "Get the app"}
+                  </Text>
+                </TouchableOpacity>
                 <TouchableOpacity style={styles.mobileLegalListItem} onPress={() => navigateTo("/support")}>
                   <MaterialIcons name="support-agent" size={15} color="rgba(255, 255, 255, 0.72)" />
                   <Text style={styles.mobileLegalText}>Help &amp; Support</Text>

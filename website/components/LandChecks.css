@@ -1,21 +1,233 @@
-.land-checks { color: #14263e; margin-bottom: 24px; }
-.land-checks h2 { margin: 0 0 12px; font-size: clamp(24px, 3vw, 32px); }
-.land-checks ol { counter-reset: land-check; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0 0 12px; padding: 0; gap: 10px; list-style: none; }
-.land-checks li { position: relative; counter-increment: land-check; padding: 15px 15px 15px 50px; background: #fff; border: 1px solid #dce3eb; border-radius: 14px; }
-.land-checks li::before { content: counter(land-check); position: absolute; top: 14px; left: 13px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #fff0b9; font-size: 13px; font-weight: 800; }
-.land-checks h3 { margin: 0 0 6px; font-size: 16px; }
-.land-checks p { margin: 0 0 7px; line-height: 1.5; font-size: 14px; color: #526174; white-space: pre-line; overflow-wrap: anywhere; }
-.land-checks a { color: inherit; font-size: 13px; font-weight: 700; text-underline-offset: 3px; overflow-wrap: anywhere; }
-.land-checks-market { padding: 16px; border-radius: 14px; background: #14263e; color: #fff; }
-.land-checks-market header { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; margin-bottom: 8px; color: #ffe18a; font-size: 13px; }
-.land-checks-market p { color: #e5eaf1; }
-@media (max-width: 640px) { .land-checks ol { grid-template-columns: minmax(0, 1fr); } }
+.land-checks {
+  --navy: #14263e;
+  --navy-deep: #0d1a2b;
+  --sun: #fcc61c;
+  --soft: #fff1c0;
+  --cream: #f7f4ec;
+  --line: #e4e3dd;
+  --muted: #526478;
+  --shadow-card: 0 1px 2px rgba(20, 38, 62, 0.05), 0 16px 32px -24px rgba(20, 38, 62, 0.35);
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
+  color: var(--navy);
+  margin-bottom: 28px;
+}
+
+.land-checks h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
+  font-size: clamp(24px, 2.8vw, 30px);
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--navy);
+}
+
+.land-checks h2::before {
+  content: "";
+  width: 4px;
+  height: 22px;
+  border-radius: 2px;
+  background: var(--sun);
+}
+
+.land-checks ol {
+  counter-reset: land-check;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0 0 20px;
+  padding: 0;
+  gap: 16px;
+  list-style: none;
+}
+
+.land-checks li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  counter-increment: land-check;
+  padding: 24px 24px 24px 68px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.15s var(--ease);
+}
+
+.land-checks li:hover {
+  border-color: #d9be63;
+}
+
+.land-checks li::before {
+  content: counter(land-check);
+  position: absolute;
+  top: 22px;
+  left: 20px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--soft);
+  color: var(--navy);
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.land-checks h3 {
+  margin: 0 0 8px;
+  font-family: Fraunces, Georgia, serif;
+  font-variation-settings: "opsz" 72, "SOFT" 40;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--navy);
+}
+
+.land-checks p {
+  margin: 0 0 14px;
+  line-height: 1.55;
+  font-size: 14px;
+  color: var(--muted);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.land-checks li a {
+  align-self: flex-start;
+  margin-top: auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--cream);
+  border: 1px solid var(--line);
+  color: var(--navy);
+  font-size: 12.5px;
+  font-weight: 700;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+
+.land-checks li a:hover {
+  background: var(--soft);
+  border-color: #d9be63;
+}
+
+.land-checks-market {
+  padding: 24px 28px;
+  border-radius: 22px;
+  background: linear-gradient(160deg, var(--navy) 0%, var(--navy-deep) 100%);
+  border: 1px solid rgba(252, 198, 28, 0.24);
+  color: #ffffff;
+  box-shadow: var(--shadow-card);
+}
+
+.land-checks-market header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.land-checks-market header strong {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(252, 198, 28, 0.16);
+  border: 1px solid rgba(252, 198, 28, 0.34);
+  color: var(--sun);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.land-checks-market header time {
+  color: rgba(255, 255, 255, 0.72);
+  font-weight: 600;
+}
+
+.land-checks-market h3 {
+  color: #ffffff;
+  font-size: 20px;
+  margin-bottom: 8px;
+}
+
+.land-checks-market p {
+  color: rgba(255, 255, 255, 0.8);
+  margin-bottom: 16px;
+}
+
+.land-checks-market a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 38px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--sun);
+  color: var(--navy);
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: none;
+  transition: background-color 0.15s var(--ease);
+}
+
+.land-checks-market a:hover {
+  background: #ffd54a;
+}
+
+.land-checks :is(a, button):focus-visible {
+  outline: 2px solid #b28200;
+  outline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+  .land-checks ol {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 
 @media (max-width: 639px) {
-  .land-checks { margin-bottom: 16px; }
-  .land-checks ol { gap: 8px; }
-  .land-checks li { padding: 12px 12px 12px 43px; }
-  .land-checks li::before { top: 11px; left: 10px; width: 24px; height: 24px; }
-  .land-checks p { font-size: 13px; }
-  .land-checks a { display: inline-flex; align-items: center; min-height: 44px; }
+  .land-checks {
+    margin-bottom: 20px;
+  }
+
+  .land-checks ol {
+    gap: 12px;
+  }
+
+  .land-checks li {
+    padding: 16px 16px 16px 56px;
+    border-radius: 18px;
+  }
+
+  .land-checks li::before {
+    top: 16px;
+    left: 14px;
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+    font-size: 13px;
+  }
+
+  .land-checks p {
+    font-size: 13.5px;
+  }
+
+  .land-checks li a {
+    min-height: 44px;
+  }
+
+  .land-checks-market {
+    padding: 20px;
+    border-radius: 18px;
+  }
 }

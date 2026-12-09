@@ -2,6 +2,7 @@ import AdminProfile from "./AdminProfile";
 import "./ProfileWorkspace.css";
 import { Link } from "react-router-dom";
 import "./SavedProperties.css";
+import "./PostProperty.css";
 import { formatExploreArea, type ExploreAreaUnit } from "../src/utils/exploreArea";
 import "./ExplorePropertyCards.css";
 import "./ExploreFilters.css";
@@ -55,6 +56,7 @@ import type { Deal } from "../src/types/deal.types";
 import { dashboardRoutes } from "../src/utils/accountRoutes";
 import { validMapPoint, type MapFocus, type MapPoint } from "../src/utils/nativeMapHtml";
 import AppHeader from "./AppHeader";
+import AppPromoSection from "./app-promo/AppPromoSection";
 import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import MapParcelPicker, { LatLngPoint } from "./MapParcelPicker";
 import PropertyImage from "./PropertyImage";
@@ -2897,6 +2899,8 @@ export function HomeScreen() {
           typeFilter={type}
         />
       </View>
+
+      <AppPromoSection />
     </MarketplaceShell>
   );
 }
@@ -10180,182 +10184,227 @@ export function PostScreen() {
     ? (Number(form.totalArea) / 1361.25).toFixed(2)
     : null;
 
+  if (user && user.role !== "user") {
+    const roleLabel =
+      user.role === "admin"
+        ? "Admin"
+        : user.role === "verifier"
+          ? "Verifier"
+          : user.role === "advisor"
+            ? "Advisor"
+            : "Staff";
+    const staffDashboardRoute = dashboardRoutes[user.role] || "/dashboard";
+
+    return (
+      <MarketplaceShell back={false}>
+        <section className="saved-page" aria-labelledby="post-staff-title">
+          <header className="saved-page-header">
+            <h1 id="post-staff-title" style={{ fontFamily: fontDisplay }}>
+              Post property
+            </h1>
+            <p>List a plot, home, or commercial space directly for buyers across Bihar.</p>
+          </header>
+
+          <div className="saved-page-intro">
+            <div className="saved-page-intro-copy">
+              <span className="saved-page-illustration" aria-hidden="true">
+                <span className="saved-page-illustration-sheet">
+                  <MaterialIcons name="home-work" size={26} color="#14263E" />
+                </span>
+                <span className="saved-page-illustration-heart">
+                  <MaterialIcons name="verified-user" size={14} color="#14263E" />
+                </span>
+              </span>
+              <h2 style={{ fontFamily: fontDisplay }}>Posting is for buyer &amp; seller accounts</h2>
+              <p>
+                You are signed in with a {roleLabel.toLowerCase()} account. Staff accounts review submissions and verify KYC rather than publishing listings.
+              </p>
+              <div className="saved-page-actions">
+                <Link to={staffDashboardRoute}>
+                  Go to {roleLabel.toLowerCase()} dashboard <span aria-hidden="true">→</span>
+                </Link>
+                <Link to="/profile" className="saved-page-secondary">
+                  Switch account
+                </Link>
+              </div>
+            </div>
+          </div>
+        </section>
+      </MarketplaceShell>
+    );
+  }
+
+  const heroEyebrow = !user
+    ? "Direct owner listing"
+    : done
+      ? "Submission complete"
+      : `Step ${step} of 5 · Owner submission`;
+
+  const heroHeading = !user
+    ? "List your property on MalikSe"
+    : done
+      ? "Property submitted for review"
+      : "Post your property in Bihar";
+
+  const heroSubtitle = !user
+    ? "Connect directly with verified buyers across Bihar with 0% brokerage, document screening, and map boundary pinning."
+    : done
+      ? "Your listing has been placed in the verification queue for Advisor and Verifier review."
+      : "Private & confidential until verified by your assigned Advisor and Verifier.";
+
   return (
-    <MarketplaceShell back={false}>
-      {!user ? (
-        <View style={postStyles.cardContainer}>
-          <View style={{ alignItems: "center", paddingVertical: 36, gap: 16 }}>
-            <View
-              style={{
-                width: 72,
-                height: 72,
-                borderRadius: 36,
-                backgroundColor: "#EBF2FF",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <MaterialIcons name="add-business" size={36} color="#0A45B5" />
-            </View>
-            <Text style={[postStyles.cardHeaderTitle, { textAlign: "center", fontSize: 28 }]}>
-              List Your Property on MalikSe
-            </Text>
-            <Text
-              style={{
-                textAlign: "center",
-                color: "#475A82",
-                maxWidth: 540,
-                lineHeight: 24,
-                fontSize: 15,
-              }}
-            >
-              Connect directly with buyers across Bihar. Enjoy 0% brokerage, platform document screening, and interactive map boundary pinning with your assigned property team.
-            </Text>
+    <MarketplaceShell back={false} fullBleed>
+      <div className="post-page">
+        <header className="post-hero" aria-labelledby="post-page-title">
+          <div className="post-wrap">
+            <div className="post-hero-top">
+              {user && user.role === "user" && !done ? (
+                <button type="button" className="post-hero-back" onClick={handleBack}>
+                  <MaterialIcons name="arrow-back" size={16} color="#FFFFFF" />
+                  {step > 1 ? `Back to Step ${step - 1}` : "Back to Home"}
+                </button>
+              ) : (
+                <span className="post-hero-pill">
+                  <MaterialIcons name="verified-user" size={14} color="#FCC61C" />
+                  Platform-Reviewed Portal
+                </span>
+              )}
+              <span className="post-hero-pill">
+                <MaterialIcons name="handshake" size={14} color="#FCC61C" />
+                0% Brokerage
+              </span>
+            </div>
 
-            <View style={{ flexDirection: "row", gap: 12, marginVertical: 12, flexWrap: "wrap", justifyContent: "center" }}>
-              <View style={postStyles.trustMiniBadge}>
-                <MaterialIcons name="verified" size={16} color="#0A45B5" />
-                <Text style={postStyles.trustMiniBadgeText}>Document Screening</Text>
-              </View>
-              <View style={[postStyles.trustMiniBadge, { backgroundColor: "#ECFDF5", borderColor: "#A7F3D0" }]}>
-                <MaterialIcons name="check-circle" size={16} color="#059669" />
-                <Text style={[postStyles.trustMiniBadgeText, { color: "#059669" }]}>0% Brokerage</Text>
-              </View>
-              <View style={[postStyles.trustMiniBadge, { backgroundColor: "#FEF3C7", borderColor: "#FDE68A" }]}>
-                <MaterialIcons name="place" size={16} color="#B45309" />
-                <Text style={[postStyles.trustMiniBadgeText, { color: "#B45309" }]}>Map Pinned</Text>
-              </View>
-            </View>
+            <span className="post-eyebrow">{heroEyebrow}</span>
+            <h1 id="post-page-title">{heroHeading}</h1>
+            <p>{heroSubtitle}</p>
+          </div>
+        </header>
 
-            <View style={{ flexDirection: "row", gap: 14, flexWrap: "wrap", justifyContent: "center", marginTop: 8 }}>
-              <TouchableOpacity
-                style={postStyles.primaryBtnLg}
-                onPress={() =>
-                  router.push({
-                    pathname: "/login",
-                    params: { returnTo: "/post" },
-                  } as any)
-                }
-              >
-                <MaterialIcons name="login" size={18} color="#FFFFFF" />
-                <Text style={postStyles.primaryBtnLgText}>Sign In to Post Property</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={postStyles.secondaryBtnLg}
-                onPress={() =>
-                  router.push({
-                    pathname: "/register",
-                    params: { returnTo: "/post" },
-                  } as any)
-                }
-              >
-                <MaterialIcons name="person-add" size={18} color="#0A45B5" />
-                <Text style={postStyles.secondaryBtnLgText}>Create Free Account</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      ) : user.role !== "user" ? (
-        <View style={postStyles.cardContainer}>
-          <Text style={postStyles.cardHeaderTitle}>Staff Account Notice</Text>
-          <Text style={{ color: "#475A82", fontSize: 15, marginVertical: 8 }}>
-            Property posting is available for User accounts (buyers & sellers). You are currently logged in with a staff account ({user.role}).
-          </Text>
-          <TouchableOpacity
-            style={[postStyles.primaryBtnLg, { alignSelf: "flex-start", marginTop: 12 }]}
-            onPress={() =>
-              router.push((dashboardRoutes[user.role] || "/dashboard") as any)
-            }
-          >
-            <Text style={postStyles.primaryBtnLgText}>Go to Staff Dashboard</Text>
-          </TouchableOpacity>
-        </View>
-      ) : done ? (
-        <View style={postStyles.cardContainer}>
-          <View style={{ alignItems: "center", paddingVertical: 36, gap: 16 }}>
-            <View
-              style={{
-                width: 72,
-                height: 72,
-                borderRadius: 36,
-                backgroundColor: "#DCFCE7",
-                alignItems: "center",
-                justifyContent: "center",
-              }}
-            >
-              <MaterialIcons name="check-circle" size={42} color="#15803D" />
-            </View>
-            <Text style={[postStyles.cardHeaderTitle, { fontSize: 26, textAlign: "center" }]}>
-              Property Submitted Successfully!
-            </Text>
-            <Text style={{ textAlign: "center", maxWidth: 540, lineHeight: 24, color: "#475A82", fontSize: 15 }}>
-              Your listing has been submitted and placed in review. Your assigned Advisor or Verifier will review submitted documents and coordinate location checks.
-            </Text>
-            <View style={{ flexDirection: "row", gap: 14, flexWrap: "wrap", justifyContent: "center", marginTop: 14 }}>
-              <TouchableOpacity
-                style={postStyles.primaryBtnLg}
-                onPress={() => router.replace("/my-properties")}
-              >
-                <MaterialIcons name="list-alt" size={18} color="#FFFFFF" />
-                <Text style={postStyles.primaryBtnLgText}>View My Listings</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={postStyles.secondaryBtnLg}
-                onPress={() => {
-                  setDone(false);
-                  setStep(1);
-                  setForm(defaultPostForm);
-                  setPoints([]);
-                  setPhotos([]);
-                  setDocuments([]);
-                  setConsent(false);
-                  setDraftId("");
-                }}
-              >
-                <MaterialIcons name="add" size={18} color="#0A45B5" />
-                <Text style={postStyles.secondaryBtnLgText}>Post Another Property</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
-      ) : (
-        <View style={postStyles.pageContainer}>
-          {/* Top Row: Back button (relocated here) & Trust Badges */}
-          <View style={postStyles.topNavRow}>
-            <TouchableOpacity
-              style={postStyles.backButtonPill}
-              onPress={handleBack}
-              activeOpacity={0.8}
-            >
-              <MaterialIcons name="arrow-back" size={18} color="#0A45B5" />
-              <Text style={postStyles.backButtonPillText}>
-                {step > 1 ? `Back to Step ${step - 1}` : "Back to Home"}
-              </Text>
-            </TouchableOpacity>
+        <div className="post-wrap post-stage">
+          {!user ? (
+            <>
+              <section className="post-card post-center-card" aria-label="Sign in to post property">
+                <div className="post-icon-tile is-lg" aria-hidden="true">
+                  <MaterialIcons name="add-business" size={28} color="#14263E" />
+                </div>
+                <h2>Ready to list a verified property?</h2>
+                <p className="post-lead">
+                  Sign in or create a free owner account to upload property photos, pin plot boundaries on the satellite map, and work directly with an assigned MalikSe team.
+                </p>
+                <div className="post-chip-row">
+                  <span className="post-chip">
+                    <MaterialIcons name="verified" size={15} color="#14263E" />
+                    Document Screening
+                  </span>
+                  <span className="post-chip is-ok">
+                    <MaterialIcons name="check-circle" size={15} color="#0B8A3E" />
+                    0% Brokerage
+                  </span>
+                  <span className="post-chip is-sun">
+                    <MaterialIcons name="place" size={15} color="#8A6500" />
+                    Map Pinned
+                  </span>
+                </div>
+                <div className="post-actions">
+                  <button
+                    type="button"
+                    className="post-btn-sun"
+                    onClick={() =>
+                      router.push({
+                        pathname: "/login",
+                        params: { returnTo: "/post" },
+                      } as any)
+                    }
+                  >
+                    <MaterialIcons name="login" size={18} color="#14263E" />
+                    Sign In to Post Property
+                  </button>
+                  <button
+                    type="button"
+                    className="post-btn-outline"
+                    onClick={() =>
+                      router.push({
+                        pathname: "/register",
+                        params: { returnTo: "/post" },
+                      } as any)
+                    }
+                  >
+                    <MaterialIcons name="person-add" size={18} color="#14263E" />
+                    Create Free Account
+                  </button>
+                </div>
+              </section>
 
-            <View style={postStyles.verifiedBadgePill}>
-              <MaterialIcons name="verified-user" size={15} color="#0A45B5" />
-              <Text style={postStyles.verifiedBadgeText}>
-                {isDesktop ? "Platform-Reviewed Property Portal" : "Reviewed Portal"}
-              </Text>
-            </View>
-          </View>
-
-          {/* Hero Header Block */}
-          <View style={[postStyles.heroHeaderRow, !isDesktop && { flexWrap: "wrap", gap: 8 }]}>
-            <View style={{ gap: 4, flex: 1 }}>
-              <Text style={[postStyles.heroTitle, !isDesktop && { fontSize: 23 }]}>Post Your Property in Bihar</Text>
-              <Text style={postStyles.heroSubtitle}>
-                Step {step} of 5 · Private & confidential until verified by your assigned Advisor
-              </Text>
-            </View>
-            {isDesktop && (
-              <View style={postStyles.zeroBrokerageBadge}>
-                <MaterialIcons name="handshake" size={16} color="#059669" />
-                <Text style={postStyles.zeroBrokerageText}>Zero Brokerage</Text>
-              </View>
-            )}
-          </View>
+              <div className="post-trust-grid">
+                <div className="post-trust-card">
+                  <div className="post-icon-tile" aria-hidden="true">
+                    <MaterialIcons name="gavel" size={22} color="#14263E" />
+                  </div>
+                  <div>
+                    <strong>Submitted Document Review</strong>
+                    <small>Owner-submitted Jamabandi, Khatiyan &amp; LPC check</small>
+                  </div>
+                </div>
+                <div className="post-trust-card">
+                  <div className="post-icon-tile" aria-hidden="true">
+                    <MaterialIcons name="place" size={22} color="#14263E" />
+                  </div>
+                  <div>
+                    <strong>Map Boundary Pinning</strong>
+                    <small>Owner-pinned map coordinates &amp; corner boundaries</small>
+                  </div>
+                </div>
+                <div className="post-trust-card">
+                  <div className="post-icon-tile" aria-hidden="true">
+                    <MaterialIcons name="support-agent" size={22} color="#14263E" />
+                  </div>
+                  <div>
+                    <strong>Assigned Property Team</strong>
+                    <small>Dedicated Advisor and Verifier to assist offers &amp; closure</small>
+                  </div>
+                </div>
+              </div>
+            </>
+          ) : done ? (
+            <section className="post-card post-center-card" aria-label="Property submitted">
+              <div className="post-icon-tile is-lg is-ok" aria-hidden="true">
+                <MaterialIcons name="check-circle" size={32} color="#0B8A3E" />
+              </div>
+              <h2>Property Submitted Successfully</h2>
+              <p className="post-lead">
+                Your listing has been submitted and placed in review. Your assigned Advisor or Verifier will review submitted documents and coordinate location checks.
+              </p>
+              <div className="post-actions">
+                <button
+                  type="button"
+                  className="post-btn-sun"
+                  onClick={() => router.replace("/my-properties")}
+                >
+                  <MaterialIcons name="list-alt" size={18} color="#14263E" />
+                  View My Listings
+                </button>
+                <button
+                  type="button"
+                  className="post-btn-outline"
+                  onClick={() => {
+                    setDone(false);
+                    setStep(1);
+                    setForm(defaultPostForm);
+                    setPoints([]);
+                    setPhotos([]);
+                    setDocuments([]);
+                    setConsent(false);
+                    setDraftId("");
+                  }}
+                >
+                  <MaterialIcons name="add" size={18} color="#14263E" />
+                  Post Another Property
+                </button>
+              </div>
+            </section>
+          ) : (
+            <View style={postStyles.pageContainer}>
 
           {/* Premium Stepper Wizard */}
           <View style={[postStyles.stepperContainer, !isDesktop && { flexWrap: "wrap", gap: 10, paddingHorizontal: 14, paddingVertical: 12 }]}>
@@ -10453,7 +10502,7 @@ export function PostScreen() {
                       >
                         {isSelected && (
                           <View style={postStyles.categoryCheckBadge}>
-                            <MaterialIcons name="check" size={12} color="#FFFFFF" />
+                            <MaterialIcons name="check" size={12} color="#14263E" />
                           </View>
                         )}
                         <View
@@ -10465,7 +10514,7 @@ export function PostScreen() {
                           <MaterialIcons
                             name={cat.icon as any}
                             size={24}
-                            color={isSelected ? "#FFFFFF" : "#0A45B5"}
+                            color={isSelected ? "#14263E" : "#8A6500"}
                           />
                         </View>
                         <View style={postStyles.categoryTextWrapper}>
@@ -10547,8 +10596,8 @@ export function PostScreen() {
                         Pincode <Text style={{ color: "#EF4444" }}>*</Text>
                       </Text>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                        <MaterialIcons name="bolt" size={14} color="#0A45B5" />
-                        <Text style={{ fontSize: 11, fontWeight: "700", color: "#0A45B5" }}>
+                        <MaterialIcons name="bolt" size={14} color="#8A6500" />
+                        <Text style={{ fontSize: 11, fontWeight: "700", color: "#8A6500" }}>
                           Auto-fills City & State
                         </Text>
                       </View>
@@ -10565,7 +10614,7 @@ export function PostScreen() {
                       />
                       <View style={postStyles.pincodeIconBadge}>
                         {pincodeLoading ? (
-                          <ActivityIndicator size="small" color="#0A45B5" />
+                          <ActivityIndicator size="small" color="#14263E" />
                         ) : pincodeStatus && !pincodeStatus.isError ? (
                           <MaterialIcons name="check-circle" size={20} color="#10B981" />
                         ) : pincodeStatus && pincodeStatus.isError ? (
@@ -10580,7 +10629,7 @@ export function PostScreen() {
                         postStyles.pincodeHelperText,
                         {
                           color: pincodeLoading
-                            ? "#0A45B5"
+                            ? "#14263E"
                             : pincodeStatus
                               ? pincodeStatus.isError
                                 ? "#D97706"
@@ -10648,7 +10697,7 @@ export function PostScreen() {
                 <View style={postStyles.gpsBox}>
                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
                     <View style={{ gap: 2 }}>
-                      <Text style={{ fontWeight: "700", color: "#0B1B3F", fontSize: 15 }}>
+                      <Text style={{ fontWeight: "700", color: "#14263E", fontSize: 15 }}>
                         GPS Location Coordinates
                       </Text>
                       <Text style={{ fontSize: 13, color: "#64748B" }}>
@@ -10672,7 +10721,7 @@ export function PostScreen() {
                       }
                       activeOpacity={0.8}
                     >
-                      <MaterialIcons name="my-location" size={16} color="#0A45B5" />
+                      <MaterialIcons name="my-location" size={16} color="#14263E" />
                       <Text style={postStyles.useGpsBtnText}>Use Current Location</Text>
                     </TouchableOpacity>
                   </View>
@@ -10768,7 +10817,7 @@ export function PostScreen() {
                   </View>
                   {Number(form.price) > 0 && (
                     <View style={postStyles.formattedPricePill}>
-                      <MaterialIcons name="payments" size={16} color="#0A45B5" />
+                      <MaterialIcons name="payments" size={16} color="#8A6500" />
                       <Text style={postStyles.formattedPriceText}>
                         Asking Price: {money(Number(form.price))}
                       </Text>
@@ -10835,7 +10884,7 @@ export function PostScreen() {
                       <MaterialIcons
                         name={form[key] ? "check-box" : "check-box-outline-blank"}
                         size={22}
-                        color={form[key] ? "#0A45B5" : "#94A3B8"}
+                        color={form[key] ? "#14263E" : "#94A3B8"}
                       />
                       <Text style={postStyles.checkboxLabel}>{labelText}</Text>
                     </TouchableOpacity>
@@ -10891,7 +10940,7 @@ export function PostScreen() {
                     onPress={() => action.run(() => pick(false))}
                     activeOpacity={0.8}
                   >
-                    <MaterialIcons name="add-a-photo" size={18} color="#0A45B5" />
+                    <MaterialIcons name="add-a-photo" size={18} color="#14263E" />
                     <Text style={postStyles.uploadBtnText}>Upload Property Photos</Text>
                   </TouchableOpacity>
 
@@ -10947,14 +10996,14 @@ export function PostScreen() {
                     onPress={() => action.run(() => pick(true))}
                     activeOpacity={0.8}
                   >
-                    <MaterialIcons name="upload-file" size={18} color="#0A45B5" />
+                    <MaterialIcons name="upload-file" size={18} color="#14263E" />
                     <Text style={postStyles.uploadBtnText}>Add Ownership Documents (PDF, JPG)</Text>
                   </TouchableOpacity>
 
                   {documents.map((d, index) => (
                     <View key={d.uri + index} style={postStyles.docListItem}>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
-                        <MaterialIcons name="description" size={20} color="#0A45B5" />
+                        <MaterialIcons name="description" size={20} color="#14263E" />
                         <Text style={postStyles.docFileName} numberOfLines={1}>
                           {d.name}
                         </Text>
@@ -10994,7 +11043,7 @@ export function PostScreen() {
                   </Text>
 
                   <View style={postStyles.reviewLocationRow}>
-                    <MaterialIcons name="place" size={16} color="#0A45B5" />
+                    <MaterialIcons name="place" size={16} color="#8A6500" />
                     <Text style={postStyles.reviewLocationText}>
                       {form.block ? `${form.block}, ` : ""}{form.district}, {form.state} {form.pincode}
                     </Text>
@@ -11030,9 +11079,12 @@ export function PostScreen() {
                     </View>
                   )}
 
-                  <Text style={postStyles.photoCountText}>
-                    📷 {photos.length + (form.media?.photos?.length || 0)} Property Photo(s) Attached
-                  </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <MaterialIcons name="photo-library" size={16} color="#526478" />
+                    <Text style={postStyles.photoCountText}>
+                      {photos.length + (form.media?.photos?.length || 0)} Property Photo(s) Attached
+                    </Text>
+                  </View>
                 </View>
 
                 {/* Advisor ID */}
@@ -11084,13 +11136,13 @@ export function PostScreen() {
                   <MaterialIcons
                     name={approved(user) ? "verified" : "info"}
                     size={26}
-                    color={approved(user) ? "#059669" : "#0A45B5"}
+                    color={approved(user) ? "#059669" : "#8A6500"}
                   />
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text
                       style={[
                         postStyles.idVerifyTitle,
-                        approved(user) ? { color: "#065F46" } : { color: "#1E40AF" },
+                        approved(user) ? { color: "#065F46" } : { color: "#14263E" },
                       ]}
                     >
                       {approved(user)
@@ -11102,7 +11154,7 @@ export function PostScreen() {
                     <Text
                       style={[
                         postStyles.idVerifyDesc,
-                        approved(user) ? { color: "#047857" } : { color: "#3B82F6" },
+                        approved(user) ? { color: "#047857" } : { color: "#526478" },
                       ]}
                     >
                       {approved(user)
@@ -11134,7 +11186,7 @@ export function PostScreen() {
                   <MaterialIcons
                     name={consent ? "check-box" : "check-box-outline-blank"}
                     size={24}
-                    color={consent ? "#0A45B5" : "#94A3B8"}
+                    color={consent ? "#14263E" : "#94A3B8"}
                   />
                   <Text style={[postStyles.checkboxLabel, { flex: 1, lineHeight: 20 }]}>
                     I confirm that I am authorized to list this property, accept MalikSe&apos;s Terms &amp; Conditions and Privacy Policy, and that all details, coordinates, and disclosures provided are accurate and truthful.
@@ -11153,7 +11205,7 @@ export function PostScreen() {
                 onPress={handleBack}
                 activeOpacity={0.8}
               >
-                <MaterialIcons name="arrow-back" size={16} color="#0A45B5" />
+                <MaterialIcons name="arrow-back" size={16} color="#14263E" />
                 <Text style={postStyles.footerBackBtnText}>
                   {step > 1 ? "Previous Step" : "Cancel & Return to Home"}
                 </Text>
@@ -11174,63 +11226,56 @@ export function PostScreen() {
                     {action.busy
                       ? "Submitting Listing..."
                       : step === 5
-                        ? "Submit for Verification →"
+                        ? "Submit for Verification"
                         : step === 1
-                          ? "Continue to Location →"
+                          ? "Continue to Location"
                           : step === 2
-                            ? "Continue to Pricing →"
+                            ? "Continue to Pricing"
                             : step === 3
-                              ? "Continue to Photos →"
-                              : "Review Listing →"}
+                              ? "Continue to Photos"
+                              : "Review Listing"}
                   </Text>
                   {!action.busy && (
-                    <MaterialIcons name="arrow-forward" size={17} color="#FFFFFF" />
+                    <MaterialIcons name="arrow-forward" size={17} color="#14263E" />
                   )}
                 </TouchableOpacity>
               </View>
             </View>
           </View>
 
-          {/* Bottom Trust Assurance Ribbon matching website design */}
-          <View style={postStyles.trustAssuranceRow}>
-            <View style={postStyles.trustAssuranceTile}>
-              <View style={[postStyles.trustTileIconBox, { backgroundColor: "#EFF6FF" }]}>
-                <MaterialIcons name="gavel" size={20} color="#0A45B5" />
-              </View>
-              <View style={{ gap: 2, flex: 1 }}>
-                <Text style={postStyles.trustTileTitle}>Submitted Document Review</Text>
-                <Text style={postStyles.trustTileDesc}>
-                  Owner-submitted Jamabandi, Khatiyan & LPC check
-                </Text>
-              </View>
-            </View>
-
-            <View style={postStyles.trustAssuranceTile}>
-              <View style={[postStyles.trustTileIconBox, { backgroundColor: "#ECFDF5" }]}>
-                <MaterialIcons name="place" size={20} color="#059669" />
-              </View>
-              <View style={{ gap: 2, flex: 1 }}>
-                <Text style={postStyles.trustTileTitle}>Map Boundary Pinning</Text>
-                <Text style={postStyles.trustTileDesc}>
-                  Owner-pinned map coordinates &amp; corner boundaries
-                </Text>
-              </View>
-            </View>
-
-            <View style={postStyles.trustAssuranceTile}>
-              <View style={[postStyles.trustTileIconBox, { backgroundColor: "#FEF3C7" }]}>
-                <MaterialIcons name="support-agent" size={20} color="#D97706" />
-              </View>
-              <View style={{ gap: 2, flex: 1 }}>
-                <Text style={postStyles.trustTileTitle}>Assigned Property Team</Text>
-                <Text style={postStyles.trustTileDesc}>
-                  Dedicated Advisor and Verifier to assist offers & closure
-                </Text>
-              </View>
-            </View>
-          </View>
+          <div className="post-trust-grid">
+            <div className="post-trust-card">
+              <div className="post-icon-tile" aria-hidden="true">
+                <MaterialIcons name="gavel" size={22} color="#14263E" />
+              </div>
+              <div>
+                <strong>Submitted Document Review</strong>
+                <small>Owner-submitted Jamabandi, Khatiyan &amp; LPC check</small>
+              </div>
+            </div>
+            <div className="post-trust-card">
+              <div className="post-icon-tile" aria-hidden="true">
+                <MaterialIcons name="place" size={22} color="#14263E" />
+              </div>
+              <div>
+                <strong>Map Boundary Pinning</strong>
+                <small>Owner-pinned map coordinates &amp; corner boundaries</small>
+              </div>
+            </div>
+            <div className="post-trust-card">
+              <div className="post-icon-tile" aria-hidden="true">
+                <MaterialIcons name="support-agent" size={22} color="#14263E" />
+              </div>
+              <div>
+                <strong>Assigned Property Team</strong>
+                <small>Dedicated Advisor and Verifier to assist offers &amp; closure</small>
+              </div>
+            </div>
+          </div>
         </View>
-      )}
+          )}
+        </div>
+      </div>
     </MarketplaceShell>
   );
 }
@@ -11238,103 +11283,22 @@ export function PostScreen() {
 const postStyles = StyleSheet.create({
   pageContainer: {
     width: "100%",
-    maxWidth: 1040,
-    alignSelf: "center",
     gap: 20,
-    paddingVertical: 10,
-  },
-  topNavRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    flexWrap: "wrap",
-    gap: 12,
-  },
-  backButtonPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1.5,
-    borderColor: "#DBEAFE",
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: 22,
-    shadowColor: "#0A45B5",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 1,
-  },
-  backButtonPillText: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#0A45B5",
-  },
-  verifiedBadgePill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "#EFF6FF",
-    borderWidth: 1,
-    borderColor: "#BFDBFE",
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 20,
-  },
-  verifiedBadgeText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#0A45B5",
-    letterSpacing: 0.2,
-  },
-  heroHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 16,
-  },
-  heroTitle: {
-    fontSize: 30,
-    fontWeight: "800",
-    color: "#0B1B3F",
-    letterSpacing: -0.6,
-  },
-  heroSubtitle: {
-    fontSize: 15,
-    color: "#475A82",
-    lineHeight: 22,
-  },
-  zeroBrokerageBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "#ECFDF5",
-    borderWidth: 1,
-    borderColor: "#A7F3D0",
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-  },
-  zeroBrokerageText: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#059669",
   },
   stepperContainer: {
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: "#FFFFFF",
-    borderRadius: 20,
+    borderRadius: 22,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: "#E4E3DD",
     paddingHorizontal: 20,
-    paddingVertical: 14,
-    shadowColor: "#0A45B5",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 1,
+    paddingVertical: 16,
+    shadowColor: "#14263E",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.06,
+    shadowRadius: 16,
+    elevation: 2,
   },
   stepItem: {
     flexDirection: "row",
@@ -11342,82 +11306,88 @@ const postStyles = StyleSheet.create({
     gap: 10,
   },
   stepCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "#F1F5F9",
-    borderWidth: 1.5,
-    borderColor: "#CBD5E1",
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "#F7F4EC",
+    borderWidth: 1,
+    borderColor: "#D5DCE4",
     alignItems: "center",
     justifyContent: "center",
   },
   stepCircleActive: {
-    backgroundColor: "#0A45B5",
-    borderColor: "#0A45B5",
+    backgroundColor: "#FCC61C",
+    borderColor: "#FCC61C",
   },
   stepCircleCompleted: {
-    backgroundColor: "#059669",
-    borderColor: "#059669",
+    backgroundColor: "#14263E",
+    borderColor: "#14263E",
   },
   stepCircleText: {
+    fontFamily: font,
     fontSize: 13,
     fontWeight: "700",
-    color: "#64748B",
+    color: "#526478",
   },
   stepCircleTextActive: {
-    color: "#FFFFFF",
+    color: "#14263E",
+    fontWeight: "800",
   },
   stepTextCol: {
     gap: 1,
   },
   stepLabel: {
+    fontFamily: font,
     fontSize: 13,
     fontWeight: "600",
-    color: "#64748B",
+    color: "#526478",
   },
   stepLabelActive: {
     fontWeight: "800",
-    color: "#0B1B3F",
+    color: "#14263E",
   },
   stepLabelCompleted: {
     fontWeight: "700",
-    color: "#059669",
+    color: "#14263E",
   },
   stepSubLabel: {
+    fontFamily: font,
     fontSize: 11,
-    color: "#94A3B8",
+    color: "#64748B",
   },
   stepConnectorLine: {
     flex: 1,
     height: 2,
-    backgroundColor: "#E2E8F0",
+    backgroundColor: "#E4E3DD",
     marginHorizontal: 12,
   },
   stepConnectorLineCompleted: {
-    backgroundColor: "#059669",
+    backgroundColor: "#14263E",
   },
   cardContainer: {
     backgroundColor: "#FFFFFF",
     borderRadius: 24,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    padding: 30,
-    shadowColor: "#0A45B5",
-    shadowOffset: { width: 0, height: 4 },
+    borderColor: "#E4E3DD",
+    padding: 28,
+    shadowColor: "#14263E",
+    shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.05,
-    shadowRadius: 16,
+    shadowRadius: 18,
     elevation: 2,
     gap: 20,
   },
   cardHeaderTitle: {
-    fontSize: 20,
-    fontWeight: "800",
-    color: "#0B1B3F",
+    fontFamily: fontDisplay,
+    fontSize: 22,
+    fontWeight: "600",
+    color: "#14263E",
     letterSpacing: -0.3,
   },
   cardHeaderSubtitle: {
+    fontFamily: font,
     fontSize: 14,
-    color: "#64748B",
+    color: "#526478",
     lineHeight: 20,
   },
   categoryGrid: {
@@ -11432,40 +11402,30 @@ const postStyles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "#FFFFFF",
-    borderWidth: 1.5,
-    borderColor: "#E2E8F0",
-    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#E4E3DD",
+    borderRadius: 18,
     paddingVertical: 18,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     position: "relative",
     minHeight: 136,
   },
   categoryCardSelected: {
-    borderColor: "#0A45B5",
-    backgroundColor: "#F4F8FF",
+    borderColor: "#D9BE63",
+    backgroundColor: "#FFFAEA",
     borderWidth: 2,
-    shadowColor: "#0A45B5",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 10,
-    elevation: 3,
   },
   categoryIconBox: {
     width: 48,
     height: 48,
     borderRadius: 14,
-    backgroundColor: "#EFF6FF",
+    backgroundColor: "#FFF1C0",
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 10,
   },
   categoryIconBoxSelected: {
-    backgroundColor: "#0A45B5",
-    shadowColor: "#0A45B5",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
-    elevation: 2,
+    backgroundColor: "#FCC61C",
   },
   categoryTextWrapper: {
     alignItems: "center",
@@ -11473,61 +11433,61 @@ const postStyles = StyleSheet.create({
     width: "100%",
   },
   categoryCardTitle: {
+    fontFamily: font,
     fontSize: 14,
     fontWeight: "700",
-    color: "#0B1B3F",
+    color: "#14263E",
     textAlign: "center",
     letterSpacing: -0.2,
   },
   categoryCardTitleSelected: {
-    color: "#0A45B5",
+    color: "#14263E",
     fontWeight: "800",
   },
   categoryCardSub: {
+    fontFamily: font,
     fontSize: 12,
-    color: "#64748B",
+    color: "#526478",
     textAlign: "center",
     lineHeight: 16,
   },
   categoryCardSubSelected: {
-    color: "#2563EB",
-    fontWeight: "500",
+    color: "#8A6500",
+    fontWeight: "600",
   },
   categoryCheckBadge: {
     position: "absolute",
-    top: 9,
-    right: 9,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: "#0A45B5",
+    top: 10,
+    right: 10,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: "#FCC61C",
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#0A45B5",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.2,
-    shadowRadius: 3,
-    elevation: 2,
   },
   inputLabel: {
+    fontFamily: font,
     fontSize: 13,
     fontWeight: "700",
-    color: "#0B1B3F",
+    color: "#14263E",
   },
   customInput: {
-    minHeight: 46,
+    fontFamily: font,
+    minHeight: 48,
     borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: "#E2E8F0",
+    borderWidth: 1,
+    borderColor: "#D5DCE4",
     paddingHorizontal: 14,
     paddingVertical: 10,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "#FAF8F2",
     fontSize: 14,
-    color: "#0B1B3F",
+    color: "#14263E",
   },
   inputHelperText: {
+    fontFamily: font,
     fontSize: 12,
-    color: "#64748B",
+    color: "#526478",
   },
   pincodeInputWrapper: {
     position: "relative",
@@ -11544,6 +11504,7 @@ const postStyles = StyleSheet.create({
     justifyContent: "center",
   },
   pincodeHelperText: {
+    fontFamily: font,
     fontSize: 12,
     lineHeight: 16,
   },
@@ -11553,10 +11514,10 @@ const postStyles = StyleSheet.create({
     flexWrap: "wrap",
   },
   gpsBox: {
-    backgroundColor: "#F8FAFC",
+    backgroundColor: "#FAF7EE",
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    borderRadius: 16,
+    borderColor: "#E4E3DD",
+    borderRadius: 18,
     padding: 16,
     gap: 14,
   },
@@ -11564,17 +11525,18 @@ const postStyles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1.5,
-    borderColor: "#DBEAFE",
+    backgroundColor: "#FFF1C0",
+    borderWidth: 1,
+    borderColor: "#ECD47A",
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 20,
+    borderRadius: 999,
   },
   useGpsBtnText: {
-    fontSize: 12,
+    fontFamily: font,
+    fontSize: 12.5,
     fontWeight: "700",
-    color: "#0A45B5",
+    color: "#14263E",
   },
   mapContainer: {
     minHeight: Platform.OS === "web" ? 440 : 380,
@@ -11585,40 +11547,43 @@ const postStyles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: "#E2E8F0",
-    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#D5DCE4",
+    backgroundColor: "#FAF8F2",
     paddingHorizontal: 14,
   },
   currencySymbol: {
+    fontFamily: font,
     fontSize: 18,
     fontWeight: "800",
-    color: "#0A45B5",
+    color: "#14263E",
     marginRight: 6,
   },
   priceInput: {
+    fontFamily: font,
     flex: 1,
     minHeight: 48,
     fontSize: 16,
     fontWeight: "700",
-    color: "#0B1B3F",
+    color: "#14263E",
   },
   formattedPricePill: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
     alignSelf: "flex-start",
-    backgroundColor: "#EFF6FF",
+    backgroundColor: "#FFFAEA",
     borderWidth: 1,
-    borderColor: "#DBEAFE",
+    borderColor: "#ECD47A",
     paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 16,
+    paddingVertical: 6,
+    borderRadius: 999,
   },
   formattedPriceText: {
+    fontFamily: font,
     fontSize: 13,
     fontWeight: "700",
-    color: "#0A45B5",
+    color: "#14263E",
   },
   katthaCalcBadge: {
     flexDirection: "row",
@@ -11632,6 +11597,7 @@ const postStyles = StyleSheet.create({
     borderRadius: 12,
   },
   katthaCalcText: {
+    fontFamily: font,
     fontSize: 12,
     fontWeight: "700",
     color: "#059669",
@@ -11642,8 +11608,9 @@ const postStyles = StyleSheet.create({
     gap: 10,
   },
   checkboxLabel: {
+    fontFamily: font,
     fontSize: 14,
-    color: "#0B1B3F",
+    color: "#14263E",
     fontWeight: "500",
   },
   possessionChipsRow: {
@@ -11654,52 +11621,55 @@ const postStyles = StyleSheet.create({
   possessionChip: {
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 12,
-    backgroundColor: "#F1F5F9",
+    borderRadius: 999,
+    backgroundColor: "#F7F4EC",
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: "#E4E3DD",
   },
   possessionChipSelected: {
-    backgroundColor: "#0A45B5",
-    borderColor: "#0A45B5",
+    backgroundColor: "#14263E",
+    borderColor: "#14263E",
   },
   possessionChipText: {
+    fontFamily: font,
     fontSize: 13,
     fontWeight: "600",
-    color: "#475A82",
+    color: "#526478",
   },
   possessionChipTextSelected: {
-    color: "#FFFFFF",
+    color: "#FCC61C",
     fontWeight: "700",
   },
   uploadBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    backgroundColor: "#EFF6FF",
-    borderWidth: 1.5,
-    borderColor: "#DBEAFE",
+    backgroundColor: "#FAF7EE",
+    borderWidth: 1,
+    borderColor: "#E4E3DD",
     paddingHorizontal: 16,
     paddingVertical: 10,
-    borderRadius: 12,
+    borderRadius: 999,
   },
   uploadBtnText: {
+    fontFamily: font,
     fontSize: 13,
     fontWeight: "700",
-    color: "#0A45B5",
+    color: "#14263E",
   },
   demoSamplePhotoBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
     backgroundColor: "#ECFDF5",
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: "#A7F3D0",
     paddingHorizontal: 16,
     paddingVertical: 10,
-    borderRadius: 12,
+    borderRadius: 999,
   },
   demoSamplePhotoBtnText: {
+    fontFamily: font,
     fontSize: 13,
     fontWeight: "700",
     color: "#059669",
@@ -11718,7 +11688,7 @@ const postStyles = StyleSheet.create({
     width: 130,
     height: 95,
     borderRadius: 14,
-    backgroundColor: "#E2E8F0",
+    backgroundColor: "#E4E3DD",
   },
   deleteBadge: {
     position: "absolute",
@@ -11727,7 +11697,7 @@ const postStyles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 11,
-    backgroundColor: "#EF4444",
+    backgroundColor: "#BE123C",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -11735,46 +11705,49 @@ const postStyles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    backgroundColor: "#F8FAFC",
+    backgroundColor: "#FAF8F2",
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: "#E4E3DD",
     padding: 12,
-    borderRadius: 10,
+    borderRadius: 12,
   },
   docFileName: {
+    fontFamily: font,
     fontSize: 13,
     fontWeight: "600",
-    color: "#0B1B3F",
+    color: "#14263E",
   },
   reviewSummaryCard: {
-    backgroundColor: "#F8FAFC",
-    borderWidth: 1.5,
-    borderColor: "#E2E8F0",
+    backgroundColor: "#FAF8F2",
+    borderWidth: 1,
+    borderColor: "#E4E3DD",
     borderRadius: 18,
     padding: 20,
     gap: 12,
   },
   categoryReviewPill: {
-    backgroundColor: "#0A45B5",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
+    backgroundColor: "#14263E",
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
   },
   categoryReviewPillText: {
-    color: "#FFFFFF",
+    color: "#FCC61C",
     fontSize: 11,
     fontWeight: "800",
     letterSpacing: 0.5,
   },
   reviewPriceText: {
+    fontFamily: font,
     fontSize: 22,
     fontWeight: "800",
-    color: "#0B1B3F",
+    color: "#14263E",
   },
   reviewTitleText: {
-    fontSize: 17,
-    fontWeight: "800",
-    color: "#0B1B3F",
+    fontFamily: fontDisplay,
+    fontSize: 19,
+    fontWeight: "600",
+    color: "#14263E",
   },
   reviewLocationRow: {
     flexDirection: "row",
@@ -11782,38 +11755,41 @@ const postStyles = StyleSheet.create({
     gap: 6,
   },
   reviewLocationText: {
+    fontFamily: font,
     fontSize: 13,
-    color: "#475A82",
+    color: "#526478",
     fontWeight: "600",
   },
   reviewSpecsGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 12,
-    paddingTop: 10,
+    paddingTop: 12,
     borderTopWidth: 1,
-    borderTopColor: "#E2E8F0",
+    borderTopColor: "#E4E3DD",
   },
   reviewSpecItem: {
     flex: 1,
     minWidth: 120,
     backgroundColor: "#FFFFFF",
-    borderRadius: 10,
+    borderRadius: 12,
     padding: 10,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: "#E4E3DD",
     gap: 2,
   },
   reviewSpecLabel: {
+    fontFamily: font,
     fontSize: 11,
-    color: "#64748B",
+    color: "#526478",
     textTransform: "uppercase",
-    fontWeight: "600",
+    fontWeight: "700",
   },
   reviewSpecValue: {
+    fontFamily: font,
     fontSize: 13,
     fontWeight: "700",
-    color: "#0B1B3F",
+    color: "#14263E",
   },
   demarcationDoneBadge: {
     flexDirection: "row",
@@ -11824,17 +11800,19 @@ const postStyles = StyleSheet.create({
     borderRadius: 8,
   },
   demarcationDoneText: {
+    fontFamily: font,
     fontSize: 12,
     fontWeight: "700",
     color: "#059669",
   },
   photoCountText: {
-    fontSize: 12,
-    color: "#64748B",
+    fontFamily: font,
+    fontSize: 12.5,
+    color: "#526478",
     fontWeight: "600",
   },
   idVerifyBox: {
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderRadius: 16,
     padding: 16,
     flexDirection: "row",
@@ -11846,26 +11824,29 @@ const postStyles = StyleSheet.create({
     borderColor: "#A7F3D0",
   },
   idVerifyBoxPending: {
-    backgroundColor: "#EFF6FF",
-    borderColor: "#BFDBFE",
+    backgroundColor: "#FFFAEA",
+    borderColor: "#ECD47A",
   },
   idVerifyTitle: {
+    fontFamily: font,
     fontWeight: "700",
     fontSize: 14,
   },
   idVerifyDesc: {
-    fontSize: 12,
+    fontFamily: font,
+    fontSize: 12.5,
   },
   verifyNowPill: {
-    backgroundColor: "#0A45B5",
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 8,
+    backgroundColor: "#FCC61C",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
   },
   verifyNowPillText: {
-    color: "#FFFFFF",
-    fontSize: 12,
-    fontWeight: "700",
+    fontFamily: font,
+    color: "#14263E",
+    fontSize: 12.5,
+    fontWeight: "800",
   },
   cardActionFooter: {
     flexDirection: "row",
@@ -11874,8 +11855,8 @@ const postStyles = StyleSheet.create({
     flexWrap: "wrap",
     gap: 14,
     paddingTop: 20,
-    borderTopWidth: 1.5,
-    borderTopColor: "#EDF2F7",
+    borderTopWidth: 1,
+    borderTopColor: "#E4E3DD",
     marginTop: 8,
   },
   footerBackBtn: {
@@ -11883,127 +11864,46 @@ const postStyles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
     paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    backgroundColor: "#F1F5F9",
+    paddingHorizontal: 16,
+    borderRadius: 999,
+    backgroundColor: "#F7F4EC",
+    borderWidth: 1,
+    borderColor: "#E4E3DD",
   },
   footerBackBtnText: {
+    fontFamily: font,
     fontSize: 13,
     fontWeight: "700",
-    color: "#0A45B5",
+    color: "#14263E",
   },
   stepIndicatorBadge: {
+    fontFamily: font,
     fontSize: 13,
     fontWeight: "700",
-    color: "#64748B",
+    color: "#526478",
   },
   footerContinueBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    backgroundColor: "#0A45B5",
+    backgroundColor: "#FCC61C",
     paddingHorizontal: 22,
     paddingVertical: 12,
-    borderRadius: 14,
-    shadowColor: "#0A45B5",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.16,
-    shadowRadius: 8,
-    elevation: 3,
+    borderRadius: 999,
+    shadowColor: "#14263E",
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    elevation: 2,
   },
   footerContinueBtnDisabled: {
     opacity: 0.5,
   },
   footerContinueBtnText: {
+    fontFamily: font,
     fontSize: 14,
     fontWeight: "800",
-    color: "#FFFFFF",
-  },
-  primaryBtnLg: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: "#0A45B5",
-    paddingHorizontal: 22,
-    paddingVertical: 13,
-    borderRadius: 14,
-  },
-  primaryBtnLgText: {
-    color: "#FFFFFF",
-    fontSize: 14,
-    fontWeight: "700",
-  },
-  secondaryBtnLg: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: "#EFF6FF",
-    borderWidth: 1.5,
-    borderColor: "#DBEAFE",
-    paddingHorizontal: 20,
-    paddingVertical: 13,
-    borderRadius: 14,
-  },
-  secondaryBtnLgText: {
-    color: "#0A45B5",
-    fontSize: 14,
-    fontWeight: "700",
-  },
-  trustMiniBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "#EBF2FF",
-    borderWidth: 1,
-    borderColor: "#DBEAFE",
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
-  },
-  trustMiniBadgeText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#0A45B5",
-  },
-  trustAssuranceRow: {
-    flexDirection: "row",
-    gap: 14,
-    flexWrap: "wrap",
-    marginTop: 10,
-  },
-  trustAssuranceTile: {
-    flex: 1,
-    minWidth: 260,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    borderRadius: 18,
-    padding: 16,
-    shadowColor: "#0A45B5",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 6,
-    elevation: 1,
-  },
-  trustTileIconBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  trustTileTitle: {
-    fontSize: 13,
-    fontWeight: "800",
-    color: "#0B1B3F",
-  },
-  trustTileDesc: {
-    fontSize: 12,
-    color: "#64748B",
-    lineHeight: 16,
+    color: "#14263E",
   },
 });
 

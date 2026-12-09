@@ -37,7 +37,12 @@ export default function BiharAreaConverter({ hindi }: { hindi: boolean }) {
 
   return (
     <section className="bihar-area">
-      <h2 style={{ fontFamily: FONT_DISPLAY }}>{copy("Bihar area converter", "बिहार क्षेत्रफल गणक")}</h2>
+      <div className="bihar-area-head">
+        <h2 style={{ fontFamily: FONT_DISPLAY }}>{copy("Bihar area converter", "बिहार क्षेत्रफल गणक")}</h2>
+        <a href="https://bhumijankari.bihar.gov.in/BiharPortal/Home.aspx" target="_blank" rel="noopener noreferrer">
+          {copy("Official MVR and stamp duty ↗", "आधिकारिक MVR और स्टांप शुल्क ↗")}
+        </a>
+      </div>
       <div className="bihar-area-grid">
         <div className="bihar-area-fields">
           <div className="bihar-area-inputs">
@@ -98,7 +103,7 @@ export default function BiharAreaConverter({ hindi }: { hindi: boolean }) {
             const result = display(squareFeet / factors[id]);
             const unitLabel = copy(id === "decimal" ? "decimal" : en, hi);
             return (
-              <div key={id}>
+              <div key={id} className={id === unit && id !== "sqft" ? "is-active-unit" : undefined}>
                 <dt>{copy(en, hi)}</dt>
                 <dd>
                   {result}
@@ -115,9 +120,6 @@ export default function BiharAreaConverter({ hindi }: { hindi: boolean }) {
           )}
         </dl>
       </div>
-      <a href="https://bhumijankari.bihar.gov.in/BiharPortal/Home.aspx" target="_blank" rel="noopener noreferrer">
-        {copy("Official MVR and stamp duty ↗", "आधिकारिक MVR और स्टांप शुल्क ↗")}
-      </a>
     </section>
   );
 }
