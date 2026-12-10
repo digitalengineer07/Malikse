@@ -1,7 +1,7 @@
 import type { Request, Response, RequestHandler } from "express";
 import { Types } from "mongoose";
 
-export const listFields = "title type location status price totalArea sellableArea negotiable badges media createdAt updatedAt ownerId assignedAdvisorId assignedVerifierId rejectionReason";
+export const listFields = "referenceCode title type location status price totalArea sellableArea negotiable badges media createdAt updatedAt ownerId assignedAdvisorId assignedVerifierId rejectionReason";
 export function cursorFor(row: any, sortField: "createdAt" | "updatedAt" = "createdAt") { return Buffer.from(JSON.stringify([new Date(row[sortField]).toISOString(), String(row._id)])).toString("base64url"); }
 export function pageInput(input: any, sortField: "createdAt" | "updatedAt" = "createdAt") {
   if (input.limit !== undefined && typeof input.limit !== "string" && typeof input.limit !== "number") throw new Error("Invalid limit");

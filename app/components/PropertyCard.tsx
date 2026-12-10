@@ -54,7 +54,7 @@ export default function PropertyCard({ property, onSave, isSaved }: PropertyCard
         <Image
           source={resolvePropertyPhotoSource(property)}
           fallbackSource={getFallbackPropertyPhotoSource(property)}
-          isPublic
+          isPublic={(!property.status || property.status === "verified") && !property.reservedDealId}
           thumbnailWidth={600}
           accessibilityLabel="Property photo"
           style={styles.image}

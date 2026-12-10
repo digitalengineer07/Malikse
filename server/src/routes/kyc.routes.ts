@@ -13,7 +13,7 @@ import { User } from "../models/User.model";
 import { randomBytes } from "crypto";
 import { DocumentDownload } from "../models/DocumentDownload.model";
 import { accountEnabled, apiOrigin, tokenDigest, kycDemoMode } from "../services/security";
-import { parseAndValidateKycDetails } from "../services/kycWorkflow";
+import { KYC_UPLOAD_POLICY, parseAndValidateKycDetails } from "../services/kycWorkflow";
 
 const router = Router();
 const documentReadLimit = rateLimit({
@@ -87,16 +87,30 @@ router.post("/:fileId/download", documentReadLimit, async (req: any, res) => {
   } catch { res.sendStatus(503); }
 });
 
+const sanitizeKycFileName = (name?: string, mime?: string) => {
+  const cleaned = String(name || "")
+    .replace(/[^\w.\-() ]+/g, "_")
+    .trim()
+    .slice(0, 120);
+  if (cleaned) return cleaned;
+  return `identity-document.${extensionForMime(mime)}`;
+};
+
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024, files: 3, fields: 14, parts: 18 },
+  limits: {
+    fileSize: KYC_UPLOAD_POLICY.maxFileSizeBytes,
+    files: KYC_UPLOAD_POLICY.maxFiles,
+    fields: 14,
+    parts: 20,
+  },
 });
 
 const kycSnapshot = sharePending<Awaited<ReturnType<typeof readKyc>>>();
 
 function readKyc(id: string) {
   return User.findById(id).select(
-    "kycStatus kycDocuments kycDetails kycSubmittedAt kycAssignedVerifierId kycDecision identityReview isVerifiedIdentity demoKycComplete",
+    "kycStatus kycDocuments kycDocumentMeta kycDetails kycSubmittedAt kycAssignedVerifierId kycDecision identityReview isVerifiedIdentity demoKycComplete",
   ).exec();
 }
 
@@ -110,6 +124,10 @@ router.get("/", async (req: any, res) => {
     const raw = user.toObject();
     const isClaimedByVerifier = Boolean(raw.kycAssignedVerifierId && raw.kycStatus === "pending");
     delete (raw as any).kycAssignedVerifierId;
+    if (raw.kycStatus !== "pending" && raw.kycStatus !== "approved" && raw.kycStatus !== "correction_required") {
+      delete (raw as any).kycDetails;
+      delete (raw as any).kycDocumentMeta;
+    }
     if (raw.identityReview) {
       raw.identityReview = {
         reviewedAt: raw.identityReview.reviewedAt,
@@ -131,6 +149,7 @@ router.get("/", async (req: any, res) => {
         : {}),
       demoOnly: demoComplete,
       identityVerificationMode: kycDemoMode() ? "demo" : "staff",
+      uploadPolicy: KYC_UPLOAD_POLICY,
     });
   } catch {
     res.status(503).json({ message: "KYC status unavailable" });
@@ -146,15 +165,22 @@ router.post("/", roleGuard("user"), rateLimit({ windowMs: 60000, limit: 5, keyGe
   if (!current || current.isVerifiedIdentity || (!demoMode && current.kycStatus === "pending")) {
     return res.status(409).json({ message: "KYC is unavailable or already under review" });
   }
-  upload.array("files", 3)(req, res, async (error) => {
+  upload.array("files", KYC_UPLOAD_POLICY.maxFiles)(req, res, async (error) => {
     if (error) {
       const msg =
         error?.code === "LIMIT_FILE_SIZE"
-          ? "Each KYC file must be 5 MB or smaller (up to 3 files)."
-          : "Upload up to 3 files, maximum 5 MB each";
+          ? `Each KYC file must be ${KYC_UPLOAD_POLICY.maxFileSizeMb} MB or smaller (up to ${KYC_UPLOAD_POLICY.maxFiles} files).`
+          : `Upload up to ${KYC_UPLOAD_POLICY.maxFiles} files, maximum ${KYC_UPLOAD_POLICY.maxFileSizeMb} MB each`;
       return res.status(400).json({ message: msg });
     }
     const ids: string[] = [];
+    const docMeta: {
+      fileId: string;
+      fileName: string;
+      mimeType: string;
+      fileSize: number;
+      uploadedAt: Date;
+    }[] = [];
     const bucket = new mongoose.mongo.GridFSBucket(mongoose.connection.db!, {
       bucketName: "kyc",
     });
@@ -202,10 +228,25 @@ router.post("/", roleGuard("user"), rateLimit({ windowMs: 60000, limit: 5, keyGe
             throw new Error("Invalid or unreadable KYC image file. Upload a clear JPG, PNG, or WebP photo.");
           }
         }
-        const stream = bucket.openUploadStream("identity-document", {
-          metadata: { ownerId: req.user.id, mime },
+        const safeName = sanitizeKycFileName(file.originalname, mime);
+        const stream = bucket.openUploadStream(safeName, {
+          metadata: {
+            ownerId: req.user.id,
+            mime,
+            originalName: safeName,
+            fileSize: cleanBuffer.length,
+            ...(kycDetails?.documentType ? { documentType: kycDetails.documentType } : {}),
+          },
         });
-        ids.push(String(stream.id));
+        const uploadedId = String(stream.id);
+        ids.push(uploadedId);
+        docMeta.push({
+          fileId: uploadedId,
+          fileName: safeName,
+          mimeType: mime,
+          fileSize: cleanBuffer.length,
+          uploadedAt: new Date(),
+        });
         await FileCleanup.create({
           _id: `kyc:${stream.id}`,
           bucket: "kyc",
@@ -247,6 +288,7 @@ router.post("/", roleGuard("user"), rateLimit({ windowMs: 60000, limit: 5, keyGe
         await DocumentDownload.deleteMany({ documentId: { $in: oldDocObjectIds } }).catch(() => {});
       }
       for (const oldId of user.kycDocuments) {
+        if (!mongoose.isValidObjectId(oldId)) continue;
         await FileCleanup.updateOne(
           { _id: `kyc:${oldId}` },
           {
@@ -275,6 +317,7 @@ router.post("/", roleGuard("user"), rateLimit({ windowMs: 60000, limit: 5, keyGe
             kycStatus: "pending",
             kycSubmittedAt: now,
             kycDocuments: ids,
+            kycDocumentMeta: docMeta,
             isVerifiedIdentity: false,
             demoKycComplete: false,
             kycAssignedVerifierId: null,

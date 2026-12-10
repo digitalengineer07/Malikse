@@ -11,10 +11,12 @@ export const parcelStyle: Leaflet.PathOptions = {
 };
 
 export const parcelTileUrl = "https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}";
-export function addParcelBaseLayer(L: typeof Leaflet, map: Leaflet.Map) {
-  return L.tileLayer(parcelTileUrl, {
+export const parcelHybridTileUrl = "https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}";
+export const parcelNormalTileUrl = "https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}";
+export function addParcelBaseLayer(L: typeof Leaflet, map: Leaflet.Map, satellite = true) {
+  return L.tileLayer(satellite ? parcelHybridTileUrl : parcelNormalTileUrl, {
     maxZoom: 20,
-    attribution: "Imagery © Google",
+    attribution: "Map data © Google",
   }).addTo(map);
 }
 

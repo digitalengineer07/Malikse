@@ -11,10 +11,11 @@ const wakeWorkers = new Set<() => void>();
 
 // The job and immutable submitted details live in the same document. Accepting a
 // submission and persisting its job therefore cannot be separated by a crash.
-export async function enqueueSubmission(property: IProperty, actor: { id: string; role: string }) {
+export async function enqueueSubmission(property: IProperty, actor: { id: string; role: string }, referenceCode?: string) {
   const digest = createHash("sha256").update(JSON.stringify(listingFields(property.toObject()))).digest("hex");
   const result = await transition(property, {
     status: "queued",
+    ...(referenceCode && !property.referenceCode ? { referenceCode } : {}),
     submission: { id: randomUUID(), digest, attempts: 0, nextAttemptAt: new Date() },
   }, historyEvent(actor, property.status, "queued", "submission_queued", { consent: true, digest }));
   if (result) wakeWorkers.forEach(wake => wake());

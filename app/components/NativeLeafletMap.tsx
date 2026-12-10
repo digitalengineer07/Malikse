@@ -1,13 +1,15 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Linking, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { WebView } from "react-native-webview";
-import { nativeMapHtml, validMapPoint, type NativeMapOptions, type MapPoint, type MapFocus } from "../src/utils/nativeMapHtml";
-import { attachPlacesTransport, receivePlaceResult } from "../src/utils/nativePlacesBridge";
 import { currentMapLocation } from "../src/services/currentMapLocation";
 import { cachedMapAssets, preloadMapAssets } from "../src/services/mapAssets";
+import { nativeMapHtml, validMapPoint, type MapFocus, type MapPoint, type NativeMapOptions, type SearchCircle } from "../src/utils/nativeMapHtml";
+import { attachPlacesTransport, receivePlaceResult } from "../src/utils/nativePlacesBridge";
 
-type ParcelControls = {
+export type ParcelControls = {
   mode: "pin" | "boundary" | null;
+  satellite?: boolean;
+  searchCircle?: SearchCircle;
   zoomRequest?: { delta: number };
   onPin: (point: MapPoint) => void;
 };
@@ -18,7 +20,7 @@ export default function NativeLeafletMap({ options, focus, selectedId, onSelect,
   const [assetsReady, setAssetsReady] = useState(!!assets);
   useEffect(() => {
     let active = true;
-    preloadMapAssets().then(value => { if (active) setAssets(value); }).catch(() => {}).finally(() => { if (active) setAssetsReady(true); });
+    preloadMapAssets().then(value => { if (active) setAssets(value); }).catch(() => { }).finally(() => { if (active) setAssetsReady(true); });
     return () => { active = false; };
   }, []);
   // Region data and camera changes use the bridge, not a new browser document.
@@ -29,7 +31,7 @@ export default function NativeLeafletMap({ options, focus, selectedId, onSelect,
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => {
     setAssetsReady(false);
-    preloadMapAssets().then(setAssets).catch(() => {}).finally(() => { setAssetsReady(true); setAttempt(value => value + 1); });
+    preloadMapAssets().then(setAssets).catch(() => { }).finally(() => { setAssetsReady(true); setAttempt(value => value + 1); });
   }, []);
   if (!assetsReady) return <View style={styles.container}><View style={styles.overlay}><ActivityIndicator color="#1A365D" /><Text style={styles.text}>Preparing map…</Text></View></View>;
   if (!assets) return <View style={styles.container}><View style={styles.overlay}><Text style={styles.text}>Map files could not download. Check your connection and try again.</Text><TouchableOpacity accessibilityRole="button" style={styles.retry} onPress={retry}><Text style={styles.retryText}>Retry map</Text></TouchableOpacity></View></View>;
@@ -97,12 +99,26 @@ function NativeMapContent({ html, options, focus, selectedId, onSelect, onPoints
     }
   }, [focus, status, options.twoFingerPan]);
   const mode = parcelControls?.mode;
+  const satellite = parcelControls?.satellite;
+  const searchCircle = parcelControls?.searchCircle;
   const zoomRequest = parcelControls?.zoomRequest;
   const lastZoom = useRef<typeof zoomRequest>(undefined);
   useEffect(() => {
     if (status !== "ready" || mode === undefined) return;
     webview.current?.injectJavaScript(`window.setParcelEditMode?.(${JSON.stringify(mode)});true;`);
   }, [mode, status]);
+  useEffect(() => {
+    if (status !== "ready" || satellite === undefined) return;
+    webview.current?.injectJavaScript(`window.setParcelSatellite?.(${JSON.stringify(Boolean(satellite))});true;`);
+  }, [satellite, status]);
+  useEffect(() => {
+    if (status !== "ready") return;
+    if (searchCircle && validMapPoint(searchCircle)) {
+      webview.current?.injectJavaScript(`window.setSearchCircle?.(${searchCircle.lat},${searchCircle.lng},${searchCircle.radiusMeters});true;`);
+    } else {
+      webview.current?.injectJavaScript(`window.setSearchCircle?.(0,0,0);true;`);
+    }
+  }, [searchCircle, status]);
   useEffect(() => {
     if (status !== "ready" || !zoomRequest || zoomRequest === lastZoom.current) return;
     lastZoom.current = zoomRequest;
@@ -127,7 +143,7 @@ function NativeMapContent({ html, options, focus, selectedId, onSelect, onPoints
       style={styles.webview}
       onShouldStartLoadWithRequest={request => {
         if (request.url === "about:blank" || request.url === "https://malikse.local/") return true;
-        if (request.url.startsWith("https://www.openstreetmap.org/") || request.url.startsWith("https://indianopenmaps.com/") || request.url.startsWith("https://surveyofindia.gov.in/") || request.url === "https://maps.google.com/") Linking.openURL(request.url).catch(() => {});
+        if (request.url.startsWith("https://www.openstreetmap.org/") || request.url.startsWith("https://indianopenmaps.com/") || request.url.startsWith("https://surveyofindia.gov.in/") || request.url === "https://maps.google.com/") Linking.openURL(request.url).catch(() => { });
         return false;
       }}
       onError={() => setStatus("error")} onHttpError={({ nativeEvent }) => {

@@ -30,8 +30,8 @@ export async function prepareUpload(asset: DocumentPickerAsset, document: boolea
       return blob;
     };
 
-    let blob = await renderAt(maxEdge, 0.80);
-    const targetBytes = document ? 850 * 1024 : 1500 * 1024;
+    let blob = await renderAt(maxEdge, document ? 0.85 : 0.80);
+    const targetBytes = 1500 * 1024;
     if (blob && blob.size > targetBytes) {
       const second = await renderAt(1600, 0.68);
       if (second && second.size < blob.size) blob = second;

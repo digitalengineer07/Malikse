@@ -45,23 +45,29 @@ router.get("/:filename", async (req, res) => {
     if (!properties.length || properties.length > 100) return res.sendStatus(404);
     const owners = new Set((await User.find({ _id: { $in: properties.map(property => property.ownerId) }, isSuspended: { $ne: true }, isActive: { $ne: false } })
       .select("_id").lean().maxTimeMS(5000)).map(owner => String(owner._id)));
-    // Only fully verified, approved, unreserved listings have public photos; in-review/draft/sold/reserved remain private.
-    const privateProperties = properties.filter(property => !(
+    const isPublicProperty = (property: any) =>
       property.status === "verified" &&
       property.badges?.fullyVerified &&
       !property.reservedDealId &&
       (property.advisorReview?.decision === "approve" || property.verifierReview?.decision === "approve") &&
       property.advisorReview?.decision !== "reject" &&
       property.verifierReview?.decision !== "reject" &&
-      owners.has(String(property.ownerId))
-    ));
+      owners.has(String(property.ownerId));
+    // Only fully verified, approved, unreserved listings have public photos; in-review/draft/sold/reserved remain private.
+    // When a photo is already published on an owner's verified listing, keep it accessible even if the same owner
+    // also attached that URL to another draft/pending listing, while still blocking cross-owner private references.
+    const publicProperties = properties.filter(isPublicProperty);
+    const publicOwners = new Set(publicProperties.map(property => String(property.ownerId)));
+    const privateProperties = properties.filter(property => !isPublicProperty(property));
+    const blockingPrivateProperties = publicProperties.length
+      ? privateProperties.filter(property => !publicOwners.has(String(property.ownerId)))
+      : privateProperties;
 
-    if (privateProperties.length) {
+    if (blockingPrivateProperties.length) {
       const auth = await authenticateRequest(req.headers.authorization);
       if (auth.status || !auth.user) return res.status(auth.status || 401).json({ message: "Sign in to view this property photo" });
-      // Legacy uploads lack ownership metadata. Require access to every reference,
-      // so copying someone else's private photo URL to a draft cannot grant access.
-      if (!privateProperties.every(property => canReadProperty(property, auth.user!))) return res.sendStatus(403);
+      // Require access to every private owner reference so copying another user's private photo URL cannot grant access.
+      if (!blockingPrivateProperties.every(property => canReadProperty(property, auth.user!))) return res.sendStatus(403);
       // Private photos: allow user's browser to cache for 1 hour, prevent shared CDN caching
       res.setHeader("Cache-Control", "private, max-age=3600");
     } else {
@@ -79,7 +85,7 @@ router.get("/:filename", async (req, res) => {
       const cachedFile = path.resolve(photoCacheDirectory, `${width}_${filename}`);
       try {
         const cachedStat = await fs.stat(cachedFile);
-        if (cachedStat.isFile()) {
+        if (cachedStat.isFile() && cachedStat.size > 0) {
           res.type(path.extname(filename));
           return res.sendFile(cachedFile);
         }
@@ -117,13 +123,15 @@ router.get("/:filename", async (req, res) => {
           resizedBuffer = await resizedPipeline.jpeg({ quality: 80, progressive: true, mozjpeg: true }).toBuffer();
         }
 
-        // Asynchronously persist thumbnail to cache directory
+        // Atomically persist thumbnail to cache directory so concurrent readers never observe partial files
         void (async () => {
+          const tempFile = `${cachedFile}.${process.pid}.${Date.now()}.tmp`;
           try {
             await fs.mkdir(photoCacheDirectory, { recursive: true });
-            await fs.writeFile(cachedFile, resizedBuffer);
+            await fs.writeFile(tempFile, resizedBuffer);
+            await fs.rename(tempFile, cachedFile);
           } catch {
-            // Non-critical cache write error
+            await fs.unlink(tempFile).catch(() => {});
           }
         })();
 

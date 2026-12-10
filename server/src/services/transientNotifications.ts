@@ -30,12 +30,19 @@ export const transientQueueName = "transient";
 
 let queue: Queue<DeliveryJob> | undefined;
 let producer: Redis | undefined;
+let warnedMissingQueueUrl = false;
 
 export async function sendNotifications(items: NotificationInput[]) {
   if (!items.length) return;
+  const url = process.env.QUEUE_REDIS_URL;
+  if (!url) {
+    if (process.env.NODE_ENV === "production" && !warnedMissingQueueUrl) {
+      warnedMissingQueueUrl = true;
+      console.warn("[Notifications] QUEUE_REDIS_URL not configured; transient push delivery skipped");
+    }
+    return;
+  }
   try {
-    const url = process.env.QUEUE_REDIS_URL;
-    if (!url) throw new Error("QUEUE_REDIS_URL is required");
     if (!queue) {
       producer = new Redis(url, { maxRetriesPerRequest: 1, connectTimeout: 3000, commandTimeout: 3000 });
       producer.on("error", () => {});

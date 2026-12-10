@@ -86,9 +86,9 @@ export default function ListingEditorScreen() {
   };
   const pickPhotos = async () => {
     try {
-      const result = await DocumentPicker.getDocumentAsync({ type: ["image/jpeg", "image/png", "image/webp"], multiple: true, copyToCacheDirectory: true });
+      const result = await DocumentPicker.getDocumentAsync({ type: ["image/*"], multiple: true, copyToCacheDirectory: true });
       if (result.canceled) return;
-      if (result.assets.some(asset => (asset.size || 0) > 10 * 1024 * 1024)) { setError("Each photo must be under 10 MB."); return; }
+      if (result.assets.some(asset => (asset.size || 0) > 25 * 1024 * 1024)) { setError("Each photo must be under 25 MB."); return; }
       if (form.photos.split("\n").filter(Boolean).length + photoFiles.length + result.assets.length > 10) { setError("Choose up to 10 photos."); return; }
       setPhotoFiles(previous => [...previous, ...result.assets]); setError("");
     } catch { setError("Could not select photos. Please try again."); }
@@ -164,7 +164,7 @@ export default function ListingEditorScreen() {
         {field("lat", "Latitude *", true)}{field("lng", "Longitude *", true)}
         {field("boundary", "Boundary description", false, true)}{field("roadWidth", "Road width (feet)", true)}
         <Text style={ui.heading}>Property photos *</Text>
-        <Text style={ui.muted}>1–10 JPEG, PNG or WebP photos · 10 MB each. First photo is the cover. Drafts are private to you and reviewers. Published photos are public; exclude private documents.</Text>
+        <Text style={ui.muted}>1–10 JPEG, PNG, WebP or HEIC photos · Up to 25 MB each. First photo is the cover. Drafts are private to you and reviewers. Published photos are public; exclude private documents.</Text>
         <View style={ui.row}>{form.photos.split("\n").filter(Boolean).map((uri, index) => <View key={uri} style={{ gap: 6 }}><Image source={{ uri }} style={{ width: 130, height: 100, borderRadius: 14 }} /><Text style={ui.muted}>{index === 0 ? "Cover photo" : "Uploaded"}</Text><Action title="Remove photo" secondary disabled={busy} onPress={() => change("photos", form.photos.split("\n").filter(value => value !== uri).join("\n"))} /></View>)}
         {photoFiles.map((asset, index) => <View key={`${asset.uri}-${index}`} style={{ gap: 6 }}><Image source={{ uri: asset.uri }} style={{ width: 130, height: 100, borderRadius: 14 }} /><Text style={ui.muted}>{!form.photos && index === 0 ? "Cover photo" : "Ready to upload"}</Text><Action title="Remove photo" secondary disabled={busy} onPress={() => setPhotoFiles(previous => previous.filter((_, i) => i !== index))} /></View>)}</View>
         <Action title="Add photos" secondary disabled={busy} onPress={pickPhotos} />

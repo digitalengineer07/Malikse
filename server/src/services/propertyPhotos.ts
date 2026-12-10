@@ -8,7 +8,7 @@ export const photoDirectory = path.resolve(__dirname, "../../uploads/property-ph
 export const photoCacheDirectory = path.resolve(photoDirectory, ".cache");
 
 export async function storePropertyPhoto(buffer: Buffer, propertyId?: string) {
-  if (!buffer.length || buffer.length > 10 * 1024 * 1024) throw new Error("Photos must be under 10 MB");
+  if (!buffer.length || buffer.length > 25 * 1024 * 1024) throw new Error("Photos must be under 25 MB");
   const extension = buffer.subarray(0, 3).equals(Buffer.from([255, 216, 255])) ? "jpg"
     : buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? "png"
     : buffer.toString("ascii", 0, 4) === "RIFF" && buffer.toString("ascii", 8, 12) === "WEBP" ? "webp" : null;

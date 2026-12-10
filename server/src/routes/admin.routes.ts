@@ -39,10 +39,10 @@ router.post("/properties/:id/assign", authGuard, roleGuard("admin"), async (req:
   try {
     const property = await Property.findById(req.params.id);
     if (!property) return res.status(404).json({ message: "Property not found" });
-    const role = ["pending", "advisor_verified", "verified", "correction_required"].includes(property.status);
-    if (!role) return res.status(409).json({ message: "Only pending review stages can be assigned" });
+    const assignable = ["pending", "advisor_verified", "verified", "correction_required"].includes(property.status);
+    if (!assignable) return res.status(409).json({ message: "Only pending review stages can be assigned" });
     const staff = await User.findOne({ _id: req.body.staffId, role: { $in: ["advisor", "verifier"] }, ...activeStaffFilter });
-    if (!staff) return res.status(400).json({ message: `Choose an active ${role} account` });
+    if (!staff) return res.status(400).json({ message: "Choose an active advisor or verifier account" });
     const field = staff.role === "advisor" ? "assignedAdvisorId" : "assignedVerifierId";
     const updated = await transition(property, { assignedAdvisorId: null, assignedVerifierId: null, [field]: staff._id, ...(property.status === "advisor_verified" ? { status: "pending" } : {}) }, historyEvent(req.user, property.status, property.status, "assigned", { staffId: staff._id, assignedRole: staff.role }));
     if (!updated) return res.status(409).json({ message: "Property changed. Refresh and try again" });

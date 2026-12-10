@@ -37,8 +37,8 @@ import {
 import { cachedPropertySearch, propertyService } from "../src/services/propertyService";
 import type { Property, PropertyType } from "../src/types/property.types";
 import type { MapFocus } from "../src/utils/nativeMapHtml";
+import { resolveGoogleAddressPoint } from "../src/services/addressSearch";
 import { currentMapLocation } from "../src/services/currentMapLocation";
-import { geocodePlaceId, geocodeAddress } from "../src/utils/googleMaps";
 import { useResumeStore } from "../src/store/resumeStore";
 
 export interface GrowthCorridor {
@@ -274,7 +274,7 @@ export default function MarketplaceScreen() {
         .finally(() => {
           if (active) setSuggesting(false);
         });
-    }, 250);
+    }, 120);
 
     return () => {
       active = false;
@@ -455,9 +455,9 @@ export default function MarketplaceScreen() {
         return;
       }
 
-      // 3. If it has a Google placeId
+      // 3. If it has a Google placeId (works on Android via server Places & Web)
       if (item.placeId) {
-        const geo = await geocodePlaceId(item.placeId);
+        const geo = await resolveGoogleAddressPoint(item.placeId, item.label || term);
         if (geo) {
           setCustomFocus({ lat: geo.lat, lng: geo.lng, zoom: 14 });
           scrollViewRef.current?.scrollTo({ y: 220, animated: true });
@@ -466,7 +466,7 @@ export default function MarketplaceScreen() {
       }
 
       // 4. Fallback address geocoding
-      const geo = await geocodeAddress(item.label || term);
+      const geo = await resolveGoogleAddressPoint(undefined, item.label || term);
       if (geo) {
         setCustomFocus({ lat: geo.lat, lng: geo.lng, zoom: 13.5 });
         scrollViewRef.current?.scrollTo({ y: 220, animated: true });
@@ -519,8 +519,8 @@ export default function MarketplaceScreen() {
       return;
     }
 
-    // Fallback Geocode via Google Maps
-    const geo = await geocodeAddress(term);
+    // Fallback Geocode via Google Places / REST
+    const geo = await resolveGoogleAddressPoint(undefined, term);
     if (geo) {
       setCustomFocus({ lat: geo.lat, lng: geo.lng, zoom: 13.5 });
       scrollViewRef.current?.scrollTo({ y: 220, animated: true });
