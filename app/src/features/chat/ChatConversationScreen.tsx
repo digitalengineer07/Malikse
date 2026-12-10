@@ -136,6 +136,7 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
   const [dealErrorState, setDealErrorState] = useState<{ scope: string; message: string } | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [menuScope, setMenuScope] = useState<string | null>(null);
+  const [headerHeight, setHeaderHeight] = useState(0);
   const menuOpen = menuScope === inquiryId;
   const setMenuOpen = (open: boolean) => setMenuScope(open ? inquiryId : null);
   const unreadNotifications = useNotificationStore(state => state.userId === user?.id ? state.unread : 0);
@@ -638,7 +639,15 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
 
   return (
     <View style={styles.screen}>
-      <View style={[styles.conversationHeader, { paddingTop: insets.top + 6 }]}>
+      <View
+        style={[styles.conversationHeader, { paddingTop: insets.top + 6 }]}
+        onLayout={(event) => {
+          const nextHeight = Math.round(event.nativeEvent.layout.height);
+          if (nextHeight > 0 && nextHeight !== headerHeight) {
+            setHeaderHeight(nextHeight);
+          }
+        }}
+      >
         <View style={styles.conversationHeaderRow}>
           <Pressable accessibilityRole="button" accessibilityLabel={tx("Back to messages", "संदेशों पर लौटें")}
             style={styles.conversationBack} onPress={onBack}>
@@ -662,52 +671,100 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
           </Pressable>
         </View>
       </View>
-      <Modal visible={menuOpen} transparent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
+      <Modal visible={menuOpen} transparent statusBarTranslucent animationType="fade" onRequestClose={() => setMenuOpen(false)}>
         <View style={styles.menuOverlay}>
           <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button"
             accessibilityLabel={tx("Close menu", "मेन्यू बंद करें")} onPress={() => setMenuOpen(false)} />
-          <View accessibilityViewIsModal style={[styles.chatMenu, { marginTop: insets.top + 58 }]}>
-            <View style={styles.menuHeading}>
-              <Text style={styles.menuText}>{tx("Chat options", "चैट विकल्प")}</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel={tx("Close menu", "मेन्यू बंद करें")}
-                style={styles.conversationBack} onPress={() => setMenuOpen(false)}>
-                <MaterialIcons name="close" size={20} color={C.ink} />
-              </Pressable>
+          <View
+            pointerEvents="box-none"
+            style={[
+              styles.menuAnchorContainer,
+              { paddingTop: Math.max(8, (headerHeight || insets.top + 62) - 8) },
+            ]}
+          >
+            <View accessibilityViewIsModal style={styles.chatMenu}>
+              <View style={styles.menuHeading}>
+                <View style={styles.menuHeadingCopy}>
+                  <Text style={styles.menuHeadingTitle}>{tx("Chat options", "चैट विकल्प")}</Text>
+                  {!!conversation && (
+                    <Text style={styles.menuContext} numberOfLines={1}>
+                      {[isOffer ? tx("Offer", "ऑफ़र") : tx("Enquiry", "पूछताछ"), propertyTitle].filter(Boolean).join(" · ")}
+                    </Text>
+                  )}
+                </View>
+                <Pressable accessibilityRole="button" accessibilityLabel={tx("Close menu", "मेन्यू बंद करें")}
+                  style={({ pressed }) => [styles.menuCloseButton, pressed && { opacity: 0.7 }]} onPress={() => setMenuOpen(false)}>
+                  <MaterialIcons name="close" size={17} color={C.ink} />
+                </Pressable>
+              </View>
+              <View style={styles.menuDivider} />
+              <View style={styles.menuList}>
+                {Boolean(isStaffViewer && otherPartyId) && (
+                  <Pressable
+                    accessibilityRole="button"
+                    style={({ pressed }) => [styles.menuItem, pressed && styles.menuItemPressed]}
+                    onPress={() => { setMenuOpen(false); setProfileModalOpen(true); }}
+                  >
+                    <View style={[styles.menuIconChip, { backgroundColor: "#EAF2FF" }]}>
+                      <MaterialIcons name="person-outline" size={18} color={C.blue} />
+                    </View>
+                    <Text style={styles.menuText}>{tx("View profile", "प्रोफ़ाइल देखें")}</Text>
+                  </Pressable>
+                )}
+                {Boolean(conversation && user?.role !== "admin" && otherPartyId) && (
+                  <Pressable
+                    accessibilityRole="button"
+                    style={({ pressed }) => [styles.menuItem, pressed && styles.menuItemPressed]}
+                    disabled={blockBusy}
+                    accessibilityState={{ disabled: blockBusy }}
+                    onPress={() => {
+                      setMenuOpen(false);
+                      if (isBlockedByMe) void handleToggleBlock();
+                      else setBlockModalOpen(true);
+                    }}
+                  >
+                    <View style={[styles.menuIconChip, { backgroundColor: isBlockedByMe ? "#ECFDF5" : "#FEE2E2" }]}>
+                      <MaterialIcons name={isBlockedByMe ? "lock-open" : "block"} size={18} color={isBlockedByMe ? "#047857" : "#B91C1C"} />
+                    </View>
+                    <Text style={[styles.menuText, !isBlockedByMe && { color: "#B91C1C" }]}>
+                      {isBlockedByMe ? tx("Unblock user", "यूज़र अनब्लॉक करें") : tx("Block user", "यूज़र ब्लॉक करें")}
+                    </Text>
+                  </Pressable>
+                )}
+                {Boolean(conversation && user?.role !== "admin") && (
+                  <Pressable
+                    accessibilityRole="button"
+                    style={({ pressed }) => [styles.menuItem, pressed && styles.menuItemPressed]}
+                    onPress={() => {
+                      setMenuOpen(false);
+                      router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: inquiryId } });
+                    }}
+                  >
+                    <View style={[styles.menuIconChip, { backgroundColor: "#F1F5F9" }]}>
+                      <MaterialIcons name="flag" size={18} color={C.ink} />
+                    </View>
+                    <Text style={styles.menuText}>{tx("Report conversation", "बातचीत रिपोर्ट करें")}</Text>
+                  </Pressable>
+                )}
+                {!!user?.id && (
+                  <Pressable
+                    accessibilityRole="button"
+                    style={({ pressed }) => [styles.menuItem, pressed && styles.menuItemPressed]}
+                    onPress={() => { setMenuOpen(false); router.navigate("/notifications"); }}
+                  >
+                    <View style={[styles.menuIconChip, { backgroundColor: "#FEF3C7" }]}>
+                      <MaterialIcons name="notifications-none" size={18} color="#B45309" />
+                    </View>
+                    <Text style={styles.menuText}>{tx("Notifications", "सूचनाएं")}</Text>
+                    {unreadNotifications > 0 && (
+                      <View style={styles.menuCountPill}>
+                        <Text style={styles.menuCountText}>{unreadNotifications > 99 ? "99+" : unreadNotifications}</Text>
+                      </View>
+                    )}
+                  </Pressable>
+                )}
+              </View>
             </View>
-            {!!conversation && <Text style={styles.menuContext}>
-              {[isOffer ? tx("Offer", "ऑफ़र") : tx("Enquiry", "पूछताछ"), propertyTitle].filter(Boolean).join(" · ")}
-            </Text>}
-            {Boolean(isStaffViewer && otherPartyId) && (
-              <Pressable accessibilityRole="button" style={styles.menuItem} onPress={() => { setMenuOpen(false); setProfileModalOpen(true); }}>
-                <MaterialIcons name="person-outline" size={20} color={C.ink} />
-                <Text style={styles.menuText}>{tx("View profile", "प्रोफ़ाइल देखें")}</Text>
-              </Pressable>
-            )}
-            {Boolean(conversation && user?.role !== "admin" && otherPartyId) && (
-              <Pressable accessibilityRole="button" style={styles.menuItem} disabled={blockBusy}
-                accessibilityState={{ disabled: blockBusy }} onPress={() => {
-                  setMenuOpen(false);
-                  if (isBlockedByMe) void handleToggleBlock();
-                  else setBlockModalOpen(true);
-                }}>
-                <MaterialIcons name={isBlockedByMe ? "lock-open" : "block"} size={20} color="#B91C1C" />
-                <Text style={styles.menuText}>{isBlockedByMe ? tx("Unblock user", "यूज़र अनब्लॉक करें") : tx("Block user", "यूज़र ब्लॉक करें")}</Text>
-              </Pressable>
-            )}
-            {Boolean(conversation && user?.role !== "admin") && (
-              <Pressable accessibilityRole="button" style={styles.menuItem} onPress={() => {
-                setMenuOpen(false);
-                router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: inquiryId } });
-              }}>
-                <MaterialIcons name="flag" size={20} color={C.ink} />
-                <Text style={styles.menuText}>{tx("Report conversation", "बातचीत की रिपोर्ट करें")}</Text>
-              </Pressable>
-            )}
-            {!!user?.id && <Pressable accessibilityRole="button" style={styles.menuItem}
-              onPress={() => { setMenuOpen(false); router.navigate("/notifications"); }}>
-              <MaterialIcons name="notifications-none" size={20} color={C.ink} />
-              <Text style={styles.menuText}>{tx("Notifications", "सूचनाएं")}{unreadNotifications > 0 ? ` (${unreadNotifications})` : ""}</Text>
-            </Pressable>}
           </View>
         </View>
       </Modal>
@@ -1157,12 +1214,68 @@ const styles = StyleSheet.create({
   },
   headerProfile: { flex: 1, minWidth: 0, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10 },
   headerAvatar: { width: 36, height: 36, borderRadius: 18, flexShrink: 0, backgroundColor: C.sun, alignItems: "center", justifyContent: "center" },
-  menuOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.3)" },
-  chatMenu: { alignSelf: "flex-end", marginLeft: 14, marginRight: 14, width: 280, maxWidth: "92%", backgroundColor: "#FFFFFF", borderRadius: 16, padding: 8, elevation: 8, shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 16, shadowOffset: { width: 0, height: 6 } },
-  menuHeading: { flexDirection: "row", alignItems: "center", paddingLeft: 12 },
-  menuItem: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 12, paddingVertical: 10 },
-  menuText: { flex: 1, flexShrink: 1, fontFamily: "ManropeBold", fontSize: 14, color: C.ink },
-  menuContext: { fontSize: 13, color: C.muted, paddingHorizontal: 12, paddingBottom: 10 },
+  menuOverlay: { flex: 1, backgroundColor: "rgba(15, 29, 49, 0.24)" },
+  menuAnchorContainer: { width: "100%", maxWidth: 760, alignSelf: "center", paddingHorizontal: 14 },
+  chatMenu: {
+    alignSelf: "flex-end",
+    width: 248,
+    maxWidth: "88%",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "rgba(20, 38, 62, 0.08)",
+    overflow: "hidden",
+    elevation: 10,
+    shadowColor: "#14263E",
+    shadowOpacity: 0.16,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 8 },
+  },
+  menuHeading: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    paddingLeft: 14,
+    paddingRight: 10,
+    paddingTop: 12,
+    paddingBottom: 10,
+  },
+  menuHeadingCopy: { flex: 1, minWidth: 0, gap: 2 },
+  menuHeadingTitle: { fontFamily: "ManropeBold", fontSize: 15, color: C.ink },
+  menuCloseButton: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: "#F4F1EA",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  menuDivider: { height: StyleSheet.hairlineWidth, backgroundColor: "#E8E3D8" },
+  menuList: { paddingVertical: 6, paddingHorizontal: 6, gap: 2 },
+  menuItem: {
+    minHeight: 46,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 11,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 12,
+  },
+  menuItemPressed: { backgroundColor: "#F6F3EC" },
+  menuIconChip: { width: 32, height: 32, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  menuText: { flex: 1, flexShrink: 1, fontFamily: "ManropeBold", fontSize: 13.5, color: C.ink },
+  menuContext: { fontSize: 12, color: C.muted },
+  menuCountPill: {
+    minWidth: 22,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 6,
+    backgroundColor: C.ink,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  menuCountText: { fontSize: 11, fontFamily: "ManropeBold", color: "#FFFFFF" },
   conversationHeader: {
     backgroundColor: C.ink,
     paddingHorizontal: 14,

@@ -52,8 +52,9 @@ export async function uploadListingFiles(propertyId: string, photos: DocumentPic
   };
   // Finish the cover first so concurrency cannot reorder the selected cover photo.
   if (photos.length) await task(photos[0], 0)();
-  await runUploadTasks([
-    ...photos.slice(1).map((asset, i) => task(asset, i + 1)),
-    ...documents.map((doc, i) => task(doc.asset, photos.length + i, doc)),
-  ]);
+  await runUploadTasks(photos.slice(1).map((asset, i) => task(asset, i + 1)));
+  // Upload property documents sequentially to respect the single-property upload lease.
+  for (let i = 0; i < documents.length; i++) {
+    await task(documents[i].asset, photos.length + i, documents[i])();
+  }
 }
