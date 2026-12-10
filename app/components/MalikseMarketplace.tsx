@@ -57,6 +57,7 @@ import {
 } from "../src/services/addressSearch";
 import api, { authService } from "../src/services/authService";
 import { currentMapLocation, LocationPermissionBlocked } from "../src/services/currentMapLocation";
+import { documentService } from "../src/services/documentService";
 import { homeFeedBusyMessage, loadHomeRecommendations } from "../src/services/homeRecommendations";
 import {
   appendKycDetailsToFormData,
@@ -3447,24 +3448,12 @@ export function PostScreen() {
       }
       for (const document of documents) {
         const { asset, type } = document;
-        const prepared = await prepareUpload(asset, true),
-          body = new FormData();
-        const docUploadId = uploadKey(`${type}:${asset.uri}`);
+        const prepared = await prepareUpload(asset, true);
         try {
-          body.append("uploadId", docUploadId);
-          body.append("propertyId", id);
-          body.append("type", type);
-          if (Platform.OS === "web")
-            body.append("file", prepared.file, prepared.name);
-          else body.append("file", prepared.file as any);
-          await api.post(
-            `/documents?propertyId=${encodeURIComponent(id)}&uploadId=${encodeURIComponent(docUploadId)}`,
-            body,
-            {
-              headers: { "Content-Type": "multipart/form-data" },
-              timeout: 120000,
-            }
-          );
+          await documentService.uploadDocument(id, type, prepared.file, prepared.name, {
+            uploadId: uploadKey(`${type}:${asset.uri}`),
+            onProgress: () => {},
+          });
           setDocuments(current => current.filter(item => item !== document));
         } finally {
           prepared.cleanup?.();

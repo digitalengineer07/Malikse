@@ -50,8 +50,8 @@ async function main() {
   assert.equal(property.media.photos[2], 'http://malikse.onrender.com.evil/a.jpg');
   assert.equal(property.media.videos[0], 'https://malikse.onrender.com/a.mp4');
   for (const platform of ['android', 'web']) {
-    let body;
-    const api = { post: async (_url, value) => { body = value; return { data: {} }; } };
+    let body, requestUrl;
+    const api = { post: async (url, value) => { requestUrl = url; body = value; return { data: {} }; } };
     class FormData { parts = []; append(...args) { this.parts.push(args); } }
     const mocks = { './authService': { __esModule: true, default: api }, 'react-native': { Platform: { OS: platform } }, './searchCache': {}, FormData };
     const photo = { uri: 'file:///cache/photo.jpg', name: 'photo.jpg', type: 'image/jpeg' };
@@ -59,6 +59,8 @@ async function main() {
     assert.equal(body.parts[0][1], photo);
     assert.equal(body.parts[0].length, platform === 'android' ? 2 : 3);
     await load('src/services/documentService.ts', mocks).documentService.uploadDocument('p1', 'Registry', photo, 'photo.jpg');
+    assert.equal(requestUrl, '/documents?propertyId=p1');
+    assert.equal(body.parts.find(part => part[0] === 'propertyId')[1], 'p1');
     assert.equal(body.parts.find(part => part[0] === 'file').length, platform === 'android' ? 2 : 3);
   }
   // Execute the embedded map as a WebView would; focus must not clear a drawn parcel.
