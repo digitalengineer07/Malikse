@@ -1,19 +1,19 @@
-import PropertyImage from "./PropertyImage";
-import { premiumStyles } from "../constants/typography";
-import React, { useState } from "react";
-import { Linking, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View, Modal } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
+import React, { useState } from "react";
+import { Linking, Modal, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { AppTheme } from "../constants/theme";
+import { premiumStyles } from "../constants/typography";
+import { localizePropertyType, useL } from "../src/i18n/localize";
 import type { Listing } from "../src/services/workflowService";
+import { getFallbackPropertyPhotoSource, resolvePropertyPhotoSource } from "../src/utils/propertyImages";
 import AppHeader from "./AppHeader";
 import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import MiniMapPreview from "./MiniMapPreview";
+import PropertyImage from "./PropertyImage";
 import VerifiedPropertyMap from "./VerifiedPropertyMap";
-import { AppTheme } from "../constants/theme";
-import { getFallbackPropertyPhotoSource, resolvePropertyPhotoSource } from "../src/utils/propertyImages";
-import { localizePropertyType, useL } from "../src/i18n/localize";
 
-export default function PublicPropertyDetails({ property: p, onOffer, canOffer, isSaved, onToggleSave, children }: { property: Listing; onOffer: () => void; canOffer: boolean; isSaved?: boolean; onToggleSave?: () => void; children: React.ReactNode }) {
+export default function PublicPropertyDetails({ property: p, onOffer, onBookVisit, canOffer, isSaved, onToggleSave, children }: { property: Listing; onOffer: () => void; onBookVisit?: () => void; canOffer: boolean; isSaved?: boolean; onToggleSave?: () => void; children: React.ReactNode }) {
   const { language, tx } = useL();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -33,27 +33,27 @@ export default function PublicPropertyDetails({ property: p, onOffer, canOffer, 
   return <View style={s.screen}><AppHeader showBack fallbackRoute="/home" /><View style={s.sheet}><ScrollView showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false} contentContainerStyle={s.content}>
     <View style={[s.photo, { height: !photos.length ? 210 : width < 600 ? 285 : 340 }]}><PropertyImage source={photos[photo]} fallbackSource={getFallbackPropertyPhotoSource(p, photo)} isPublic style={StyleSheet.absoluteFill} resizeMode="contain" accessibilityLabel={tx(`Property photo ${photo + 1}`, `प्रॉपर्टी फ़ोटो ${photo + 1}`)} /><View style={s.badge}><MaterialIcons name="verified" size={17} color="#315975" /></View>{onToggleSave && <TouchableOpacity accessibilityRole="button" onPress={onToggleSave} style={s.saveBtn}><MaterialIcons name={isSaved ? "favorite" : "favorite-border"} size={22} color={isSaved ? "#E11D48" : "#315975"} /></TouchableOpacity>}{photos.length > 1 && <View style={s.photoControls}><TouchableOpacity accessibilityRole="button" accessibilityLabel={tx("Previous photo", "पिछली फ़ोटो")} style={s.photoArrow} onPress={() => setPhoto((photo + photos.length - 1) % photos.length)}><MaterialIcons name="chevron-left" size={24} /></TouchableOpacity><Text style={s.label}>{photo + 1} / {photos.length}</Text><TouchableOpacity accessibilityRole="button" accessibilityLabel={tx("Next photo", "अगली फ़ोटो")} style={s.photoArrow} onPress={() => setPhoto((photo + 1) % photos.length)}><MaterialIcons name="chevron-right" size={24} /></TouchableOpacity></View>}</View>
     <View style={s.details}>
-    <View style={s.summary}><Text style={s.price}>₹{p.price.toLocaleString("en-IN")}</Text><Text accessibilityRole="header" style={s.title}>{p.title || `${localizePropertyType(p.type, language)} · ${p.location.district}`}</Text><View style={s.location}><MaterialIcons name="location-on" size={19} color="#5D788C" /><Text style={s.body}>{[p.location.mauza, p.location.district, p.location.state].filter(Boolean).join(", ")}</Text></View></View>
-    <Text style={s.heading}>{tx("Property information", "प्रॉपर्टी की जानकारी")}</Text><View style={s.facts}>{facts.map(([label, value]) => <View key={label} style={s.fact}><View style={s.factTile}><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65} style={[s.factValue, value.length > 6 && { fontSize: 13 }]}>{value}</Text></View><Text style={s.factLabel}>{label}</Text></View>)}</View>
-    <View style={s.description}><Text style={s.body}>{p.description || tx("The owner has not added a description yet.", "मालिक ने अभी विवरण नहीं लिखा है।")}</Text></View>
-    <View style={s.section}><Text style={s.heading}>{tx("Land & access", "ज़मीन और रास्ता")}</Text><Text style={s.body}>{tx("Boundary:", "चौहद्दी / सीमा:")} {p.boundary || notProvided}</Text><Text style={s.body}>{tx("Road width:", "सड़क की चौड़ाई:")} {p.roadWidth ?? notProvided}</Text><Text style={s.body}>{tx("Block:", "प्रखंड:")} {p.location.block || notProvided} · {tx("Mauza:", "मौज़ा:")} {p.location.mauza || notProvided}</Text></View>
-    <View style={s.section}><Text style={s.heading}>{tx("Owner disclosures", "मालिक की घोषणा")}</Text><View style={s.disclosures}>{[[tx("Existing loan", "चालू लोन"), p.disclosures?.hasLoan], [tx("Reported dispute", "कोई विवाद"), p.disclosures?.hasDispute]].map(([label, value]) => <View key={String(label)} style={s.disclosure}><Text style={s.body}>{label}</Text><Text style={s.label}>{value == null ? notProvided : value ? tx("Yes", "हाँ") : tx("No", "नहीं")}</Text></View>)}<View style={s.disclosure}><Text style={s.body}>{tx("Possession", "कब्ज़ा स्थिति")}</Text><Text style={s.label}>{p.disclosures?.possessionStatus || notProvided}</Text></View></View></View>
-    <View style={s.section}><Text style={s.heading}>{tx("The location", "प्रॉपर्टी की लोकेशन")}</Text><TouchableOpacity activeOpacity={0.9} onPress={() => setMapExpanded(true)}><View style={{ pointerEvents: "none" }}><MiniMapPreview property={{ id: p._id, type: p.type, status: p.status, price: p.price, location: p.location, parcelPoints: p.parcelPoints }} /></View></TouchableOpacity><TouchableOpacity accessibilityRole="button" style={s.back} onPress={() => openLink(`https://www.google.com/maps/search/?api=1&query=${p.location.lat},${p.location.lng}`)}><MaterialIcons name="map" size={19} color="#27465E" /><Text style={s.label}>{tx("Open location in maps", "मैप्स में लोकेशन खोलें")}</Text></TouchableOpacity></View>
-    {p.media?.videos?.map((url, index) => <TouchableOpacity key={url} accessibilityRole="button" style={s.back} onPress={() => openLink(url)}><MaterialIcons name="play-circle-outline" size={23} /><Text style={s.label}>{tx(`View property video ${index + 1}`, `प्रॉपर्टी वीडियो ${index + 1} देखें`)}</Text></TouchableOpacity>)}
-    <View style={s.verification}><MaterialIcons name="verified-user" size={24} color="#315975" /><View style={{ flex: 1 }}><Text style={s.label}>{tx("MalikSe Internal Listing Review", "MalikSe आंतरिक लिस्टिंग समीक्षा")}</Text><Text style={s.small}>{tx("Staff review submitted KYC ID, owner-provided property documents, and map coordinates, with site visits where applicable. A Verified badge means MalikSe reviewed the listing and does not guarantee legal title.", "टीम जमा KYC पहचान, मालिक के दस्तावेज़ और लोकेशन पिन जांचती है, तथा जहां लागू हो वहां साइट विज़िट करती है। Verified बैज केवल आंतरिक समीक्षा दर्शाता है और कानूनी मालिकाना हक़ की गारंटी नहीं है।")}</Text></View></View>
-    <GovernmentDisclaimerCard compact />
-    {!!linkError && <Text accessibilityRole="alert" style={{ color: "#B91C1C" }}>{linkError}</Text>}{children}
+      <View style={s.summary}><Text style={s.price}>₹{p.price.toLocaleString("en-IN")}</Text><Text accessibilityRole="header" style={s.title}>{p.title || `${localizePropertyType(p.type, language)} · ${p.location.district}`}</Text><View style={s.location}><MaterialIcons name="location-on" size={19} color="#5D788C" /><Text style={s.body}>{[p.location.mauza, p.location.district, p.location.state].filter(Boolean).join(", ")}</Text></View></View>
+      <Text style={s.heading}>{tx("Property information", "प्रॉपर्टी की जानकारी")}</Text><View style={s.facts}>{facts.map(([label, value]) => <View key={label} style={s.fact}><View style={s.factTile}><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.65} style={[s.factValue, value.length > 6 && { fontSize: 13 }]}>{value}</Text></View><Text style={s.factLabel}>{label}</Text></View>)}</View>
+      <View style={s.description}><Text style={s.body}>{p.description || tx("The owner has not added a description yet.", "मालिक ने अभी विवरण नहीं लिखा है।")}</Text></View>
+      <View style={s.section}><Text style={s.heading}>{tx("Land & access", "ज़मीन और रास्ता")}</Text><Text style={s.body}>{tx("Boundary:", "चौहद्दी / सीमा:")} {p.boundary || notProvided}</Text><Text style={s.body}>{tx("Road width:", "सड़क की चौड़ाई:")} {p.roadWidth ?? notProvided}</Text><Text style={s.body}>{tx("Block:", "प्रखंड:")} {p.location.block || notProvided} · {tx("Mauza:", "मौज़ा:")} {p.location.mauza || notProvided}</Text></View>
+      <View style={s.section}><Text style={s.heading}>{tx("Owner disclosures", "मालिक की घोषणा")}</Text><View style={s.disclosures}>{[[tx("Existing loan", "चालू लोन"), p.disclosures?.hasLoan], [tx("Reported dispute", "कोई विवाद"), p.disclosures?.hasDispute]].map(([label, value]) => <View key={String(label)} style={s.disclosure}><Text style={s.body}>{label}</Text><Text style={s.label}>{value == null ? notProvided : value ? tx("Yes", "हाँ") : tx("No", "नहीं")}</Text></View>)}<View style={s.disclosure}><Text style={s.body}>{tx("Possession", "कब्ज़ा स्थिति")}</Text><Text style={s.label}>{p.disclosures?.possessionStatus || notProvided}</Text></View></View></View>
+      <View style={s.section}><Text style={s.heading}>{tx("The location", "प्रॉपर्टी की लोकेशन")}</Text><TouchableOpacity activeOpacity={0.9} onPress={() => setMapExpanded(true)}><View style={{ pointerEvents: "none" }}><MiniMapPreview property={{ id: p._id, type: p.type, status: p.status, price: p.price, location: p.location, parcelPoints: p.parcelPoints }} /></View></TouchableOpacity><TouchableOpacity accessibilityRole="button" style={s.back} onPress={() => openLink(`https://www.google.com/maps/search/?api=1&query=${p.location.lat},${p.location.lng}`)}><MaterialIcons name="map" size={19} color="#27465E" /><Text style={s.label}>{tx("Open location in maps", "मैप्स में लोकेशन खोलें")}</Text></TouchableOpacity></View>
+      {p.media?.videos?.map((url, index) => <TouchableOpacity key={url} accessibilityRole="button" style={s.back} onPress={() => openLink(url)}><MaterialIcons name="play-circle-outline" size={23} /><Text style={s.label}>{tx(`View property video ${index + 1}`, `प्रॉपर्टी वीडियो ${index + 1} देखें`)}</Text></TouchableOpacity>)}
+      <View style={s.verification}><MaterialIcons name="verified-user" size={24} color="#315975" /><View style={{ flex: 1 }}><Text style={s.label}>{tx("MalikSe Internal Listing Review", "MalikSe आंतरिक लिस्टिंग समीक्षा")}</Text><Text style={s.small}>{tx("Staff review submitted KYC ID, owner-provided property documents, and map coordinates, with site visits where applicable. A Verified badge means MalikSe reviewed the listing and does not guarantee legal title.", "टीम जमा KYC पहचान, मालिक के दस्तावेज़ और लोकेशन पिन जांचती है, तथा जहां लागू हो वहां साइट विज़िट करती है। Verified बैज केवल आंतरिक समीक्षा दर्शाता है और कानूनी मालिकाना हक़ की गारंटी नहीं है।")}</Text></View></View>
+      <GovernmentDisclaimerCard compact />
+      {!!linkError && <Text accessibilityRole="alert" style={{ color: "#B91C1C" }}>{linkError}</Text>}{children}
     </View>
-  </ScrollView>{canOffer && <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, 15) }]}><View style={s.footerInner}><TouchableOpacity accessibilityRole="button" style={[s.offer, s.secondaryOffer]} onPress={() => openLink(`https://www.google.com/maps/search/?api=1&query=${p.location.lat},${p.location.lng}`)}><MaterialIcons name="directions" size={19} color="white" /><Text style={s.offerLabel}>{tx("Directions", "रास्ता देखें")}</Text></TouchableOpacity><TouchableOpacity accessibilityRole="button" onPress={onOffer} style={s.offer}><MaterialIcons name="chat-bubble-outline" size={18} color="white" /><Text style={s.offerLabel}>{tx("Make an offer", "ऑफ़र भेजें")}</Text></TouchableOpacity></View></View>}
-  
-  <Modal visible={mapExpanded} transparent animationType="fade" onRequestClose={() => setMapExpanded(false)}>
-    <View style={StyleSheet.absoluteFill}>
-      <VerifiedPropertyMap properties={[{ id: p._id, type: p.type, status: p.status, price: p.price, location: p.location, parcelPoints: p.parcelPoints, title: p.title }]} onSelect={() => {}} />
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel={tx("Close map", "नक्शा बंद करें")} onPress={() => setMapExpanded(false)} style={[s.closeMapBtn, { top: Math.max(insets.top, 20) }]}>
-        <MaterialIcons name="close" size={24} color="#172333" />
-      </TouchableOpacity>
-    </View>
-  </Modal>
+  </ScrollView>{canOffer && <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, 15) }]}><View style={s.footerInner}><TouchableOpacity accessibilityRole="button" style={[s.offer, s.secondaryOffer]} onPress={() => openLink(`https://www.google.com/maps/search/?api=1&query=${p.location.lat},${p.location.lng}`)}><MaterialIcons name="directions" size={19} color="white" /><Text style={s.offerLabel}>{tx("Directions", "रास्ता देखें")}</Text></TouchableOpacity>{Boolean(onBookVisit) && <TouchableOpacity accessibilityRole="button" style={[s.offer, s.secondaryOffer]} onPress={onBookVisit}><MaterialIcons name="event-available" size={18} color="white" /><Text style={s.offerLabel}>{tx("Site Visit", "साइट विज़िट")}</Text></TouchableOpacity>}<TouchableOpacity accessibilityRole="button" onPress={onOffer} style={s.offer}><MaterialIcons name="chat-bubble-outline" size={18} color="white" /><Text style={s.offerLabel}>{tx("Make an offer", "ऑफ़र भेजें")}</Text></TouchableOpacity></View></View>}
+
+    <Modal visible={mapExpanded} transparent animationType="fade" onRequestClose={() => setMapExpanded(false)}>
+      <View style={StyleSheet.absoluteFill}>
+        <VerifiedPropertyMap properties={[{ id: p._id, type: p.type, status: p.status, price: p.price, location: p.location, parcelPoints: p.parcelPoints, title: p.title }]} onSelect={() => { }} />
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={tx("Close map", "नक्शा बंद करें")} onPress={() => setMapExpanded(false)} style={[s.closeMapBtn, { top: Math.max(insets.top, 20) }]}>
+          <MaterialIcons name="close" size={24} color="#172333" />
+        </TouchableOpacity>
+      </View>
+    </Modal>
   </View></View>;
 }
 const s = premiumStyles({

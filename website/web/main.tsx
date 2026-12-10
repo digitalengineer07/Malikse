@@ -1,9 +1,13 @@
 import React, { Suspense, lazy, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Routes, Route, Link } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Link, useLocation } from "react-router-dom";
 import { useAuthStore } from "../src/store/authStore";
 import { authService, ensureActiveApiBase } from "../src/services/authService";
 import { prefetchHomeRecommendations } from "../src/services/recommendationsCache";
+import {
+  consumeHomeShowcasePopup,
+  isHomePathname,
+} from "../src/utils/homeRefreshBoot";
 import AppBackground from "../components/AppBackground";
 import AppTopBar from "../components/app-promo/AppTopBar";
 import AppInstallSheet from "../components/app-promo/AppInstallSheet";
@@ -48,7 +52,14 @@ const pages = Object.entries(modules)
     };
   });
 function App() {
+ const { pathname } = useLocation();
  useEffect(()=>{if(useAuthStore.getState().accessToken) void authService.getMe().catch(()=>{});},[]);
+ useEffect(()=>{
+  const normalized = pathname.replace(/\/+$/, "") || "/";
+  if (!isHomePathname(normalized)) {
+    consumeHomeShowcasePopup();
+  }
+ },[pathname]);
  return (
    <>
      <AppBackground />

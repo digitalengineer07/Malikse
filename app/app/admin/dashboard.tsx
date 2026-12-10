@@ -54,6 +54,7 @@ function AdminWorkspace() {
         <View style={styles.tiles}>
           <Destination tile title={tx("Verifier chats", "वेरिफायर चैट")} text={tx("Read and reply to verifier messages.", "वेरिफायर के संदेश पढ़ें और जवाब दें।")} icon="forum" route="/(tabs)/messages" />
           <Destination tile title={tx("Support inbox", "सहायता इनबॉक्स")} text={tx("Respond to user and staff requests.", "यूज़र और स्टाफ के अनुरोधों का जवाब दें।")} icon="support-agent" route="/support" />
+          <Destination tile title={tx("Site visits", "साइट विज़िट")} text={tx("Monitor buyer property visits & GPS verification.", "खरीदार की साइट विज़िट और GPS सत्यापन देखें।")} icon="event-available" route={"/visits" as Href} />
         </View>
       </View>
 

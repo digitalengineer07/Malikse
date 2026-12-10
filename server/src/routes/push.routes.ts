@@ -35,7 +35,7 @@ router.get("/notifications", async (req: AuthRequest, res, next) => {
     }).sort({ _id: -1 }).limit(limit + 1).select("title body data messageId readAt createdAt").lean();
     const items = notifications.slice(0, limit).map(item => {
       const { kind, id } = item.data || {};
-      const target = ["inquiry", "deal", "property", "listings"].includes(kind) && typeof id === "string" && isObjectIdOrHexString(id)
+      const target = ["inquiry", "deal", "property", "listings", "site_visit"].includes(kind) && typeof id === "string" && isObjectIdOrHexString(id)
         ? { kind, id } : null;
       return { id: String(item._id), title: item.messageId ? genericChatTitle : item.title,
         body: item.body, target, readAt: item.readAt, createdAt: item.createdAt };

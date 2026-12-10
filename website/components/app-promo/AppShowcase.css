@@ -1235,3 +1235,92 @@
     }
   }
 }
+
+@keyframes ms-popup-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ms-showcase-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  overflow-y: auto;
+  background: rgba(10, 22, 40, 0.72);
+  backdrop-filter: blur(6px);
+}
+
+.ms-showcase.is-modal {
+  max-width: 1140px;
+  padding: 0;
+  margin: auto;
+  animation: ms-popup-in 0.24s cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.ms-showcase.is-modal .promo {
+  box-shadow: 0 36px 84px -20px rgba(4, 12, 24, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.ms-showcase-close {
+  position: absolute !important;
+  top: 14px;
+  right: 14px;
+  z-index: 25;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1.5px solid rgba(252, 198, 28, 0.48);
+  background: rgba(14, 29, 51, 0.88);
+  color: #ffffff;
+  backdrop-filter: blur(8px);
+  box-shadow: 0 8px 20px -4px rgba(0, 0, 0, 0.45);
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, transform 0.14s ease;
+}
+
+.ms-showcase-close:hover {
+  background: var(--sun);
+  border-color: var(--sun);
+  color: var(--navy);
+}
+
+.ms-showcase-close svg {
+  width: 20px;
+  height: 20px;
+}
+
+@media (max-width: 767px) {
+  .ms-showcase-backdrop {
+    align-items: flex-start;
+    padding: 12px;
+  }
+
+  .ms-showcase.is-modal .promo {
+    padding-top: 56px;
+  }
+
+  .ms-showcase-close {
+    top: 10px;
+    right: 10px;
+    width: 40px;
+    height: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-showcase.is-modal {
+    animation: none;
+  }
+}

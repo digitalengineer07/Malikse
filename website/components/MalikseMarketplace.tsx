@@ -94,11 +94,17 @@ const money = (n: number) =>
   `₹${n >= 10000000 ? (n / 10000000).toFixed(2) + " Cr" : n >= 100000 ? (n / 100000).toFixed(1) + " Lakh" : Number(n || 0).toLocaleString("en-IN")}`;
 const label = (p: any) =>
   p.title || `${p.type} in ${p.location?.district || ""}`;
-const errorText = (e: any) =>
-  e?.response?.data?.message ||
-  e?.response?.data?.error ||
-  e?.message ||
-  "Please retry.";
+const errorText = (e: any) => {
+  if (e?.response?.status === 413) {
+    return "Uploaded file exceeds the server size limit. Please upload a smaller image or PDF under 5 MB.";
+  }
+  return (
+    e?.response?.data?.message ||
+    e?.response?.data?.error ||
+    e?.message ||
+    "Please retry."
+  );
+};
 const identity = (v: any) => (typeof v === "string" ? v : v?._id);
 const approved = (u: any) => Boolean(u?.isVerifiedIdentity);
 const types = [
@@ -10228,7 +10234,8 @@ export function PostScreen() {
       for (const asset of documents) {
         const prepared = await prepareUpload(asset, true);
         const body = new FormData();
-        body.append("uploadId", uploadKey(asset.uri));
+        const docUploadId = uploadKey(asset.uri);
+        body.append("uploadId", docUploadId);
         body.append("propertyId", id);
         body.append("type", "Registry");
         if (Platform.OS === "web") {
@@ -10236,10 +10243,14 @@ export function PostScreen() {
         } else {
           body.append("file", prepared.file as any);
         }
-        await api.post("/documents", body, {
-          headers: { "Content-Type": "multipart/form-data" },
-          timeout: 120000,
-        });
+        await api.post(
+          `/documents?propertyId=${encodeURIComponent(id)}&uploadId=${encodeURIComponent(docUploadId)}`,
+          body,
+          {
+            headers: { "Content-Type": "multipart/form-data" },
+            timeout: 120000,
+          }
+        );
         setDocuments((current) => current.filter((a) => a.uri !== asset.uri));
       }
 

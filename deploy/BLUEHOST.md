@@ -96,6 +96,11 @@ systemctl is-enabled pm2-malikse-deploy
 
 Execute the command PM2 prints if requested. Keep the existing Nginx and Certbot
 configuration: traffic still goes to port 5000, and certificates renew separately.
+Ensure Nginx allows multipart uploads up to `25M` (the API enforces per-file limits of `5 MB` for KYC, `10 MB` for photos, and `20 MB` for property documents; Nginx's default `1m` returns `413 Request Entity Too Large` before requests reach Node.js):
+
+```nginx
+client_max_body_size 25M;
+```
 
 ## Files and maintenance
 

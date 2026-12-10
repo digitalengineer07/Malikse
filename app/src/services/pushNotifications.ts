@@ -102,14 +102,14 @@ export async function unregisterPushDevice(userId: string) {
   await api.delete("/push/devices", { data: { token }, timeout: 3000 });
 }
 
-export async function observePushOpens(onOpen: (kind: "inquiry" | "deal" | "property" | "listings", id: string) => void, onReceipt: (kind: unknown) => void) {
+export async function observePushOpens(onOpen: (kind: "inquiry" | "deal" | "property" | "listings" | "site_visit", id: string) => void, onReceipt: (kind: unknown) => void) {
   const Notifications = await notificationsModule();
   if (!Notifications) return () => {};
   const open = (response: import("expo-notifications").NotificationResponse) => {
     if (response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
     const { kind, id } = response.notification.request.content.data || {};
     onReceipt(kind);
-    if ((kind === "inquiry" || kind === "deal" || kind === "property" || kind === "listings")
+    if ((kind === "inquiry" || kind === "deal" || kind === "property" || kind === "listings" || kind === "site_visit")
       && typeof id === "string" && /^[0-9a-f]{24}$/i.test(id)) onOpen(kind, id);
   };
   const rotation = Notifications.addPushTokenListener(token => {
