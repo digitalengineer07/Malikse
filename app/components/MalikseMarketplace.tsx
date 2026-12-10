@@ -2006,8 +2006,8 @@ export function ProfileScreen() {
                 id: "about",
                 title: tx("About", "ऐप के बारे में"),
                 subtitle: tx(
-                  `Version ${Constants.expoConfig?.version || "3.1.4"} · App info & policies`,
-                  `संस्करण ${Constants.expoConfig?.version || "3.1.4"} · ऐप जानकारी और नीतियां`
+                    `Version ${Constants.expoConfig?.version || "3.1.5"} · App info & policies`,
+                  `संस्करण ${Constants.expoConfig?.version || "3.1.5"} · ऐप जानकारी और नीतियां`
                 ),
                 icon: "info-outline",
                 onPress: () => router.push("/about" as any),
@@ -2113,7 +2113,7 @@ export function ProfileScreen() {
           <Text style={s.guestAccountDescription}>{tx("Sign in to save homes and send enquiries.", "प्रॉपर्टी सेव करने और पूछताछ के लिए साइन इन करें।")}</Text>
           <Button title={tx("Sign in / Register", "साइन इन / नया खाता")} onPress={() => router.push({ pathname: "/login", params: { returnTo: "/profile" } })} />
           <Button
-            title={tx(`About MalikSe · v${Constants.expoConfig?.version || "3.1.4"}`, `MalikSe के बारे में · v${Constants.expoConfig?.version || "3.1.4"}`)}
+            title={tx(`About MalikSe · v${Constants.expoConfig?.version || "3.1.5"}`, `MalikSe के बारे में · v${Constants.expoConfig?.version || "3.1.5"}`)}
             secondary
             icon="info-outline"
             onPress={() => router.push("/about" as any)}
@@ -3918,7 +3918,7 @@ export function PostScreen() {
           try {
             await documentService.uploadDocument(id, type, prepared.file, prepared.name, {
               uploadId: uploadKey(`${type}:${asset.uri}`),
-              onProgress: () => {},
+              onProgress: () => { },
             });
             setDocuments(current => current.filter(item => item !== document));
           } finally {
