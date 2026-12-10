@@ -16,23 +16,40 @@ export async function prepareUpload(asset: DocumentPickerAsset, document: boolea
   if (!isImage) return original;
 
   try {
-    const { Image } = await import("react-native");
-    const size = await Image.getSize(asset.uri);
+    let size: { width: number; height: number } | null = null;
+    try {
+      const { Image } = await import("react-native");
+      size = await Image.getSize(asset.uri);
+    } catch {
+      // Android content:// or HEIC URIs can reject Image.getSize; let manipulateAsync decode instead.
+    }
     const maxEdge = document ? 2048 : 1920;
-    const compress = 0.80;
-    const actions = Math.max(size.width, size.height) > maxEdge
-      ? [{ resize: size.width >= size.height ? { width: maxEdge } : { height: maxEdge } }]
-      : [];
+    const compress = document ? 0.85 : 0.80;
+    const actions =
+      size && Math.max(size.width, size.height) > maxEdge
+        ? [{ resize: size.width >= size.height ? { width: maxEdge } : { height: maxEdge } }]
+        : [];
 
     let output = await manipulateAsync(asset.uri, actions, { format: SaveFormat.JPEG, compress });
+    if (!size && Math.max(output.width || 0, output.height || 0) > maxEdge) {
+      const resized = await manipulateAsync(
+        output.uri,
+        [{ resize: output.width >= output.height ? { width: maxEdge } : { height: maxEdge } }],
+        { format: SaveFormat.JPEG, compress },
+      );
+      try { new LocalFile(output.uri).delete(); } catch { /* ignore */ }
+      output = resized;
+    }
     let compressed = new LocalFile(output.uri);
 
-    // Keep high-resolution camera ID / document photos comfortably below reverse-proxy & 5 MB KYC limits.
-    const targetBytes = document ? 850 * 1024 : 1500 * 1024;
+    // Keep high-resolution camera ID / document photos crisp while comfortably under 10 MB KYC limits.
+    const targetBytes = document ? 1500 * 1024 : 1500 * 1024;
     if (Number.isFinite(compressed.size) && compressed.size > targetBytes) {
       const compactEdge = 1600;
-      const compactActions = Math.max(output.width || size.width, output.height || size.height) > compactEdge
-        ? [{ resize: (output.width || size.width) >= (output.height || size.height) ? { width: compactEdge } : { height: compactEdge } }]
+      const curW = output.width || size?.width || 0;
+      const curH = output.height || size?.height || 0;
+      const compactActions = Math.max(curW, curH) > compactEdge
+        ? [{ resize: curW >= curH ? { width: compactEdge } : { height: compactEdge } }]
         : [];
       const secondPass = await manipulateAsync(output.uri, compactActions, { format: SaveFormat.JPEG, compress: 0.68 });
       const secondFile = new LocalFile(secondPass.uri);

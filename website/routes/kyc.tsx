@@ -1,6 +1,10 @@
-import React, { useCallback, useEffect, useState } from "react";
+import * as DocumentPicker from "@/web/files";
+import { MaterialIcons } from "@/web/icons";
+import { useRouter } from "@/web/navigation";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Platform,
   Pressable,
   ScrollView,
@@ -13,21 +17,25 @@ import {
 import AppHeader from "../components/AppHeader";
 import GovernmentDisclaimerCard from "../components/GovernmentDisclaimerCard";
 import WebFooter from "../components/WebFooter";
-import { MaterialIcons } from "@/web/icons";
-import { useRouter } from "@/web/navigation";
-import { useAuthStore } from "../src/store/authStore";
+import { FONT_BODY, FONT_DISPLAY, premiumStyles } from "../constants/typography";
 import { authService } from "../src/services/authService";
 import {
-  KYC_DOCUMENT_OPTIONS,
   appendKycDetailsToFormData,
+  formatKycDobInput,
+  formatKycDocumentNumber,
+  formatKycFileSize,
+  KYC_DOCUMENT_OPTIONS,
+  KYC_UPLOAD_POLICY,
   kycDocumentLabel,
+  kycFileKindLabel,
   kycService,
+  toDdMmYyyy,
   validateKycDetailsInput,
+  validateKycFileAsset,
   type KycDocumentType,
 } from "../src/services/kycService";
-import * as DocumentPicker from "@/web/files";
 import { prepareUpload } from "../src/services/prepareUpload";
-import { FONT_BODY, FONT_DISPLAY, premiumStyles } from "../constants/typography";
+import { useAuthStore } from "../src/store/authStore";
 
 const C = {
   bg: "#F7F4EC",
@@ -74,40 +82,50 @@ export default function KycScreen() {
   const [address, setAddress] = useState("");
   const [declarationAccepted, setDeclarationAccepted] = useState(false);
 
+  const resetFormFields = useCallback(() => {
+    setFiles([]);
+    setFullName("");
+    setDocumentType("aadhaar");
+    setDocumentNumber("");
+    setDateOfBirth("");
+    setFatherOrSpouseName("");
+    setDistrict("");
+    setPincode("");
+    setAddress("");
+    setDeclarationAccepted(false);
+    setError("");
+  }, []);
+
+  const userId = user?.id;
   const fetchStatus = useCallback(async () => {
-    if (!user) return;
+    if (!userId) return;
     try {
       setLoading(true);
       setError("");
       const data = await kycService.getMyKyc();
       setKycData(data);
-      const prev = data?.kycDetails;
-      setFullName((cur) => cur || prev?.fullName || user.name || "");
-      if (prev?.documentType) setDocumentType(prev.documentType);
-      if (prev?.dateOfBirth) setDateOfBirth((cur) => cur || prev.dateOfBirth);
-      if (prev?.fatherOrSpouseName) setFatherOrSpouseName((cur) => cur || prev.fatherOrSpouseName);
-      if (prev?.district) setDistrict((cur) => cur || prev.district);
-      if (prev?.pincode) setPincode((cur) => cur || prev.pincode);
-      if (prev?.address) setAddress((cur) => cur || prev.address);
     } catch (err: any) {
       setError(err?.response?.data?.message || err?.message || "Failed to load verification status");
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [userId]);
 
   useEffect(() => {
-    if (authState === "AUTHENTICATED" && user) {
+    resetFormFields();
+    setKycData(null);
+    setSuccessMsg("");
+    if (authState === "AUTHENTICATED" && userId) {
       void fetchStatus();
     } else {
       setLoading(false);
     }
-  }, [authState, user, fetchStatus]);
+  }, [authState, userId, fetchStatus, resetFormFields]);
 
   const isVerified = Boolean(
     user?.isVerifiedIdentity ||
-      kycData?.isVerifiedIdentity ||
-      kycData?.kycStatus === "approved"
+    kycData?.isVerifiedIdentity ||
+    kycData?.kycStatus === "approved"
   );
   const isPending = !isVerified && kycData?.kycStatus === "pending";
   const isCorrection =
@@ -116,12 +134,13 @@ export default function KycScreen() {
 
   const activeDocOption =
     KYC_DOCUMENT_OPTIONS.find((opt) => opt.id === documentType) || KYC_DOCUMENT_OPTIONS[0];
+  const uploadPolicy = kycData?.uploadPolicy || KYC_UPLOAD_POLICY;
+  const maxFileSizeBytes = uploadPolicy.maxFileSizeBytes || KYC_UPLOAD_POLICY.maxFileSizeBytes;
+  const maxFileSizeMb = uploadPolicy.maxFileSizeMb || KYC_UPLOAD_POLICY.maxFileSizeMb;
+  const maxFiles = uploadPolicy.maxFiles || KYC_UPLOAD_POLICY.maxFiles;
 
-  const formatFileSize = (bytes?: number) => {
-    if (!bytes) return "";
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  const clearFormError = () => {
+    if (error) setError("");
   };
 
   const formatDate = (value?: string) => {
@@ -141,17 +160,28 @@ export default function KycScreen() {
     setSuccessMsg("");
     try {
       const result = await DocumentPicker.getDocumentAsync({
-        type: ["image/jpeg", "image/png", "application/pdf"],
+        type: uploadPolicy.acceptedMimeTypes || KYC_UPLOAD_POLICY.acceptedMimeTypes,
         multiple: true,
         copyToCacheDirectory: true,
       });
 
       if (!result.canceled && result.assets) {
+        for (const asset of result.assets) {
+          const fileErr = validateKycFileAsset(asset, maxFileSizeBytes);
+          if (fileErr) {
+            setError(fileErr);
+            return;
+          }
+        }
         setFiles((prev) => {
-          const combined = [...prev, ...result.assets];
-          if (combined.length > 3) {
-            setError("Maximum 3 files allowed.");
-            return combined.slice(0, 3);
+          const existingKeys = new Set(prev.map((item) => `${item.name}:${item.size || 0}`));
+          const fresh = result.assets!.filter(
+            (item) => !existingKeys.has(`${item.name}:${item.size || 0}`)
+          );
+          const combined = [...prev, ...fresh];
+          if (combined.length > maxFiles) {
+            setError(`Maximum ${maxFiles} files allowed.`);
+            return combined.slice(0, maxFiles);
           }
           return combined;
         });
@@ -166,22 +196,26 @@ export default function KycScreen() {
     e.preventDefault?.();
     e.stopPropagation?.();
     setIsDragging(false);
+    setError("");
+    setSuccessMsg("");
 
     try {
       const droppedFiles: File[] = Array.from(e?.dataTransfer?.files || []);
       if (!droppedFiles.length) return;
 
-      const validFiles = droppedFiles.filter((f) =>
-        ["image/jpeg", "image/png", "application/pdf"].includes(f.type)
-      );
-
-      if (!validFiles.length) {
-        setError("Please drop valid JPG, PNG, or PDF files.");
-        return;
+      for (const file of droppedFiles) {
+        const fileErr = validateKycFileAsset(
+          { name: file.name, mimeType: file.type, size: file.size },
+          maxFileSizeBytes
+        );
+        if (fileErr) {
+          setError(fileErr);
+          return;
+        }
       }
 
       const assets: DocumentPicker.DocumentPickerAsset[] = await Promise.all(
-        validFiles.map(async (file) => ({
+        droppedFiles.map(async (file) => ({
           name: file.name,
           uri: await new Promise<string>((resolve) => {
             const reader = new FileReader();
@@ -197,10 +231,12 @@ export default function KycScreen() {
       );
 
       setFiles((prev) => {
-        const combined = [...prev, ...assets];
-        if (combined.length > 3) {
-          setError("Maximum 3 files allowed.");
-          return combined.slice(0, 3);
+        const existingKeys = new Set(prev.map((item) => `${item.name}:${item.size || 0}`));
+        const fresh = assets.filter((item) => !existingKeys.has(`${item.name}:${item.size || 0}`));
+        const combined = [...prev, ...fresh];
+        if (combined.length > maxFiles) {
+          setError(`Maximum ${maxFiles} files allowed.`);
+          return combined.slice(0, maxFiles);
         }
         return combined;
       });
@@ -210,6 +246,7 @@ export default function KycScreen() {
   };
 
   const removeFile = (index: number) => {
+    clearFormError();
     setFiles((prev) => prev.filter((_, i) => i !== index));
   };
 
@@ -252,18 +289,17 @@ export default function KycScreen() {
       }
 
       await kycService.submitMyKyc(form);
-      setFiles([]);
-      setDocumentNumber("");
+      resetFormFields();
       setSuccessMsg("KYC details and documents submitted. A verifier will review your record shortly.");
       await fetchStatus();
       await authService.getMe();
     } catch (err: any) {
       setError(
         err?.response?.status === 413
-          ? "Uploaded file exceeds the server size limit. Please upload smaller images or a PDF under 5 MB."
+          ? `Uploaded file exceeds the server size limit. Please upload smaller images or a PDF under ${maxFileSizeMb} MB.`
           : err?.response?.data?.message ||
-            err?.message ||
-            "Submission failed. Check your details and upload files under 5 MB."
+          err?.message ||
+          `Submission failed. Check your details and upload files under ${maxFileSizeMb} MB.`
       );
     } finally {
       setSubmitting(false);
@@ -348,14 +384,18 @@ export default function KycScreen() {
             },
           ]}
         >
-          <View style={{ marginBottom: 18 }}>
-            <GovernmentDisclaimerCard compact />
-          </View>
-
-          {error ? (
-            <View style={styles.errorAlert}>
+          {(loading || isVerified || isPending) && error ? (
+            <View accessibilityRole="alert" style={styles.errorAlert}>
               <MaterialIcons name="error-outline" size={18} color={C.danger} />
               <Text style={styles.errorAlertText}>{error}</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Dismiss alert"
+                onPress={() => setError("")}
+                style={{ padding: 2 }}
+              >
+                <MaterialIcons name="close" size={16} color={C.danger} />
+              </Pressable>
             </View>
           ) : null}
 
@@ -389,25 +429,39 @@ export default function KycScreen() {
                     </View>
 
                     <View style={styles.summaryBox}>
-                      <View style={styles.summaryRow}>
-                        <Text style={styles.summaryLabel}>Legal Name</Text>
-                        <Text style={styles.summaryValue}>{submittedDetails?.fullName || user.name || "Member"}</Text>
-                      </View>
-                      {submittedDetails?.documentType ? (
-                        <View style={styles.summaryRow}>
-                          <Text style={styles.summaryLabel}>Document Checked</Text>
-                          <Text style={styles.summaryValue}>
-                            {kycDocumentLabel(submittedDetails.documentType)}{" "}
-                            {submittedDetails.documentNumberMasked ? `(${submittedDetails.documentNumberMasked})` : ""}
-                          </Text>
+                      {[
+                        { label: "Legal Name", value: submittedDetails?.fullName || user.name || "Member" },
+                        ...(submittedDetails?.documentType
+                          ? [
+                            {
+                              label: "Document Checked",
+                              value: `${kycDocumentLabel(submittedDetails.documentType)}${submittedDetails.documentNumberMasked
+                                ? ` (${submittedDetails.documentNumberMasked})`
+                                : ""
+                                }`,
+                            },
+                          ]
+                          : []),
+                        ...(submittedDetails?.dateOfBirth
+                          ? [{ label: "Date of Birth", value: toDdMmYyyy(submittedDetails.dateOfBirth) }]
+                          : []),
+                        ...(submittedDetails?.district
+                          ? [
+                            {
+                              label: "District / Pincode",
+                              value: `${submittedDetails.district} — ${submittedDetails.pincode}`,
+                            },
+                          ]
+                          : []),
+                        ...(kycData?.identityReview?.reviewedAt
+                          ? [{ label: "Verified On", value: formatDate(kycData.identityReview.reviewedAt) }]
+                          : []),
+                      ].map((row) => (
+                        <View key={row.label} style={styles.summaryRow}>
+                          <Text style={styles.summaryLabel}>{row.label}</Text>
+                          <Text style={styles.summaryValue}>{row.value}</Text>
                         </View>
-                      ) : null}
-                      {kycData?.identityReview?.reviewedAt ? (
-                        <View style={styles.summaryRow}>
-                          <Text style={styles.summaryLabel}>Verified On</Text>
-                          <Text style={styles.summaryValue}>{formatDate(kycData.identityReview.reviewedAt)}</Text>
-                        </View>
-                      ) : null}
+                      ))}
                     </View>
 
                     <View style={[styles.ctaRow, isMobile && { flexDirection: "column" }]}>
@@ -454,31 +508,36 @@ export default function KycScreen() {
 
                     {submittedDetails ? (
                       <View style={styles.summaryBox}>
-                        <View style={styles.summaryRow}>
-                          <Text style={styles.summaryLabel}>Full Name</Text>
-                          <Text style={styles.summaryValue}>{submittedDetails.fullName}</Text>
-                        </View>
-                        <View style={styles.summaryRow}>
-                          <Text style={styles.summaryLabel}>Document Type</Text>
-                          <Text style={styles.summaryValue}>
-                            {kycDocumentLabel(submittedDetails.documentType)}
-                            {submittedDetails.documentNumberMasked ? ` · ${submittedDetails.documentNumberMasked}` : ""}
-                          </Text>
-                        </View>
-                        <View style={styles.summaryRow}>
-                          <Text style={styles.summaryLabel}>Date of Birth</Text>
-                          <Text style={styles.summaryValue}>{submittedDetails.dateOfBirth}</Text>
-                        </View>
-                        <View style={styles.summaryRow}>
-                          <Text style={styles.summaryLabel}>District / Pincode</Text>
-                          <Text style={styles.summaryValue}>
-                            {submittedDetails.district} — {submittedDetails.pincode}
-                          </Text>
-                        </View>
-                        <View style={styles.summaryRow}>
-                          <Text style={styles.summaryLabel}>Submitted</Text>
-                          <Text style={styles.summaryValue}>{formatDate(kycData?.kycSubmittedAt)}</Text>
-                        </View>
+                        {[
+                          { label: "Full Name", value: submittedDetails.fullName },
+                          {
+                            label: "Document Type",
+                            value: `${kycDocumentLabel(submittedDetails.documentType)}${submittedDetails.documentNumberMasked
+                              ? ` · ${submittedDetails.documentNumberMasked}`
+                              : ""
+                              }`,
+                          },
+                          { label: "Date of Birth", value: toDdMmYyyy(submittedDetails.dateOfBirth) },
+                          ...(submittedDetails.fatherOrSpouseName
+                            ? [{ label: "Father / Spouse", value: submittedDetails.fatherOrSpouseName }]
+                            : []),
+                          {
+                            label: "District / Pincode",
+                            value: `${submittedDetails.district} — ${submittedDetails.pincode}`,
+                          },
+                          ...(submittedDetails.address
+                            ? [{ label: "Residential Address", value: submittedDetails.address }]
+                            : []),
+                          ...(Array.isArray(kycData?.kycDocuments) && kycData.kycDocuments.length > 0
+                            ? [{ label: "Attached Documents", value: `${kycData.kycDocuments.length} file(s)` }]
+                            : []),
+                          { label: "Submitted", value: formatDate(kycData?.kycSubmittedAt) },
+                        ].map((row) => (
+                          <View key={row.label} style={styles.summaryRow}>
+                            <Text style={styles.summaryLabel}>{row.label}</Text>
+                            <Text style={styles.summaryValue}>{row.value}</Text>
+                          </View>
+                        ))}
                       </View>
                     ) : null}
 
@@ -518,10 +577,36 @@ export default function KycScreen() {
                         <View style={{ flex: 1 }}>
                           <Text style={styles.notesTitle}>
                             {kycData?.kycStatus === "rejected"
-                              ? "Previous KYC Declined:"
-                              : "Verifier Correction Feedback:"}
+                              ? "Submission declined by verifier"
+                              : "Correction requested by verifier"}
                           </Text>
-                          <Text style={styles.notesText}>{kycData.identityReview.notes}</Text>
+                          <Text style={styles.notesText}>
+                            <Text style={{ fontWeight: "700" }}>
+                              {kycData?.kycStatus === "rejected" ? "Rejection Note: " : "Correction Note: "}
+                            </Text>
+                            {kycData.identityReview.notes}
+                          </Text>
+                          {kycData?.kycStatus === "correction_required" && kycData?.kycDetails ? (
+                            <Pressable
+                              onPress={() => {
+                                const prev = kycData.kycDetails;
+                                clearFormError();
+                                setFullName(prev.fullName || "");
+                                if (prev.documentType) setDocumentType(prev.documentType);
+                                setDocumentNumber("");
+                                setDateOfBirth(toDdMmYyyy(prev.dateOfBirth) || "");
+                                setFatherOrSpouseName(prev.fatherOrSpouseName || "");
+                                setDistrict(prev.district || "");
+                                setPincode(prev.pincode || "");
+                                setAddress(prev.address || "");
+                              }}
+                              style={{ marginTop: 6, alignSelf: "flex-start" }}
+                            >
+                              <Text style={{ fontSize: 12, fontWeight: "700", color: C.navy, textDecorationLine: "underline" }}>
+                                Fill from previous submission
+                              </Text>
+                            </Pressable>
+                          ) : null}
                         </View>
                       </View>
                     ) : null}
@@ -536,6 +621,23 @@ export default function KycScreen() {
                           <Text style={styles.cardHeaderSub}>Fill details matching your ID document</Text>
                         </View>
                       </View>
+                      {kycData?.kycStatus && kycData.kycStatus !== "not_submitted" ? (
+                        <View
+                          style={[
+                            styles.statusCornerTag,
+                            kycData.kycStatus === "rejected" && styles.statusCornerTagDanger,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.statusCornerTagText,
+                              kycData.kycStatus === "rejected" && { color: C.danger },
+                            ]}
+                          >
+                            {kycData.kycStatus === "rejected" ? "Rejected" : "Correction Required"}
+                          </Text>
+                        </View>
+                      ) : null}
                     </View>
 
                     {/* Structured Form Fields */}
@@ -544,7 +646,10 @@ export default function KycScreen() {
                       <TextInput
                         style={styles.textInput}
                         value={fullName}
-                        onChangeText={setFullName}
+                        onChangeText={(value) => {
+                          clearFormError();
+                          setFullName(value);
+                        }}
                         placeholder="Enter full name exactly as on ID"
                         placeholderTextColor="rgba(20,38,62,0.4)"
                       />
@@ -558,7 +663,11 @@ export default function KycScreen() {
                           return (
                             <Pressable
                               key={opt.id}
-                              onPress={() => setDocumentType(opt.id)}
+                              onPress={() => {
+                                clearFormError();
+                                setDocumentType(opt.id);
+                                setDocumentNumber("");
+                              }}
                               style={[styles.docTypeChip, active && styles.docTypeChipActive]}
                             >
                               <Text
@@ -581,24 +690,32 @@ export default function KycScreen() {
                         <TextInput
                           style={styles.textInput}
                           value={documentNumber}
-                          onChangeText={setDocumentNumber}
+                          onChangeText={(text) => {
+                            clearFormError();
+                            setDocumentNumber(formatKycDocumentNumber(documentType, text));
+                          }}
                           placeholder={activeDocOption.placeholder}
                           placeholderTextColor="rgba(20,38,62,0.4)"
-                          autoCapitalize="characters"
+                          autoCapitalize={activeDocOption.numericOnly ? "none" : "characters"}
+                          maxLength={activeDocOption.maxInputLength}
                         />
                         <Text style={styles.fieldHint}>{activeDocOption.hint}</Text>
                       </View>
 
                       <View style={[styles.formGroup, !isMobile && { flex: 0.75 }]}>
-                        <Text style={styles.fieldLabel}>Date of Birth *</Text>
+                        <Text style={styles.fieldLabel}>Date of Birth (DD-MM-YYYY) *</Text>
                         <TextInput
                           style={styles.textInput}
                           value={dateOfBirth}
-                          onChangeText={setDateOfBirth}
-                          placeholder="YYYY-MM-DD"
+                          onChangeText={(text) => {
+                            clearFormError();
+                            setDateOfBirth(formatKycDobInput(text, dateOfBirth));
+                          }}
+                          placeholder="DD-MM-YYYY"
                           placeholderTextColor="rgba(20,38,62,0.4)"
+                          maxLength={10}
                         />
-                        <Text style={styles.fieldHint}>Format: YYYY-MM-DD (as printed on ID)</Text>
+                        <Text style={styles.fieldHint}>Format: DD-MM-YYYY (auto-formatted)</Text>
                       </View>
                     </View>
 
@@ -607,7 +724,10 @@ export default function KycScreen() {
                       <TextInput
                         style={styles.textInput}
                         value={fatherOrSpouseName}
-                        onChangeText={setFatherOrSpouseName}
+                        onChangeText={(value) => {
+                          clearFormError();
+                          setFatherOrSpouseName(value);
+                        }}
                         placeholder="Optional if printed on ID"
                         placeholderTextColor="rgba(20,38,62,0.4)"
                       />
@@ -619,7 +739,10 @@ export default function KycScreen() {
                         <TextInput
                           style={styles.textInput}
                           value={district}
-                          onChangeText={setDistrict}
+                          onChangeText={(value) => {
+                            clearFormError();
+                            setDistrict(value);
+                          }}
                           placeholder="e.g. Patna"
                           placeholderTextColor="rgba(20,38,62,0.4)"
                         />
@@ -630,7 +753,10 @@ export default function KycScreen() {
                         <TextInput
                           style={styles.textInput}
                           value={pincode}
-                          onChangeText={setPincode}
+                          onChangeText={(value) => {
+                            clearFormError();
+                            setPincode(value.replace(/\D/g, "").slice(0, 6));
+                          }}
                           placeholder="6-digit pincode"
                           placeholderTextColor="rgba(20,38,62,0.4)"
                           keyboardType="number-pad"
@@ -644,7 +770,10 @@ export default function KycScreen() {
                       <TextInput
                         style={[styles.textInput, { minHeight: 72, textAlignVertical: "top" }]}
                         value={address}
-                        onChangeText={setAddress}
+                        onChangeText={(value) => {
+                          clearFormError();
+                          setAddress(value);
+                        }}
                         placeholder="House no., street/locality, village/town"
                         placeholderTextColor="rgba(20,38,62,0.4)"
                         multiline
@@ -655,6 +784,17 @@ export default function KycScreen() {
                     <Text style={[styles.fieldLabel, { marginBottom: 8 }]}>
                       Upload {activeDocOption.label} Image or PDF *
                     </Text>
+                    <View style={styles.docSpecRow}>
+                      <MaterialIcons name="info-outline" size={16} color={C.navy} style={{ marginTop: 1 }} />
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={styles.docSpecText}>
+                          Accepted files: JPG, PNG, WebP, or PDF
+                        </Text>
+                        <Text style={styles.docSpecSubText}>
+                          Max size: {maxFileSizeMb} MB per file · Up to {maxFiles} files
+                        </Text>
+                      </View>
+                    </View>
                     <TouchableOpacity
                       style={[styles.dropZone, isDragging && styles.dropZoneActive]}
                       onPress={handlePickFiles}
@@ -673,29 +813,39 @@ export default function KycScreen() {
                         <MaterialIcons name="cloud-upload" size={22} color={C.navy} />
                       </View>
                       <Text style={styles.dropZoneTitle}>
-                        {files.length > 0 ? "Add another document page" : "Select or drag & drop ID document"}
+                        {files.length > 0
+                          ? files.length < maxFiles
+                            ? `Add another document page (${files.length}/${maxFiles})`
+                            : `Maximum ${maxFiles} files attached`
+                          : "Select or drag & drop ID document"}
                       </Text>
-                      <Text style={styles.dropZoneSub}>JPG, PNG or PDF · up to 5 MB each · max 3 files</Text>
+                      <Text style={styles.dropZoneSub}>
+                        Make sure all details and corners are clearly visible
+                      </Text>
                     </TouchableOpacity>
 
                     {files.length > 0 ? (
                       <View style={styles.filesList}>
                         {files.map((file, idx) => {
-                          const isPdf =
-                            file.name?.toLowerCase().endsWith(".pdf") ||
-                            file.mimeType?.includes("pdf");
+                          const kind = kycFileKindLabel(file);
+                          const isPdf = kind === "PDF";
+                          const sizeLabel = formatKycFileSize(file.size);
                           return (
                             <View key={file.uri + idx} style={styles.fileRow}>
-                              <MaterialIcons
-                                name={isPdf ? "picture-as-pdf" : "image"}
-                                size={18}
-                                color={C.navy}
-                              />
+                              {isPdf ? (
+                                <View style={styles.filePdfIconBox}>
+                                  <MaterialIcons name="picture-as-pdf" size={18} color={C.danger} />
+                                </View>
+                              ) : (
+                                <Image source={{ uri: file.uri }} style={styles.fileThumb} resizeMode="cover" />
+                              )}
                               <View style={{ flex: 1, minWidth: 0 }}>
                                 <Text style={styles.fileNameText} numberOfLines={1}>
                                   {file.name}
                                 </Text>
-                                <Text style={styles.fileSizeText}>{formatFileSize(file.size)}</Text>
+                                <Text style={styles.fileSizeText}>
+                                  {sizeLabel ? `${kind} · ${sizeLabel}` : kind}
+                                </Text>
                               </View>
                               <TouchableOpacity onPress={() => removeFile(idx)} style={{ padding: 4 }}>
                                 <MaterialIcons name="delete-outline" size={18} color={C.danger} />
@@ -709,7 +859,10 @@ export default function KycScreen() {
                     {/* Declaration */}
                     <Pressable
                       style={styles.declarationRow}
-                      onPress={() => setDeclarationAccepted((prev) => !prev)}
+                      onPress={() => {
+                        clearFormError();
+                        setDeclarationAccepted((prev) => !prev);
+                      }}
                     >
                       <MaterialIcons
                         name={declarationAccepted ? "check-box" : "check-box-outline-blank"}
@@ -721,14 +874,29 @@ export default function KycScreen() {
                       </Text>
                     </Pressable>
 
+                    {error ? (
+                      <View accessibilityRole="alert" style={styles.errorInline}>
+                        <MaterialIcons name="error-outline" size={16} color={C.danger} style={{ marginTop: 1 }} />
+                        <Text style={styles.errorInlineText}>{error}</Text>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Dismiss alert"
+                          onPress={() => setError("")}
+                          style={{ padding: 2 }}
+                        >
+                          <MaterialIcons name="close" size={15} color={C.danger} />
+                        </Pressable>
+                      </View>
+                    ) : null}
+
                     {/* Submit */}
                     <TouchableOpacity
                       style={[
                         styles.goldBtn,
                         styles.fullBtn,
-                        (submitting || !files.length) && styles.disabledBtn,
+                        submitting && styles.disabledBtn,
                       ]}
-                      disabled={submitting || !files.length}
+                      disabled={submitting}
                       onPress={handleSubmitKyc}
                       activeOpacity={0.85}
                     >
@@ -818,6 +986,9 @@ export default function KycScreen() {
               </View>
             </View>
           </View>
+          <View style={{ marginTop: 22 }}>
+            <GovernmentDisclaimerCard compact />
+          </View>
         </View>
 
         <WebFooter />
@@ -891,6 +1062,20 @@ const styles = premiumStyles({
     flex: 1,
     color: C.danger,
     fontSize: 13,
+    fontWeight: "600",
+  },
+  errorInline: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 6,
+    marginBottom: 10,
+    paddingHorizontal: 2,
+  },
+  errorInlineText: {
+    flex: 1,
+    color: C.danger,
+    fontSize: 12.5,
+    lineHeight: 18,
     fontWeight: "600",
   },
   successAlert: {
@@ -1009,9 +1194,27 @@ const styles = premiumStyles({
   },
   cardHeaderRow: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     justifyContent: "space-between",
+    gap: 10,
     marginBottom: 16,
+  },
+  statusCornerTag: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: C.amberBg,
+    borderWidth: 1,
+    borderColor: "rgba(180, 83, 9, 0.25)",
+  },
+  statusCornerTagDanger: {
+    backgroundColor: C.dangerBg,
+    borderColor: "#FECACA",
+  },
+  statusCornerTagText: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    color: C.amber,
   },
   headerLeft: {
     flexDirection: "row",
@@ -1118,6 +1321,30 @@ const styles = premiumStyles({
     color: C.gold,
     fontWeight: "700",
   },
+  docSpecRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    backgroundColor: C.bgSoft,
+    borderWidth: 1,
+    borderColor: C.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 10,
+  },
+  docSpecText: {
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: "700",
+    color: C.navy,
+  },
+  docSpecSubText: {
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: "600",
+    color: C.muted,
+  },
   dropZone: {
     borderWidth: 1.5,
     borderColor: "rgba(20, 38, 62, 0.22)",
@@ -1159,6 +1386,22 @@ const styles = premiumStyles({
     borderColor: C.border,
     borderRadius: 10,
     padding: 10,
+  },
+  fileThumb: {
+    width: 38,
+    height: 38,
+    borderRadius: 8,
+    backgroundColor: "#E5E7EB",
+  },
+  filePdfIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 8,
+    backgroundColor: "#FFF1F2",
+    borderWidth: 1,
+    borderColor: "#FECDD3",
+    alignItems: "center",
+    justifyContent: "center",
   },
   fileNameText: {
     fontSize: 13,

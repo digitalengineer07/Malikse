@@ -6,6 +6,7 @@ export type MapPoint = { lat: number; lng: number };
 export type NativeMapAssets = { leafletJs: string; leafletCss: string; vectorGridJs: string };
 export type MapPin = MapPoint & { id: string; label: string; title: string; photo?: string; area?: string; location?: string };
 export type MapFocus = MapPoint & { zoom: number; label?: string };
+export type SearchCircle = MapPoint & { radiusMeters: number; label?: string };
 export const propertyZoomStyles = `
 .property-zoom-map .leaflet-control-zoom {
   display: flex; flex-direction: column; gap: 5px;
@@ -23,8 +24,21 @@ export const propertyZoomStyles = `
 `;
 export type NativeMapOptions = { pins?: MapPin[]; points?: MapPoint[]; parcels?: { id: string; points: MapPoint[] }[]; satellite?: boolean; editable?: boolean; marketplace?: boolean; zoomControls?: boolean; twoFingerPan?: boolean; fixedPreview?: boolean; focus?: MapFocus; regions?: RegionBoundaryOptions };
 
-export function validMapPoint(point: MapPoint): boolean {
-  return !!point && Number.isFinite(point.lat) && Number.isFinite(point.lng) && Math.abs(point.lat) <= 90 && Math.abs(point.lng) <= 180;
+export function validMapPoint(point: Partial<MapPoint> | null | undefined): point is MapPoint {
+  return (
+    !!point &&
+    typeof point.lat === "number" &&
+    typeof point.lng === "number" &&
+    Number.isFinite(point.lat) &&
+    Number.isFinite(point.lng) &&
+    Math.abs(point.lat) <= 90 &&
+    Math.abs(point.lng) <= 180
+  );
+}
+
+/** Rejects (0, 0) Null Island placeholders used by un-resolved autocomplete candidates. */
+export function validParcelPoint(point: Partial<MapPoint> | null | undefined): point is MapPoint {
+  return validMapPoint(point) && (Math.abs(point.lat) > 0.001 || Math.abs(point.lng) > 0.001);
 }
 
 /** Only JSON data enters the script; labels are rendered through textContent. */
@@ -80,6 +94,13 @@ window.focusMap=(lat,lng,zoom,label)=>{
  renderFocusPin(lat,lng,label);
  map.flyTo([lat,lng],zoom,{animate:true,duration:0.55});
 };
+const searchCircleLayer=L.layerGroup().addTo(map);
+window.setSearchCircle=(lat,lng,radius)=>{
+ searchCircleLayer.clearLayers();
+ if(Number.isFinite(lat)&&Number.isFinite(lng)&&Number.isFinite(radius)&&radius>0&&(Math.abs(lat)>0.001||Math.abs(lng)>0.001)){
+  L.circle([lat,lng],{radius,color:'#FCC61C',weight:2.5,dashArray:'6,4',fillColor:'#FCC61C',fillOpacity:0.16,interactive:false}).addTo(searchCircleLayer);
+ }
+};
 window.zoomParcelMap=(delta)=>map.setZoom(map.getZoom()+delta);
 let tiles;
 function setLayer(satellite){
@@ -87,6 +108,7 @@ function setLayer(satellite){
  tiles=L.tileLayer(satellite ? (data.marketplace ? 'https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}' : ${JSON.stringify(parcelTileUrl)}) : 'https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',{subdomains:'0123',maxZoom:19,updateWhenIdle:true,updateWhenZooming:false,keepBuffer:4,attribution:'Map data &copy; <a href="https://maps.google.com">Google</a>'}).addTo(map);
 }
 setLayer(!!data.satellite);
+window.setParcelSatellite=(sat)=>{setLayer(!!sat);};
 let loaded=false;
 tiles.on('tileload',()=>{if(!loaded){loaded=true;send('ready');}});
 let points=data.points.slice(),closed=points.length>=3;

@@ -1,4 +1,4 @@
-import type { IKycDetails, KycDocumentType } from "../models/User.model";
+import { User, type IKycDetails, type KycDocumentType } from "../models/User.model";
 
 export const KYC_DOCUMENT_TYPES: readonly KycDocumentType[] = [
   "aadhaar",
@@ -7,6 +7,14 @@ export const KYC_DOCUMENT_TYPES: readonly KycDocumentType[] = [
   "passport",
   "driving_license",
 ];
+
+export const KYC_UPLOAD_POLICY = {
+  maxFileSizeBytes: 10 * 1024 * 1024,
+  maxFileSizeMb: 10,
+  maxFiles: 3,
+  acceptedFormatsLabel: "JPG, JPEG, PNG, WebP or PDF",
+  acceptedMimeTypes: ["image/jpeg", "image/png", "image/webp", "application/pdf"],
+} as const;
 
 export const KYC_CHECKLIST_KEYS = [
   "detailsMatch",
@@ -46,13 +54,27 @@ function maskId(value: string, documentType: KycDocumentType): { masked: string;
 
 function validateDob(dob: string): string {
   const trimmed = dob.trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-    throw new Error("Enter Date of Birth in YYYY-MM-DD format");
+  let day: number;
+  let month: number;
+  let year: number;
+  let ddStr: string;
+  let mmStr: string;
+  let yyyyStr: string;
+
+  if (/^\d{2}-\d{2}-\d{4}$/.test(trimmed)) {
+    [ddStr, mmStr, yyyyStr] = trimmed.split("-");
+    day = Number(ddStr);
+    month = Number(mmStr);
+    year = Number(yyyyStr);
+  } else if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    [yyyyStr, mmStr, ddStr] = trimmed.split("-");
+    day = Number(ddStr);
+    month = Number(mmStr);
+    year = Number(yyyyStr);
+  } else {
+    throw new Error("Enter Date of Birth in DD-MM-YYYY format");
   }
-  const [yStr, mStr, dStr] = trimmed.split("-");
-  const year = Number(yStr);
-  const month = Number(mStr);
-  const day = Number(dStr);
+
   const parsed = new Date(Date.UTC(year, month - 1, day));
   if (
     parsed.getUTCFullYear() !== year ||
@@ -70,7 +92,29 @@ function validateDob(dob: string): string {
   if (age < 18 || age > 110) {
     throw new Error("Applicant must be at least 18 years old");
   }
-  return trimmed;
+  return `${ddStr}-${mmStr}-${yyyyStr}`;
+}
+
+/**
+ * Converts any legacy YYYY-MM-DD kycDetails.dateOfBirth entries in MongoDB to DD-MM-YYYY.
+ */
+export async function migrateLegacyKycDobFormat(): Promise<{ updated: number }> {
+  const legacyUsers = await User.find({ "kycDetails.dateOfBirth": /^\d{4}-\d{2}-\d{2}$/ })
+    .select("_id kycDetails.dateOfBirth")
+    .lean();
+  let updated = 0;
+  for (const row of legacyUsers) {
+    const raw = row.kycDetails?.dateOfBirth;
+    if (!raw || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) continue;
+    const [yyyy, mm, dd] = raw.split("-");
+    const formatted = `${dd}-${mm}-${yyyy}`;
+    const res = await User.updateOne(
+      { _id: row._id, "kycDetails.dateOfBirth": raw },
+      { $set: { "kycDetails.dateOfBirth": formatted } }
+    );
+    if (res.modifiedCount > 0) updated++;
+  }
+  return { updated };
 }
 
 function validateDocumentNumber(documentType: KycDocumentType, rawNumber: string): { masked: string; last4: string } {
@@ -221,7 +265,12 @@ export function sanitizeKycRecordForReviewer(
     isVerifiedIdentity: Boolean(row.isVerifiedIdentity),
     kycDetails: details,
     kycDocumentsCount: Array.isArray(row.kycDocuments) ? row.kycDocuments.length : 0,
-    ...(canInspectFullRecord ? { kycDocuments: row.kycDocuments || [] } : {}),
+    ...(canInspectFullRecord
+      ? {
+          kycDocuments: row.kycDocuments || [],
+          ...(Array.isArray(row.kycDocumentMeta) ? { kycDocumentMeta: row.kycDocumentMeta } : {}),
+        }
+      : {}),
     identityReview: canSeeDecisionTrail && row.identityReview
       ? {
           reviewerId,

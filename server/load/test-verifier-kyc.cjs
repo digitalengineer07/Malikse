@@ -61,13 +61,14 @@ function buildKycForm(fields, fileBytes, mime, filename) {
   });
   assert.equal(aadhaarDetails.documentNumberMasked, 'XXXX XXXX 0123');
   assert.equal(aadhaarDetails.documentLast4, '0123');
+  assert.equal(aadhaarDetails.dateOfBirth, '18-05-1994');
 
   const panDetails = parseAndValidateKycDetails({
     requireDetails: 'true',
     fullName: 'Ravi Kumar',
     documentType: 'pan',
     documentNumber: 'abcde1234f',
-    dateOfBirth: '1994-05-18',
+    dateOfBirth: '18-05-1994',
     district: 'Patna',
     pincode: '800001',
     address: 'House 12, Boring Road, Patna',
@@ -75,6 +76,7 @@ function buildKycForm(fields, fileBytes, mime, filename) {
   });
   assert.equal(panDetails.documentNumberMasked, 'AB****234F');
   assert.equal(panDetails.documentLast4, '234F');
+  assert.equal(panDetails.dateOfBirth, '18-05-1994');
 
   assert.throws(() => parseAndValidateKycDetails({
     requireDetails: 'true',

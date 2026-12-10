@@ -59,6 +59,7 @@ export interface Property {
   documents?: string[];     // Document IDs
   disclosures?: PropertyDisclosures;
   status: PropertyStatus | string;
+  reservedDealId?: string | null;
   badges?: PropertyBadges | any;
   createdAt?: string;
   updatedAt?: string;

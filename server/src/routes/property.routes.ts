@@ -15,6 +15,7 @@ import { publishedFilter } from "../services/marketplace";
 import { apiOrigin } from "../services/security";
 
 import { normalizeAdvisorCode } from "../services/advisorCodeService";
+import { generateUniquePropertyReferenceCode } from "../services/propertyReferenceService";
 import { locationSuggestions } from "../services/propertyLocationSuggestions";
 import { regionCounts } from "../services/propertyRegions";
 import { getPublicSearchResponse } from "../services/propertySearch";
@@ -30,7 +31,7 @@ async function restoreUploadedPhoto(id: string, ownerId: string, url: string) {
   }, { $addToSet: { "media.photos": url }, $inc: { __v: 1 } });
   return result.matchedCount > 0;
 }
-const photoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
+const photoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024, files: 1 } });
 router.param("id", (_req, res, next, id) => isValidObjectId(id) ? next() : res.status(400).json({ message: "Invalid property ID" }));
 
 router.get("/regions/suggest", async (req, res) => {
@@ -140,7 +141,23 @@ router.post("/", authGuard, roleGuard("user"), async (req: any, res) => {
     const data = listingFields(req.body);
     const error = validateListing(data);
     if (error) return res.status(400).json({ message: error });
-    const property = await Property.create({ ...data, ownerId: req.user.id, status: "draft", verificationHistory: [historyEvent(req.user, "draft", "draft", "draft_created")] });
+    let property: any;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const referenceCode = await generateUniquePropertyReferenceCode();
+      try {
+        property = await Property.create({
+          ...data,
+          referenceCode,
+          ownerId: req.user.id,
+          status: "draft",
+          verificationHistory: [historyEvent(req.user, "draft", "draft", "draft_created")],
+        });
+        break;
+      } catch (err: any) {
+        if (err?.code === 11000 && err?.keyPattern?.referenceCode && attempt < 4) continue;
+        throw err;
+      }
+    }
     res.status(201).json(property);
   } catch (error: any) { res.status(400).json({ message: error.message }); }
 });
@@ -201,7 +218,8 @@ router.post("/:id/submit", authGuard, roleGuard("user"), async (req: any, res) =
         await property.save();
       }
     }
-    const result = await enqueueSubmission(property, req.user);
+    const missingRefCode = !property.referenceCode ? await generateUniquePropertyReferenceCode() : undefined;
+    const result = await enqueueSubmission(property, req.user, missingRefCode);
     if (!result) return res.status(409).json({ message: "Property changed. Reload and try again" });
     res.status(202).json(result);
   } catch (error: any) { res.status(400).json({ message: error.message }); }
@@ -214,7 +232,7 @@ router.post("/:id/photos", authGuard, roleGuard("user"), uploadCapacity, async (
   } catch { res.status(500).json({ message: "Could not check property access" }); }
 }, (req: any, res) => {
   photoUpload.single("file")(req, res, async error => {
-    if (error) return res.status(400).json({ message: "Choose one image under 10 MB" });
+    if (error) return res.status(400).json({ message: "Choose one image under 25 MB" });
     let filename: string | undefined;
     let retained = false;
     try {

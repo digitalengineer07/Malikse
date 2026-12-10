@@ -6,7 +6,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as SecureStore from "expo-secure-store";
 import { clearUserAffinity } from "../src/services/recommendationEngine";
-import axios, { isAxiosError } from "axios";
+import { isAxiosError } from "axios";
 import api from "../src/services/authService";
 import { useAuthStore } from "../src/store/authStore";
 import { useResumeStore } from "../src/store/resumeStore";
@@ -91,8 +91,8 @@ export default function DeleteAccount() {
     setSendingOtp(true); setError("");
     const context = receiptContext.current;
     try {
-      const { data } = await axios.post<Challenge>(`${api.defaults.baseURL}/account-deletion/challenge`, {}, {
-        timeout: 20_000, headers: { Authorization: `Bearer ${session.accessToken}` },
+      const { data } = await api.post<Challenge>("/account-deletion/challenge", {}, {
+        timeout: 20_000,
       });
       if (receiptContext.current !== context) return;
       setChallenge(data);
@@ -123,8 +123,8 @@ export default function DeleteAccount() {
       const payload = activeMode === "password"
         ? { identifier, password, confirmation }
         : { identifier, challengeId: challenge?.challengeId || "", code: otpCode.trim(), confirmation };
-      const { data } = await axios.post<Receipt>(`${api.defaults.baseURL}/account-deletion`, payload, {
-        timeout: 20_000, headers: { Authorization: `Bearer ${session.accessToken}` },
+      const { data } = await api.post<Receipt>("/account-deletion", payload, {
+        timeout: 20_000,
       });
       if (receiptContext.current !== context) return;
       useAuthStore.getState().clearSession();

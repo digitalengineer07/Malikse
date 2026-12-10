@@ -90,13 +90,23 @@ const fontDisplay = FONT_DISPLAY;
 const fontNumeric = FONT_NUMERIC;
 const fontMono = FONT_MONO;
 
+const stripIndianDigits = (value: unknown) =>
+  String(value ?? "").replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+const formatIndianCurrencyInput = (value: unknown): string => {
+  const digits = stripIndianDigits(value);
+  if (!digits) return "";
+  if (digits.length <= 3) return digits;
+  const last3 = digits.slice(-3);
+  const rest = digits.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",");
+  return `${rest},${last3}`;
+};
 const money = (n: number) =>
   `₹${n >= 10000000 ? (n / 10000000).toFixed(2) + " Cr" : n >= 100000 ? (n / 100000).toFixed(1) + " Lakh" : Number(n || 0).toLocaleString("en-IN")}`;
 const label = (p: any) =>
   p.title || `${p.type} in ${p.location?.district || ""}`;
 const errorText = (e: any) => {
   if (e?.response?.status === 413) {
-    return "Uploaded file exceeds the server size limit. Please upload a smaller image or PDF under 5 MB.";
+    return "Uploaded file exceeds the server size limit. Please upload a smaller image or PDF under 10 MB.";
   }
   return (
     e?.response?.data?.message ||
@@ -7025,7 +7035,7 @@ export function KycScreen() {
             <View style={s.panel}>
               <Text style={s.h2}>Identity documents</Text>
               <Text style={s.muted}>
-                Upload clear identity documents. JPG, PNG or PDF, up to 5 MB
+                Upload clear identity documents. JPG, PNG, WebP or PDF, up to 10 MB
                 each; maximum 3 files.
               </Text>
               <Button
@@ -7035,11 +7045,18 @@ export function KycScreen() {
                 onPress={() =>
                   action.run(async () => {
                     const result = await DocumentPicker.getDocumentAsync({
-                      type: ["image/jpeg", "image/png", "application/pdf"],
+                      type: ["image/jpeg", "image/png", "image/webp", "application/pdf"],
                       multiple: true,
                       copyToCacheDirectory: true,
                     });
-                    if (!result.canceled) setFiles(result.assets.slice(0, 3));
+                    if (!result.canceled && result.assets?.length) {
+                      for (const asset of result.assets) {
+                        if ((asset.size || 0) > 10 * 1024 * 1024) {
+                          throw new Error(`"${asset.name}" exceeds the 10 MB KYC file size limit.`);
+                        }
+                      }
+                      setFiles(result.assets.slice(0, 3));
+                    }
                   })
                 }
               />
@@ -10041,7 +10058,7 @@ export function PostScreen() {
       const name = (asset.name || "").toLowerCase();
       const validType = ["image/jpeg", "image/jpg", "image/png", "image/webp"].includes(mime) || /\.(jpe?g|png|webp)$/i.test(name);
       if (!validType) throw new Error(`"${asset.name}" is not supported. Property photos must be JPG/JPEG, PNG, or WebP.`);
-      if ((asset.size || 0) > 10 * 1024 * 1024) throw new Error(`"${asset.name}" exceeds the 10 MB per-photo size limit.`);
+      if ((asset.size || 0) > 25 * 1024 * 1024) throw new Error(`"${asset.name}" exceeds the 25 MB per-photo size limit.`);
       if (currentTotal + accepted.length >= 10) throw new Error("You can upload up to 10 property photos per listing.");
       accepted.push(asset);
     }
@@ -10131,7 +10148,7 @@ export function PostScreen() {
     }
     if (targetStep === 4) {
       const totalPhotos = photos.length + (form.media?.photos?.length || 0);
-      if (totalPhotos < 1) return "Please upload at least 1 property photo (JPG/JPEG, PNG, or WebP, max 10 MB) before continuing.";
+      if (totalPhotos < 1) return "Please upload at least 1 property photo (JPG/JPEG, PNG, or WebP, max 25 MB) before continuing.";
       if (totalPhotos > 10) return "You can attach at most 10 property photos.";
     }
     return "";
@@ -10213,48 +10230,57 @@ export function PostScreen() {
 
       for (const asset of photos) {
         const prepared = await prepareUpload(asset, false);
-        const body = new FormData();
-        body.append("uploadId", uploadKey(asset.uri));
-        if (Platform.OS === "web") {
-          body.append("file", prepared.file, prepared.name);
-        } else {
-          body.append("file", prepared.file as any);
+        try {
+          const body = new FormData();
+          body.append("uploadId", uploadKey(asset.uri));
+          if (Platform.OS === "web") {
+            body.append("file", prepared.file, prepared.name);
+          } else {
+            body.append("file", prepared.file as any);
+          }
+          const result = await api.post(`/properties/${id}/photos`, body, {
+            headers: { "Content-Type": "multipart/form-data" },
+            timeout: 120000,
+          });
+          setForm((f: any) => ({
+            ...f,
+            media: { ...f.media, photos: [...(f.media?.photos || []), result.data.url] },
+          }));
+          setPhotos((current) => current.filter((a) => a.uri !== asset.uri));
+        } finally {
+          prepared.cleanup?.();
         }
-        const result = await api.post(`/properties/${id}/photos`, body, {
-          headers: { "Content-Type": "multipart/form-data" },
-          timeout: 120000,
-        });
-        setForm((f: any) => ({
-          ...f,
-          media: { ...f.media, photos: [...(f.media?.photos || []), result.data.url] },
-        }));
-        setPhotos((current) => current.filter((a) => a.uri !== asset.uri));
       }
 
       for (const asset of documents) {
         const prepared = await prepareUpload(asset, true);
-        const body = new FormData();
-        const docUploadId = uploadKey(asset.uri);
-        body.append("uploadId", docUploadId);
-        body.append("propertyId", id);
-        body.append("type", "Registry");
-        if (Platform.OS === "web") {
-          body.append("file", prepared.file, prepared.name);
-        } else {
-          body.append("file", prepared.file as any);
-        }
-        await api.post(
-          `/documents?propertyId=${encodeURIComponent(id)}&uploadId=${encodeURIComponent(docUploadId)}`,
-          body,
-          {
-            headers: { "Content-Type": "multipart/form-data" },
-            timeout: 120000,
+        try {
+          const body = new FormData();
+          const docUploadId = uploadKey(`doc:${asset.uri}`);
+          body.append("uploadId", docUploadId);
+          body.append("propertyId", id);
+          body.append("type", "Registry");
+          if (Platform.OS === "web") {
+            body.append("file", prepared.file, prepared.name);
+          } else {
+            body.append("file", prepared.file as any);
           }
-        );
-        setDocuments((current) => current.filter((a) => a.uri !== asset.uri));
+          await api.post(
+            `/documents?propertyId=${encodeURIComponent(id)}&uploadId=${encodeURIComponent(docUploadId)}`,
+            body,
+            {
+              headers: { "Content-Type": "multipart/form-data" },
+              timeout: 120000,
+            }
+          );
+          setDocuments((current) => current.filter((a) => a.uri !== asset.uri));
+        } finally {
+          prepared.cleanup?.();
+        }
       }
 
       await api.post(`/properties/${id}/submit`, { consent: true });
+      uploadKeys.current.clear();
       setDone(true);
     });
 
@@ -10903,10 +10929,10 @@ export function PostScreen() {
                     <Text style={postStyles.currencySymbol}>₹</Text>
                     <TextInput
                       style={postStyles.priceInput}
-                      placeholder="e.g. 4500000"
+                      placeholder="e.g. 45,00,000"
                       placeholderTextColor="#94A3B8"
-                      value={form.price}
-                      onChangeText={set("price")}
+                      value={formatIndianCurrencyInput(form.price)}
+                      onChangeText={(v: string) => set("price")(stripIndianDigits(v))}
                       keyboardType="numeric"
                     />
                   </View>
@@ -11038,7 +11064,7 @@ export function PostScreen() {
                       Photo Upload Requirements (Mandatory):
                     </Text>
                     <Text style={{ fontSize: 12, color: "#1E40AF" }}>
-                      • Accepted formats: JPG / JPEG, PNG, WebP only  ·  Max size: 10 MB per photo  ·  Count: 1 to 10 photos (first photo is cover)
+                      • Accepted formats: JPG / JPEG, PNG, WebP only  ·  Max size: 25 MB per photo  ·  Count: 1 to 10 photos (first photo is cover)
                     </Text>
                   </View>
                 </View>

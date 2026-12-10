@@ -51,7 +51,7 @@ const ALLOWED_QUEUE_STATUSES = [
 ] as const;
 
 const KYC_SELECT_FIELDS =
-  "name mobile email createdAt kycStatus kycSubmittedAt kycDetails kycDocuments kycAssignedVerifierId kycAssignedAt kycRevision kycDecision isVerifiedIdentity identityReview kycHistory";
+  "name mobile email createdAt kycStatus kycSubmittedAt kycDetails kycDocuments kycDocumentMeta kycAssignedVerifierId kycAssignedAt kycRevision kycDecision isVerifiedIdentity identityReview kycHistory";
 
 async function loadActorNames(rows: any[]): Promise<Map<string, string>> {
   const ids = new Set<string>();

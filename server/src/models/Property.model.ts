@@ -4,6 +4,7 @@ import { regionCountHooks } from "../services/regionCountHooks";
 
 export interface IProperty extends Document {
   __v: number;
+  referenceCode?: string;
   title?: string;
   description?: string;
   bedrooms?: number;
@@ -65,8 +66,9 @@ export interface IProperty extends Document {
 
 const PropertySchema = new Schema<IProperty>(
   {
-    title: { type: String, trim: true, maxlength: 200 },
-    description: { type: String, maxlength: 5000 },
+    referenceCode: { type: String, trim: true, uppercase: true, maxlength: 24 },
+    title: { type: String, trim: true, maxlength: 500 },
+    description: { type: String, maxlength: 10000 },
     assignedVerifierId: { type: Schema.Types.ObjectId, ref: "User" },
     requestedAdvisorId: { type: String, trim: true, maxlength: 32 },
     requestedAdvisorCode: { type: String, trim: true, uppercase: true, maxlength: 16 },
@@ -156,6 +158,7 @@ const PropertySchema = new Schema<IProperty>(
 );
 
 // Geospatial + search indexes
+PropertySchema.index({ referenceCode: 1 }, { name: "property_reference_code", unique: true, sparse: true });
 PropertySchema.index({ "location.lat": 1, "location.lng": 1 });
 PropertySchema.index({ status: 1, price: 1 });
 PropertySchema.index({ type: 1, status: 1 });

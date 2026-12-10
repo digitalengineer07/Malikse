@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Image, Platform, type ImageProps, type ImageURISource } from "react-native";
+import { Image, Platform, StyleSheet, type ImageProps, type ImageURISource } from "react-native";
 import api from "../src/services/authService";
 import { useAuthStore } from "../src/store/authStore";
 
@@ -7,6 +7,7 @@ export interface PropertyImageProps extends ImageProps {
   isPublic?: boolean;
   thumbnailWidth?: number;
   fallbackUri?: string;
+  onAspectRatio?: (ratio: number) => void;
 }
 
 function normalizePhotoUri(rawUri: string | undefined, apiOrigin: string | undefined): string | undefined {
@@ -15,18 +16,14 @@ function normalizePhotoUri(rawUri: string | undefined, apiOrigin: string | undef
   if (!trimmed) return undefined;
   const targetOrigin = (apiOrigin || "https://server.malikse.com").replace(/\/+$/, "");
   if (trimmed.startsWith("/property-photos/")) return `${targetOrigin}${trimmed}`;
-  return trimmed.replace(
-    /^https?:\/\/(malikse\.onrender\.com|malikseserver\.devoxa\.in|server\.malikse\.com)(?=\/property-photos\/)/i,
-    targetOrigin,
-  );
+  const malikSePhotoMatch = /^https?:\/\/[^/?#]+(\/property-photos\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.(?:jpg|jpeg|png|webp)(?:\?[^#]*)?)$/i.exec(trimmed);
+  if (malikSePhotoMatch) return `${targetOrigin}${malikSePhotoMatch[1]}`;
+  return trimmed;
 }
 
 // Never send account credentials to externally hosted listing images.
 export default function PropertyImage(props: PropertyImageProps) {
-  const { isPublic, thumbnailWidth, fallbackUri, source: rawSource, onError, ...restProps } = props;
   const accessToken = useAuthStore(state => state.accessToken);
-  const source = rawSource as ImageURISource | undefined;
-  const rawUri = typeof source === "object" && !Array.isArray(source) ? source?.uri : undefined;
   const apiOrigin = React.useMemo(() => {
     try {
       const base = api.defaults.baseURL || (typeof window !== "undefined" ? window.location.origin : "https://server.malikse.com");
@@ -35,7 +32,50 @@ export default function PropertyImage(props: PropertyImageProps) {
       return "https://server.malikse.com";
     }
   }, []);
-  const originalUri = React.useMemo(() => normalizePhotoUri(rawUri, apiOrigin), [rawUri, apiOrigin]);
+  const rawUri = typeof props.source === "object" && !Array.isArray(props.source) ? (props.source as ImageURISource)?.uri : typeof props.source === "string" ? props.source : undefined;
+  const normalizedOriginalUri = React.useMemo(() => normalizePhotoUri(rawUri, apiOrigin), [rawUri, apiOrigin]);
+  const instanceKey = [
+    normalizedOriginalUri || String(props.source || "none"),
+    props.isPublic ? "pub" : "priv",
+    props.thumbnailWidth || 0,
+    accessToken ? accessToken.slice(-8) : "anon",
+    props.fallbackUri || "",
+  ].join("|");
+
+  return (
+    <PropertyImageInner
+      key={instanceKey}
+      {...props}
+      apiOrigin={apiOrigin}
+      originalUri={normalizedOriginalUri}
+      accessToken={accessToken}
+    />
+  );
+}
+
+function PropertyImageInner(
+  props: PropertyImageProps & { apiOrigin: string; originalUri?: string; accessToken?: string | null },
+) {
+  const {
+    isPublic,
+    thumbnailWidth,
+    fallbackUri,
+    onAspectRatio,
+    source: rawSource,
+    onError,
+    onLoad,
+    style: rawStyle,
+    apiOrigin,
+    originalUri,
+    accessToken,
+    ...restProps
+  } = props;
+  const flattenedStyle = StyleSheet.flatten(rawStyle);
+  const resolvedStyle =
+    flattenedStyle?.position === "absolute" && flattenedStyle.width === undefined && flattenedStyle.height === undefined
+      ? [rawStyle, { width: "100%" as const, height: "100%" as const }]
+      : rawStyle;
+  const source = rawSource as ImageURISource | undefined;
   const [failedUri, setFailedUri] = useState<string | null>(null);
   const [retriedAuthUri, setRetriedAuthUri] = useState<string | null>(null);
 
@@ -83,6 +123,17 @@ export default function PropertyImage(props: PropertyImageProps) {
     };
   }, [uri, protectedUri, accessToken, useAuth, usingFallback, fallbackUri]);
 
+  const handleLoad = (event: any) => {
+    const src = event?.nativeEvent?.source;
+    const target = event?.nativeEvent?.target ?? event?.target;
+    const w = Number(src?.width || target?.naturalWidth || 0);
+    const h = Number(src?.height || target?.naturalHeight || 0);
+    if (w > 0 && h > 0 && onAspectRatio) {
+      onAspectRatio(w / h);
+    }
+    onLoad?.(event);
+  };
+
   const handleError = (event: any) => {
     if (optimizedUri && !useAuth && protectedUri && accessToken) {
       setRetriedAuthUri(optimizedUri);
@@ -96,11 +147,19 @@ export default function PropertyImage(props: PropertyImageProps) {
 
   // If public, unauthenticated, or fallen back to local asset, render natively with HTTP/disk caching
   if (!useAuth || usingFallback || !protectedUri || !accessToken) {
+    const resolvedSource = uri
+      ? { ...(typeof source === "object" && !Array.isArray(source) ? source : {}), uri }
+      : fallbackUri
+        ? { uri: fallbackUri }
+        : rawSource;
     return (
       <Image
+        key={usingFallback ? `fallback:${uri || "none"}:${fallbackUri || "none"}` : `pub:${uri || "none"}`}
         {...restProps}
-        onError={handleError}
-        source={uri ? { ...(typeof source === "object" && !Array.isArray(source) ? source : {}), uri } : rawSource}
+        style={resolvedStyle}
+        onLoad={handleLoad}
+        onError={usingFallback ? undefined : handleError}
+        source={resolvedSource}
       />
     );
   }
@@ -108,12 +167,15 @@ export default function PropertyImage(props: PropertyImageProps) {
   if (Platform.OS === "web") {
     const activeBlob = download?.uri === uri && download?.token === accessToken ? download?.blob : undefined;
     const webSource = activeBlob ? { uri: activeBlob } : (fallbackUri ? { uri: fallbackUri } : undefined);
-    return <Image {...restProps} onError={handleError} source={webSource} />;
+    return <Image key={`web:${uri || "none"}:${activeBlob ? "blob" : "fb"}`} {...restProps} style={resolvedStyle} onLoad={activeBlob ? handleLoad : onLoad} onError={handleError} source={webSource} />;
   }
 
   return (
     <Image
+      key={`auth:${uri || "none"}:${accessToken.slice(-8)}`}
       {...restProps}
+      style={resolvedStyle}
+      onLoad={handleLoad}
       onError={handleError}
       source={{ ...source, uri, headers: { ...source?.headers, Authorization: `Bearer ${accessToken}` } }}
     />

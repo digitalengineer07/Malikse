@@ -372,8 +372,8 @@ export default function ListingEditorScreen() {
         copyToCacheDirectory: true,
       });
       if (result.canceled) return;
-      if (result.assets.some((asset) => (asset.size || 0) > 10 * 1024 * 1024)) {
-        setError("Each photo must be under 10 MB.");
+      if (result.assets.some((asset) => (asset.size || 0) > 25 * 1024 * 1024)) {
+        setError("Each photo must be under 25 MB.");
         return;
       }
       if (
@@ -1062,7 +1062,7 @@ export default function ListingEditorScreen() {
                     <Text style={styles.sectionHeaderText}>Property Media Photos *</Text>
                   </View>
                   <Text style={styles.fieldHint}>
-                    Upload 1 to 10 high-resolution photos (JPEG, PNG, WebP up to 10 MB each). The first photo serves as the listing cover.
+                    Upload 1 to 10 high-resolution photos (JPEG, PNG, WebP up to 25 MB each). The first photo serves as the listing cover.
                   </Text>
 
                   {/* Photos Grid */}

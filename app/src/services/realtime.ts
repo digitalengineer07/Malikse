@@ -5,7 +5,7 @@ import { useAuthStore } from "../store/authStore";
 export type LiveEvent = { type: "sync" | "notification" | "inbox.changed" | "conversation.changed";
   eventId?: string; target?: { kind: string; id: string }; item?: {
     id: string; title: string; body: string; createdAt: string; readAt?: string; transient?: boolean; eventType?: string;
-    target: { kind: "inquiry" | "deal" | "property" | "listings"; id: string } | null;
+    target: { kind: "inquiry" | "deal" | "property" | "listings" | "site_visit"; id: string } | null;
   } };
 const listeners = new Set<(event: LiveEvent) => void>();
 export function onLiveEvent(listener: (event: LiveEvent) => void) {
@@ -13,6 +13,9 @@ export function onLiveEvent(listener: (event: LiveEvent) => void) {
   return () => { listeners.delete(listener); };
 }
 function emit(event: LiveEvent) { for (const listener of listeners) listener(event); }
+
+let realtimeUnavailableUntil = 0;
+let realtimeUnavailableOrigin = "";
 
 // Owned by RootLayout, shared by every screen. No network work on idle connections.
 export function startLiveSession(userId: string) {
@@ -24,7 +27,13 @@ export function startLiveSession(userId: string) {
   let retry: ReturnType<typeof setTimeout> | undefined;
   let deadline: ReturnType<typeof setTimeout> | undefined;
   const seen = new Set<string>();
-  const active = () => !stopped && useAuthStore.getState().user?.id === userId
+  const origin = String(api.defaults.baseURL || "").replace(/\/$/, "");
+  if (realtimeUnavailableOrigin !== origin) {
+    realtimeUnavailableOrigin = origin;
+    realtimeUnavailableUntil = 0;
+  }
+  const active = () => !stopped && Date.now() >= realtimeUnavailableUntil
+    && useAuthStore.getState().user?.id === userId
     && Boolean(useAuthStore.getState().accessToken) && (AppState.currentState == null || AppState.currentState === "active");
   const schedule = () => {
     clearTimeout(retry);
@@ -66,7 +75,16 @@ export function startLiveSession(userId: string) {
         if (socket !== current) return;
         socket = undefined; clearTimeout(deadline); schedule();
       };
-    } catch { if (attempt === generation) schedule(); }
+    } catch (error: any) {
+      const status = error?.response?.status;
+      if (status === 503 || status === 404 || status === 403) {
+        // Live updates are intentionally disabled or unavailable on this server; avoid retry storm.
+        realtimeUnavailableUntil = Date.now() + 5 * 60_000;
+        clearTimeout(retry);
+        return;
+      }
+      if (attempt === generation) schedule();
+    }
     finally { if (attempt === generation) connecting = false; }
   }
   const state = AppState.addEventListener("change", value => {

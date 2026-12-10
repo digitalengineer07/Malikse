@@ -21,6 +21,7 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Linking,
+  Modal,
   Platform,
   Pressable,
   RefreshControl,
@@ -60,9 +61,16 @@ import { currentMapLocation, LocationPermissionBlocked } from "../src/services/c
 import { homeFeedBusyMessage, loadHomeRecommendations } from "../src/services/homeRecommendations";
 import {
   appendKycDetailsToFormData,
+  formatKycDobInput,
+  formatKycDocumentNumber,
+  formatKycFileSize,
   KYC_DOCUMENT_OPTIONS,
+  KYC_UPLOAD_POLICY,
   kycDocumentLabel,
+  kycFileKindLabel,
+  toDdMmYyyy,
   validateKycDetailsInput,
+  validateKycFileAsset,
   type KycDocumentType,
 } from "../src/services/kycService";
 import { prepareUpload } from "../src/services/prepareUpload";
@@ -71,7 +79,7 @@ import { userService } from "../src/services/userService";
 import { useAuthStore } from "../src/store/authStore";
 import { useLanguageStore } from "../src/store/languageStore";
 import { dashboardRoutes } from "../src/utils/accountRoutes";
-import { validMapPoint, type MapFocus, type MapPoint } from "../src/utils/nativeMapHtml";
+import { validMapPoint, validParcelPoint, type MapFocus, type MapPoint } from "../src/utils/nativeMapHtml";
 import { getFallbackPropertyPhotoSource, resolvePropertyPhotoSource } from "../src/utils/propertyImages";
 import { websiteUrl } from "../src/utils/websiteUrl";
 import AccountArtworkFooter from "./AccountArtworkFooter";
@@ -81,7 +89,7 @@ import EmailChangeForm from "./EmailChangeForm";
 import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import MapParcelPicker, { LatLngPoint } from "./MapParcelPicker";
 import NotificationBell from "./NotificationBell";
-import PropertyImage from "./PropertyImage";
+import PropertyImage, { resolveAdaptivePhotoFrame } from "./PropertyImage";
 import SearchAddressDropdown from "./SearchAddressDropdown";
 import SiteVisitBookingModal from "./SiteVisitBookingModal";
 import VerifiedPropertyMap from "./VerifiedPropertyMap";
@@ -94,6 +102,16 @@ const C = {
   sunSoft: "#FFF1C0",
   line: "rgba(20, 38, 62, 0.12)",
   green: "#076c31",
+};
+const stripIndianDigits = (value: unknown) =>
+  String(value ?? "").replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+const formatIndianCurrencyInput = (value: unknown): string => {
+  const digits = stripIndianDigits(value);
+  if (!digits) return "";
+  if (digits.length <= 3) return digits;
+  const last3 = digits.slice(-3);
+  const rest = digits.slice(0, -3).replace(/\B(?=(\d{2})+(?!\d))/g, ",");
+  return `${rest},${last3}`;
 };
 const money = (n: number, language: Language = "en") => {
   const num = Number(n || 0);
@@ -108,8 +126,8 @@ const label = (p: any, language: Language = "en") =>
 const errorText = (e: any) => {
   if (e?.response?.status === 413) {
     return useLanguageStore.getState().language === "hi"
-      ? "फ़ाइल का आकार बहुत बड़ा है। कृपया छोटी फोटो या 5 MB से कम की PDF चुनें।"
-      : "Uploaded file exceeds the server size limit. Please upload a smaller image or PDF under 5 MB.";
+      ? "फ़ाइल का आकार बहुत बड़ा है। कृपया छोटी फ़ोटो या 10 MB से कम की PDF चुनें।"
+      : "Uploaded file exceeds the server size limit. Please upload a smaller image or PDF under 10 MB.";
   }
   return (
     e?.response?.data?.message ||
@@ -154,7 +172,7 @@ function Button({
     </Pressable>
   );
 }
-function Tag({ children, green = false, accessibilityLabel, style }: any) {
+function Tag({ children, green = false, red = false, accessibilityLabel, style }: any) {
   return (
     <View
       accessibilityLabel={accessibilityLabel}
@@ -165,10 +183,15 @@ function Tag({ children, green = false, accessibilityLabel, style }: any) {
           borderColor: "rgba(7, 108, 49, 0.28)",
           borderWidth: 1,
         },
+        red && {
+          backgroundColor: "#FFF1F2",
+          borderColor: "#FECDD3",
+          borderWidth: 1,
+        },
         style,
       ]}
     >
-      <Text style={[s.tagText, green && { color: "#076c31" }]}>{children}</Text>
+      <Text style={[s.tagText, green && { color: "#076c31" }, red && { color: "#A52239" }]}>{children}</Text>
     </View>
   );
 }
@@ -195,10 +218,20 @@ function Field({
   numeric = false,
   multiline = false,
   uppercaseLabel = false,
+  singleLineLabel = false,
+  placeholder,
+  helperText,
 }: any) {
   return (
     <View style={{ flex: 1, minWidth: uppercaseLabel ? 0 : 140, gap: 5 }}>
-      <Text style={[s.fieldLabel, uppercaseLabel && s.postFieldLabel]}>{title}</Text>
+      <Text
+        numberOfLines={singleLineLabel ? 1 : undefined}
+        adjustsFontSizeToFit={singleLineLabel}
+        minimumFontScale={0.75}
+        style={[s.fieldLabel, uppercaseLabel && s.postFieldLabel]}
+      >
+        {title}
+      </Text>
       <TextInput
         accessibilityLabel={title}
         style={[
@@ -209,9 +242,14 @@ function Field({
         onChangeText={onChangeText}
         keyboardType={numeric ? "decimal-pad" : "default"}
         multiline={multiline}
-        placeholder={title}
+        placeholder={placeholder || title}
         placeholderTextColor="#6f82a8"
       />
+      {Boolean(helperText) && (
+        <Text style={[s.small, { color: C.green, fontFamily: "ManropeBold" }]}>
+          {helperText}
+        </Text>
+      )}
     </View>
   );
 }
@@ -370,12 +408,44 @@ function useAction() {
   return { busy, error, clearError, run };
 }
 
-function ErrorBox({ text }: any) {
-  return text ? (
-    <Text accessibilityRole="alert" style={s.error}>
-      {text}
-    </Text>
-  ) : null;
+function ErrorBox({ text, onDismiss, plain = false }: { text?: string; onDismiss?: () => void; plain?: boolean }) {
+  if (!text) return null;
+  if (plain) {
+    return (
+      <View accessibilityRole="alert" style={s.errorPlainWrap}>
+        <MaterialIcons name="error-outline" size={16} color="#B91C1C" style={{ marginTop: 1 }} />
+        <Text style={s.errorPlainText}>{text}</Text>
+        {onDismiss && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss alert"
+            hitSlop={10}
+            onPress={onDismiss}
+            style={{ padding: 2 }}
+          >
+            <MaterialIcons name="close" size={16} color="#B91C1C" />
+          </Pressable>
+        )}
+      </View>
+    );
+  }
+  return (
+    <View accessibilityRole="alert" style={s.errorBoxWrap}>
+      <MaterialIcons name="error-outline" size={16} color="#a8193c" style={{ marginTop: 1 }} />
+      <Text style={s.errorBoxText}>{text}</Text>
+      {onDismiss && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss alert"
+          hitSlop={10}
+          onPress={onDismiss}
+          style={s.errorCloseBtn}
+        >
+          <MaterialIcons name="close" size={16} color="#a8193c" />
+        </Pressable>
+      )}
+    </View>
+  );
 }
 function useGate() {
   const user = useAuthStore((x) => x.user),
@@ -702,7 +772,7 @@ function PropertyCard({
         <PropertyImage
           source={resolvePropertyPhotoSource(p)}
           fallbackSource={getFallbackPropertyPhotoSource(p)}
-          isPublic
+          isPublic={(!p.status || p.status === "verified") && !p.reservedDealId}
           thumbnailWidth={compact ? 320 : 600}
           style={s.cardMediaImage}
           resizeMode="cover"
@@ -1089,7 +1159,7 @@ export function SearchScreen() {
         .finally(() => {
           if (active) setSuggesting(false);
         });
-    }, 200);
+    }, 110);
     return () => {
       active = false;
       clearTimeout(timer);
@@ -1566,7 +1636,7 @@ export function SearchScreen() {
       )}
       {visibleSelection && map && (
         <View style={s.panel}>
-          <PropertyCard property={visibleSelection} compact distanceLabel={formatDistance(visibleSelection)} />
+          <PropertyCard key={visibleSelection._id} property={visibleSelection} compact distanceLabel={formatDistance(visibleSelection)} />
           {directionsUrl && <Button title={tx("Google Maps directions", "Google Maps से रास्ता")} icon="directions" disabled={directionsAction.busy}
             onPress={() => void directionsAction.run(async () => {
               await Linking.openURL(directionsUrl);
@@ -2110,7 +2180,10 @@ export function ListingsScreen() {
                 thumbnailWidth={240}
               />
               <View style={{ flex: 1, gap: 4 }}>
-                <Tag green={p.status === "verified"}>{localizePropertyStatus(p.status, language)}</Tag>
+                <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 }}>
+                  <Tag green={p.status === "verified"}>{localizePropertyStatus(p.status, language)}</Tag>
+                  {Boolean(p.referenceCode) && <Text style={s.small}>{p.referenceCode}</Text>}
+                </View>
                 <Text style={s.cardTitle}>{label(p, language)}</Text>
                 <Text style={s.muted}>{[p.location?.district, p.totalArea ? `${p.totalArea} ${tx("sq ft", "वर्गफ़ीट")}` : null].filter(Boolean).join(" · ")}</Text>
                 <Text style={s.price}>{money(p.price, language)}</Text>
@@ -2161,6 +2234,11 @@ export function ListingsScreen() {
   );
 }
 export function KycScreen() {
+  const userId = useAuthStore((x) => x.user?.id) || "guest";
+  return <KycScreenContent key={userId} />;
+}
+
+function KycScreenContent() {
   const { language, tx } = useL();
   const hi = language === "hi";
   const user = useAuthStore((x) => x.user),
@@ -2168,27 +2246,19 @@ export function KycScreen() {
     params = useLocalSearchParams(),
     feed = useData(user ? "/users/kyc" : null, [user?.id]),
     [files, setFiles] = useState<DocumentPicker.DocumentPickerAsset[]>([]),
-    [fullNameDraft, setFullName] = useState<string | null>(null),
-    [documentTypeDraft, setDocumentType] = useState<KycDocumentType | null>(null),
+    [fullName, setFullName] = useState(""),
+    [documentType, setDocumentType] = useState<KycDocumentType>("aadhaar"),
     [documentNumber, setDocumentNumber] = useState(""),
-    [dateOfBirthDraft, setDateOfBirth] = useState<string | null>(null),
-    [fatherOrSpouseNameDraft, setFatherOrSpouseName] = useState<string | null>(null),
-    [districtDraft, setDistrict] = useState<string | null>(null),
-    [pincodeDraft, setPincode] = useState<string | null>(null),
-    [addressDraft, setAddress] = useState<string | null>(null),
+    [dateOfBirth, setDateOfBirth] = useState(""),
+    [fatherOrSpouseName, setFatherOrSpouseName] = useState(""),
+    [district, setDistrict] = useState(""),
+    [pincode, setPincode] = useState(""),
+    [address, setAddress] = useState(""),
     [declarationAccepted, setDeclarationAccepted] = useState(false),
     [formError, setFormError] = useState(""),
     action = useAction();
 
   const savedDetails = feed.data?.kycDetails;
-  const fullName = fullNameDraft ?? (savedDetails?.fullName || (feed.data ? user?.name : "") || "");
-  const documentType = documentTypeDraft ?? savedDetails?.documentType ?? "aadhaar";
-  const dateOfBirth = dateOfBirthDraft ?? savedDetails?.dateOfBirth ?? "";
-  const fatherOrSpouseName = fatherOrSpouseNameDraft ?? savedDetails?.fatherOrSpouseName ?? "";
-  const district = districtDraft ?? savedDetails?.district ?? "";
-  const pincode = pincodeDraft ?? savedDetails?.pincode ?? "";
-  const address = addressDraft ?? savedDetails?.address ?? "";
-
   const kycStatus = feed.data?.kycStatus || (feed.data?.isVerifiedIdentity ? "approved" : "not_submitted");
   const isApproved = Boolean(feed.data?.isVerifiedIdentity || kycStatus === "approved");
   const isPending = !isApproved && kycStatus === "pending";
@@ -2197,6 +2267,41 @@ export function KycScreen() {
   const canEdit = Boolean(user && feed.data && !isApproved && !isPending);
   const selectedDocOption =
     KYC_DOCUMENT_OPTIONS.find((item) => item.id === documentType) || KYC_DOCUMENT_OPTIONS[0];
+
+  const uploadPolicy = feed.data?.uploadPolicy || KYC_UPLOAD_POLICY;
+  const maxFileSizeBytes = uploadPolicy.maxFileSizeBytes || KYC_UPLOAD_POLICY.maxFileSizeBytes;
+  const maxFileSizeMb = uploadPolicy.maxFileSizeMb || KYC_UPLOAD_POLICY.maxFileSizeMb;
+  const maxFiles = uploadPolicy.maxFiles || KYC_UPLOAD_POLICY.maxFiles;
+  const { clearError: clearActionError } = action;
+  const clearErrors = useCallback(() => {
+    setFormError("");
+    clearActionError();
+  }, [clearActionError]);
+
+  const resetKycForm = useCallback(() => {
+    setFiles([]);
+    setFullName("");
+    setDocumentType("aadhaar");
+    setDocumentNumber("");
+    setDateOfBirth("");
+    setFatherOrSpouseName("");
+    setDistrict("");
+    setPincode("");
+    setAddress("");
+    setDeclarationAccepted(false);
+    setFormError("");
+    clearActionError();
+  }, [clearActionError]);
+
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        setFormError("");
+        clearActionError();
+      },
+      [clearActionError]
+    )
+  );
 
   const handleSubmitKyc = () => {
     setFormError("");
@@ -2228,7 +2333,7 @@ export function KycScreen() {
     action.run(async () => {
       const form = new FormData();
       appendKycDetailsToFormData(form, payload);
-      const cleanups: Array<(() => void) | undefined> = [];
+      const cleanups: ((() => void) | undefined)[] = [];
       try {
         for (const asset of files) {
           const prepared = await prepareUpload(asset, true);
@@ -2246,9 +2351,7 @@ export function KycScreen() {
       } finally {
         cleanups.forEach(fn => fn?.());
       }
-      setFiles([]);
-      setDocumentNumber("");
-      setDeclarationAccepted(false);
+      resetKycForm();
       await feed.refresh();
       void authService.getMe().catch(() => { });
     });
@@ -2265,32 +2368,66 @@ export function KycScreen() {
       showDock={false}
       footer={
         canEdit ? (
-          <Button
-            title={
-              action.busy
-                ? tx("Submitting to verifier…", "वेरिफायर को भेजा जा रहा है…")
-                : tx("Submit KYC for verifier review", "वेरिफायर जांच के लिए KYC जमा करें")
-            }
-            disabled={action.busy}
-            onPress={handleSubmitKyc}
-          />
+          <View style={{ gap: 8 }}>
+            <ErrorBox
+              text={formError || action.error || feed.error}
+              onDismiss={clearErrors}
+              plain
+            />
+            <Button
+              title={
+                action.busy
+                  ? tx("Submitting to verifier…", "वेरिफायर को भेजा जा रहा है…")
+                  : tx("Submit KYC for verifier review", "वेरिफायर जांच के लिए KYC जमा करें")
+              }
+              disabled={action.busy}
+              onPress={handleSubmitKyc}
+            />
+          </View>
         ) : undefined
       }
     >
       <Protected>
-        <View style={[s.panel, s.kycSummary]}>
-          <View style={s.row}>
-            <View style={s.featureIcon}><Icon name="verified-user" size={26} /></View>
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text style={s.h2}>{tx("Verification status", "सत्यापन स्थिति")}</Text>
-              <Tag green={isApproved}>
-                {isApproved
-                  ? tx("Verified by Verifier", "वेरिफायर द्वारा सत्यापित")
-                  : isPending && feed.data?.isClaimedByVerifier
-                    ? tx("Under Active Verifier Review", "वेरिफायर द्वारा जांच जारी")
-                    : localizeKycStatus(kycStatus, language)}
-              </Tag>
+        <View
+          style={[
+            s.panel,
+            { gap: 14 },
+            isApproved
+              ? { backgroundColor: "#F2FBF6", borderColor: "#A7F3D0" }
+              : isPending
+                ? { backgroundColor: "#FFFDF5", borderColor: "#E8D082" }
+                : s.kycSummary,
+          ]}
+        >
+          <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12, flex: 1 }}>
+              <View
+                style={[
+                  s.kycStatusBadgeIcon,
+                  isApproved
+                    ? { backgroundColor: "#DCFCE7", borderColor: "#86EFAC" }
+                    : isPending
+                      ? { backgroundColor: "#FEF3C7", borderColor: "#FCD34D" }
+                      : isRejected
+                        ? { backgroundColor: "#FFF1F2", borderColor: "#FECDD3" }
+                        : { backgroundColor: C.sun, borderColor: "#E5B200" },
+                ]}
+              >
+                <Icon
+                  name={isApproved ? "verified" : isPending ? "hourglass-top" : isRejected ? "error-outline" : "verified-user"}
+                  size={24}
+                  color={isApproved ? "#0B8A3E" : isPending ? "#92400E" : isRejected ? "#A52239" : C.ink}
+                />
+              </View>
+              <Text style={[s.h2, { flex: 1 }]}>{tx("Verification status", "सत्यापन स्थिति")}</Text>
             </View>
+            <Tag green={isApproved} red={isRejected} style={{ alignSelf: "flex-start" }}>
+              {isApproved
+                ? tx("Verified by Verifier", "वेरिफायर द्वारा सत्यापित")
+                : isPending && feed.data?.isClaimedByVerifier
+                  ? tx("Under Active Verifier Review", "वेरिफायर द्वारा जांच जारी")
+                  : localizeKycStatus(kycStatus, language)}
+            </Tag>
           </View>
           <Text style={s.body}>
             {isApproved
@@ -2313,17 +2450,121 @@ export function KycScreen() {
                   "आपके विवरण और कागज़ात HTTPS/TLS से सुरक्षित भेजे जाते हैं, धोखाधड़ी रोकने के लिए केवल अधिकृत MalikSe वेरिफायर द्वारा देखे जाते हैं, और प्रोफ़ाइल से कभी भी हटाए जा सकते हैं।"
                 )}
           </Text>
+
+          {isPending && (
+            <View style={s.kycStepCard}>
+              <View style={s.kycStepRow}>
+                {[
+                  { label: tx("Submitted", "जमा हुआ"), done: true, active: false },
+                  {
+                    label: feed.data?.isClaimedByVerifier
+                      ? tx("Under check", "जांच जारी")
+                      : tx("In queue", "कतार में"),
+                    done: false,
+                    active: true,
+                  },
+                  { label: tx("Verified", "सत्यापित"), done: false, active: false },
+                ].map((stepItem, stepIdx) => (
+                  <React.Fragment key={stepIdx}>
+                    {stepIdx > 0 && (
+                      <View
+                        style={[
+                          s.kycStepConnector,
+                          (stepItem.active || stepItem.done) && { backgroundColor: C.sun },
+                        ]}
+                      />
+                    )}
+                    <View style={s.kycStepNode}>
+                      <View
+                        style={[
+                          s.kycStepDot,
+                          stepItem.done && { backgroundColor: "#0B8A3E", borderColor: "#0B8A3E" },
+                          stepItem.active && { backgroundColor: C.sun, borderColor: "#D97706" },
+                        ]}
+                      >
+                        <Icon
+                          name={stepItem.done ? "check" : stepItem.active ? "schedule" : "verified-user"}
+                          size={13}
+                          color={stepItem.done ? "#fff" : stepItem.active ? C.ink : C.muted}
+                        />
+                      </View>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          s.kycStepLabel,
+                          (stepItem.done || stepItem.active) && { color: C.ink },
+                        ]}
+                      >
+                        {stepItem.label}
+                      </Text>
+                    </View>
+                  </React.Fragment>
+                ))}
+              </View>
+              {Boolean(feed.data?.kycSubmittedAt) && (
+                <Text style={s.kycStepMeta}>
+                  {tx("Submitted on:", "जमा करने की तिथि:")}{" "}
+                  {formatAppDate(feed.data.kycSubmittedAt, language, true)}
+                </Text>
+              )}
+              <Button
+                title={tx("Refresh status", "स्थिति ताज़ा करें")}
+                secondary
+                onPress={() => {
+                  void feed.refresh();
+                  void authService.getMe().catch(() => { });
+                }}
+              />
+            </View>
+          )}
+
+          {isApproved && Boolean(feed.data?.identityReview?.reviewedAt) && (
+            <View style={s.kycApprovedMeta}>
+              <Icon name="event-available" size={16} color="#0B8A3E" />
+              <Text style={s.kycApprovedMetaText}>
+                {tx("Verified on:", "सत्यापन तिथि:")}{" "}
+                {formatAppDate(feed.data.identityReview.reviewedAt, language, true)}
+              </Text>
+            </View>
+          )}
+
           {(needsCorrection || isRejected) && (
-            <View style={{ padding: 12, borderRadius: 14, backgroundColor: "#FFF5F5", borderWidth: 1, borderColor: "#EAC3CA", gap: 4 }}>
+            <View style={{ padding: 12, borderRadius: 14, backgroundColor: "#FFF5F5", borderWidth: 1, borderColor: "#EAC3CA", gap: 6 }}>
               <Text style={[s.cardTitle, { color: "#A52239" }]}>
                 {needsCorrection
                   ? tx("Correction requested by verifier", "वेरिफायर ने सुधार मांगा है")
                   : tx("Submission declined by verifier", "वेरिफायर द्वारा अस्वीकृत")}
               </Text>
               <Text style={[s.body, { color: "#7F1D1D" }]}>
+                <Text style={{ fontFamily: "ManropeExtraBold" }}>
+                  {needsCorrection
+                    ? tx("Correction Note:", "सुधार नोट:")
+                    : tx("Rejection Note:", "अस्वीकृति कारण:")}{" "}
+                </Text>
                 {feed.data?.identityReview?.notes ||
                   tx("Please update your details and upload clear documents.", "कृपया विवरण सुधारें और साफ़ कागज़ात दोबारा अपलोड करें।")}
               </Text>
+              {needsCorrection && Boolean(savedDetails) && (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    clearErrors();
+                    setFullName(savedDetails.fullName || "");
+                    if (savedDetails.documentType) setDocumentType(savedDetails.documentType);
+                    setDocumentNumber("");
+                    setDateOfBirth(toDdMmYyyy(savedDetails.dateOfBirth) || "");
+                    setFatherOrSpouseName(savedDetails.fatherOrSpouseName || "");
+                    setDistrict(savedDetails.district || "");
+                    setPincode(savedDetails.pincode || "");
+                    setAddress(savedDetails.address || "");
+                  }}
+                  style={{ alignSelf: "flex-start", paddingVertical: 4 }}
+                >
+                  <Text style={{ fontFamily: "ManropeExtraBold", fontSize: 12.5, color: C.ink, textDecorationLine: "underline" }}>
+                    {tx("Fill from previous submission", "पिछले विवरण भरें")}
+                  </Text>
+                </Pressable>
+              )}
             </View>
           )}
           {Boolean(feed.data?.identityReview?.notes) && !needsCorrection && !isRejected && (
@@ -2338,72 +2579,122 @@ export function KycScreen() {
           )}
         </View>
 
-        <GovernmentDisclaimerCard compact />
-        <ErrorBox text={formError || feed.error || action.error} />
+        {!canEdit && <ErrorBox text={feed.error} />}
         {feed.loading && <ActivityIndicator color={C.ink} />}
 
         {(isPending || isApproved) && feed.data?.kycDetails && (
-          <View style={s.panel}>
-            <Text style={s.h2}>{tx("Submitted details", "जमा किया गया KYC रिकॉर्ड")}</Text>
-            <View style={{ gap: 6 }}>
-              <Text style={s.body}>
-                <Text style={{ fontFamily: "ManropeExtraBold" }}>{tx("Full name:", "पूरा नाम:")} </Text>
-                {feed.data.kycDetails.fullName}
-              </Text>
-              <Text style={s.body}>
-                <Text style={{ fontFamily: "ManropeExtraBold" }}>{tx("Document:", "दस्तावेज़:")} </Text>
-                {kycDocumentLabel(feed.data.kycDetails.documentType, hi)}
-                {feed.data.kycDetails.documentNumberMasked ? ` (${feed.data.kycDetails.documentNumberMasked})` : ""}
-              </Text>
-              <Text style={s.body}>
-                <Text style={{ fontFamily: "ManropeExtraBold" }}>{tx("Date of birth:", "जन्म तिथि:")} </Text>
-                {feed.data.kycDetails.dateOfBirth}
-              </Text>
-              {Boolean(feed.data.kycDetails.fatherOrSpouseName) && (
-                <Text style={s.body}>
-                  <Text style={{ fontFamily: "ManropeExtraBold" }}>{tx("Father/Spouse:", "पिता/पति-पत्नी:")} </Text>
-                  {feed.data.kycDetails.fatherOrSpouseName}
+          <View style={[s.panel, { gap: 12 }]}>
+            <View style={s.kycSectionHeader}>
+              <View style={s.kycSectionIcon}>
+                <Icon name="assignment-turned-in" size={20} color={C.ink} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.h2}>{tx("Submitted details", "जमा किया गया KYC रिकॉर्ड")}</Text>
+                <Text style={s.muted}>
+                  {isApproved
+                    ? tx("Verified identity summary", "सत्यापित पहचान विवरण")
+                    : tx("Masked ID protected for verifier review", "वेरिफायर जांच के लिए सुरक्षित पहचान विवरण")}
                 </Text>
-              )}
-              <Text style={s.body}>
-                <Text style={{ fontFamily: "ManropeExtraBold" }}>{tx("Location:", "स्थान:")} </Text>
-                {feed.data.kycDetails.district} - {feed.data.kycDetails.pincode}
-              </Text>
-              <Text style={s.body}>
-                <Text style={{ fontFamily: "ManropeExtraBold" }}>{tx("Address:", "पता:")} </Text>
-                {feed.data.kycDetails.address}
-              </Text>
+              </View>
             </View>
-            {isPending && (
-              <Button
-                title={tx("Refresh status", "स्थिति ताज़ा करें")}
-                secondary
-                onPress={() => {
-                  void feed.refresh();
-                  void authService.getMe().catch(() => { });
-                }}
-              />
-            )}
+            <View style={s.kycSummaryTable}>
+              {[
+                { label: tx("Full name", "पूरा नाम"), value: feed.data.kycDetails.fullName },
+                {
+                  label: tx("ID type", "पहचान पत्र"),
+                  value: kycDocumentLabel(feed.data.kycDetails.documentType, hi),
+                },
+                ...(feed.data.kycDetails.documentNumberMasked
+                  ? [{ label: tx("ID number", "पहचान पत्र संख्या"), value: feed.data.kycDetails.documentNumberMasked }]
+                  : []),
+                {
+                  label: tx("Date of birth", "जन्म तिथि"),
+                  value: toDdMmYyyy(feed.data.kycDetails.dateOfBirth),
+                },
+                ...(feed.data.kycDetails.fatherOrSpouseName
+                  ? [{ label: tx("Father / Spouse", "पिता / जीवनसाथी"), value: feed.data.kycDetails.fatherOrSpouseName }]
+                  : []),
+                {
+                  label: tx("District & Pincode", "ज़िला व पिनकोड"),
+                  value: `${feed.data.kycDetails.district} - ${feed.data.kycDetails.pincode}`,
+                },
+                { label: tx("Home address", "घर का पता"), value: feed.data.kycDetails.address },
+              ].map((row, idx, arr) => (
+                <View
+                  key={row.label}
+                  style={[
+                    s.kycSummaryRow,
+                    idx === arr.length - 1 && { borderBottomWidth: 0, paddingBottom: 0 },
+                  ]}
+                >
+                  <Text style={s.kycSummaryKey}>{row.label}</Text>
+                  <Text style={s.kycSummaryVal}>{row.value}</Text>
+                </View>
+              ))}
+            </View>
+            {Array.isArray(feed.data?.kycDocumentMeta) && feed.data.kycDocumentMeta.length > 0 ? (
+              <View style={{ gap: 6 }}>
+                <Text style={s.fieldLabel}>
+                  {tx(
+                    `Attached documents (${feed.data.kycDocumentMeta.length})`,
+                    `संलग्न दस्तावेज़ (${feed.data.kycDocumentMeta.length})`
+                  )}
+                </Text>
+                {feed.data.kycDocumentMeta.map((doc: any, idx: number) => {
+                  const kind = kycFileKindLabel({ name: doc.fileName, mimeType: doc.mimeType });
+                  const sizeLabel = formatKycFileSize(doc.fileSize);
+                  return (
+                    <View key={doc.fileId || idx} style={s.kycDocItemRow}>
+                      <View style={kind === "PDF" ? s.kycDocPdfThumb : s.kycSectionIcon}>
+                        <Icon
+                          name={kind === "PDF" ? "picture-as-pdf" : "image"}
+                          size={18}
+                          color={kind === "PDF" ? "#A52239" : C.ink}
+                        />
+                      </View>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={s.kycDocFileName} numberOfLines={1}>{doc.fileName || `Document ${idx + 1}`}</Text>
+                        <Text style={s.kycDocFileMeta}>{sizeLabel ? `${kind} · ${sizeLabel}` : kind}</Text>
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+            ) : Array.isArray(feed.data?.kycDocuments) && feed.data.kycDocuments.length > 0 ? (
+              <View style={s.kycApprovedMeta}>
+                <Icon name="attach-file" size={16} color={C.ink} />
+                <Text style={[s.kycApprovedMetaText, { color: C.ink }]}>
+                  {tx(
+                    `${feed.data.kycDocuments.length} identity document(s) attached for review`,
+                    `जांच के लिए ${feed.data.kycDocuments.length} पहचान दस्तावेज़ संलग्न`
+                  )}
+                </Text>
+              </View>
+            ) : null}
           </View>
         )}
 
         {canEdit && (
           <>
-            <View style={s.panel}>
-              <Text style={s.h2}>{tx("Identity details", "पहचान के विवरण")}</Text>
-              <Text style={s.muted}>
-                {tx(
-                  "Enter details exactly as printed on your official ID card. A verifier will match these fields with your uploaded document.",
-                  "अपने पहचान पत्र में छपे विवरण बिल्कुल सही दर्ज करें। वेरिफायर इन जानकारियों का आपके कागज़ात से मिलान करेगा।"
-                )}
-              </Text>
+            <View style={[s.panel, { gap: 14 }]}>
+              <View style={s.kycSectionHeader}>
+                <View style={s.kycSectionIcon}>
+                  <Icon name="badge" size={20} color={C.ink} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.h2}>{tx("Identity details", "पहचान के विवरण")}</Text>
+                  <Text style={s.muted}>
+                    {tx("Match details exactly as printed on your official ID.", "अपने आधिकारिक पहचान पत्र पर छपे विवरण दर्ज करें।")}
+                  </Text>
+                </View>
+              </View>
 
               <View style={{ gap: 6 }}>
                 <Text style={s.fieldLabel}>{tx("Legal name", "पूरा नाम (ID के अनुसार)")} *</Text>
                 <TextInput
                   style={s.input}
                   value={fullName}
-                  onChangeText={setFullName}
+                  onChangeText={(value) => { clearErrors(); setFullName(value); }}
                   placeholder={tx("Full name on ID", "पहचान पत्र पर नाम")}
                   placeholderTextColor="#6f82a8"
                 />
@@ -2411,14 +2702,22 @@ export function KycScreen() {
 
               <View style={{ gap: 8 }}>
                 <Text style={s.fieldLabel}>{tx("ID type", "पहचान पत्र")} *</Text>
-                <View style={[s.row, { flexWrap: "wrap", gap: 8 }]}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 8, paddingRight: 8 }}
+                >
                   {KYC_DOCUMENT_OPTIONS.map((opt) => {
                     const active = opt.id === documentType;
                     return (
                       <Pressable
                         key={opt.id}
                         accessibilityRole="button"
-                        onPress={() => setDocumentType(opt.id)}
+                        onPress={() => {
+                          clearErrors();
+                          setDocumentType(opt.id);
+                          setDocumentNumber("");
+                        }}
                         style={[
                           s.typeChip,
                           active && { backgroundColor: C.ink, borderColor: C.ink },
@@ -2436,7 +2735,7 @@ export function KycScreen() {
                       </Pressable>
                     );
                   })}
-                </View>
+                </ScrollView>
               </View>
 
               <View style={{ gap: 6 }}>
@@ -2444,22 +2743,31 @@ export function KycScreen() {
                 <TextInput
                   style={s.input}
                   value={documentNumber}
-                  onChangeText={setDocumentNumber}
+                  onChangeText={(text) => {
+                    clearErrors();
+                    setDocumentNumber(formatKycDocumentNumber(documentType, text));
+                  }}
                   placeholder={selectedDocOption.placeholder}
                   placeholderTextColor="#6f82a8"
-                  autoCapitalize="characters"
+                  keyboardType={selectedDocOption.numericOnly ? "number-pad" : "default"}
+                  autoCapitalize={selectedDocOption.numericOnly ? "none" : "characters"}
+                  maxLength={selectedDocOption.maxInputLength}
                 />
               </View>
 
               <View style={{ gap: 6 }}>
-                <Text style={s.fieldLabel}>{tx("Date of birth (YYYY-MM-DD)", "जन्म तिथि (YYYY-MM-DD)")} *</Text>
+                <Text style={s.fieldLabel}>{tx("Date of birth (DD-MM-YYYY)", "जन्म तिथि (DD-MM-YYYY)")} *</Text>
                 <TextInput
                   style={s.input}
                   value={dateOfBirth}
-                  onChangeText={setDateOfBirth}
-                  placeholder="1994-05-18"
+                  onChangeText={(text) => {
+                    clearErrors();
+                    setDateOfBirth(formatKycDobInput(text, dateOfBirth));
+                  }}
+                  placeholder="DD-MM-YYYY"
                   placeholderTextColor="#6f82a8"
-                  keyboardType="numbers-and-punctuation"
+                  keyboardType="number-pad"
+                  maxLength={10}
                 />
               </View>
 
@@ -2468,7 +2776,7 @@ export function KycScreen() {
                 <TextInput
                   style={s.input}
                   value={fatherOrSpouseName}
-                  onChangeText={setFatherOrSpouseName}
+                  onChangeText={(value) => { clearErrors(); setFatherOrSpouseName(value); }}
                   placeholder={tx("As shown on ID", "ID के अनुसार")}
                   placeholderTextColor="#6f82a8"
                 />
@@ -2480,7 +2788,7 @@ export function KycScreen() {
                   <TextInput
                     style={s.input}
                     value={district}
-                    onChangeText={setDistrict}
+                    onChangeText={(value) => { clearErrors(); setDistrict(value); }}
                     placeholder={tx("e.g. Patna", "जैसे पटना")}
                     placeholderTextColor="#6f82a8"
                   />
@@ -2490,7 +2798,10 @@ export function KycScreen() {
                   <TextInput
                     style={s.input}
                     value={pincode}
-                    onChangeText={setPincode}
+                    onChangeText={(value) => {
+                      clearErrors();
+                      setPincode(value.replace(/\D/g, "").slice(0, 6));
+                    }}
                     placeholder="800001"
                     placeholderTextColor="#6f82a8"
                     keyboardType="number-pad"
@@ -2504,7 +2815,7 @@ export function KycScreen() {
                 <TextInput
                   style={[s.input, { minHeight: 82, textAlignVertical: "top", paddingTop: 12 }]}
                   value={address}
-                  onChangeText={setAddress}
+                  onChangeText={(value) => { clearErrors(); setAddress(value); }}
                   multiline
                   placeholder={tx("House/flat, street, locality, city/district", "मकान नंबर, गली, मोहल्ला, शहर/ज़िला")}
                   placeholderTextColor="#6f82a8"
@@ -2512,14 +2823,39 @@ export function KycScreen() {
               </View>
             </View>
 
-            <View style={s.panel}>
-              <Text style={s.h2}>{tx("Identity documents", "पहचान के कागज़ात")}</Text>
-              <Text style={s.muted}>
-                {tx(
-                  "Upload clear front & back photos or PDF of your chosen ID. JPG, PNG or PDF, up to 5 MB each; max 3 files.",
-                  "चुने गए पहचान पत्र की साफ़ आगे-पीछे की फोटो या PDF अपलोड करें (5 MB तक, अधिकतम 3 फ़ाइलें)।"
-                )}
-              </Text>
+            <View style={[s.panel, { gap: 12 }]}>
+              <View style={s.kycSectionHeader}>
+                <View style={s.kycSectionIcon}>
+                  <Icon name="description" size={20} color={C.ink} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.h2}>{tx("Identity documents", "पहचान के कागज़ात")} *</Text>
+                  <Text style={s.muted}>
+                    {tx(
+                      "Upload clear front & back photos or PDF of your chosen ID.",
+                      "चुने गए पहचान पत्र की साफ़ आगे-पीछे की फ़ोटो या PDF अपलोड करें।"
+                    )}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={s.kycDocSpecRow}>
+                <View style={{ paddingTop: 1 }}>
+                  <Icon name="info-outline" size={17} color={C.ink} />
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={s.kycDocSpecText}>
+                    {tx("Accepted files: JPG, PNG, WebP, or PDF", "मान्य फ़ाइलें: JPG, PNG, WebP या PDF")}
+                  </Text>
+                  <Text style={s.kycDocSpecSubText}>
+                    {tx(
+                      `Max size: ${maxFileSizeMb} MB per file · Up to ${maxFiles} files`,
+                      `अधिकतम आकार: ${maxFileSizeMb} MB प्रति फ़ाइल · ${maxFiles} फ़ाइलें तक`
+                    )}
+                  </Text>
+                </View>
+              </View>
+
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={tx("Choose identity documents", "पहचान पत्र चुनें")}
@@ -2527,50 +2863,93 @@ export function KycScreen() {
                 style={s.uploadTarget}
                 onPress={() =>
                   action.run(async () => {
+                    clearErrors();
                     const result = await DocumentPicker.getDocumentAsync({
-                      type: ["image/jpeg", "image/png", "image/webp", "application/pdf"],
+                      type: uploadPolicy.acceptedMimeTypes || KYC_UPLOAD_POLICY.acceptedMimeTypes,
                       multiple: true,
                       copyToCacheDirectory: true,
                     });
                     if (!result.canceled && result.assets?.length) {
-                      const chosen = result.assets.slice(0, 3);
-                      for (const asset of chosen) {
-                        const isPdf = (asset.mimeType || "").toLowerCase() === "application/pdf" || /\.pdf$/i.test(asset.name || "");
-                        if (isPdf && (asset.size || 0) > 5 * 1024 * 1024) {
-                          throw new Error(tx(`"${asset.name}" exceeds the 5 MB limit per KYC PDF.`, `"${asset.name}" 5 MB प्रति KYC PDF सीमा से बड़ा है।`));
+                      for (const asset of result.assets) {
+                        const fileErr = validateKycFileAsset(asset, maxFileSizeBytes, hi);
+                        if (fileErr) {
+                          throw new Error(fileErr);
                         }
                       }
-                      setFiles(chosen);
+                      const existingKeys = new Set(files.map((item) => `${item.name}:${item.size || 0}`));
+                      const fresh = result.assets.filter(
+                        (item) => !existingKeys.has(`${item.name}:${item.size || 0}`)
+                      );
+                      const merged = files.length >= maxFiles ? result.assets : [...files, ...fresh];
+                      if (merged.length > maxFiles) {
+                        setFormError(
+                          tx(
+                            `Only up to ${maxFiles} identity documents can be attached. Extra files were skipped.`,
+                            `अधिकतम ${maxFiles} पहचान पत्र ही जोड़े जा सकते हैं। अतिरिक्त फ़ाइलें छोड़ दी गईं।`
+                          )
+                        );
+                      }
+                      setFiles(merged.slice(0, maxFiles));
                     }
                   })
                 }
               >
-                <View style={s.featureIcon}><Icon name="cloud-upload" size={24} /></View>
+                <View style={s.featureIcon}><Icon name="cloud-upload" size={24} color={C.ink} /></View>
                 <Text style={s.cardTitle}>
-                  {files.length
-                    ? tx("Replace selected documents", "चुने गए कागज़ात बदलें")
-                    : tx("Tap to upload documents", "कागज़ात अपलोड करने के लिए टैप करें")}
+                  {files.length === 0
+                    ? tx("Tap to select ID documents", "पहचान पत्र चुनने के लिए टैप करें")
+                    : files.length < maxFiles
+                      ? tx(`Add another document (${files.length}/${maxFiles})`, `एक और दस्तावेज़ जोड़ें (${files.length}/${maxFiles})`)
+                      : tx(`Replace selected documents (${files.length}/${maxFiles})`, `चुने गए कागज़ात बदलें (${files.length}/${maxFiles})`)}
                 </Text>
-                <Text style={s.muted}>JPG, PNG {tx("or", "या")} PDF</Text>
+                <Text style={s.muted}>
+                  {tx(
+                    "Make sure all text and corners are clearly visible",
+                    "ध्यान रखें कि सभी विवरण और किनारे साफ़ दिखाई दें"
+                  )}
+                </Text>
               </Pressable>
-              {files.map((f, index) => (
-                <View key={`${f.uri}-${index}`} style={s.documentRow}>
-                  <Icon name="description" size={18} />
-                  <Text style={[s.body, { flex: 1 }]} numberOfLines={1}>{f.name}</Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={() => setFiles((prev) => prev.filter((_, idx) => idx !== index))}
-                    style={{ padding: 6 }}
-                  >
-                    <Icon name="close" size={18} color="#A52239" />
-                  </Pressable>
-                </View>
-              ))}
+
+              {files.map((f, index) => {
+                const kind = kycFileKindLabel(f);
+                const sizeText = formatKycFileSize(f.size);
+                return (
+                  <View key={`${f.uri}-${index}`} style={s.kycDocItemRow}>
+                    {kind === "PDF" ? (
+                      <View style={s.kycDocPdfThumb}>
+                        <Icon name="picture-as-pdf" size={20} color="#A52239" />
+                      </View>
+                    ) : (
+                      <Image source={{ uri: f.uri }} style={s.kycDocThumb} resizeMode="cover" />
+                    )}
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={s.kycDocFileName} numberOfLines={1}>{f.name}</Text>
+                      <Text style={s.kycDocFileMeta}>
+                        {sizeText ? `${kind} · ${sizeText}` : kind}
+                      </Text>
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={tx("Remove document", "दस्तावेज़ हटाएं")}
+                      onPress={() => {
+                        clearErrors();
+                        setFiles((prev) => prev.filter((_, idx) => idx !== index));
+                      }}
+                      style={{ padding: 6 }}
+                    >
+                      <Icon name="close" size={18} color="#A52239" />
+                    </Pressable>
+                  </View>
+                );
+              })}
 
               <Pressable
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: declarationAccepted }}
-                onPress={() => setDeclarationAccepted((prev) => !prev)}
+                onPress={() => {
+                  clearErrors();
+                  setDeclarationAccepted((prev) => !prev);
+                }}
                 style={{
                   flexDirection: "row",
                   alignItems: "flex-start",
@@ -2613,14 +2992,20 @@ export function KycScreen() {
             }}
           />
         )}
+        <GovernmentDisclaimerCard compact />
       </Protected>
     </MarketplaceShell>
   );
 }
 export function PropertyDetailScreen() {
+  const { id } = useLocalSearchParams();
+  const normalizedId = Array.isArray(id) ? id[0] : id;
+  return <PropertyDetailContent key={String(normalizedId || "")} id={id} />;
+}
+
+function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
   const { language, tx } = useL();
-  const { id } = useLocalSearchParams(),
-    router = useRouter(),
+  const router = useRouter(),
     gate = useGate(),
     feed = useData(id ? `/properties/${id}` : null),
     [galleryIndex, setGalleryIndex] = useState(0),
@@ -2675,8 +3060,15 @@ export function PropertyDetailScreen() {
         params: { inquiryId: conversation._id },
       } as any);
     });
-  const photos: string[] = p?.media?.photos || [];
+  const { width: windowWidth } = useWindowDimensions();
+  const [photoRatios, setPhotoRatios] = useState<Record<string, number>>({});
+  const photos: string[] = (p?.media?.photos || []).filter(
+    (u: unknown): u is string => typeof u === "string" && u.trim().length > 0
+  );
   const activePhoto = Math.min(galleryIndex, Math.max(0, photos.length - 1));
+  const activePhotoKey = photos[activePhoto] || `fallback-${String(p?._id || id || "default")}-${activePhoto}`;
+  const naturalRatio = photoRatios[activePhotoKey];
+  const { frameAspectRatio, isExtremeAspect } = resolveAdaptivePhotoFrame(naturalRatio);
   const checks = [
     ["identityVerified", tx("Owner KYC ID proof checked", "मालिक के KYC पहचान पत्र की जांच")],
     ["documentsChecked", tx("Submitted property documents screened", "जमा प्रॉपर्टी कागज़ात की जांच")],
@@ -2725,17 +3117,28 @@ export function PropertyDetailScreen() {
       {p && (
         <>
           <View
-            style={[
-              s.photo,
-              { height: 340, borderRadius: 24, overflow: "hidden", backgroundColor: "#0F172A" },
-            ]}
+            style={{
+              width: "100%",
+              aspectRatio: frameAspectRatio,
+              maxHeight: windowWidth < 600 ? 440 : 480,
+              borderRadius: 24,
+              overflow: "hidden",
+              backgroundColor: "#EAE6DC",
+              position: "relative",
+            }}
           >
             <PropertyImage
               source={photos.length ? { uri: photos[activePhoto] } : resolvePropertyPhotoSource(p)}
               fallbackSource={getFallbackPropertyPhotoSource(p, activePhoto)}
-              isPublic
-              style={StyleSheet.absoluteFill}
-              resizeMode="contain"
+              isPublic={(!p.status || p.status === "verified") && !p.reservedDealId}
+              thumbnailWidth={1200}
+              style={[StyleSheet.absoluteFill, { width: "100%", height: "100%" }]}
+              resizeMode={isExtremeAspect ? "contain" : "cover"}
+              onAspectRatio={(ratio) =>
+                setPhotoRatios((prev) =>
+                  prev[activePhotoKey] === ratio ? prev : { ...prev, [activePhotoKey]: ratio }
+                )
+              }
             />
             {photos.length > 0 && <Text style={s.photoCounter}>{activePhoto + 1} / {photos.length} {tx("photos", "फ़ोटो")}</Text>}
             <View style={s.imageTags}>
@@ -2771,8 +3174,10 @@ export function PropertyDetailScreen() {
                   <PropertyImage
                     source={{ uri }}
                     fallbackSource={getFallbackPropertyPhotoSource(p, index)}
-                    isPublic
-                    style={StyleSheet.absoluteFill}
+                    isPublic={(!p.status || p.status === "verified") && !p.reservedDealId}
+                    thumbnailWidth={240}
+                    style={[StyleSheet.absoluteFill, { width: "100%", height: "100%" }]}
+                    resizeMode="cover"
                   />
                 </Pressable>
               ))}
@@ -3083,11 +3488,17 @@ function PostSection({ number, title, children }: { number?: number; title: stri
 }
 
 const postDocumentOptions = [
-  { type: "Registry", titleEn: "Sale deed / title document", titleHi: "रजिस्ट्री / मालिकाना कागज़", subEn: "Optional · PDF, JPG/JPEG or PNG (max 20 MB)", subHi: "वैकल्पिक · PDF, JPG/JPEG या PNG (अधिकतम 20 MB)" },
-  { type: "Utility or Tax Bill", titleEn: "Electricity or tax bill", titleHi: "बिजली बिल या रसीद", subEn: "Optional · PDF, JPG/JPEG or PNG (max 20 MB)", subHi: "वैकल्पिक · PDF, JPG/JPEG या PNG (अधिकतम 20 MB)" },
+  { type: "Registry", titleEn: "Sale deed / title documents", titleHi: "रजिस्ट्री / मालिकाना कागज़", subEn: "Optional", subHi: "वैकल्पिक" },
+  { type: "Utility or Tax Bill", titleEn: "Electricity or tax bill", titleHi: "बिजली बिल या रसीद", subEn: "Optional", subHi: "वैकल्पिक" },
 ] as const;
 type PostDocumentType = (typeof postDocumentOptions)[number]["type"];
 type PostDocument = { asset: DocumentPicker.DocumentPickerAsset; type: PostDocumentType };
+type SubmitProgressState = {
+  stageIndex: 0 | 1 | 2 | 3;
+  title: string;
+  detail: string;
+  percent: number;
+};
 
 export function PostScreen() {
   const { language, tx } = useL();
@@ -3095,12 +3506,14 @@ export function PostScreen() {
     params = useLocalSearchParams(),
     user = useAuthStore((x) => x.user),
     [draftId, setDraftId] = useState(String(params.id || "")),
+    [referenceCode, setReferenceCode] = useState(""),
     [showCoordinates, setShowCoordinates] = useState(false),
     [parcelFocus, setParcelFocus] = useState<MapFocus>(),
     [step, setStep] = useState(1),
     [done, setDone] = useState(false),
     [consent, setConsent] = useState(false),
     [reviewLinkError, setReviewLinkError] = useState(false),
+    [submitStage, setSubmitStage] = useState<SubmitProgressState | null>(null),
     [points, setPoints] = useState<LatLngPoint[]>([]),
     [photos, setPhotos] = useState<DocumentPicker.DocumentPickerAsset[]>([]),
     [documents, setDocuments] = useState<PostDocument[]>([]),
@@ -3162,7 +3575,13 @@ export function PostScreen() {
     return () => { clearTimeout(timer); controller.abort(); };
   }, [canPost, advisorId]);
 
+  const clearActionError = action.clearError;
+  useEffect(() => {
+    clearActionError();
+  }, [step, done, clearActionError]);
+
   const onAdvisorIdChange = (text: string) => {
+    clearActionError();
     let clean = text.trim().toUpperCase();
     if (/^[1-9][0-9]{5}$/.test(clean)) {
       clean = `ADV-${clean}`;
@@ -3172,11 +3591,16 @@ export function PostScreen() {
     setForm((f: any) => ({ ...f, requestedAdvisorId: clean }));
   };
 
-  const set = (key: string) => (value: any) =>
+  const set = (key: string) => (value: any) => {
+    clearActionError();
     setForm((f: any) => ({ ...f, [key]: value }));
+  };
 
   const onParcelChange = useCallback((next: LatLngPoint[]) => {
-    setPoints(next);
+    setPoints(prev => {
+      if (prev.length !== next.length) clearActionError();
+      return next;
+    });
     if (next.length) {
       setForm((f: any) => f.lat && f.lng ? f : ({
         ...f,
@@ -3184,12 +3608,14 @@ export function PostScreen() {
         lng: String(next[0].lng),
       }));
     }
-  }, []);
+  }, [clearActionError]);
   const setPropertyLocation = useCallback((point: MapPoint) => {
+    if (!validParcelPoint(point)) return;
+    clearActionError();
     setForm((current: any) => ({ ...current, lat: String(point.lat), lng: String(point.lng) }));
-  }, []);
+  }, [clearActionError]);
   const formLocation = { lat: Number(form.lat), lng: Number(form.lng) };
-  const selectedLocation = form.lat?.trim() && form.lng?.trim() && validMapPoint(formLocation) ? formLocation : undefined;
+  const selectedLocation = form.lat?.trim() && form.lng?.trim() && validParcelPoint(formLocation) ? formLocation : undefined;
 
   const runAction = action.run;
   const editorUserId = user?.id;
@@ -3197,6 +3623,7 @@ export function PostScreen() {
     if (canPost && params.id && editorUserId)
       void runAction(async () => {
         const p = (await api.get(`/properties/${params.id}/workspace`)).data;
+        if (p.referenceCode) setReferenceCode(String(p.referenceCode));
         if (p.parcelPoints && Array.isArray(p.parcelPoints)) {
           setPoints(p.parcelPoints);
         }
@@ -3211,7 +3638,7 @@ export function PostScreen() {
           lng: String(p.location.lng),
           boundary: p.boundary || "",
           roadWidth: p.roadWidth ? String(p.roadWidth) : "",
-          requestedAdvisorId: p.requestedAdvisorId || "",
+          requestedAdvisorId: p.requestedAdvisorCode || p.requestedAdvisorId || "",
         });
       });
   }, [canPost, params.id, editorUserId, runAction]);
@@ -3220,7 +3647,9 @@ export function PostScreen() {
     const result = await DocumentPicker.getDocumentAsync({
       type: documentType
         ? ["application/pdf", "image/jpeg", "image/png"]
-        : ["image/jpeg", "image/png", "image/webp"],
+        : Platform.OS === "web"
+          ? ["image/jpeg", "image/png", "image/webp"]
+          : ["image/*"],
       multiple: true,
       copyToCacheDirectory: true,
     });
@@ -3250,6 +3679,7 @@ export function PostScreen() {
         accepted.push({ asset, type: documentType });
       }
       setDocuments([...retained, ...accepted]);
+      clearActionError();
       return;
     }
     const existingCount = (form.media?.photos?.length || 0) + photos.length;
@@ -3257,12 +3687,15 @@ export function PostScreen() {
     for (const asset of result.assets) {
       const mime = (asset.mimeType || "").toLowerCase();
       const name = (asset.name || "").toLowerCase();
-      const validType = ["image/jpeg", "image/jpg", "image/png", "image/webp"].includes(mime) || /\.(jpe?g|png|webp)$/i.test(name);
+      const validType =
+        ["image/jpeg", "image/jpg", "image/png", "image/webp", "image/heic", "image/heif"].includes(mime) ||
+        (/\.(jpe?g|png|webp|heic|heif)$/i.test(name)) ||
+        (mime.startsWith("image/") && !mime.includes("svg"));
       if (!validType) {
-        throw new Error(localizeTx(lang, `"${asset.name}" is not supported. Photos must be JPG/JPEG, PNG, or WebP.`, `"${asset.name}" समर्थित नहीं है। फ़ोटो केवल JPG/JPEG, PNG या WebP होनी चाहिए।`));
+        throw new Error(localizeTx(lang, `"${asset.name}" is not supported. Photos must be JPG/JPEG, PNG, WebP, or HEIC.`, `"${asset.name}" समर्थित नहीं है। फ़ोटो JPG/JPEG, PNG, WebP या HEIC होनी चाहिए।`));
       }
-      if ((asset.size || 0) > 10 * 1024 * 1024) {
-        throw new Error(localizeTx(lang, `"${asset.name}" exceeds the 10 MB per-photo size limit.`, `"${asset.name}" 10 MB प्रति फ़ोटो सीमा से बड़ा है।`));
+      if ((asset.size || 0) > 25 * 1024 * 1024) {
+        throw new Error(localizeTx(lang, `"${asset.name}" exceeds the 25 MB per-photo size limit.`, `"${asset.name}" 25 MB प्रति फ़ोटो सीमा से बड़ा है।`));
       }
       if (existingCount + accepted.length >= 10) {
         throw new Error(localizeTx(lang, "You can upload up to 10 property photos per listing.", "एक लिस्टिंग में अधिकतम 10 फ़ोटो ही जोड़ी जा सकती हैं।"));
@@ -3273,6 +3706,7 @@ export function PostScreen() {
       const unique = new Map([...current, ...accepted].map(asset => [asset.uri, asset]));
       return [...unique.values()].slice(0, Math.max(0, 10 - (form.media?.photos?.length || 0)));
     });
+    clearActionError();
   };
   const validateStep = (targetStep: number): string => {
     const lang = useLanguageStore.getState().language;
@@ -3341,7 +3775,7 @@ export function PostScreen() {
     if (targetStep === 4) {
       const totalPhotos = (form.media?.photos?.length || 0) + photos.length;
       if (totalPhotos < 1) {
-        return localizeTx(lang, "Upload at least 1 property photo (JPG/JPEG, PNG, or WebP, max 10 MB) before continuing.", "आगे बढ़ने से पहले कम से कम 1 प्रॉपर्टी फ़ोटो (JPG/JPEG, PNG या WebP, अधिकतम 10 MB) जोड़ें।");
+        return localizeTx(lang, "Upload at least 1 property photo (JPG/JPEG, PNG, WebP, or HEIC, max 25 MB) before continuing.", "आगे बढ़ने से पहले कम से कम 1 प्रॉपर्टी फ़ोटो (JPG/JPEG, PNG, WebP या HEIC, अधिकतम 25 MB) जोड़ें।");
       }
       if (totalPhotos > 10) {
         return localizeTx(lang, "You can upload up to 10 property photos.", "अधिकतम 10 प्रॉपर्टी फ़ोटो ही जोड़ी जा सकती हैं।");
@@ -3380,98 +3814,148 @@ export function PostScreen() {
         throw new Error(localizeTx(lang, "Accept the declaration before submitting.", "जमा करने से पहले घोषणा पर सही का निशान लगाएं।"));
       if (points.length > 0 && points.length < 3)
         throw new Error(localizeTx(lang, "Complete the boundary with at least 3 points, or clear it.", "सीमा पूरी करने के लिए कम से कम 3 बिंदु चुनें, या इसे साफ़ करें।"));
-      if (!user?.termsAcceptedAt) {
-        await userService.acceptTerms();
-      }
-      const payload = {
-        termsAccepted: true,
-        title: form.title,
-        description: form.description,
-        bedrooms: form.bedrooms,
-        bathrooms: form.bathrooms,
-        furnishing: form.furnishing,
-        streetAddress: form.streetAddress,
-        type: form.type,
-        location: {
-          state: form.state,
-          district: form.district,
-          block: form.block,
-          pincode: form.pincode,
-          lat: Number(form.lat),
-          lng: Number(form.lng),
-        },
-        price: Number(form.price),
-        totalArea: Number(form.totalArea),
-        sellableArea: Number(String(form.sellableArea ?? "").trim() || form.totalArea),
-        boundary: form.boundary || undefined,
-        roadWidth: form.roadWidth ? Number(form.roadWidth) : undefined,
-        parcelPoints: points.length ? points : undefined,
-        requestedAdvisorId: form.requestedAdvisorId.trim(),
-        requestedAdvisorCode: form.requestedAdvisorId.trim(),
-        negotiable: form.negotiable,
-        disclosures: {
-          hasLoan: form.hasLoan,
-          hasDispute: form.hasDispute,
-          possessionStatus: form.possessionStatus,
-        },
-        media: form.media,
-      };
       if (!form.lat || !form.lng)
-        throw new Error(localizeTx(useLanguageStore.getState().language, "Set the property location before submitting.", "जमा करने से पहले नक्शे पर प्रॉपर्टी की लोकेशन सेट करें।"));
-      let id = draftId;
-      if (id) await api.patch(`/properties/${id}`, payload);
-      else {
-        id = (await api.post("/properties", payload)).data._id;
-        setDraftId(id);
-      }
-      for (const asset of photos) {
-        const prepared = await prepareUpload(asset, false),
-          body = new FormData();
-        try {
-          body.append("uploadId", uploadKey(asset.uri));
-          if (Platform.OS === "web")
-            body.append("file", prepared.file, prepared.name);
-          else body.append("file", prepared.file as any);
-          const result = await api.post(`/properties/${id}/photos`, body, {
-            headers: { "Content-Type": "multipart/form-data" },
-            timeout: 120000,
-          });
-          setForm((f: any) => ({
-            ...f,
-            media: { ...f.media, photos: [...f.media.photos, result.data.url] },
-          }));
-          setPhotos((current) => current.filter((a) => a.uri !== asset.uri));
-        } finally {
-          prepared.cleanup?.();
+        throw new Error(localizeTx(lang, "Set the property location before submitting.", "जमा करने से पहले नक्शे पर प्रॉपर्टी की लोकेशन सेट करें।"));
+
+      try {
+        setSubmitStage({
+          stageIndex: 0,
+          title: localizeTx(lang, "Saving listing details…", "लिस्टिंग की जानकारी सेव हो रही है…"),
+          detail: localizeTx(lang, "Validating property fields and reserving your draft.", "प्रॉपर्टी की जानकारी जांच कर ड्राफ्ट सेव किया जा रहा है।"),
+          percent: 15,
+        });
+        if (!user?.termsAcceptedAt) {
+          await userService.acceptTerms();
         }
-      }
-      for (const document of documents) {
-        const { asset, type } = document;
-        const prepared = await prepareUpload(asset, true),
-          body = new FormData();
-        const docUploadId = uploadKey(`${type}:${asset.uri}`);
-        try {
-          body.append("uploadId", docUploadId);
-          body.append("propertyId", id);
-          body.append("type", type);
-          if (Platform.OS === "web")
-            body.append("file", prepared.file, prepared.name);
-          else body.append("file", prepared.file as any);
-          await api.post(
-            `/documents?propertyId=${encodeURIComponent(id)}&uploadId=${encodeURIComponent(docUploadId)}`,
-            body,
-            {
+        const payload = {
+          termsAccepted: true,
+          title: form.title,
+          description: form.description,
+          bedrooms: form.bedrooms,
+          bathrooms: form.bathrooms,
+          furnishing: form.furnishing,
+          streetAddress: form.streetAddress,
+          type: form.type,
+          location: {
+            state: form.state,
+            district: form.district,
+            block: form.block,
+            pincode: form.pincode,
+            lat: Number(form.lat),
+            lng: Number(form.lng),
+          },
+          price: Number(form.price),
+          totalArea: Number(form.totalArea),
+          sellableArea: Number(String(form.sellableArea ?? "").trim() || form.totalArea),
+          boundary: form.boundary || undefined,
+          roadWidth: form.roadWidth ? Number(form.roadWidth) : undefined,
+          parcelPoints: points.length ? points : undefined,
+          requestedAdvisorId: form.requestedAdvisorId.trim(),
+          requestedAdvisorCode: form.requestedAdvisorId.trim(),
+          negotiable: form.negotiable,
+          disclosures: {
+            hasLoan: form.hasLoan,
+            hasDispute: form.hasDispute,
+            possessionStatus: form.possessionStatus,
+          },
+          media: form.media,
+        };
+        let id = draftId;
+        if (id) {
+          const updatedDraft = (await api.patch(`/properties/${id}`, payload)).data;
+          if (updatedDraft?.referenceCode) setReferenceCode(String(updatedDraft.referenceCode));
+        } else {
+          const created = (await api.post("/properties", payload)).data;
+          id = created._id;
+          setDraftId(id);
+          if (created?.referenceCode) setReferenceCode(String(created.referenceCode));
+        }
+
+        const totalPhotos = photos.length;
+        for (let idx = 0; idx < totalPhotos; idx++) {
+          const asset = photos[idx];
+          const pct = Math.round(25 + ((idx + 0.5) / Math.max(1, totalPhotos)) * 45);
+          setSubmitStage({
+            stageIndex: 1,
+            title: localizeTx(lang, "Uploading property photos…", "प्रॉपर्टी के फ़ोटो अपलोड हो रहे हैं…"),
+            detail: localizeTx(lang, `Optimizing & uploading photo ${idx + 1} of ${totalPhotos}`, `फ़ोटो ${idx + 1} / ${totalPhotos} ऑप्टिमाइज़ कर अपलोड हो रहा है`),
+            percent: pct,
+          });
+          const prepared = await prepareUpload(asset, false),
+            body = new FormData();
+          try {
+            body.append("uploadId", uploadKey(asset.uri));
+            if (Platform.OS === "web")
+              body.append("file", prepared.file, prepared.name);
+            else body.append("file", prepared.file as any);
+            const result = await api.post(`/properties/${id}/photos`, body, {
               headers: { "Content-Type": "multipart/form-data" },
               timeout: 120000,
-            }
-          );
-          setDocuments(current => current.filter(item => item !== document));
-        } finally {
-          prepared.cleanup?.();
+            });
+            setForm((f: any) => ({
+              ...f,
+              media: { ...f.media, photos: [...f.media.photos, result.data.url] },
+            }));
+            setPhotos((current) => current.filter((a) => a.uri !== asset.uri));
+          } finally {
+            prepared.cleanup?.();
+          }
         }
+
+        const totalDocs = documents.length;
+        for (let idx = 0; idx < totalDocs; idx++) {
+          const document = documents[idx];
+          const { asset, type } = document;
+          const pct = Math.round(72 + ((idx + 0.5) / Math.max(1, totalDocs)) * 20);
+          setSubmitStage({
+            stageIndex: 2,
+            title: localizeTx(lang, "Uploading ownership documents…", "मालिकाना कागज़ात अपलोड हो रहे हैं…"),
+            detail: localizeTx(lang, `Encrypting & sending file ${idx + 1} of ${totalDocs}`, `फ़ाइल ${idx + 1} / ${totalDocs} सुरक्षित रूप से भेजी जा रही है`),
+            percent: pct,
+          });
+          const prepared = await prepareUpload(asset, true),
+            body = new FormData();
+          const docUploadId = uploadKey(`${type}:${asset.uri}`);
+          try {
+            body.append("uploadId", docUploadId);
+            body.append("propertyId", id);
+            body.append("type", type);
+            if (Platform.OS === "web")
+              body.append("file", prepared.file, prepared.name);
+            else body.append("file", prepared.file as any);
+            await api.post(
+              `/documents?propertyId=${encodeURIComponent(id)}&uploadId=${encodeURIComponent(docUploadId)}`,
+              body,
+              {
+                headers: { "Content-Type": "multipart/form-data" },
+                timeout: 120000,
+              }
+            );
+            setDocuments(current => current.filter(item => item !== document));
+          } finally {
+            prepared.cleanup?.();
+          }
+        }
+
+        setSubmitStage({
+          stageIndex: 3,
+          title: localizeTx(lang, "Submitting for verification…", "सत्यापन के लिए जमा हो रहा है…"),
+          detail: localizeTx(lang, "Assigning your review queue and finalizing listing.", "समीक्षा कतार में जोड़ा जा रहा है और लिस्टिंग अंतिम हो रही है।"),
+          percent: 96,
+        });
+        const submitRes = await api.post(`/properties/${id}/submit`, { consent: true });
+        if (submitRes.data?.referenceCode) setReferenceCode(String(submitRes.data.referenceCode));
+        setSubmitStage({
+          stageIndex: 3,
+          title: localizeTx(lang, "Listing submitted!", "लिस्टिंग जमा हो गई!"),
+          detail: localizeTx(lang, "Completed successfully.", "सफलतापूर्वक पूरा हुआ।"),
+          percent: 100,
+        });
+        uploadKeys.current.clear();
+        setDone(true);
+      } finally {
+        setSubmitStage(null);
       }
-      await api.post(`/properties/${id}/submit`, { consent: true });
-      setDone(true);
     });
   if (user?.role === "advisor") {
     return (
@@ -3682,7 +4166,7 @@ export function PostScreen() {
       step={step}
       footer={canPost && !done ? (
         <View style={{ gap: 8 }}>
-          <ErrorBox text={action.error} />
+          <ErrorBox text={action.error} onDismiss={action.clearError} />
           <View style={s.between}>
             <Button
               title={tx("Back", "पीछे")}
@@ -3738,19 +4222,77 @@ export function PostScreen() {
         icon: "real-estate-agent",
       }}>
         {done ? (
-          <Empty
-            title={tx("Submitted for review", "जांच के लिए जमा हो गया")}
-            text={tx("Your assigned Advisor or Verifier will review your property. Track updates in My Listings.", "आपकी टीम जल्द ही प्रॉपर्टी की जांच करेगी। ताज़ा स्थिति 'मेरी लिस्टिंग' में देखें।")}
-            action={
+          <View style={s.postDoneCard}>
+            <View style={s.postDoneIconWrap}>
+              <Icon name="verified" size={34} color={C.green} />
+            </View>
+            <Text style={s.postDoneTitle}>{tx("Listing submitted for review!", "लिस्टिंग जांच के लिए जमा हो गई!")}</Text>
+            <Text style={s.postDoneSubtitle}>
+              {tx(
+                "Thank you for listing on MalikSe. Our verification team reviews every submission before it goes live.",
+                "MalikSe पर प्रॉपर्टी जोड़ने के लिए धन्यवाद। हमारी सत्यापन टीम लाइव होने से पहले प्रत्येक लिस्टिंग की जांच करती है।"
+              )}
+            </Text>
+            {Boolean(form.title?.trim() || draftId) && (
+              <View style={s.postDoneMetaBox}>
+                {Boolean(form.title?.trim()) && (
+                  <Text style={s.postDoneMetaTitle} numberOfLines={2}>{form.title.trim()}</Text>
+                )}
+                <View style={s.postDoneChipRow}>
+                  {Boolean(form.district?.trim()) && (
+                    <View style={s.postDoneChip}>
+                      <Icon name="place" size={13} color={C.ink} />
+                      <Text style={s.postDoneChipText}>{[form.district, form.state].filter(Boolean).join(", ")}</Text>
+                    </View>
+                  )}
+                  {Boolean(referenceCode || draftId) && (
+                    <View style={s.postDoneChip}>
+                      <Text style={s.postDoneChipText}>{referenceCode || `REF · ${draftId.slice(-6).toUpperCase()}`}</Text>
+                    </View>
+                  )}
+                </View>
+              </View>
+            )}
+            <View style={s.postDoneSteps}>
+              <Text style={s.postDoneStepsHeading}>{tx("What happens next", "आगे क्या होगा")}</Text>
+              {[
+                {
+                  icon: "support-agent" as const,
+                  tone: C.ink,
+                  bg: C.sunSoft,
+                  line: tx("Advisor or Verifier is assigned to your listing", "आपकी लिस्टिंग के लिए एडवाइज़र या वेरिफ़ायर तय होगा"),
+                },
+                {
+                  icon: "fact-check" as const,
+                  tone: C.ink,
+                  bg: C.sunSoft,
+                  line: tx("Ownership documents & plot location are verified", "मालिकाना कागज़ात और प्लॉट लोकेशन की जांच होगी"),
+                },
+                {
+                  icon: "verified" as const,
+                  tone: C.green,
+                  bg: "#ECFDF5",
+                  line: tx("Listing goes live with a MalikSe Verified badge", "सत्यापन के बाद प्रॉपर्टी Verified बैज के साथ लाइव होगी"),
+                },
+              ].map((stepItem) => (
+                <View key={stepItem.icon} style={s.postDoneStepRow}>
+                  <View style={[s.postDoneStepBadge, { backgroundColor: stepItem.bg }]}>
+                    <Icon name={stepItem.icon} size={15} color={stepItem.tone} />
+                  </View>
+                  <Text style={s.postDoneStepText}>{stepItem.line}</Text>
+                </View>
+              ))}
+            </View>
+            <View style={{ gap: 10, width: "100%", marginTop: 4 }}>
               <Button
-                title={tx("My listings", "मेरी लिस्टिंग")}
+                title={tx("View My Listings", "मेरी लिस्टिंग देखें")}
+                icon="list-alt"
                 onPress={() => router.replace("/my-properties")}
               />
-            }
-          />
+            </View>
+          </View>
         ) : (
           <>
-            <ErrorBox text={action.error} />
             <Text style={s.small}>
               {tx("* Mandatory fields. Complete each step before continuing.", "* अनिवार्य फ़ील्ड। आगे बढ़ने के लिए प्रत्येक चरण पूरा करें।")}
             </Text>
@@ -3809,9 +4351,26 @@ export function PostScreen() {
                     value={form.title}
                     onChangeText={set("title")}
                   />
-                  <View style={s.row}>
-                    <Field uppercaseLabel numeric title={tx("Price (₹) * (> 0)", "कीमत (₹) * (> 0)")} value={form.price} onChangeText={set("price")} />
-                    <Field uppercaseLabel numeric title={tx("Total area (sq ft) * (> 0)", "कुल क्षेत्रफल (वर्गफ़ीट) * (> 0)")} value={form.totalArea} onChangeText={(v: string) => setForm((f: any) => ({ ...f, totalArea: v, sellableArea: (!f.sellableArea || f.sellableArea === f.totalArea) ? v : f.sellableArea }))} />
+                  <View style={[s.row, { alignItems: "flex-start" }]}>
+                    <Field
+                      uppercaseLabel
+                      singleLineLabel
+                      numeric
+                      title={tx("Price (₹) *", "कीमत (₹) *")}
+                      placeholder={tx("e.g. 50,00,000", "जैसे 50,00,000")}
+                      value={formatIndianCurrencyInput(form.price)}
+                      onChangeText={(v: string) => set("price")(stripIndianDigits(v))}
+                      helperText={Number(form.price) >= 1000 ? money(Number(form.price), language) : undefined}
+                    />
+                    <Field
+                      uppercaseLabel
+                      singleLineLabel
+                      numeric
+                      title={tx("Total area (sq ft) *", "कुल क्षेत्रफल (वर्गफ़ीट) *")}
+                      placeholder={tx("e.g. 1800", "जैसे 1800")}
+                      value={form.totalArea}
+                      onChangeText={(v: string) => setForm((f: any) => ({ ...f, totalArea: v, sellableArea: (!f.sellableArea || f.sellableArea === f.totalArea) ? v : f.sellableArea }))}
+                    />
                   </View>
                   {["flat", "house"].includes(form.type) && <>
                     {[["bedrooms", tx("Bedrooms", "बेडरूम")], ["bathrooms", tx("Bathrooms", "बाथरूम")]].map(([key, title]) => (
@@ -3931,78 +4490,194 @@ export function PostScreen() {
                 />
               </PostSection>
             )}
-            {step === 4 && (
-              <>
-                <PostSection number={4} title={tx("Photos *", "फ़ोटो *")}>
-                  <Text style={s.small}>
-                    {tx(
-                      "Mandatory: 1–10 photos · Accepted formats: JPG / JPEG, PNG, WebP only · Max size: 10 MB per photo. First photo is the cover.",
-                      "अनिवार्य: 1–10 फ़ोटो · मान्य फ़ॉर्मैट: केवल JPG / JPEG, PNG, WebP · अधिकतम आकार: 10 MB प्रति फ़ोटो। पहली फ़ोटो मुख्य होगी।"
-                    )}
-                  </Text>
-                  <View style={s.postTypeGrid}>
-                    <Pressable accessibilityRole="button" accessibilityLabel={tx("Add photo", "फ़ोटो जोड़ें")}
-                      style={[s.postMediaTile, s.postMediaAdd]} disabled={action.busy || form.media.photos.length + photos.length >= 10}
-                      onPress={() => action.run(() => pick())}>
-                      <Icon name="photo-camera" size={26} />
-                      <Text style={s.cardTitle}>{tx("Add photo", "फ़ोटो जोड़ें")}</Text>
-                    </Pressable>
-                    {form.media.photos.map((uri: string, index: number) => (
-                      <View key={uri} style={s.postMediaTile}>
-                        <PropertyImage
-                          source={{ uri }}
-                          fallbackSource={getFallbackPropertyPhotoSource(form, index)}
-                          style={StyleSheet.absoluteFill}
-                        />
-                        {index === 0 && <Text style={s.postCover}>{tx("Cover", "मुख्य फ़ोटो")}</Text>}
+            {step === 4 && (() => {
+              const savedPhotos: string[] = Array.isArray(form.media?.photos) ? form.media.photos : [];
+              const totalPhotoCount = savedPhotos.length + photos.length;
+              return (
+                <>
+                  <PostSection number={4} title={tx("Photos *", "फ़ोटो *")}>
+                    <View style={s.postPhotoMetaRow}>
+                      <View style={[s.postPhotoCountPill, totalPhotoCount > 0 && s.postPhotoCountActive]}>
+                        <Icon name={totalPhotoCount > 0 ? "check-circle" : "photo-library"} size={14} color={totalPhotoCount > 0 ? C.green : C.ink} />
+                        <Text style={[s.postPhotoCountText, totalPhotoCount > 0 && { color: C.green }]}>
+                          {totalPhotoCount} / 10 {tx("photos", "फ़ोटो")}
+                        </Text>
                       </View>
-                    ))}
-                    {photos.map((photo, index) => (
-                      <View key={photo.uri} style={s.postMediaTile}>
-                        <Image source={{ uri: photo.uri }} style={StyleSheet.absoluteFill} />
-                        {index === 0 && !form.media.photos.length && <Text style={s.postCover}>{tx("Cover", "मुख्य फ़ोटो")}</Text>}
-                        <Pressable accessibilityRole="button" accessibilityLabel={`${tx("Remove", "हटाएं")} ${photo.name}`}
-                          disabled={action.busy} style={s.postPhotoRemove}
-                          onPress={() => setPhotos(current => current.filter(item => item.uri !== photo.uri))}>
-                          <Icon name="close" color="white" size={18} />
-                        </Pressable>
+                      <View style={s.postPhotoSizePill}>
+                        <Text style={s.postPhotoSizeText}>{tx("Up to 25 MB / photo", "अधिकतम 25 MB / फ़ोटो")}</Text>
                       </View>
-                    ))}
-                  </View>
-                  <Text style={s.muted}>{tx("Uploaded photos: 1–10 · JPG/JPEG, PNG, WebP · Max 10 MB each.", "अपलोड फ़ोटो: 1–10 · JPG/JPEG, PNG, WebP · अधिकतम 10 MB प्रति फ़ोटो।")}</Text>
-                </PostSection>
-                <PostSection number={5} title={tx("Documents (Optional)", "कागज़ात (वैकल्पिक)")}>
-                  <Text style={s.small}>
-                    {tx(
-                      "Optional: Up to 20 files (180 MB total) · Accepted formats: PDF, JPG / JPEG, PNG only · Max size: 20 MB per file.",
-                      "वैकल्पिक: अधिकतम 20 फ़ाइलें (कुल 180 MB) · मान्य फ़ॉर्मैट: केवल PDF, JPG / JPEG, PNG · अधिकतम आकार: 20 MB प्रति फ़ाइल।"
-                    )}
-                  </Text>
-                  {postDocumentOptions.map(({ type, titleEn, titleHi, subEn, subHi }) => {
-                    const selected = documents.filter(document => document.type === type);
-                    return (
-                      <View key={type} style={[s.row, s.postCounter]}>
-                        <View style={s.postDocumentIcon}><Icon name="description" size={22} /></View>
-                        <View style={{ flex: 1 }}>
-                          <Text style={s.cardTitle}>{language === "hi" ? titleHi : titleEn}</Text>
-                          {selected.length ? selected.map(({ asset }) => (
-                            <Text key={asset.uri} style={s.small}>
-                              {asset.name}{asset.size != null ? ` · ${(asset.size / 1048576).toFixed(2)} MB` : ""}
-                            </Text>
-                          )) : <Text style={s.muted}>{language === "hi" ? subHi : subEn}</Text>}
-                          {selected.length > 0 && <Text style={[s.small, { color: C.green }]}>{tx("Ready to upload", "अपलोड के लिए तैयार")}</Text>}
+                    </View>
+
+                    {totalPhotoCount === 0 ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={tx("Add property photos", "प्रॉपर्टी की फ़ोटो जोड़ें")}
+                        disabled={action.busy}
+                        style={s.postPhotoDropzone}
+                        onPress={() => action.run(() => pick())}
+                      >
+                        <View style={s.postPhotoDropIcon}>
+                          <Icon name="add-a-photo" size={26} color={C.ink} />
                         </View>
-                        <Button title={selected.length ? tx("Replace", "बदलें") : tx("Upload", "अपलोड करें")} disabled={action.busy} onPress={() => action.run(() => pick(type))} />
+                        <Text style={s.postPhotoDropTitle}>
+                          {tx("Tap to upload property photos", "प्रॉपर्टी की फ़ोटो चुनने के लिए टैप करें")}
+                        </Text>
+                        <Text style={s.postPhotoDropSub}>
+                          {tx(
+                            "1–10 photos · JPG, PNG, WebP or HEIC · First photo appears as your Cover",
+                            "1–10 फ़ोटो · JPG, PNG, WebP या HEIC · पहली फ़ोटो मुख्य (कवर) होगी"
+                          )}
+                        </Text>
+                        <View style={s.postPhotoDropCta}>
+                          <Icon name="file-upload" size={16} color={C.ink} />
+                          <Text style={s.postPhotoDropCtaText}>{tx("Choose Photos", "फ़ोटो चुनें")}</Text>
+                        </View>
+                      </Pressable>
+                    ) : (
+                      <View style={s.postTypeGrid}>
+                        {savedPhotos.map((uri: string, index: number) => (
+                          <View key={uri} style={s.postMediaTile}>
+                            <PropertyImage
+                              source={{ uri }}
+                              fallbackSource={getFallbackPropertyPhotoSource(form, index)}
+                              style={s.postMediaImage}
+                            />
+                            <View style={[s.postPhotoIndexBadge, index === 0 && s.postCoverBadge]}>
+                              <Text style={[s.postPhotoIndexText, index === 0 && { color: C.ink }]}>
+                                {index === 0 ? tx("★ Cover", "★ मुख्य") : `#${index + 1}`}
+                              </Text>
+                            </View>
+                            <View style={s.postPhotoBottomBar}>
+                              <Text style={s.postPhotoBottomText}>{tx("Uploaded", "अपलोडेड")}</Text>
+                            </View>
+                          </View>
+                        ))}
+                        {photos.map((photo, index) => {
+                          const globalIndex = savedPhotos.length + index;
+                          const isCover = globalIndex === 0;
+                          const sizeMb = photo.size ? `${(photo.size / 1048576).toFixed(1)} MB` : "";
+                          return (
+                            <View key={`${photo.uri}-${index}`} style={s.postMediaTile}>
+                              <Image source={{ uri: photo.uri }} style={s.postMediaImage} resizeMode="cover" />
+                              <View style={[s.postPhotoIndexBadge, isCover && s.postCoverBadge]}>
+                                <Text style={[s.postPhotoIndexText, isCover && { color: C.ink }]}>
+                                  {isCover ? tx("★ Cover", "★ मुख्य") : `#${globalIndex + 1}`}
+                                </Text>
+                              </View>
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={`${tx("Remove", "हटाएं")} ${photo.name}`}
+                                disabled={action.busy}
+                                style={s.postPhotoRemove}
+                                onPress={() => {
+                                  clearActionError();
+                                  uploadKeys.current.delete(photo.uri);
+                                  setPhotos(current => current.filter((_, i) => i !== index));
+                                }}
+                              >
+                                <Icon name="close" color="white" size={15} />
+                              </Pressable>
+                              <View style={s.postPhotoBottomBar}>
+                                {Boolean(sizeMb) && <Text style={s.postPhotoBottomText}>{sizeMb}</Text>}
+                                {!isCover && savedPhotos.length === 0 && (
+                                  <Pressable
+                                    accessibilityRole="button"
+                                    onPress={() => {
+                                      setPhotos(current => {
+                                        const chosen = current[index];
+                                        if (!chosen) return current;
+                                        return [chosen, ...current.filter((_, i) => i !== index)];
+                                      });
+                                    }}
+                                    style={s.postSetCoverBtn}
+                                  >
+                                    <Text style={s.postSetCoverText}>{tx("Cover", "कवर")}</Text>
+                                  </Pressable>
+                                )}
+                              </View>
+                            </View>
+                          );
+                        })}
+                        {totalPhotoCount < 10 && (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={tx("Add more photos", "और फ़ोटो जोड़ें")}
+                            style={[s.postMediaTile, s.postMediaAdd]}
+                            disabled={action.busy}
+                            onPress={() => action.run(() => pick())}
+                          >
+                            <Icon name="add-a-photo" size={24} color={C.ink} />
+                            <Text style={s.postMediaAddTitle}>{tx("Add more", "और जोड़ें")}</Text>
+                            <Text style={s.postMediaAddSub}>{`${totalPhotoCount}/10`}</Text>
+                          </Pressable>
+                        )}
                       </View>
-                    );
-                  })}
-                  <View style={s.row}>
-                    <Icon name="lock-outline" color={C.muted} size={18} />
-                    <Text style={[s.muted, { flex: 1 }]}>{tx("Ownership documents are private and used for verification.", "मालिकाना कागज़ात निजी रहते हैं और केवल सत्यापन के लिए इस्तेमाल होते हैं।")}</Text>
-                  </View>
-                </PostSection>
-              </>
-            )}
+                    )}
+
+                    <Text style={s.muted}>
+                      {tx(
+                        "Photos are automatically optimized before upload for fast saving on mobile networks.",
+                        "मोबाइल नेटवर्क पर तेज़ अपलोड के लिए फ़ोटो अपने आप ऑप्टिमाइज़ हो जाती हैं।"
+                      )}
+                    </Text>
+                  </PostSection>
+                  <PostSection number={5} title={tx("Documents (Optional)", "कागज़ात (वैकल्पिक)")}>
+                    <Text style={s.small}>
+                      {tx("Accepted formats: PDF, JPG, PNG · Max 20 MB per file", "मान्य फ़ॉर्मैट: PDF, JPG, PNG · अधिकतम 20 MB प्रति फ़ाइल")}
+                    </Text>
+
+                    {postDocumentOptions.map(({ type, titleEn, titleHi, subEn, subHi }) => {
+                      const selected = documents.filter(document => document.type === type);
+                      const hasFiles = selected.length > 0;
+                      return (
+                        <View key={type} style={[s.postDocRow, hasFiles && s.postDocRowSelected]}>
+                          <View style={[s.postDocIcon, hasFiles && s.postDocIconSelected]}>
+                            <Icon name={hasFiles ? "check-circle" : "description"} size={20} color={hasFiles ? C.green : C.ink} />
+                          </View>
+                          <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.84} style={s.postDocTitle}>
+                              {language === "hi" ? titleHi : titleEn}
+                            </Text>
+                            {hasFiles ? (
+                              selected.map(({ asset }) => (
+                                <Text key={asset.uri} style={s.postDocFileText} numberOfLines={1}>
+                                  {asset.name}{asset.size != null ? ` · ${(asset.size / 1048576).toFixed(1)} MB` : ""}
+                                </Text>
+                              ))
+                            ) : (
+                              <Text style={s.postDocSub} numberOfLines={1}>
+                                {language === "hi" ? subHi : subEn}
+                              </Text>
+                            )}
+                          </View>
+                          <Pressable
+                            accessibilityRole="button"
+                            disabled={action.busy}
+                            onPress={() => action.run(() => pick(type))}
+                            style={({ pressed }) => [
+                              s.postDocUploadBtn,
+                              hasFiles && s.postDocReplaceBtn,
+                              pressed && { opacity: 0.85 },
+                            ]}
+                          >
+                            <Text style={s.postDocUploadText}>
+                              {hasFiles ? tx("Replace", "बदलें") : tx("Upload", "अपलोड")}
+                            </Text>
+                          </Pressable>
+                        </View>
+                      );
+                    })}
+
+                    <View style={s.row}>
+                      <Icon name="lock-outline" color={C.muted} size={18} />
+                      <Text style={[s.muted, { flex: 1 }]}>
+                        {tx("Ownership documents are private and used for verification.", "मालिकाना कागज़ात निजी रहते हैं और केवल सत्यापन के लिए इस्तेमाल होते हैं।")}
+                      </Text>
+                    </View>
+                  </PostSection>
+                </>
+              );
+            })()}
             {step === 5 && (
               <PostSection title={tx("Review & submit", "समीक्षा और जमा करें")}>
                 <View style={s.listingReviewSummary}>
@@ -4114,13 +4789,114 @@ export function PostScreen() {
               </PostSection>
             )}
             {Boolean(draftId) && (
-              <Text style={s.small}>
-                {tx(
-                  `Draft saved: ${draftId}. Uploads are retained if submission needs to be retried.`,
-                  `ड्राफ्ट सेव: ${draftId}। जरूरत पड़ने पर दोबारा कोशिश करने पर अपलोड सुरक्षित रहेंगे।`
-                )}
-              </Text>
+              <View style={s.postDraftSavedCard}>
+                <View style={s.postDraftIconWrap}>
+                  <Icon name="cloud-done" size={18} color={C.green} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                    <Text style={s.postDraftTitle}>{tx("Draft saved safely", "ड्राफ्ट सुरक्षित सेव है")}</Text>
+                    <View style={s.postDraftIdBadge}>
+                      <Text style={s.postDraftIdText}>{referenceCode || `REF · ${draftId.slice(-6).toUpperCase()}`}</Text>
+                    </View>
+                  </View>
+                  <Text style={s.postDraftSub}>
+                    {tx(
+                      "Any uploaded photos & documents remain saved if you need to retry.",
+                      "दोबारा कोशिश करने पर भी आपके अपलोड किए गए फ़ोटो और कागज़ात सुरक्षित रहेंगे।"
+                    )}
+                  </Text>
+                </View>
+              </View>
             )}
+            <Modal
+              visible={submitStage !== null}
+              transparent
+              animationType="fade"
+              statusBarTranslucent
+              onRequestClose={() => { }}
+            >
+              <View style={s.submitOverlayBackdrop}>
+                <View style={s.submitOverlayCard} accessibilityViewIsModal>
+                  <View style={s.submitOverlayHeader}>
+                    <View style={s.submitOverlaySpinnerWrap}>
+                      <ActivityIndicator size="small" color={C.sun} />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.submitOverlayHeading}>
+                        {submitStage?.title || tx("Submitting listing…", "लिस्टिंग जमा हो रही है…")}
+                      </Text>
+                      <Text style={s.submitOverlaySub}>
+                        {submitStage?.detail}
+                      </Text>
+                    </View>
+                    <View style={s.submitPercentPill}>
+                      <Text style={s.submitPercentText}>{`${submitStage?.percent ?? 15}%`}</Text>
+                    </View>
+                  </View>
+
+                  <View style={s.submitProgressTrack}>
+                    <View
+                      style={[
+                        s.submitProgressFill,
+                        { width: `${Math.max(8, Math.min(100, submitStage?.percent ?? 15))}%` },
+                      ]}
+                    />
+                  </View>
+
+                  <View style={s.submitChecklist}>
+                    {[
+                      { idx: 0, label: tx("Save property details", "प्रॉपर्टी जानकारी सेव करें") },
+                      { idx: 1, label: tx("Optimize & upload photos", "फ़ोटो ऑप्टिमाइज़ और अपलोड करें") },
+                      { idx: 2, label: tx("Securely attach documents", "कागज़ात सुरक्षित रूप से जोड़ें") },
+                      { idx: 3, label: tx("Submit to verification queue", "सत्यापन कतार में जमा करें") },
+                    ].map((row) => {
+                      const activeIdx = submitStage?.stageIndex ?? 0;
+                      const isDone = activeIdx > row.idx;
+                      const isActive = activeIdx === row.idx;
+                      return (
+                        <View key={row.idx} style={s.submitCheckRow}>
+                          <View
+                            style={[
+                              s.submitCheckDot,
+                              isDone && s.submitCheckDotDone,
+                              isActive && s.submitCheckDotActive,
+                            ]}
+                          >
+                            {isDone ? (
+                              <Icon name="check" size={12} color="#fff" />
+                            ) : isActive ? (
+                              <ActivityIndicator size={10} color={C.ink} />
+                            ) : (
+                              <Text style={s.submitCheckNum}>{row.idx + 1}</Text>
+                            )}
+                          </View>
+                          <Text
+                            style={[
+                              s.submitCheckLabel,
+                              isActive && s.submitCheckLabelActive,
+                              isDone && s.submitCheckLabelDone,
+                            ]}
+                          >
+                            {row.label}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+
+                  <View style={s.submitOverlayNote}>
+                    <Icon name="shield" size={15} color={C.ink} />
+                    <Text style={s.submitOverlayNoteText}>
+                      {tx(
+                        "Please keep this screen open. Uploads are preserved automatically.",
+                        "कृपया यह स्क्रीन खुली रखें। आपके अपलोड अपने आप सुरक्षित रहते हैं।"
+                      )}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            </Modal>
           </>
         )}
       </Protected>
@@ -4418,7 +5194,7 @@ const s = StyleSheet.create({
     shadowRadius: 16,
     elevation: 3,
   },
-  photo: { height: 180 },
+  photo: { width: "100%", aspectRatio: 16 / 10 },
   listingReviewGuide: { padding: 14, gap: 12, borderRadius: 16, backgroundColor: C.sunSoft, minHeight: 56 },
   listingReviewSummary: { padding: 14, gap: 8, borderRadius: 16, backgroundColor: "#F6F3EB", alignItems: "flex-start" },
   listingReviewHeader: { alignSelf: "stretch", flexDirection: "row", alignItems: "flex-start", gap: 10 },
@@ -4429,7 +5205,15 @@ const s = StyleSheet.create({
   listingReviewValue: { flex: 2, textAlign: "right" },
   listingReviewEdit: { justifyContent: "center", minHeight: 44 },
   cardMedia: { position: "relative", overflow: "hidden", backgroundColor: "#EEE8D9" },
-  compactCardMedia: { width: "32%", minHeight: 130, flexShrink: 0 },
+  compactCardMedia: {
+    width: 120,
+    height: 104,
+    borderRadius: 16,
+    margin: 10,
+    marginRight: 0,
+    flexShrink: 0,
+    alignSelf: "center",
+  },
   cardMediaImage: { position: "absolute", top: 0, left: 0, width: "100%", height: "100%" },
   compactCardBody: { flex: 1, minWidth: 0 },
   placeholder: {
@@ -4533,6 +5317,46 @@ const s = StyleSheet.create({
     borderColor: "rgba(225, 29, 72, 0.20)",
     fontWeight: "600",
   },
+  errorBoxWrap: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: "#fff0f2",
+    borderWidth: 1,
+    borderColor: "rgba(225, 29, 72, 0.25)",
+  },
+  errorBoxText: {
+    flex: 1,
+    color: "#a8193c",
+    fontSize: 12.5,
+    lineHeight: 18,
+    fontWeight: "600",
+  },
+  errorCloseBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(168, 25, 60, 0.08)",
+  },
+  errorPlainWrap: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 6,
+    paddingHorizontal: 2,
+    paddingVertical: 2,
+  },
+  errorPlainText: {
+    flex: 1,
+    color: "#B91C1C",
+    fontSize: 12.5,
+    lineHeight: 18,
+    fontWeight: "600",
+  },
   map: {
     height: 380,
     borderRadius: 18,
@@ -4591,11 +5415,69 @@ const s = StyleSheet.create({
   postCounter: { backgroundColor: C.bg, borderRadius: 16, padding: 12 },
   postCounterButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: C.line, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
   postCounterValue: { minWidth: 22, textAlign: "center", color: C.ink, fontFamily: "ManropeExtraBold", fontSize: 16 },
-  postMediaTile: { width: "31%", aspectRatio: 1, borderRadius: 16, overflow: "hidden", backgroundColor: C.bg },
-  postMediaAdd: { borderWidth: 2, borderStyle: "dashed", borderColor: C.line, backgroundColor: "#FFF7DA", alignItems: "center", justifyContent: "center", gap: 6 },
+  postMediaTile: { width: "31%", aspectRatio: 1, borderRadius: 16, overflow: "hidden", backgroundColor: C.bg, borderWidth: 1, borderColor: C.line },
+  postMediaImage: { width: "100%", height: "100%" },
+  postMediaAdd: { borderWidth: 2, borderStyle: "dashed", borderColor: "#D8BE6B", backgroundColor: "#FFF9E4", alignItems: "center", justifyContent: "center", gap: 4, padding: 6 },
+  postMediaAddTitle: { fontFamily: "ManropeBold", fontSize: 12, color: C.ink, textAlign: "center" },
+  postMediaAddSub: { fontFamily: "ManropeExtraBold", fontSize: 11, color: C.muted },
+  postPhotoMetaRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 },
+  postPhotoCountPill: { flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: C.bg, borderWidth: 1, borderColor: C.line },
+  postPhotoCountActive: { backgroundColor: "#ECFDF5", borderColor: "#A7F3D0" },
+  postPhotoCountText: { fontFamily: "ManropeExtraBold", fontSize: 12, color: C.ink },
+  postPhotoSizePill: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: C.sunSoft },
+  postPhotoSizeText: { fontFamily: "ManropeBold", fontSize: 11.5, color: C.ink },
+  postPhotoDropzone: { borderWidth: 2, borderStyle: "dashed", borderColor: "#D8BE6B", backgroundColor: "#FFFDF4", borderRadius: 18, paddingVertical: 22, paddingHorizontal: 16, alignItems: "center", justifyContent: "center", gap: 8 },
+  postPhotoDropIcon: { width: 52, height: 52, borderRadius: 26, backgroundColor: C.sunSoft, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#E8D082" },
+  postPhotoDropTitle: { fontFamily: "ManropeExtraBold", fontSize: 15, color: C.ink, textAlign: "center" },
+  postPhotoDropSub: { fontFamily: font, fontSize: 12.5, lineHeight: 18, color: C.muted, textAlign: "center" },
+  postPhotoDropCta: { marginTop: 4, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: C.sun, paddingHorizontal: 16, paddingVertical: 9, borderRadius: 999 },
+  postPhotoDropCtaText: { fontFamily: "ManropeExtraBold", fontSize: 13, color: C.ink },
+  postPhotoIndexBadge: { position: "absolute", left: 5, top: 5, borderRadius: 10, paddingHorizontal: 7, paddingVertical: 2.5, backgroundColor: "rgba(20, 38, 62, 0.82)" },
+  postCoverBadge: { backgroundColor: C.sun },
+  postPhotoIndexText: { color: "#fff", fontFamily: "ManropeExtraBold", fontSize: 10.5 },
+  postPhotoRemove: { position: "absolute", right: 5, top: 5, height: 24, width: 24, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(20, 38, 62, 0.85)" },
+  postPhotoBottomBar: { position: "absolute", left: 0, right: 0, bottom: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 6, paddingVertical: 4, backgroundColor: "rgba(20, 38, 62, 0.72)" },
+  postPhotoBottomText: { color: "#fff", fontFamily: "ManropeBold", fontSize: 10 },
+  postSetCoverBtn: { backgroundColor: "rgba(255, 255, 255, 0.92)", paddingHorizontal: 6, paddingVertical: 2, borderRadius: 8 },
+  postSetCoverText: { color: C.ink, fontFamily: "ManropeExtraBold", fontSize: 9.5 },
   postCover: { position: "absolute", left: 5, top: 5, borderRadius: 12, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: C.sun, color: C.ink, fontFamily: "ManropeExtraBold", fontSize: 11 },
-  postPhotoRemove: { position: "absolute", right: 4, top: 4, height: 28, width: 28, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: C.ink },
   postDocumentIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
+  postDocRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "#FAF8F2",
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderColor: C.line,
+  },
+  postDocRowSelected: { backgroundColor: "#F6FEF9", borderColor: "#A7F3D0" },
+  postDocIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: C.line,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  postDocIconSelected: { backgroundColor: "#ECFDF5", borderColor: "#A7F3D0" },
+  postDocTitle: { fontFamily: "ManropeExtraBold", fontSize: 13.5, color: C.ink },
+  postDocSub: { fontFamily: font, fontSize: 12, color: C.muted },
+  postDocFileText: { fontFamily: "ManropeBold", fontSize: 12, color: C.green },
+  postDocUploadBtn: {
+    minHeight: 38,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: C.sun,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  postDocReplaceBtn: { backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: C.line },
+  postDocUploadText: { fontFamily: "ManropeExtraBold", fontSize: 12.5, color: C.ink },
   footer: { backgroundColor: "#fff", borderTopWidth: 1, borderColor: C.line, paddingHorizontal: 20, paddingTop: 12 },
   profileHero: { paddingBottom: 82 },
   guestAccountCard: { padding: 20, gap: 14, backgroundColor: "#FFFDF7" },
@@ -4657,4 +5539,231 @@ const s = StyleSheet.create({
   profileActionSub: { fontFamily: font, fontSize: 12, lineHeight: 16, color: C.muted },
   stat: { flex: 1, minHeight: 52, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   listingPhoto: { width: 96, height: 104, borderRadius: 16, backgroundColor: C.bg },
+  postDraftSavedCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: "#BBF7D0",
+  },
+  postDraftIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: "#ECFDF5",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  postDraftTitle: { fontFamily: "ManropeExtraBold", fontSize: 13.5, color: C.ink },
+  postDraftIdBadge: { backgroundColor: C.bg, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, borderWidth: 1, borderColor: C.line },
+  postDraftIdText: { fontFamily: "ManropeBold", fontSize: 10.5, color: C.muted },
+  postDraftSub: { fontFamily: font, fontSize: 12, lineHeight: 17, color: C.muted },
+  submitOverlayBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(20, 38, 62, 0.56)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+  submitOverlayCard: {
+    width: "100%",
+    maxWidth: 400,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 24,
+    padding: 20,
+    gap: 16,
+    borderWidth: 1,
+    borderColor: "rgba(20, 38, 62, 0.10)",
+    shadowColor: C.ink,
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.24,
+    shadowRadius: 28,
+    elevation: 12,
+  },
+  submitOverlayHeader: { flexDirection: "row", alignItems: "center", gap: 12 },
+  submitOverlaySpinnerWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 15,
+    backgroundColor: C.ink,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  submitOverlayHeading: { fontFamily: fontDisplay, fontSize: 18, lineHeight: 24, color: C.ink },
+  submitOverlaySub: { fontFamily: font, fontSize: 12.5, lineHeight: 17, color: C.muted, marginTop: 2 },
+  submitPercentPill: {
+    backgroundColor: C.sunSoft,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E8D082",
+  },
+  submitPercentText: { fontFamily: "ManropeExtraBold", fontSize: 12, color: C.ink },
+  submitProgressTrack: {
+    height: 8,
+    borderRadius: 999,
+    backgroundColor: C.bg,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: C.line,
+  },
+  submitProgressFill: { height: "100%", borderRadius: 999, backgroundColor: C.sun },
+  submitChecklist: { gap: 10, backgroundColor: "#FAF8F2", borderRadius: 16, padding: 12, borderWidth: 1, borderColor: C.line },
+  submitCheckRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  submitCheckDot: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: "#E5E7EB",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  submitCheckDotActive: { backgroundColor: C.sun },
+  submitCheckDotDone: { backgroundColor: C.green },
+  submitCheckNum: { fontFamily: "ManropeBold", fontSize: 11, color: C.muted },
+  submitCheckLabel: { fontFamily: "ManropeBold", fontSize: 12.5, color: C.muted, flex: 1 },
+  submitCheckLabelActive: { color: C.ink, fontFamily: "ManropeExtraBold" },
+  submitCheckLabelDone: { color: C.green },
+  submitOverlayNote: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: C.sunSoft,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  submitOverlayNoteText: { flex: 1, fontFamily: "ManropeBold", fontSize: 11.5, lineHeight: 16, color: C.ink },
+  postDoneCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 24,
+    padding: 22,
+    gap: 14,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: C.line,
+    shadowColor: C.ink,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
+    elevation: 3,
+  },
+  postDoneIconWrap: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: "#ECFDF5",
+    borderWidth: 2,
+    borderColor: "#A7F3D0",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  postDoneTitle: { fontFamily: fontDisplay, fontSize: 22, lineHeight: 28, color: C.ink, textAlign: "center" },
+  postDoneSubtitle: { fontFamily: font, fontSize: 13.5, lineHeight: 20, color: C.muted, textAlign: "center" },
+  postDoneMetaBox: {
+    width: "100%",
+    backgroundColor: "#FFFDF4",
+    borderRadius: 16,
+    padding: 12,
+    gap: 8,
+    borderWidth: 1,
+    borderColor: "#E8D082",
+  },
+  postDoneMetaTitle: { fontFamily: "ManropeExtraBold", fontSize: 14.5, color: C.ink },
+  postDoneChipRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  postDoneChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#FFFFFF",
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: C.line,
+  },
+  postDoneChipText: { fontFamily: "ManropeBold", fontSize: 11.5, color: C.ink },
+  postDoneSteps: {
+    width: "100%",
+    backgroundColor: C.bg,
+    borderRadius: 16,
+    padding: 14,
+    gap: 10,
+  },
+  postDoneStepsHeading: {
+    fontFamily: "ManropeExtraBold",
+    fontSize: 11.5,
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+    color: C.muted,
+  },
+  postDoneStepRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  postDoneStepBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  postDoneStepText: { flex: 1, fontFamily: "ManropeBold", fontSize: 12.5, lineHeight: 18, color: C.ink },
+  kycSectionHeader: { flexDirection: "row", alignItems: "center", gap: 12, paddingBottom: 4, borderBottomWidth: 1, borderColor: C.line },
+  kycSectionIcon: { width: 42, height: 42, borderRadius: 13, backgroundColor: C.sunSoft, borderWidth: 1, borderColor: "#E8D082", alignItems: "center", justifyContent: "center" },
+  kycStatusBadgeIcon: { width: 48, height: 48, borderRadius: 15, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  kycStepCard: { gap: 10, padding: 12, borderRadius: 14, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: C.line },
+  kycStepRow: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" },
+  kycStepNode: { alignItems: "center", gap: 4, width: 78 },
+  kycStepDot: { width: 26, height: 26, borderRadius: 13, borderWidth: 1, borderColor: C.line, backgroundColor: C.bg, alignItems: "center", justifyContent: "center" },
+  kycStepConnector: { flex: 1, height: 2, marginTop: 12, backgroundColor: C.line, borderRadius: 1 },
+  kycStepLabel: { fontFamily: "ManropeBold", fontSize: 11, color: C.muted, textAlign: "center" },
+  kycStepMeta: { fontFamily: "ManropeBold", fontSize: 12, color: C.muted },
+  kycApprovedMeta: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 10, backgroundColor: "#ECFDF5", borderWidth: 1, borderColor: "#A7F3D0" },
+  kycApprovedMetaText: { fontFamily: "ManropeBold", fontSize: 12, color: "#0B8A3E", flex: 1 },
+  kycSummaryTable: { borderRadius: 14, backgroundColor: C.bg, borderWidth: 1, borderColor: C.line, paddingHorizontal: 12, paddingVertical: 6 },
+  kycSummaryRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", gap: 12, paddingVertical: 9, borderBottomWidth: 1, borderColor: C.line },
+  kycSummaryKey: { fontFamily: "ManropeBold", fontSize: 12.5, color: C.muted, minWidth: 105 },
+  kycSummaryVal: { flex: 1, fontFamily: "ManropeExtraBold", fontSize: 13, color: C.ink, textAlign: "right" },
+  kycDocSpecRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: C.bg,
+    borderWidth: 1,
+    borderColor: C.line,
+  },
+  kycDocSpecText: { fontFamily: "ManropeBold", fontSize: 12, lineHeight: 17, color: C.ink },
+  kycDocSpecSubText: { fontFamily: "ManropeBold", fontSize: 12, lineHeight: 17, color: C.muted },
+  kycDocItemRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 9,
+    backgroundColor: C.bg,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: C.line,
+  },
+  kycDocThumb: { width: 42, height: 42, borderRadius: 10, backgroundColor: "#E5E7EB" },
+  kycDocPdfThumb: {
+    width: 42,
+    height: 42,
+    borderRadius: 10,
+    backgroundColor: "#FFF1F2",
+    borderWidth: 1,
+    borderColor: "#FECDD3",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  kycDocFileName: { fontFamily: "ManropeBold", fontSize: 13, color: C.ink },
+  kycDocFileMeta: { fontFamily: "ManropeBold", fontSize: 11.5, color: C.muted },
+  kycFieldLabelRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  kycCountBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: C.bg, borderWidth: 1, borderColor: C.line },
+  kycCountBadgeDone: { backgroundColor: "#ECFDF5", borderColor: "#A7F3D0" },
+  kycCountBadgeText: { fontFamily: "ManropeExtraBold", fontSize: 11, color: C.muted },
 });

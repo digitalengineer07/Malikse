@@ -45,6 +45,10 @@ function matchesIndex(model: mongoose.Model<any>, index: any, keys: any, options
     && index.expireAfterSeconds === options.expireAfterSeconds;
 }
 export async function ensureActivityIndexes() {
+  await Property.collection.createIndex(
+    { referenceCode: 1 },
+    { name: "property_reference_code", unique: true, sparse: true }
+  );
   await Deal.collection.createIndex({ buyerId: 1, createdAt: -1, _id: -1 }, { name: "deal_buyer_cursor" });
   const existing = await Inquiry.collection.indexes();
   for (const [keys, options] of Inquiry.schema.indexes()) {

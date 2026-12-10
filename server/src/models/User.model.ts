@@ -17,6 +17,14 @@ export interface IKycDetails {
   declarationAccepted: boolean;
 }
 
+export interface IKycDocumentMeta {
+  fileId: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  uploadedAt: Date;
+}
+
 export interface IKycHistoryEvent {
   actorId: string;
   actorRole: "user" | "verifier" | "admin";
@@ -40,6 +48,7 @@ export interface IUser extends Document {
   mobileVerifiedAt?: Date;
   emailVerifiedAt?: Date;
   kycDocuments: string[];
+  kycDocumentMeta?: IKycDocumentMeta[];
   kycStatus?: "not_submitted" | "pending" | "approved" | "correction_required" | "rejected";
   kycSubmittedAt?: Date;
   kycDetails?: IKycDetails;
@@ -94,6 +103,16 @@ const UserSchema = new Schema<IUser>(
     kycStatus: { type: String, enum: ["not_submitted", "pending", "approved", "correction_required", "rejected"], default: "not_submitted" },
     kycSubmittedAt: Date,
     kycDocuments: { type: [String], default: [] },
+    kycDocumentMeta: [
+      {
+        _id: false,
+        fileId: { type: String, required: true },
+        fileName: { type: String, trim: true, required: true },
+        mimeType: { type: String, trim: true, required: true },
+        fileSize: { type: Number, required: true },
+        uploadedAt: { type: Date, required: true },
+      },
+    ],
     kycDetails: {
       fullName: { type: String, trim: true },
       documentType: { type: String, enum: ["aadhaar", "pan", "voter_id", "passport", "driving_license"] },

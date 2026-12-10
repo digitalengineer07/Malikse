@@ -156,4 +156,4 @@ export async function transition(property: IProperty, changes: object, event: ob
   return updated;
 }
 
-export const publicFields = "title description bedrooms bathrooms furnishing type location parcelPoints totalArea sellableArea boundary roadWidth price negotiable media disclosures status badges firstPublishedAt createdAt updatedAt";
+export const publicFields = "referenceCode title description bedrooms bathrooms furnishing type location parcelPoints totalArea sellableArea boundary roadWidth price negotiable media disclosures status badges firstPublishedAt createdAt updatedAt";

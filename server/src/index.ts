@@ -4,6 +4,8 @@ import { createFastifyApp } from "./fastifyApp";
 import { positiveInteger } from "./middleware/runtime.middleware";
 import { User } from "./models/User.model";
 import { migrateAdvisorCodes } from "./scripts/migrateAdvisorCodes";
+import { migrateLegacyKycDobFormat } from "./services/kycWorkflow";
+import { migratePropertyReferenceCodes } from "./services/propertyReferenceService";
 import { startAccountDeletionWorker } from "./services/accountDeletion";
 import { checkDeviceAlertReceipts } from "./services/deviceAlerts";
 import { processFileCleanup } from "./services/fileCleanup";
@@ -71,6 +73,8 @@ startListening(PORT).then(() => {
   }
   await verifyRequiredIndexes();
   await migrateAdvisorCodes().catch(err => console.warn("[MalikSe] Advisor code migration warning:", err?.message));
+  await migratePropertyReferenceCodes().catch(err => console.warn("[MalikSe] Property reference code migration warning:", err?.message));
+  await migrateLegacyKycDobFormat().catch(err => console.warn("[MalikSe] KYC DOB migration warning:", err?.message));
   initialized = true;
   clearTimeout(startupDeadline);
   finishStartup();
