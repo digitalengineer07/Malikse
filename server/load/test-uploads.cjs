@@ -67,7 +67,23 @@ async function main() {
     const rejected = await fetch(base + '/documents?propertyId=' + p._id, { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: invalid });
     assert.equal(rejected.status, 400);
     assert.equal(await PropertyDocument.countDocuments(), 3);
-    console.log('PASS: simultaneous duplicate photos/documents, lost-response replay, parallel document attachment and interrupted attachment recovery');
+    // Legacy APK compatibility: FormData propertyId without URL query string should succeed cleanly.
+    const legacyDoc = new FormData();
+    legacyDoc.append('uploadId', randomUUID());
+    legacyDoc.append('propertyId', String(p._id));
+    legacyDoc.append('type', 'Registry');
+    legacyDoc.append('file', new Blob([Buffer.from([255,216,255,1,2,3])], { type: 'image/jpeg' }), 'legacy.jpg');
+    const legacyRes = await fetch(base + '/documents', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: legacyDoc });
+    assert.equal(legacyRes.status, 201);
+    assert.equal(await PropertyDocument.countDocuments(), 4);
+    // Missing propertyId in both query and FormData still returns 400 with clear message.
+    const missingId = new FormData();
+    missingId.append('type', 'Registry');
+    missingId.append('file', new Blob([Buffer.from([255,216,255,1,2,3])], { type: 'image/jpeg' }), 'missing.jpg');
+    const missingRes = await fetch(base + '/documents', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, body: missingId });
+    assert.equal(missingRes.status, 400);
+    assert.equal((await missingRes.json()).message, 'Provide propertyId in the upload URL');
+    console.log('PASS: simultaneous duplicate photos/documents, lost-response replay, parallel document attachment, legacy FormData fallback, and interrupted attachment recovery');
   } finally {
     for (const doc of await PropertyDocument.find().lean()) {
       if (!doc.fileUrl.startsWith("gridfs:")) await fs.rm(path.resolve(__dirname,'../uploads',path.basename(doc.fileUrl)),{force:true});
