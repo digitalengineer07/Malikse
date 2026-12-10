@@ -148,7 +148,11 @@ router.post("/", roleGuard("user"), rateLimit({ windowMs: 60000, limit: 5, keyGe
   }
   upload.array("files", 3)(req, res, async (error) => {
     if (error) {
-      return res.status(400).json({ message: "Upload up to 3 files, maximum 5 MB each" });
+      const msg =
+        error?.code === "LIMIT_FILE_SIZE"
+          ? "Each KYC file must be 5 MB or smaller (up to 3 files)."
+          : "Upload up to 3 files, maximum 5 MB each";
+      return res.status(400).json({ message: msg });
     }
     const ids: string[] = [];
     const bucket = new mongoose.mongo.GridFSBucket(mongoose.connection.db!, {
@@ -168,29 +172,34 @@ router.post("/", roleGuard("user"), rateLimit({ windowMs: 60000, limit: 5, keyGe
 
       for (const file of files) {
         const b = file.buffer;
-        const mime =
+        const detectedMime =
           b.subarray(0, 5).toString() === "%PDF-"
             ? "application/pdf"
             : b[0] === 255 && b[1] === 216 && b[2] === 255
               ? "image/jpeg"
               : b.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
                 ? "image/png"
-                : null;
-        if (!mime) throw new Error("Use a valid PDF, JPG or PNG document");
+                : b.toString("ascii", 0, 4) === "RIFF" && b.toString("ascii", 8, 12) === "WEBP"
+                  ? "image/webp"
+                  : null;
+        if (!detectedMime) throw new Error("Use a valid PDF, JPG, PNG, or WebP document");
         if (demoMode) continue; // Validate the upload, then discard bytes without storing identity documents.
         await scanDocumentBytes(new Uint8Array(b));
         let cleanBuffer = b;
-        if (mime === "image/jpeg" || mime === "image/png") {
+        let mime = detectedMime;
+        if (detectedMime === "image/jpeg" || detectedMime === "image/png" || detectedMime === "image/webp") {
           try {
-            const pipeline = sharp(b, { limitInputPixels: 25_000_000 })
+            const pipeline = sharp(b, { limitInputPixels: 64_000_000 })
               .rotate()
               .resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true });
-            cleanBuffer =
-              mime === "image/png"
-                ? await pipeline.png({ compressionLevel: 8 }).toBuffer()
-                : await pipeline.jpeg({ quality: 88 }).toBuffer();
+            if (detectedMime === "image/png") {
+              cleanBuffer = await pipeline.png({ compressionLevel: 8 }).toBuffer();
+            } else {
+              mime = "image/jpeg";
+              cleanBuffer = await pipeline.jpeg({ quality: 88 }).toBuffer();
+            }
           } catch {
-            throw new Error("Invalid or unreadable KYC image file. Upload a clear JPG or PNG photo.");
+            throw new Error("Invalid or unreadable KYC image file. Upload a clear JPG, PNG, or WebP photo.");
           }
         }
         const stream = bucket.openUploadStream("identity-document", {

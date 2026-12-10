@@ -259,9 +259,11 @@ export default function KycScreen() {
       await authService.getMe();
     } catch (err: any) {
       setError(
-        err?.response?.data?.message ||
-          err?.message ||
-          "Submission failed. Check your details and upload files under 5 MB."
+        err?.response?.status === 413
+          ? "Uploaded file exceeds the server size limit. Please upload smaller images or a PDF under 5 MB."
+          : err?.response?.data?.message ||
+            err?.message ||
+            "Submission failed. Check your details and upload files under 5 MB."
       );
     } finally {
       setSubmitting(false);

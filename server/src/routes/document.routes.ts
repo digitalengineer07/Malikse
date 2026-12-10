@@ -28,26 +28,78 @@ const upload = multer({ storage: multer.diskStorage({
     filename: (_req, file, cb) => cb(null, `${randomUUID()}${path.extname(file.originalname)}`),
   }), limits: { fileSize: 20 * 1024 * 1024, files: 1, fields: 4, parts: 5, fieldSize: 1024 } });
 
-router.post("/", authGuard, roleGuard("user"), uploadCapacity, async (req: any, res, next) => {
-  const propertyId = req.query.propertyId;
-  if (typeof propertyId !== "string" || !mongoose.isValidObjectId(propertyId)) return res.status(400).json({ message: "Provide propertyId in the upload URL" });
+async function acquireDocumentUploadLease(
+  propertyId: unknown,
+  userId: string,
+  uploadIdParam: unknown,
+  req: any,
+  res: any
+): Promise<boolean> {
+  if (typeof propertyId !== "string" || !mongoose.isValidObjectId(propertyId)) {
+    res.status(400).json({ message: "Provide propertyId in the upload URL" });
+    return false;
+  }
   const lease = randomUUID();
+  if (!await Property.exists({ _id: propertyId, ownerId: userId, status: { $in: ["draft", "correction_required"] } })) {
+    res.status(403).json({ message: "Upload documents only to your draft or correction request" });
+    return false;
+  }
+  const property = await Property.findOneAndUpdate(
+    { _id: propertyId, ownerId: userId, status: { $in: ["draft", "correction_required"] }, $or: [{ documentUploadUntil: { $exists: false } }, { documentUploadUntil: { $lte: new Date() } }] },
+    { $set: { documentUploadLease: lease, documentUploadUntil: new Date(Date.now() + 180000) } }
+  );
+  if (!property) {
+    res.setHeader("Retry-After", "2");
+    res.status(429).json({ message: "Property unavailable or another document is uploading" });
+    return false;
+  }
+  req.documentLease = lease;
+  req.documentPropertyId = propertyId;
+  let released = false;
+  const release = async () => {
+    if (released) return;
+    released = true;
+    await Property.updateOne({ _id: propertyId, documentUploadLease: lease }, { $unset: { documentUploadLease: 1, documentUploadUntil: 1 } }).catch(() => {});
+  };
+  req.releaseDocumentLease = release;
+  res.once("close", () => { void release(); });
+  const usage = await PropertyDocument.aggregate([{ $match: { propertyId: property._id } }, { $group: { _id: null, count: { $sum: 1 }, bytes: { $sum: "$fileSize" } } }]);
+  const replayId = typeof uploadIdParam === "string" && /^[a-f0-9-]{36}$/i.test(uploadIdParam)
+    ? createHash("sha256").update(`${userId}:${propertyId}:${uploadIdParam}`).digest("hex").slice(0, 24)
+    : undefined;
+  const replay = replayId && await PropertyDocument.exists({ _id: replayId, propertyId });
+  if (!replay && (usage[0]?.count >= 20 || usage[0]?.bytes > 180 * 1024 * 1024)) {
+    await release();
+    res.status(409).json({ message: "Document limit reached (20 files / 200 MB per property)" });
+    return false;
+  }
+  return true;
+}
+
+router.post("/", authGuard, roleGuard("user"), uploadCapacity, async (req: any, res, next) => {
   try {
-    if (!await Property.exists({ _id: propertyId, ownerId: req.user.id, status: { $in: ["draft", "correction_required"] } })) return res.status(403).json({ message: "Upload documents only to your draft or correction request" });
-    const property = await Property.findOneAndUpdate({ _id: propertyId, ownerId: req.user.id, status: { $in: ["draft", "correction_required"] }, $or: [{ documentUploadUntil: { $exists: false } }, { documentUploadUntil: { $lte: new Date() } }] }, { $set: { documentUploadLease: lease, documentUploadUntil: new Date(Date.now() + 180000) } });
-    if (!property) { res.setHeader("Retry-After", "2"); return res.status(429).json({ message: "Property unavailable or another document is uploading" }); }
-    req.documentLease = lease; req.documentPropertyId = propertyId;
-    const release = () => { void Property.updateOne({ _id: propertyId, documentUploadLease: lease }, { $unset: { documentUploadLease: 1, documentUploadUntil: 1 } }).catch(() => {}); };
-    res.once("finish", release); res.once("close", release);
-    const usage = await PropertyDocument.aggregate([{ $match: { propertyId: property._id } }, { $group: { _id: null, count: { $sum: 1 }, bytes: { $sum: "$fileSize" } } }]);
-    const replayId = typeof req.query.uploadId === "string" && /^[a-f0-9-]{36}$/i.test(req.query.uploadId) ? createHash("sha256").update(`${req.user.id}:${propertyId}:${req.query.uploadId}`).digest("hex").slice(0, 24) : undefined;
-    const replay = replayId && await PropertyDocument.exists({ _id: replayId, propertyId });
-    if (!replay && (usage[0]?.count >= 20 || usage[0]?.bytes > 180 * 1024 * 1024)) return res.status(409).json({ message: "Document limit reached (20 files / 200 MB per property)" });
-    upload.single("file")(req, res, next);
-  } catch { res.status(503).json({ message: "Upload unavailable" }); }
+    if (req.query.propertyId !== undefined) {
+      const ok = await acquireDocumentUploadLease(req.query.propertyId, req.user.id, req.query.uploadId, req, res);
+      if (!ok) return;
+    }
+    upload.single("file")(req, res, async (err: any) => {
+      if (err) {
+        await req.releaseDocumentLease?.();
+        return next(err);
+      }
+      return next();
+    });
+  } catch {
+    await req.releaseDocumentLease?.();
+    res.status(503).json({ message: "Upload unavailable" });
+  }
 }, async (req: any, res) => {
   try {
     if (!req.file) return res.status(400).json({ message: "No file uploaded" });
+    if (!req.documentPropertyId) {
+      const ok = await acquireDocumentUploadLease(req.body?.propertyId, req.user.id, req.body?.uploadId, req, res);
+      if (!ok) return;
+    }
     if (req.body.propertyId !== req.documentPropertyId || (req.query.uploadId && req.query.uploadId !== req.body.uploadId)) return res.status(400).json({ message: "Property mismatch" });
     const handle = await fs.open(req.file.path, "r");
     const signature = Buffer.alloc(12);
@@ -82,11 +134,12 @@ router.post("/", authGuard, roleGuard("user"), uploadCapacity, async (req: any, 
     // an upload also repairs a crash between saving the document and linking it.
     const updated = await Property.updateOne({ _id: property._id, ownerId: req.user.id, status: { $in: ["draft", "correction_required"] } }, { $addToSet: { documents: doc._id }, $inc: { __v: 1 } });
     if (!updated.matchedCount) return res.status(409).json({ message: "Property changed. Reload before uploading" });
+    await req.releaseDocumentLease?.();
     res.status(201).json({ _id: doc._id, type: doc.type, fileName: doc.fileName });
   } catch (error: any) { res.status(error.status === 503 ? 503 : 400).json({ message: error.message }); }
   finally {
+    await req.releaseDocumentLease?.();
     if (req.file) await fs.rm(req.file.path, { force: true }).catch(() => {});
-
   }
 });
 
