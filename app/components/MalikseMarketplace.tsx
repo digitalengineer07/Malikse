@@ -64,6 +64,7 @@ import {
   type KycDocumentType,
 } from "../src/services/kycService";
 import { currentMapLocation, LocationPermissionBlocked } from "../src/services/currentMapLocation";
+import { documentService } from "../src/services/documentService";
 import { homeFeedBusyMessage, loadHomeRecommendations } from "../src/services/homeRecommendations";
 import { prepareUpload } from "../src/services/prepareUpload";
 import { fetchRegionCounts } from "../src/services/regionService";
@@ -3420,18 +3421,13 @@ export function PostScreen() {
       }
       for (const document of documents) {
         const { asset, type } = document;
-        const prepared = await prepareUpload(asset, true),
-          body = new FormData();
-        body.append("uploadId", uploadKey(`${type}:${asset.uri}`));
-        body.append("propertyId", id);
-        body.append("type", type);
-        if (Platform.OS === "web")
-          body.append("file", prepared.file, prepared.name);
-        else body.append("file", prepared.file as any);
-        await api.post("/documents", body, {
-          headers: { "Content-Type": "multipart/form-data" },
-          timeout: 120000,
-        });
+        const prepared = await prepareUpload(asset, true);
+        try {
+          await documentService.uploadDocument(id, type, prepared.file, prepared.name, {
+            uploadId: uploadKey(`${type}:${asset.uri}`),
+            onProgress: () => {},
+          });
+        } finally { prepared.cleanup?.(); }
         setDocuments(current => current.filter(item => item !== document));
       }
       await api.post(`/properties/${id}/submit`, { consent: true });
