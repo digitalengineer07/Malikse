@@ -82,6 +82,12 @@ export async function authenticateRequest(header: string | undefined, requestId?
   }
 }
 
+export async function optionalAuthActor(header: string | undefined, requestId?: string) {
+  if (!header || !header.startsWith("Bearer ")) return null;
+  const result = await authenticateRequest(header, requestId, false);
+  return result.user ?? null;
+}
+
 export const authGuard = createAuthGuard(false);
 export const wishlistAuthGuard = createAuthGuard(true);
 

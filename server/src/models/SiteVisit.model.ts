@@ -1,6 +1,7 @@
 import mongoose, { Document, Schema, Types } from "mongoose";
 
 export const SITE_VISIT_STATUSES = [
+  "pending",
   "requested",
   "confirmed",
   "rescheduled",
@@ -27,6 +28,9 @@ export interface ISiteVisitCheckIn {
   accuracyMeters?: number;
   distanceMeters?: number;
   withinRange?: boolean;
+  codeVerified?: boolean;
+  failedCodeAttempts?: number;
+  lockedAt?: Date;
 }
 
 export interface ISiteVisitVerificationReport {
@@ -35,6 +39,7 @@ export interface ISiteVisitVerificationReport {
   verifiedLat?: number;
   verifiedLng?: number;
   distanceMeters?: number;
+  codeVerified?: boolean;
   completedAt?: Date;
   completedBy?: Types.ObjectId;
 }
@@ -53,7 +58,7 @@ export interface ISiteVisit extends Document {
   propertyId: Types.ObjectId;
   buyerId: Types.ObjectId;
   ownerId: Types.ObjectId;
-  staffId: Types.ObjectId;
+  staffId?: Types.ObjectId;
   inquiryId?: Types.ObjectId;
   scheduledDate: string;
   slotStart: string;
@@ -86,6 +91,9 @@ const checkInSchema = new Schema<ISiteVisitCheckIn>(
     accuracyMeters: Number,
     distanceMeters: Number,
     withinRange: Boolean,
+    codeVerified: Boolean,
+    failedCodeAttempts: { type: Number, default: 0 },
+    lockedAt: Date,
   },
   { _id: false }
 );
@@ -97,6 +105,7 @@ const verificationReportSchema = new Schema<ISiteVisitVerificationReport>(
     verifiedLat: Number,
     verifiedLng: Number,
     distanceMeters: Number,
+    codeVerified: Boolean,
     completedAt: Date,
     completedBy: { type: Schema.Types.ObjectId, ref: "User" },
   },
@@ -121,7 +130,7 @@ const siteVisitSchema = new Schema<ISiteVisit>(
     propertyId: { type: Schema.Types.ObjectId, ref: "Property", required: true },
     buyerId: { type: Schema.Types.ObjectId, ref: "User", required: true },
     ownerId: { type: Schema.Types.ObjectId, ref: "User", required: true },
-    staffId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    staffId: { type: Schema.Types.ObjectId, ref: "User", required: false },
     inquiryId: { type: Schema.Types.ObjectId, ref: "Inquiry" },
     scheduledDate: { type: String, required: true },
     slotStart: { type: String, required: true },
@@ -132,7 +141,7 @@ const siteVisitSchema = new Schema<ISiteVisit>(
     status: {
       type: String,
       enum: SITE_VISIT_STATUSES,
-      default: "requested",
+      default: "pending",
       required: true,
     },
     visitorsCount: { type: Number, default: 1, min: 1, max: 5 },

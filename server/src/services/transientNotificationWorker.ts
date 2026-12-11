@@ -15,7 +15,7 @@ export function startTransientNotificationWorker(connection: Redis) {
     const item = task.data;
     if (Date.now() - item.createdAt >= 3600_000) return;
     const target = { kind: item.data.kind, id: item.data.id };
-    const inboxTarget = ["inquiry", "deal", "listings", "property"].includes(target.kind) ? target : null;
+    const inboxTarget = ["inquiry", "deal", "listings", "property", "site_visit"].includes(target.kind) ? target : null;
     const publish = (recipient: string) => publishLive({
       type: "notification", userId: recipient, eventId: item.id, target, transient: true,
       item: { id: item.id, title: item.messageId ? "New message" : item.title,

@@ -3,6 +3,7 @@ import type {
   SiteVisit,
   SiteVisitVerificationOutcome,
   VisitAvailabilityResponse,
+  VisitAvailableAdvisorsResponse,
 } from "../types/siteVisit.types";
 
 export const IST_DEFAULT_HOURS = "06:00 AM - 06:00 PM IST";
@@ -64,6 +65,19 @@ export const siteVisitService = {
     return res.data;
   },
 
+  async verifyCode(
+    id: string,
+    payload: {
+      code: string;
+      lat?: number;
+      lng?: number;
+      accuracyMeters?: number;
+    }
+  ): Promise<SiteVisit> {
+    const res = await api.patch<SiteVisit>(`/visits/${id}/verify-code`, payload);
+    return res.data;
+  },
+
   async checkInVisit(
     id: string,
     payload: {
@@ -84,6 +98,7 @@ export const siteVisitService = {
       notes?: string;
       verifiedLat?: number;
       verifiedLng?: number;
+      checkInCode?: string;
     }
   ): Promise<SiteVisit> {
     const res = await api.patch<SiteVisit>(`/visits/${id}/complete`, payload);
@@ -98,6 +113,38 @@ export const siteVisitService = {
       `/visits/${id}/cancel`,
       payload || {}
     );
+    return res.data;
+  },
+
+  async getAvailableAdvisors(
+    visitId: string
+  ): Promise<VisitAvailableAdvisorsResponse> {
+    const res = await api.get<VisitAvailableAdvisorsResponse>(
+      `/visits/${visitId}/available-advisors`
+    );
+    return res.data;
+  },
+
+  async assignAdvisor(
+    visitId: string,
+    advisorId: string,
+    options?: { reassign?: boolean; expectedAdvisorId?: string }
+  ): Promise<SiteVisit> {
+    const res = await api.patch<SiteVisit>(
+      `/visits/${visitId}/assign-advisor`,
+      {
+        advisorId,
+        ...(options?.reassign ? { reassign: true } : {}),
+        ...(options?.expectedAdvisorId
+          ? { expectedAdvisorId: options.expectedAdvisorId }
+          : {}),
+      }
+    );
+    return res.data;
+  },
+
+  async resetCode(visitId: string): Promise<SiteVisit> {
+    const res = await api.patch<SiteVisit>(`/visits/${visitId}/reset-code`, {});
     return res.data;
   },
 };

@@ -21,7 +21,11 @@ import {
   siteVisitService,
 } from "../src/services/siteVisitService";
 import { useAuthStore } from "../src/store/authStore";
-import type { SiteVisit, VisitAvailabilitySlot } from "../src/types/siteVisit.types";
+import type {
+  SiteVisit,
+  VisitAvailabilityResponse,
+  VisitAvailabilitySlot,
+} from "../src/types/siteVisit.types";
 
 const NAVY = "#14263E";
 const NAVY_2 = "#1C3556";
@@ -92,29 +96,56 @@ export default function SiteVisitBookingModal({
   const [buyerNote, setBuyerNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>("");
+  const [availabilityMeta, setAvailabilityMeta] = useState<Pick<
+    VisitAvailabilityResponse,
+    "blockReason" | "existingVisit" | "assignedStaff"
+  > | null>(null);
+  const hasExplicitDateRef = useRef(false);
+  const activeFetchIdRef = useRef(0);
   const requestKeyRef = useRef<{ sig: string; key: string } | null>(null);
 
   const loadAvailability = useCallback(
-    async (targetDate?: string) => {
+    async (targetDate?: string, resetState = false) => {
       if (!visible || !propertyId || !isAuthenticated || !isBuyerRole || !isKycVerified) {
         return;
+      }
+      const fetchId = ++activeFetchIdRef.current;
+      if (resetState) {
+        setSelectedDate(istDateKey(0));
+        setSlots([]);
+        setSelectedSlot("");
+        setAvailabilityMeta(null);
+        setVisitorsCount(1);
+        setBuyerNote("");
+        requestKeyRef.current = null;
       }
       setLoadingSlots(true);
       setError("");
       try {
         const res = await siteVisitService.getAvailability(propertyId, targetDate);
-        if (res.date && res.date !== selectedDate && !targetDate) {
+        if (fetchId !== activeFetchIdRef.current) return;
+        if (res.date) {
           setSelectedDate(res.date);
         }
-        setSlots(res.slots || []);
-        const firstOpen = (res.slots || []).find((s) => s.available);
+        setAvailabilityMeta({
+          blockReason: res.blockReason,
+          existingVisit: res.existingVisit,
+          assignedStaff: res.assignedStaff,
+        });
+        const nextSlots = res.slots || [];
+        setSlots(nextSlots);
+        const firstOpen = nextSlots.find((s) => s.available);
         setSelectedSlot((prev) => {
-          if (prev && (res.slots || []).some((s) => s.slotStart === prev && s.available)) {
+          if (prev && nextSlots.some((s) => s.slotStart === prev && s.available)) {
             return prev;
           }
           return firstOpen ? firstOpen.slotStart : "";
         });
       } catch (e: any) {
+        if (fetchId !== activeFetchIdRef.current) return;
+        setSlots([]);
+        setSelectedSlot("");
+        setAvailabilityMeta(null);
         setError(
           extractSiteVisitError(
             e,
@@ -125,24 +156,33 @@ export default function SiteVisitBookingModal({
           ).message
         );
       } finally {
-        setLoadingSlots(false);
+        if (fetchId === activeFetchIdRef.current) {
+          setLoadingSlots(false);
+        }
       }
     },
-    [visible, propertyId, isAuthenticated, isBuyerRole, isKycVerified, selectedDate, tx]
+    [visible, propertyId, isAuthenticated, isBuyerRole, isKycVerified, tx]
   );
 
   useEffect(() => {
     if (!visible) return;
     let active = true;
+    hasExplicitDateRef.current = false;
     void Promise.resolve().then(() => {
       if (active) {
-        void loadAvailability(selectedDate);
+        void loadAvailability(undefined, true);
       }
     });
     return () => {
       active = false;
     };
-  }, [visible, selectedDate, loadAvailability]);
+  }, [visible, propertyId, loadAvailability]);
+
+  const handleSelectDate = (nextDate: string) => {
+    hasExplicitDateRef.current = true;
+    setSelectedDate(nextDate);
+    void loadAvailability(nextDate);
+  };
 
   const handleBook = async () => {
     if (!selectedSlot) {
@@ -334,16 +374,83 @@ export default function SiteVisitBookingModal({
                   <MaterialIcons name="arrow-forward" size={18} color={NAVY} />
                 </TouchableOpacity>
               </View>
+            ) : availabilityMeta?.blockReason === "own_property" ? (
+              <View style={styles.gateCard}>
+                <View style={styles.gateIcon}>
+                  <MaterialIcons name="home-work" size={24} color={NAVY} />
+                </View>
+                <Text style={styles.gateTitle}>
+                  {tx("This is your own listing", "यह आपकी अपनी प्रॉपर्टी है")}
+                </Text>
+                <Text style={styles.gateText}>
+                  {tx(
+                    "Property owners cannot book a buyer site visit on their own listing. View upcoming buyer visits from your Site Visits dashboard.",
+                    "प्रॉपर्टी मालिक अपनी ही प्रॉपर्टी पर खरीदार विज़िट बुक नहीं कर सकते। आप अपने साइट विज़िट डैशबोर्ड में खरीदार विज़िट देख सकते हैं।"
+                  )}
+                </Text>
+                <TouchableOpacity
+                  style={styles.primaryBtn}
+                  onPress={() => {
+                    onClose();
+                    router.push("/visits" as any);
+                  }}
+                >
+                  <Text style={styles.primaryBtnText}>
+                    {tx("Open Site Visits", "साइट विज़िट खोलें")}
+                  </Text>
+                  <MaterialIcons name="arrow-forward" size={18} color={NAVY} />
+                </TouchableOpacity>
+              </View>
+            ) : availabilityMeta?.blockReason === "already_booked" &&
+              availabilityMeta.existingVisit ? (
+              <View style={styles.gateCard}>
+                <View style={[styles.gateIcon, { backgroundColor: "#ECFDF3" }]}>
+                  <MaterialIcons name="event-available" size={24} color={OK} />
+                </View>
+                <Text style={styles.gateTitle}>
+                  {tx(
+                    "Site visit already scheduled",
+                    "साइट विज़िट पहले से बुक है"
+                  )}
+                </Text>
+                <Text style={styles.gateText}>
+                  {tx(
+                    `You already have an active visit (${availabilityMeta.existingVisit.status.replace(/_/g, " ")}) on ${availabilityMeta.existingVisit.scheduledDate} (${availabilityMeta.existingVisit.slotLabel}). Open your Visit Pass to reschedule or check status.`,
+                    `आपकी एक सक्रिय विज़िट ${availabilityMeta.existingVisit.scheduledDate} (${availabilityMeta.existingVisit.slotLabel}) के लिए पहले से दर्ज है। विवरण देखने या समय बदलने के लिए विज़िट पास खोलें।`
+                  )}
+                </Text>
+                <TouchableOpacity
+                  style={styles.primaryBtn}
+                  onPress={() => {
+                    const existingId = availabilityMeta.existingVisit!._id;
+                    onClose();
+                    router.push(`/visits/${existingId}` as any);
+                  }}
+                >
+                  <Text style={styles.primaryBtnText}>
+                    {tx("Open Site Visit Pass", "साइट विज़िट पास खोलें")}
+                  </Text>
+                  <MaterialIcons name="arrow-forward" size={18} color={NAVY} />
+                </TouchableOpacity>
+              </View>
             ) : (
               <>
                 <View style={styles.istBanner}>
                   <MaterialIcons name="schedule" size={18} color={NAVY} />
-                  <Text style={styles.istText}>
-                    {tx(
-                      `Default visiting hours: ${IST_DEFAULT_HOURS}`,
-                      `विज़िट का समय: सुबह 06:00 से शाम 06:00 IST`
-                    )}
-                  </Text>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={styles.istText}>
+                      {tx(
+                        `Default visiting hours: ${IST_DEFAULT_HOURS}`,
+                        `विज़िट का समय: सुबह 06:00 से शाम 06:00 IST`
+                      )}
+                    </Text>
+                    <Text style={styles.istSubText}>
+                      {tx(
+                        "An available advisor will be assigned once your request is reviewed.",
+                        "अनुरोध सबमिट होने के बाद एक उपलब्ध एडवाइज़र असाइन किया जाएगा।"
+                      )}
+                    </Text>
+                  </View>
                 </View>
 
                 <Text style={styles.sectionLabel}>
@@ -360,7 +467,7 @@ export default function SiteVisitBookingModal({
                       <TouchableOpacity
                         key={d}
                         style={[styles.dateChip, active && styles.dateChipActive]}
-                        onPress={() => setSelectedDate(d)}
+                        onPress={() => handleSelectDate(d)}
                       >
                         <Text
                           style={[
@@ -397,43 +504,93 @@ export default function SiteVisitBookingModal({
                       {tx("Checking advisor & property availability...", "स्लॉट की उपलब्धता जांची जा रही है...")}
                     </Text>
                   </View>
+                ) : slots.length === 0 ? (
+                  <View style={styles.emptySlotsBox}>
+                    <MaterialIcons name="event-busy" size={22} color={MUTED} />
+                    <Text style={styles.emptySlotsText}>
+                      {tx(
+                        "Unable to fetch time slots for this date.",
+                        "इस तारीख के लिए समय स्लॉट लोड नहीं हो सके।"
+                      )}
+                    </Text>
+                    <TouchableOpacity
+                      style={styles.retryBtn}
+                      onPress={() => void loadAvailability(selectedDate)}
+                    >
+                      <MaterialIcons name="refresh" size={16} color={NAVY} />
+                      <Text style={styles.retryBtnText}>
+                        {tx("Retry", "पुनः प्रयास करें")}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
                 ) : (
-                  <View style={styles.slotGrid}>
-                    {slots.map((slot) => {
-                      const active = selectedSlot === slot.slotStart && slot.available;
-                      return (
-                        <TouchableOpacity
-                          key={slot.slotStart}
-                          disabled={!slot.available}
-                          onPress={() => setSelectedSlot(slot.slotStart)}
-                          style={[
-                            styles.slotCard,
-                            active && styles.slotCardActive,
-                            !slot.available && styles.slotCardDisabled,
-                          ]}
-                        >
-                          <Text
+                  <View style={{ gap: 10 }}>
+                    <View style={styles.slotGrid}>
+                      {slots.map((slot) => {
+                        const active = selectedSlot === slot.slotStart && slot.available;
+                        return (
+                          <TouchableOpacity
+                            key={slot.slotStart}
+                            disabled={!slot.available}
+                            onPress={() => {
+                              setError("");
+                              setSelectedSlot(slot.slotStart);
+                            }}
                             style={[
-                              styles.slotTime,
-                              active && styles.slotTimeActive,
-                              !slot.available && styles.slotTimeDisabled,
+                              styles.slotCard,
+                              active && styles.slotCardActive,
+                              !slot.available && styles.slotCardDisabled,
                             ]}
                           >
-                            {slot.label.replace(" IST", "")}
-                          </Text>
-                          <Text
-                            style={[
-                              styles.slotState,
-                              slot.available
-                                ? { color: active ? NAVY : OK }
-                                : { color: MUTED },
-                            ]}
+                            <Text
+                              style={[
+                                styles.slotTime,
+                                active && styles.slotTimeActive,
+                                !slot.available && styles.slotTimeDisabled,
+                              ]}
+                            >
+                              {slot.label.replace(" IST", "")}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.slotState,
+                                slot.available
+                                  ? { color: active ? NAVY : OK }
+                                  : { color: MUTED },
+                              ]}
+                            >
+                              {reasonLabel(slot.reason)}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                    {slots.every((s) => !s.available) && (
+                      <View style={styles.emptySlotsBox}>
+                        <Text style={styles.emptySlotsText}>
+                          {selectedDate === istDateKey(0)
+                            ? tx(
+                                "No open visiting slots left for today. Select Tomorrow to continue.",
+                                "आज कोई खुला स्लॉट शेष नहीं है। आगे बढ़ने के लिए कल की तारीख चुनें।"
+                              )
+                            : tx(
+                                "All slots on this date are booked. Try selecting another date above.",
+                                "इस तारीख के सभी स्लॉट बुक हैं। कृपया ऊपर से दूसरी तारीख चुनें।"
+                              )}
+                        </Text>
+                        {selectedDate === istDateKey(0) && (
+                          <TouchableOpacity
+                            style={styles.retryBtn}
+                            onPress={() => handleSelectDate(istDateKey(1))}
                           >
-                            {reasonLabel(slot.reason)}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
+                            <MaterialIcons name="arrow-forward" size={16} color={NAVY} />
+                            <Text style={styles.retryBtnText}>
+                              {tx("Switch to Tomorrow", "कल के स्लॉट देखें")}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                    )}
                   </View>
                 )}
 
@@ -634,10 +791,14 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   istText: {
-    flex: 1,
     fontFamily: "ManropeBold",
     fontSize: 12.5,
     color: NAVY,
+  },
+  istSubText: {
+    fontFamily: "Manrope",
+    fontSize: 11.5,
+    color: NAVY_2,
   },
   sectionHeaderRow: {
     flexDirection: "row",
@@ -702,6 +863,37 @@ const styles = StyleSheet.create({
     fontFamily: "Manrope",
     fontSize: 13,
     color: MUTED,
+  },
+  emptySlotsBox: {
+    backgroundColor: CREAM,
+    borderRadius: 14,
+    padding: 14,
+    alignItems: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderColor: "rgba(20, 38, 62, 0.1)",
+  },
+  emptySlotsText: {
+    fontFamily: "Manrope",
+    fontSize: 12.5,
+    color: MUTED,
+    textAlign: "center",
+  },
+  retryBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: SUN_SOFT,
+    borderWidth: 1,
+    borderColor: SUN,
+  },
+  retryBtnText: {
+    fontFamily: "ManropeExtraBold",
+    fontSize: 12.5,
+    color: NAVY,
   },
   slotGrid: {
     flexDirection: "row",

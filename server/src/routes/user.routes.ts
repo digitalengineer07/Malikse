@@ -20,8 +20,8 @@ function logSlowUserRead(route: string, res: express.Response, stages: Record<st
     authMs: res.locals.authMs, ...stages }));
 }
 
-// Staff directory of registered users (Advisor, Verifier, Admin)
-router.get("/directory", authGuard, roleGuard("advisor", "verifier", "admin"), async (req: AuthRequest, res) => {
+// Admin-only directory of registered users and contacts
+router.get("/directory", authGuard, roleGuard("admin"), async (req: AuthRequest, res) => {
   try {
     const search = req.query.search;
     if (search !== undefined && (typeof search !== "string" || search.length > 100)) {
@@ -56,8 +56,8 @@ router.get("/directory", authGuard, roleGuard("advisor", "verifier", "admin"), a
   }
 });
 
-// Staff view of any user's profile and contact details
-router.get("/:userId/details", authGuard, roleGuard("advisor", "verifier", "admin"), async (req: AuthRequest, res) => {
+// Admin-only view of any user's profile and contact details
+router.get("/:userId/details", authGuard, roleGuard("admin"), async (req: AuthRequest, res) => {
   try {
     if (!isValidObjectId(req.params.userId)) {
       return res.status(400).json({ message: "Invalid user ID" });
@@ -68,32 +68,14 @@ router.get("/:userId/details", authGuard, roleGuard("advisor", "verifier", "admi
     if (!target) {
       return res.status(404).json({ message: "User not found" });
     }
-    if (target.role === "admin" && req.user!.role !== "admin") {
-      return res.status(403).json({ message: "Forbidden" });
-    }
-
-    const isAdmin = req.user!.role === "admin";
-    const propertyQuery: Record<string, unknown> = isAdmin
-      ? { ownerId: target._id }
-      : {
-        ownerId: target._id,
-        $or: [
-          { status: { $in: ["verified", "sold"] } },
-          { assignedAdvisorId: req.user!.id },
-          { assignedVerifierId: req.user!.id },
-        ],
-      };
-    const dealQuery: Record<string, unknown> = isAdmin
-      ? { $or: [{ buyerId: target._id }, { ownerId: target._id }] }
-      : { buyerId: target._id, staffId: req.user!.id };
 
     const [properties, deals] = await Promise.all([
-      Property.find(propertyQuery)
+      Property.find({ ownerId: target._id })
         .select("title type status price location createdAt")
         .sort({ createdAt: -1 })
         .limit(20)
         .lean(),
-      Deal.find(dealQuery)
+      Deal.find({ $or: [{ buyerId: target._id }, { ownerId: target._id }] })
         .select("propertyId offerAmount counterAmount status createdAt")
         .populate("propertyId", "title status price location")
         .sort({ createdAt: -1 })

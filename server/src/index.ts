@@ -4,6 +4,7 @@ import { createFastifyApp } from "./fastifyApp";
 import { positiveInteger } from "./middleware/runtime.middleware";
 import { User } from "./models/User.model";
 import { migrateAdvisorCodes } from "./scripts/migrateAdvisorCodes";
+import { backfillVerifiedPropertyStaff, consolidateDuplicateOpenInquiries } from "./services/marketplace";
 import { migrateLegacyKycDobFormat } from "./services/kycWorkflow";
 import { migratePropertyReferenceCodes } from "./services/propertyReferenceService";
 import { startAccountDeletionWorker } from "./services/accountDeletion";
@@ -75,6 +76,8 @@ startListening(PORT).then(() => {
   await migrateAdvisorCodes().catch(err => console.warn("[MalikSe] Advisor code migration warning:", err?.message));
   await migratePropertyReferenceCodes().catch(err => console.warn("[MalikSe] Property reference code migration warning:", err?.message));
   await migrateLegacyKycDobFormat().catch(err => console.warn("[MalikSe] KYC DOB migration warning:", err?.message));
+  await backfillVerifiedPropertyStaff().catch(err => console.warn("[MalikSe] Property staff backfill warning:", err?.message));
+  await consolidateDuplicateOpenInquiries().catch(err => console.warn("[MalikSe] Inquiry consolidation warning:", err?.message));
   initialized = true;
   clearTimeout(startupDeadline);
   finishStartup();

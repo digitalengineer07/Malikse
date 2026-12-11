@@ -8,7 +8,7 @@ import { Inquiry } from "../models/Inquiry.model";
 import { Property } from "../models/Property.model";
 import { User } from "../models/User.model";
 import { Notification } from "../models/Notification.model";
-import { assignedStaff, hasBlockedPair, OfferError } from "../services/marketplace";
+import { resolveConversationStaff, hasBlockedPair, OfferError } from "../services/marketplace";
 import { identityApproved } from "../services/security";
 import { chatNotificationTitle } from "../services/notificationMessage";
 import { canWaitForChat, chatCursor } from "../services/chatActivity";
@@ -131,7 +131,7 @@ async function appendMessages(req: AuthRequest, items: SendItem[], session: mong
     if (!thread) throw new OfferError(404, "Conversation not found");
     const listing = await Property.findById(thread.propertyId).select("status ownerId assignedAdvisorId assignedVerifierId").session(session).lean();
     if (listing?.status !== "verified") throw new OfferError(409, "Property unavailable. Conversation is read-only");
-    const staff = await assignedStaff(listing, session);
+    const staff = await resolveConversationStaff(listing, thread._id, session);
     const buyer = thread.buyerId.equals(senderId);
     if (!buyer && String(staff._id) !== actor) throw new OfferError(403, "Not assigned to this property");
     if (buyer && (!req.account || !identityApproved(req.account))) throw new OfferError(403, "Approved KYC is required to send messages");

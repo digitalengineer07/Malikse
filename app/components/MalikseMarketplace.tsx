@@ -1811,10 +1811,12 @@ export function ProfileScreen() {
   const notificationSettingsAvailable = Platform.OS !== "web" && !isRunningInExpoGo();
   const listings = useData(user?.role === "user" ? "/properties/mine" : null, [user?.id]);
   const wishlist = useData(user ? "/users/wishlist" : null, [user?.id]);
+  const visits = useData(user ? "/visits" : null, [user?.id]);
   const kyc = useData(user ? "/users/kyc" : null, [user?.id]);
   const initials = user?.name?.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase();
   const listingCount = listings.data ? `${listings.data.length}${listings.nextCursor ? "+" : ""}` : null;
   const savedCount = wishlist.data ? `${wishlist.data.length}${wishlist.nextCursor ? "+" : ""}` : null;
+  const visitsCount = visits.data ? `${visits.data.length}${visits.nextCursor ? "+" : ""}` : null;
   const listingSummary = listings.data && !listings.nextCursor
     ? tx(
       `${listings.data.filter((property: any) => property.status === "verified").length} active · ${listings.data.filter((property: any) => ["queued", "pending", "advisor_verified"].includes(property.status)).length} under review`,
@@ -1946,6 +1948,7 @@ export function ProfileScreen() {
                 id: "listings", title: tx("My listings", "मेरी लिस्टिंग"), icon: "apartment", sub: listingSummary, badge: listingCount,
                 onPress: () => router.push("/my-properties"),
               }] : []),
+              { id: "visits", title: tx("Site visits", "साइट विज़िट"), icon: "event-available", sub: tx("View all site visit requests", "सभी साइट विज़िट अनुरोध देखें"), badge: visitsCount, onPress: () => router.push("/visits" as any) },
               { id: "kyc", title: tx("KYC verification", "KYC सत्यापन"), icon: "badge", sub: tx("Identity and documents", "पहचान और दस्तावेज़"), badge: kycLabel, onPress: () => router.push("/kyc") },
               { id: "wishlist", title: tx("Wishlist", "पसंदीदा"), icon: "favorite-border", sub: savedCount == null ? tx("Your saved properties", "आपकी सेव की गई प्रॉपर्टी") : tx(`${savedCount} saved properties`, `${savedCount} सेव की गई प्रॉपर्टी`), badge: savedCount, onPress: () => router.push("/saved") },
             ].map(({ id, title, icon, badge, onPress }, index) => (

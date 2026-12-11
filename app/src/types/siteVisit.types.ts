@@ -1,4 +1,5 @@
 export type SiteVisitStatus =
+  | "pending"
   | "requested"
   | "confirmed"
   | "rescheduled"
@@ -26,6 +27,21 @@ export interface VisitAvailabilityResponse {
   timezone: string;
   windowHours: string;
   slots: VisitAvailabilitySlot[];
+  canBook?: boolean;
+  blockReason?: "own_property" | "already_booked";
+  existingVisit?: {
+    _id: string;
+    scheduledDate: string;
+    slotStart: string;
+    slotLabel: string;
+    status: string;
+  };
+  assignedStaff?: {
+    _id: string;
+    name?: string;
+    role?: string;
+    advisorCode?: string;
+  };
 }
 
 export interface SiteVisitCheckIn {
@@ -35,6 +51,9 @@ export interface SiteVisitCheckIn {
   accuracyMeters?: number;
   distanceMeters?: number;
   withinRange?: boolean;
+  codeVerified?: boolean;
+  failedCodeAttempts?: number;
+  lockedAt?: string;
 }
 
 export interface SiteVisitVerificationReport {
@@ -43,6 +62,7 @@ export interface SiteVisitVerificationReport {
   verifiedLat?: number;
   verifiedLng?: number;
   distanceMeters?: number;
+  codeVerified?: boolean;
   completedAt?: string;
   completedBy?: string;
 }
@@ -110,7 +130,29 @@ export interface SiteVisit {
   buyerCheckIn?: SiteVisitCheckIn;
   staffCheckIn?: SiteVisitCheckIn;
   verificationReport?: SiteVisitVerificationReport;
+  locationUnlocked?: boolean;
   history: SiteVisitHistoryEntry[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface VisitAdvisorOption {
+  _id: string;
+  name: string;
+  advisorCode?: string;
+  assignedDistricts?: string[];
+  available: boolean;
+  isCurrentlyAssigned: boolean;
+  matchesDistrict: boolean;
+  busyVisitCountOnDate: number;
+}
+
+export interface VisitAvailableAdvisorsResponse {
+  visitId: string;
+  scheduledDate: string;
+  slotStart: string;
+  slotLabel: string;
+  status: SiteVisitStatus;
+  currentAdvisorId: string | null;
+  advisors: VisitAdvisorOption[];
 }

@@ -46,6 +46,7 @@ export default defineConfig(({ mode, command }) => {
     "/deals",
     "/documents",
     "/verification",
+    "/visits",
     "/admin",
     "/api/admin/staff",
     "/push",

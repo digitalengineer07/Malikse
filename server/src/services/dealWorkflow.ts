@@ -6,7 +6,7 @@ import { Deal } from "../models/Deal.model";
 import { Property } from "../models/Property.model";
 import { User } from "../models/User.model";
 import { Inquiry } from "../models/Inquiry.model";
-import { assignedStaff, offerProperty, OfferError } from "./marketplace";
+import { assignedStaff, findReusableConversation, offerProperty, OfferError } from "./marketplace";
 import { identityApproved } from "./security";
 import { wakeChat } from "./chatActivity";
 
@@ -99,21 +99,38 @@ export async function createOffer(
         ],
         { session },
       );
-      if (message)
-        await Inquiry.create(
-          [
-            {
-              propertyId,
-              buyerId,
-              staffId: staff._id,
-              dealId: deal._id,
-              message,
-              offerAmount: amount,
-              buyerReadAt: new Date(),
-            },
-          ],
-          { session, ordered: true },
-        );
+      if (message) {
+        const reusable = await findReusableConversation(buyerId, staff._id, session);
+        if (reusable && !reusable.dealId) {
+          const now = new Date();
+          reusable.propertyId = property._id;
+          reusable.dealId = deal._id;
+          reusable.offerAmount = amount;
+          reusable.status = "pending";
+          reusable.buyerReadAt = now;
+          reusable.messages.push({
+            senderId: buyerId,
+            text: message,
+            createdAt: now,
+          });
+          await reusable.save({ session });
+        } else {
+          await Inquiry.create(
+            [
+              {
+                propertyId,
+                buyerId,
+                staffId: staff._id,
+                dealId: deal._id,
+                message,
+                offerAmount: amount,
+                buyerReadAt: new Date(),
+              },
+            ],
+            { session, ordered: true },
+          );
+        }
+      }
       const listingName = Array.from(property.title || "the listing").slice(0, 140).join("");
       const offerBody = `A buyer made an offer on ${listingName}.`;
       notify([

@@ -14,16 +14,16 @@ export default function Dashboard() {
           icon: "badge",
         },
         {
+          title: "Site visits",
+          description: "View requested site visits and assign available advisors.",
+          route: "/visits",
+          icon: "event-available",
+        },
+        {
           title: "Property review queue",
           description: "Open assigned properties, claim pending reviews, approve, request corrections or decline.",
           route: "/verifier/properties",
           icon: "fact-check",
-        },
-        {
-          title: "User profiles & contacts",
-          description: "Search users and view mobile, email, and KYC verification status.",
-          route: "/staff-users",
-          icon: "people-outline",
         },
         {
           title: "Verified marketplace",
