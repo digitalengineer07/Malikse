@@ -6,7 +6,7 @@ import mongoose, { isValidObjectId, Types } from "mongoose";
 import { Property } from "../models/Property.model";
 import { User } from "../models/User.model";
 import { authGuard, roleGuard } from "../middleware/auth.middleware";
-import { availableStaff, historyEvent, transition } from "../services/propertyWorkflow";
+import { availableStaff, historyEvent, maskPropertyLocationsForAdvisor, transition } from "../services/propertyWorkflow";
 
 const router = Router();
 router.use(authGuard, roleGuard("advisor", "verifier"));
@@ -35,7 +35,8 @@ router.get("/my-tasks", async (req: any, res) => {
     for (const row of rows) if (!row[field]) {
       for (const key of Object.keys(row)) if (!["_id", "title", "type", "location", "status", "totalArea", "price", "createdAt"].includes(key)) delete row[key];
     }
-    res.json(rows);
+    const result = advisor ? await maskPropertyLocationsForAdvisor(rows, req.user) : rows;
+    res.json(result);
   } catch (error: any) { res.status(500).json({ message: "An unexpected server error occurred" }); }
 });
 

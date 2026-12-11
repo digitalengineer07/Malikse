@@ -26,6 +26,7 @@ import WebFooter from "./WebFooter";
 interface PublicPropertyDetailsProps {
   property: Listing;
   onOffer: () => void;
+  onBookVisit?: () => void;
   canOffer: boolean;
   isSaved?: boolean;
   onToggleSave?: () => void;
@@ -35,6 +36,7 @@ interface PublicPropertyDetailsProps {
 export default function PublicPropertyDetails({
   property: p,
   onOffer,
+  onBookVisit,
   canOffer,
   isSaved,
   onToggleSave,
@@ -664,7 +666,25 @@ export default function PublicPropertyDetails({
                     </TouchableOpacity>
                   )}
 
-                  {/* Secondary CTA: Get Directions / Site Visit */}
+                  {/* Secondary CTA: Book Site Visit / Get Directions */}
+                  {onBookVisit ? (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel="Book Property Site Visit"
+                      onPress={onBookVisit}
+                      style={[
+                        styles.secondaryCtaBtn,
+                        { backgroundColor: "#FCC61C", borderColor: "#FCC61C" },
+                      ]}
+                      activeOpacity={0.85}
+                    >
+                      <MaterialIcons name="pin-drop" size={18} color="#14263E" />
+                      <Text style={[styles.secondaryCtaText, { color: "#14263E" }]}>
+                        Book Property Site Visit
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
+
                   <TouchableOpacity
                     accessibilityRole="button"
                     accessibilityLabel="Get directions in Google Maps"
@@ -677,7 +697,7 @@ export default function PublicPropertyDetails({
                     activeOpacity={0.85}
                   >
                     <MaterialIcons name="directions" size={18} color="#03456C" />
-                    <Text style={styles.secondaryCtaText}>Directions & Site Visit</Text>
+                    <Text style={styles.secondaryCtaText}>Directions</Text>
                   </TouchableOpacity>
 
                   {/* Advisor Support Callout */}
@@ -746,6 +766,24 @@ export default function PublicPropertyDetails({
                   <MaterialIcons name="chat-bubble-outline" size={18} color="#FFFFFF" />
                   <Text style={styles.primaryCtaText}>Make an Offer</Text>
                 </TouchableOpacity>
+
+                {onBookVisit ? (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Book Property Site Visit"
+                    onPress={onBookVisit}
+                    style={[
+                      styles.secondaryCtaBtn,
+                      { flex: 1, minWidth: 160, backgroundColor: "#FCC61C", borderColor: "#FCC61C" },
+                    ]}
+                    activeOpacity={0.85}
+                  >
+                    <MaterialIcons name="pin-drop" size={18} color="#14263E" />
+                    <Text style={[styles.secondaryCtaText, { color: "#14263E" }]}>
+                      Book Site Visit
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
 
                 <TouchableOpacity
                   accessibilityRole="button"

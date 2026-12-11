@@ -1,19 +1,19 @@
-import React, { useState } from "react";
-import { Image, Linking, Pressable, Share, StyleSheet, Text, View } from "react-native";
+import { MaterialIcons } from "@expo/vector-icons";
 import Constants from "expo-constants";
 import { useIsFocused, useRouter, type Href } from "expo-router";
-import { MaterialIcons } from "@expo/vector-icons";
 import { StatusBar } from "expo-status-bar";
+import React, { useState } from "react";
+import { Image, Linking, Pressable, Share, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { localizeRole, useL } from "../src/i18n/localize";
+import { useAuthStore } from "../src/store/authStore";
+import { dashboardRoutes } from "../src/utils/accountRoutes";
+import { websiteUrl } from "../src/utils/websiteUrl";
 import AccountArtworkFooter from "./AccountArtworkFooter";
 import { BrandLockup } from "./BrandLockup";
 import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import NotificationBell from "./NotificationBell";
 import { WorkflowScreen } from "./WorkflowUI";
-import { localizeRole, useL } from "../src/i18n/localize";
-import { useAuthStore } from "../src/store/authStore";
-import { dashboardRoutes } from "../src/utils/accountRoutes";
-import { websiteUrl } from "../src/utils/websiteUrl";
 
 type IconName = React.ComponentProps<typeof MaterialIcons>["name"];
 
@@ -25,7 +25,7 @@ export default function AboutScreen() {
   const user = useAuthStore(state => state.user);
   const [linkError, setLinkError] = useState("");
 
-  const appVersion = Constants.expoConfig?.version || "3.1.4";
+  const appVersion = Constants.expoConfig?.version || "3.1.5";
   const roleLabel = user ? localizeRole(user.role, language) : null;
 
   const openExternal = (url: string, fallbackMessage: string) => {
@@ -40,7 +40,7 @@ export default function AboutScreen() {
         `Explore verified properties directly from owners on MalikSe (v${appVersion}): ${websiteUrl("/")}`,
         `MalikSe (v${appVersion}) पर सीधे मालिकों से सत्यापित प्रॉपर्टी देखें: ${websiteUrl("/")}`
       ),
-    }).catch(() => {});
+    }).catch(() => { });
   };
 
   const highlights: { icon: IconName; title: string; detail: string }[] = [

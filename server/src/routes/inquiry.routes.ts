@@ -13,6 +13,8 @@ import {
   hasBlockedPair,
   offerProperty,
   assignedStaff,
+  findReusableConversation,
+  resolveConversationStaff,
 } from "../services/marketplace";
 import mongoose, { isValidObjectId, Types, PipelineStage } from "mongoose";
 import { pageInput, cursorFor } from "../services/pagination";
@@ -20,6 +22,7 @@ import { replicaReadPreference } from "../services/readReplica";
 import { createNotification } from "../services/notificationMessage";
 
 import { Property } from "../models/Property.model";
+import SiteVisit from "../models/SiteVisit.model";
 import { createOffer, changeDeal, closeInquiryDeal } from "../services/dealWorkflow";
 const router = express.Router();
 router.use(authGuard);
@@ -62,7 +65,7 @@ export async function inquiryAssignment(id: string, actorId: string) {
   if (!inquiry) throw new OfferError(404, "Conversation not found");
   const property = inquiry.properties[0];
   if (!property) throw new OfferError(404, "Property not found");
-  const staff = await assignedStaff(property);
+  const staff = await resolveConversationStaff(property, inquiry._id);
   if (![String(inquiry.buyerId), String(staff._id)].includes(actorId))
     throw new OfferError(403, "Not a conversation participant");
   return { inquiry, property, staff };
@@ -144,15 +147,38 @@ router.post("/", async (req: AuthRequest, res) => {
       const current = await Property.findById(property._id).session(session);
       if (!current || current.status !== "verified" || String((await assignedStaff(current, session))._id) !== String(staff._id))
         throw new OfferError(409, "Property changed; refresh and retry");
-      const [created] = await Inquiry.create([{
-        propertyId, buyerId: req.user!.id, staffId: staff._id,
-        message: message.trim(), buyerReadAt: new Date(),
-      }], { session });
+      const trimmedText = message.trim();
+      const now = new Date();
+      const existing = await findReusableConversation(req.user!.id, staff._id, session);
+      let target: any;
+      if (existing) {
+        target = await Inquiry.findOneAndUpdate(
+          { _id: existing._id },
+          {
+            $set: { propertyId: current._id, buyerReadAt: now },
+            $push: {
+              messages: {
+                _id: new Types.ObjectId(),
+                senderId: new Types.ObjectId(req.user!.id),
+                text: trimmedText,
+                createdAt: now,
+              },
+            },
+          },
+          { session, returnDocument: "after" }
+        );
+      } else {
+        const [created] = await Inquiry.create([{
+          propertyId, buyerId: req.user!.id, staffId: staff._id,
+          message: trimmedText, buyerReadAt: now,
+        }], { session });
+        target = created;
+      }
       notify([{
-        recipient: staff._id, messageCreatedAt: created.createdAt, title: "New property inquiry", body: "Someone sent an inquiry about your property.",
-        data: { kind: "inquiry", id: String(created._id), actorId: req.user!.id, eventType: "chat.inquiry.created" },
+        recipient: staff._id, messageCreatedAt: now, title: "New property inquiry", body: "Someone sent an inquiry about your property.",
+        data: { kind: "inquiry", id: String(target._id), actorId: req.user!.id, eventType: "chat.inquiry.created" },
       }]);
-      return created;
+      return target;
     });
     res.status(201).json(inquiry);
   } catch (err) {
@@ -180,7 +206,22 @@ export async function readInbox(req: ReadActor & { query: Record<string, unknown
     const assigned = req.user!.role === "user" ? [] : await Property.find({
       $or: [{ assignedAdvisorId: actor }, { assignedVerifierId: actor }],
     }).distinct("_id");
-    const staffMembership = { propertyId: { $in: assigned } };
+    const boundToOtherVisitIds =
+      assigned.length > 0 && req.user!.role !== "admin"
+        ? await SiteVisit.find({
+            inquiryId: { $ne: null },
+            staffId: { $ne: null, $nin: [actor] },
+          }).distinct("inquiryId")
+        : [];
+    const propertyMatch = assigned.length
+      ? {
+          propertyId: { $in: assigned },
+          ...(boundToOtherVisitIds.length ? { _id: { $nin: boundToOtherVisitIds } } : {}),
+        }
+      : null;
+    const staffMembership = propertyMatch
+      ? { $or: [{ staffId: actor }, propertyMatch] }
+      : { staffId: actor };
     const membership = {
       staffId: { $exists: true },
       ...(req.user!.role === "user"

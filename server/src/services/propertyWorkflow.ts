@@ -1,6 +1,7 @@
 import { isValidObjectId, Types } from "mongoose";
 import { AssignmentCursor } from "../models/AssignmentCursor.model";
 import { IProperty, Property } from "../models/Property.model";
+import SiteVisit from "../models/SiteVisit.model";
 import { User } from "../models/User.model";
 import { normalizeAdvisorCode } from "./advisorCodeService";
 
@@ -10,6 +11,60 @@ export const canReadProperty = (property: IProperty, actor: { id: string; role: 
   actor.role === "admin" || property.ownerId.toString() === actor.id ||
   (actor.role === "advisor" && property.assignedAdvisorId?.toString() === actor.id) ||
   (actor.role === "verifier" && property.assignedVerifierId?.toString() === actor.id);
+
+export async function maskPropertyLocationsForAdvisor<T extends Record<string, any>>(
+  items: T[],
+  actor?: { id: string; role: string } | null
+): Promise<T[]> {
+  if (!actor || actor.role !== "advisor" || !Array.isArray(items) || items.length === 0) {
+    return items;
+  }
+  const propIds = Array.from(
+    new Set(
+      items
+        .map((item) => String(item?._id ?? item?.id ?? ""))
+        .filter((id) => isValidObjectId(id))
+    )
+  ).map((id) => new Types.ObjectId(id));
+
+  let unlockedSet = new Set<string>();
+  if (propIds.length && isValidObjectId(actor.id)) {
+    const unlockedIds = await SiteVisit.find({
+      staffId: new Types.ObjectId(actor.id),
+      propertyId: { $in: propIds },
+      $or: [
+        { "staffCheckIn.codeVerified": true },
+        { "verificationReport.codeVerified": true },
+      ],
+    }).distinct("propertyId");
+    unlockedSet = new Set(unlockedIds.map((pid) => String(pid)));
+  }
+
+  return items.map((item) => {
+    const id = String(item?._id ?? item?.id ?? "");
+    if (unlockedSet.has(id)) {
+      return { ...item, locationUnlocked: true };
+    }
+    const loc =
+      item?.location && typeof item.location === "object"
+        ? { ...item.location }
+        : undefined;
+    if (loc) {
+      delete loc.lat;
+      delete loc.lng;
+    }
+    const masked: Record<string, any> = {
+      ...item,
+      parcelPoints: [],
+      locationUnlocked: false,
+    };
+    if (loc) {
+      masked.location = loc;
+    }
+    delete masked.streetAddress;
+    return masked as T;
+  });
+}
 
 export function mediaInputError(input: unknown, current?: { photos?: string[]; videos?: string[] }) {
   if (input === undefined) return null;
@@ -63,16 +118,71 @@ export function validateListing(data: any) {
 }
 
 export const activeStaffFilter = { isActive: { $ne: false }, isSuspended: { $ne: true }, passwordHash: { $exists: true, $nin: [null, ""] } };
+export const operationalStaffFilter = { isActive: { $ne: false }, isSuspended: { $ne: true } };
 
-export async function availableStaff(role: "advisor" | "verifier", preferred?: unknown) {
-  if (preferred && await User.exists({ _id: preferred, role, ...activeStaffFilter })) return preferred;
-  const people = await User.find({ role, ...activeStaffFilter }).select("_id").sort({ _id: 1 });
+export async function availableStaff(
+  role: "advisor" | "verifier",
+  preferred?: unknown,
+  requirePassword = true
+) {
+  const filter = requirePassword ? activeStaffFilter : operationalStaffFilter;
+  if (preferred && await User.exists({ _id: preferred, role, ...filter })) return preferred;
+  const people = await User.find({ role, ...filter }).select("_id").sort({ _id: 1 });
   if (!people.length) return undefined;
   // Initialize separately: concurrent first-use upserts can collide on _id.
   try { await AssignmentCursor.updateOne({ _id: role }, { $setOnInsert: { sequence: 0 } }, { upsert: true }); }
   catch (error: any) { if (error.code !== 11000) throw error; }
   const cursor = await AssignmentCursor.findOneAndUpdate({ _id: role }, { $inc: { sequence: 1 } }, { returnDocument: "after" });
   return people[(cursor!.sequence! - 1) % people.length]._id;
+}
+
+export async function resolveFallbackStaff(
+  property: Pick<IProperty, "location" | "assignedVerifierId">,
+  options?: { requirePassword?: boolean }
+): Promise<{ advisorId?: Types.ObjectId; verifierId?: Types.ObjectId }> {
+  const requirePassword = options?.requirePassword ?? true;
+  const filter = requirePassword ? activeStaffFilter : operationalStaffFilter;
+
+  // Auto-Assignment Tier 1 — District Match
+  const district = property.location?.district?.trim();
+  if (district) {
+    const escapedDistrict = district.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const districtRegex = new RegExp(`^${escapedDistrict}$`, "i");
+    const districtAdvisors = await User.find({
+      role: "advisor",
+      ...filter,
+      $or: [
+        { assignedDistricts: districtRegex },
+        { assignedDistricts: "*" },
+      ],
+    }).select("_id").sort({ _id: 1 });
+
+    if (districtAdvisors.length > 0) {
+      const cursorKey = `advisor_district_${district.toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
+      try {
+        await AssignmentCursor.updateOne({ _id: cursorKey }, { $setOnInsert: { sequence: 0 } }, { upsert: true });
+      } catch (error: any) {
+        if (error.code !== 11000) throw error;
+      }
+      const cursor = await AssignmentCursor.findOneAndUpdate({ _id: cursorKey }, { $inc: { sequence: 1 } }, { returnDocument: "after" });
+      const selected = districtAdvisors[(cursor!.sequence! - 1) % districtAdvisors.length]._id;
+      return { advisorId: selected as Types.ObjectId };
+    }
+  }
+
+  // Auto-Assignment Tier 2 — Global Round-Robin across all active advisors
+  const globalAdvisorId = await availableStaff("advisor", undefined, requirePassword);
+  if (globalAdvisorId) {
+    return { advisorId: globalAdvisorId as Types.ObjectId };
+  }
+
+  // Auto-Assignment Tier 3 — Fallback to active Verifier
+  const fallbackVerifierId = await availableStaff("verifier", property.assignedVerifierId, requirePassword);
+  if (fallbackVerifierId) {
+    return { verifierId: fallbackVerifierId as Types.ObjectId };
+  }
+
+  return {};
 }
 
 export async function resolvePropertyStaff(
@@ -103,45 +213,7 @@ export async function resolvePropertyStaff(
     }
   }
 
-  // Step 2: Auto-Assignment Tier 1 — District Match
-  const district = property.location?.district?.trim();
-  if (district) {
-    const districtRegex = new RegExp(`^${district}$`, "i");
-    const districtAdvisors = await User.find({
-      role: "advisor",
-      ...activeStaffFilter,
-      $or: [
-        { assignedDistricts: districtRegex },
-        { assignedDistricts: "*" },
-      ],
-    }).select("_id").sort({ _id: 1 });
-
-    if (districtAdvisors.length > 0) {
-      const cursorKey = `advisor_district_${district.toLowerCase().replace(/[^a-z0-9]/g, "_")}`;
-      try {
-        await AssignmentCursor.updateOne({ _id: cursorKey }, { $setOnInsert: { sequence: 0 } }, { upsert: true });
-      } catch (error: any) {
-        if (error.code !== 11000) throw error;
-      }
-      const cursor = await AssignmentCursor.findOneAndUpdate({ _id: cursorKey }, { $inc: { sequence: 1 } }, { returnDocument: "after" });
-      const selected = districtAdvisors[(cursor!.sequence! - 1) % districtAdvisors.length]._id;
-      return { advisorId: selected as Types.ObjectId };
-    }
-  }
-
-  // Step 3: Auto-Assignment Tier 2 — Global Round-Robin across all active advisors
-  const globalAdvisorId = await availableStaff("advisor");
-  if (globalAdvisorId) {
-    return { advisorId: globalAdvisorId as Types.ObjectId };
-  }
-
-  // Step 4: Auto-Assignment Tier 3 — Fallback to active Verifier
-  const fallbackVerifierId = await availableStaff("verifier", property.assignedVerifierId);
-  if (fallbackVerifierId) {
-    return { verifierId: fallbackVerifierId as Types.ObjectId };
-  }
-
-  return {};
+  return resolveFallbackStaff(property, { requirePassword: true });
 }
 
 export function historyEvent(actor: { id: string; role: string }, from: string, to: string, action: string, extra: object = {}) {

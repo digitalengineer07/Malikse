@@ -1,4 +1,5 @@
 import AdminProfile from "./AdminProfile";
+import SiteVisitBookingModal from "./SiteVisitBookingModal";
 import "./ProfileWorkspace.css";
 import { Link } from "react-router-dom";
 import "./SavedProperties.css";
@@ -5984,7 +5985,8 @@ export function ProfileScreen() {
       email: string | null;
     } | null>(null),
     myListings = useData(user ? "/properties/mine" : null, [user?.id]),
-    mySaved = useData(user ? "/users/wishlist" : null, [user?.id]);
+    mySaved = useData(user ? "/users/wishlist" : null, [user?.id]),
+    myVisits = useData(user ? "/visits" : null, [user?.id]);
 
   useEffect(() => {
     void authService.getMe().catch(() => { });
@@ -6789,6 +6791,26 @@ export function ProfileScreen() {
                   <View style={[profileStyles.countPill, { backgroundColor: "#FDF2F8", borderColor: "#FCE7F3" }]}>
                     <Text style={[profileStyles.countPillText, { color: "#DB2777" }]}>
                       {mySaved.data?.length ?? 0} Saved
+                    </Text>
+                  </View>
+                  <MaterialIcons name="chevron-right" size={22} color="#94A3B8" />
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={profileStyles.optionCard}
+                  onPress={() => router.push("/visits" as any)}
+                  activeOpacity={0.8}
+                >
+                  <View style={[profileStyles.optionIconBox, { backgroundColor: "#fff2c4" }]}>
+                    <MaterialIcons name="event-available" size={22} color="#14263e" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={profileStyles.optionTitle}>Site visits</Text>
+                    <Text style={profileStyles.optionSubtitle}>View all site visit requests &amp; 4-digit codes</Text>
+                  </View>
+                  <View style={[profileStyles.countPill, { backgroundColor: "#EFF6FF", borderColor: "#DBEAFE" }]}>
+                    <Text style={[profileStyles.countPillText, { color: "#0A45B5" }]}>
+                      {Array.isArray(myVisits.data) ? myVisits.data.length : 0} Visits
                     </Text>
                   </View>
                   <MaterialIcons name="chevron-right" size={22} color="#94A3B8" />
@@ -7888,6 +7910,7 @@ export function PropertyDetailScreen() {
     [showShareModal, setShowShareModal] = useState(false),
     [modalCopied, setModalCopied] = useState(false),
     [showOfferForm, setShowOfferForm] = useState(false),
+    [visitModalOpen, setVisitModalOpen] = useState(false),
     action = useAction(),
     p = feed.data;
 
@@ -8619,6 +8642,23 @@ Link: ${url}`;
                   </Text>
                 </TouchableOpacity>
 
+                {/* Secondary Action: Book Site Visit */}
+                <TouchableOpacity
+                  style={[
+                    detailStyles.offerToggleBtn,
+                    { backgroundColor: "#FCC61C", borderColor: "#FCC61C" },
+                  ]}
+                  onPress={() => setVisitModalOpen(true)}
+                  activeOpacity={0.85}
+                  accessibilityRole="button"
+                  accessibilityLabel="Book Property Site Visit"
+                >
+                  <MaterialIcons name="pin-drop" size={18} color="#14263E" />
+                  <Text style={[detailStyles.offerToggleBtnText, { color: "#14263E" }]}>
+                    Book Property Site Visit
+                  </Text>
+                </TouchableOpacity>
+
                 {/* Secondary Action: Make an Offer Toggle */}
                 <TouchableOpacity
                   style={detailStyles.offerToggleBtn}
@@ -8682,6 +8722,14 @@ Link: ${url}`;
               </View>
             </View>
           </View>
+
+          <SiteVisitBookingModal
+            visible={visitModalOpen}
+            propertyId={String(p._id || id)}
+            propertyTitle={label(p)}
+            propertyLocation={[p.location?.district, p.location?.state].filter(Boolean).join(", ")}
+            onClose={() => setVisitModalOpen(false)}
+          />
 
           {/* 5. Rich Share Property Modal Dialog */}
           <Modal
@@ -8905,7 +8953,7 @@ export function ChatsScreen() {
 
   const c = chat.data;
   const isBuyer = c ? identity(c.buyerId) === user?.id : false;
-  const isStaffViewer = ["advisor", "verifier", "admin"].includes(user?.role || "");
+  const isStaffViewer = user?.role === "admin";
   const isAssignedStaff = Boolean(
     c && !isBuyer && (identity(c.staffId) === user?.id || user?.role === "admin")
   );
@@ -9092,8 +9140,44 @@ export function ChatsScreen() {
       { id: "closed", label: "Closed" },
     ];
 
-  const filteredConversations = Array.isArray(feed.data)
-    ? feed.data.filter((row: any) => {
+  const consolidatedConversations = useMemo(() => {
+    const raw = Array.isArray(feed.data) ? feed.data : [];
+    if (activeTab === "closed") return raw;
+    const byPeer = new Map<string, any>();
+    for (const row of raw) {
+      const buyerFlag = identity(row.buyerId) === user?.id;
+      const participant = buyerFlag ? row.staffId : row.buyerId;
+      const peerKey = identity(participant) || row.peerId || row._id;
+      const existing = byPeer.get(peerKey);
+      if (!existing) {
+        byPeer.set(peerKey, row);
+        continue;
+      }
+      const existingClosed = isClosedThread(existing);
+      const candidateClosed = isClosedThread(row);
+      const preferred =
+        existingClosed && !candidateClosed
+          ? row
+          : !existingClosed && candidateClosed
+            ? existing
+            : new Date(row.updatedAt || row.createdAt || 0).getTime() >=
+                new Date(existing.updatedAt || existing.createdAt || 0).getTime()
+              ? row
+              : existing;
+      const otherRow = preferred === row ? existing : row;
+      const mergedUnreadCount =
+        (!isClosedThread(preferred) ? preferred.unreadCount || (preferred.unread ? 1 : 0) : 0) +
+        (!isClosedThread(otherRow) ? otherRow.unreadCount || (otherRow.unread ? 1 : 0) : 0);
+      byPeer.set(peerKey, {
+        ...preferred,
+        unread: Boolean(preferred.unread || (!isClosedThread(otherRow) && otherRow.unread)),
+        unreadCount: mergedUnreadCount,
+      });
+    }
+    return Array.from(byPeer.values());
+  }, [feed.data, activeTab, user?.id]);
+
+  const filteredConversations = consolidatedConversations.filter((row: any) => {
       if (activeTab === "open" && isClosedThread(row)) return false;
       if (activeTab === "unread" && !row.unread && (!row.unreadCount || row.unreadCount <= 0)) {
         return false;
@@ -9112,8 +9196,7 @@ export function ChatsScreen() {
         propTitle.toLowerCase().includes(q) ||
         lastMsg.toLowerCase().includes(q)
       );
-    })
-    : [];
+    });
 
   return (
     <MarketplaceShell

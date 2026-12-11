@@ -1,4 +1,5 @@
 import { Response, Router } from "express";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import { Types } from "mongoose";
 import { authGuard } from "../middleware/auth.middleware";
 import { Property } from "../models/Property.model";
@@ -6,19 +7,37 @@ import SiteVisit from "../models/SiteVisit.model";
 import { readPage } from "../services/pagination";
 import {
   SiteVisitError,
+  assignSiteVisitAdvisor,
   cancelSiteVisit,
   checkInSiteVisit,
   completeSiteVisit,
   confirmSiteVisit,
   createSiteVisit,
   getVisitAvailability,
+  listAvailableAdvisorsForVisit,
   readSiteVisit,
+  reassignSiteVisitAdvisor,
   rescheduleSiteVisit,
+  resetSiteVisitCode,
+  verifySiteVisitCode,
 } from "../services/siteVisitWorkflow";
 import { OfferError } from "../services/marketplace";
 
 const router = Router();
 router.use(authGuard);
+
+const verifyCodeLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 15,
+  keyGenerator: (req: any) => `${req.user?.id || ipKeyGenerator(req.ip || "unknown")}:${req.params?.id || ""}`,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: {
+    message: "Too many code verification attempts. Please try again later.",
+    code: "RATE_LIMITED",
+  },
+  validate: { xForwardedForHeader: false, default: true },
+});
 
 function failure(res: Response, error: unknown) {
   if (error instanceof SiteVisitError) {
@@ -55,16 +74,11 @@ router.get("/", async (req: any, res) => {
     const { id, role } = req.user;
     let scopeFilter: Record<string, any>;
 
-    if (role === "admin") {
+    if (role === "admin" || role === "verifier") {
       scopeFilter = {};
-    } else if (role === "advisor" || role === "verifier") {
-      const roleKey =
-        role === "verifier" ? "assignedVerifierId" : "assignedAdvisorId";
-      const assignedIds = await Property.find({ [roleKey]: id }).distinct("_id");
+    } else if (role === "advisor") {
       const actorObj = new Types.ObjectId(id);
-      scopeFilter = {
-        $or: [{ staffId: actorObj }, { propertyId: { $in: assignedIds } }],
-      };
+      scopeFilter = { staffId: actorObj };
     } else {
       const actorObj = new Types.ObjectId(id);
       const ownedIds = await Property.find({
@@ -87,7 +101,7 @@ router.get("/", async (req: any, res) => {
     }
 
     const selectFields =
-      role === "admin"
+      role === "admin" || role === "verifier"
         ? "-__v"
         : "-__v -ownerId";
 
@@ -104,7 +118,7 @@ router.get("/", async (req: any, res) => {
     const sanitized = visits.map((v: any) => {
       const isBuyer = String(v.buyerId?._id ?? v.buyerId) === id;
       const isStaff = String(v.staffId?._id ?? v.staffId) === id;
-      if (!isBuyer && !isStaff && role !== "admin") {
+      if (!isBuyer && !isStaff && role !== "admin" && role !== "verifier") {
         // Owner view masks buyer identity & buyer check-in code
         return {
           ...v,
@@ -112,7 +126,32 @@ router.get("/", async (req: any, res) => {
           buyerId: { _id: v.buyerId?._id ?? v.buyerId, name: "Verified Buyer" },
         };
       }
-      return v;
+      const codeVerified = Boolean(
+        v.staffCheckIn?.codeVerified || v.verificationReport?.codeVerified
+      );
+      const maskedProperty =
+        role === "advisor" && !isBuyer && !codeVerified && v.propertyId
+          ? {
+              ...v.propertyId,
+              parcelPoints: [],
+              location: {
+                state: v.propertyId.location?.state,
+                district: v.propertyId.location?.district,
+                block: v.propertyId.location?.block,
+              },
+            }
+          : v.propertyId;
+
+      if (!isBuyer) {
+        // Only the booking buyer sees their 4-digit check-in code (never admin, verifier, or advisor)
+        return {
+          ...v,
+          propertyId: maskedProperty,
+          locationUnlocked: !(role === "advisor" && !codeVerified),
+          checkInCode: undefined,
+        };
+      }
+      return { ...v, locationUnlocked: true };
     });
 
     return res.json(sanitized);
@@ -127,6 +166,62 @@ router.post("/", async (req: any, res) => {
     const visit = await createSiteVisit(req.user.id, req.body);
     const dto = await readSiteVisit(String(visit._id), req.user);
     return res.status(201).json(dto);
+  } catch (e) {
+    return failure(res, e);
+  }
+});
+
+// List active advisors & slot availability for assigning to a site visit (verifier or admin)
+router.get("/:id/available-advisors", async (req: any, res) => {
+  try {
+    const result = await listAvailableAdvisorsForVisit(req.params.id, req.user);
+    return res.json(result);
+  } catch (e) {
+    return failure(res, e);
+  }
+});
+
+// Assign or change the advisor for a site visit (verifier or admin)
+router.patch("/:id/assign-advisor", async (req: any, res) => {
+  try {
+    await assignSiteVisitAdvisor(req.params.id, req.user, req.body?.advisorId, {
+      reassign: req.body?.reassign === true,
+      expectedAdvisorId:
+        typeof req.body?.expectedAdvisorId === "string"
+          ? req.body.expectedAdvisorId
+          : undefined,
+    });
+    const dto = await readSiteVisit(req.params.id, req.user);
+    return res.json(dto);
+  } catch (e) {
+    return failure(res, e);
+  }
+});
+
+// Explicitly reassign an already-assigned site visit to another advisor (verifier or admin)
+router.patch("/:id/reassign-advisor", async (req: any, res) => {
+  try {
+    await reassignSiteVisitAdvisor(
+      req.params.id,
+      req.user,
+      req.body?.advisorId,
+      typeof req.body?.expectedAdvisorId === "string"
+        ? req.body.expectedAdvisorId
+        : undefined
+    );
+    const dto = await readSiteVisit(req.params.id, req.user);
+    return res.json(dto);
+  } catch (e) {
+    return failure(res, e);
+  }
+});
+
+// Reset / regenerate buyer 4-digit check-in code after lockout (verifier or admin)
+router.patch("/:id/reset-code", async (req: any, res) => {
+  try {
+    await resetSiteVisitCode(req.params.id, req.user);
+    const dto = await readSiteVisit(req.params.id, req.user);
+    return res.json(dto);
   } catch (e) {
     return failure(res, e);
   }
@@ -157,6 +252,17 @@ router.patch("/:id/confirm", async (req: any, res) => {
 router.patch("/:id/reschedule", async (req: any, res) => {
   try {
     await rescheduleSiteVisit(req.params.id, req.user, req.body);
+    const dto = await readSiteVisit(req.params.id, req.user);
+    return res.json(dto);
+  } catch (e) {
+    return failure(res, e);
+  }
+});
+
+// Verify buyer's 4-digit meetup code to unlock exact property location & map directions
+router.patch("/:id/verify-code", verifyCodeLimiter, async (req: any, res) => {
+  try {
+    await verifySiteVisitCode(req.params.id, req.user, req.body || {});
     const dto = await readSiteVisit(req.params.id, req.user);
     return res.json(dto);
   } catch (e) {

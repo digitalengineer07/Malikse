@@ -404,6 +404,15 @@ export default function AdminProfile({
                 </div>
               </div>
               <div className="grid">
+                <Link className="card row" to="/visits">
+                  <span className="icon">
+                    <Icon name="home" />
+                  </span>
+                  <span>
+                    Site visits<small>Manage pending requests &amp; advisor assignments</small>
+                  </span>
+                  <Icon name="arrow" />
+                </Link>
                 <Link className="card row" to="/messages">
                   <span className="icon">
                     <Icon name="chat" />

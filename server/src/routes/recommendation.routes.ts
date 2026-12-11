@@ -1,9 +1,9 @@
 import { SearchPreference } from "../models/SearchPreference.model";
-import { authGuard } from "../middleware/auth.middleware";
 import { Router } from "express";
 import { createHash } from "crypto";
 import { isValidObjectId } from "mongoose";
-import { authenticateRequest } from "../middleware/auth.middleware";
+import { authenticateRequest, authGuard, optionalAuthActor } from "../middleware/auth.middleware";
+import { maskPropertyLocationsForAdvisor } from "../services/propertyWorkflow";
 import { Property } from "../models/Property.model";
 import { User } from "../models/User.model";
 import { Engagement } from "../models/Engagement.model";
@@ -41,10 +41,20 @@ router.post("/preferences", authGuard, async (req: any, res) => {
 });
 router.get("/", async (req, res) => {
   try {
-    const response = await getRecommendationsResponse(
-      req.query as any,
-      req.headers.authorization
-    );
+    const [response, actor] = await Promise.all([
+      getRecommendationsResponse(
+        req.query as any,
+        req.headers.authorization
+      ),
+      optionalAuthActor(req.headers.authorization, res.locals.requestId),
+    ]);
+    if (actor?.role === "advisor" && response.entry.status === 200) {
+      const rows = JSON.parse(response.entry.body.toString());
+      const masked = Array.isArray(rows) ? await maskPropertyLocationsForAdvisor(rows, actor) : rows;
+      res.setHeader("Cache-Control", "private, no-store");
+      if (response.entry.nextCursor) res.setHeader("X-Next-Cursor", response.entry.nextCursor);
+      return res.status(200).json(masked);
+    }
     sendPublicResponse(req, res, response);
   } catch (error: any) {
     const status = error.status || (error.code === 400 ? 400 : 503);

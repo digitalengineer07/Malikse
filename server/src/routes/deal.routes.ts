@@ -5,7 +5,7 @@ import { isValidObjectId, Types } from "mongoose";
 import { Deal } from "../models/Deal.model";
 import { Property } from "../models/Property.model";
 import { publicFields } from "../services/propertyWorkflow";
-import { OfferError } from "../services/marketplace";
+import { OfferError, assignedStaff } from "../services/marketplace";
 import { createOffer, changeDeal } from "../services/dealWorkflow";
 import { authGuard, roleGuard } from "../middleware/auth.middleware";
 const router = Router();
@@ -108,8 +108,7 @@ export async function readDeal(id: string, actor: { id: string; role: string }) 
   const buyer = buyers[0] ?? null;
   if (!property)
     throw new OfferError(404, "Property not found");
-  const staff = assignees[0];
-  if (!staff) throw new OfferError(409, "Assigned staff is unavailable. Please try again after reassignment");
+  const staff = assignees[0] || await assignedStaff(property);
   if (
     ![String(deal.buyerId), String(staff._id)].includes(actor.id) &&
     actor.role !== "admin"

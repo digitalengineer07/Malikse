@@ -20,6 +20,12 @@ export default function AdminDashboard() {
           icon: "group",
         },
         {
+          title: "Site visits",
+          description: "View requested visits, assign available advisors & track GPS checks.",
+          route: "/visits",
+          icon: "event-available",
+        },
+        {
           title: "Property reviews",
           description: "Track submissions, reviewer decisions, corrections, and pending assignments.",
           route: "/admin/properties",

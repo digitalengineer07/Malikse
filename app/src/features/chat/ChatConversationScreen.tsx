@@ -386,7 +386,7 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
 
   // Header Details
   const isBuyer = getParticipantId(conversation?.buyerId) === currentUserId;
-  const isStaffViewer = ["advisor", "verifier", "admin"].includes(user?.role || "");
+  const isStaffViewer = user?.role === "admin";
   const isAssignedStaff = Boolean(
     conversation &&
       !isBuyer &&

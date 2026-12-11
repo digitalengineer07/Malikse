@@ -1,13 +1,13 @@
 import { Router } from "express";
 import { isValidObjectId } from "mongoose";
 import multer from "multer";
-import { authGuard, roleGuard } from "../middleware/auth.middleware";
+import { authGuard, optionalAuthActor, roleGuard } from "../middleware/auth.middleware";
 import { uploadCapacity } from "../middleware/uploadCapacity";
 import { Property } from "../models/Property.model";
 import { User } from "../models/User.model";
 import { listFields, readPage } from "../services/pagination";
 import { discardPropertyPhoto, storePropertyPhoto } from "../services/propertyPhotos";
-import { activeStaffFilter, canReadProperty, historyEvent, listingFields, mediaInputError, publicFields, transition, validateListing } from "../services/propertyWorkflow";
+import { activeStaffFilter, canReadProperty, historyEvent, listingFields, maskPropertyLocationsForAdvisor, mediaInputError, publicFields, transition, validateListing } from "../services/propertyWorkflow";
 import { identityApproved } from "../services/security";
 import { workspaceResponse } from "../services/workspaceResponse";
 
@@ -54,7 +54,18 @@ router.get("/regions", async (req, res) => {
 
 router.get("/search", async (req, res) => {
   try {
-    sendPublicResponse(req, res, await getPublicSearchResponse(req.query));
+    const [response, actor] = await Promise.all([
+      getPublicSearchResponse(req.query),
+      optionalAuthActor(req.headers.authorization, res.locals.requestId),
+    ]);
+    if (actor?.role === "advisor" && response.entry.status === 200) {
+      const rows = JSON.parse(response.entry.body.toString());
+      const masked = Array.isArray(rows) ? await maskPropertyLocationsForAdvisor(rows, actor) : rows;
+      res.setHeader("Cache-Control", "private, no-store");
+      if (response.entry.nextCursor) res.setHeader("X-Next-Cursor", response.entry.nextCursor);
+      return res.status(200).json(masked);
+    }
+    sendPublicResponse(req, res, response);
   } catch (error: any) {
     const unavailable = error.status === 503 || error.code === 50 || /Mongo|MongooseServerSelection/.test(error.name || "");
     if (unavailable) res.setHeader("Retry-After", "1");
@@ -107,19 +118,33 @@ router.get("/:id/workspace", authGuard, async (req: any, res) => {
     if (!property) return res.status(404).json({ message: "Property not found" });
     if (!canReadProperty(property, req.user)) return res.status(403).json({ message: "This property is not assigned to you" });
     await property.populate([{ path: "ownerId", select: "name mobile" }, { path: "assignedAdvisorId", select: "name" }, { path: "assignedVerifierId", select: "name" }]);
-    res.json(workspaceResponse(property));
+    const dto = workspaceResponse(property);
+    if (req.user.role === "advisor") {
+      const [masked] = await maskPropertyLocationsForAdvisor([dto], req.user);
+      return res.json(masked);
+    }
+    res.json(dto);
   } catch (error: any) { res.status(400).json({ message: error.message }); }
 });
 
 router.get("/:id", async (req, res) => {
   try {
-    const response = await publicResponse({ db: Property.db.name, kind: "detail", id: req.params.id }, async () => {
-      const property = await Property.findOne({ ...publishedFilter, _id: req.params.id }).select(publicFields + " ownerId").read(replicaReadPreference()).maxTimeMS(1500).lean();
-      const owner = property && await User.exists({ _id: property.ownerId, isSuspended: { $ne: true }, isActive: { $ne: false } }).read(replicaReadPreference()).maxTimeMS(1000);
-      if (!property || !owner) return { data: { message: "Published property not found" }, status: 404 };
-      const { ownerId: _owner, ...dto } = property;
-      return { data: dto };
-    });
+    const [response, actor] = await Promise.all([
+      publicResponse({ db: Property.db.name, kind: "detail", id: req.params.id }, async () => {
+        const property = await Property.findOne({ ...publishedFilter, _id: req.params.id }).select(publicFields + " ownerId").read(replicaReadPreference()).maxTimeMS(1500).lean();
+        const owner = property && await User.exists({ _id: property.ownerId, isSuspended: { $ne: true }, isActive: { $ne: false } }).read(replicaReadPreference()).maxTimeMS(1000);
+        if (!property || !owner) return { data: { message: "Published property not found" }, status: 404 };
+        const { ownerId: _owner, ...dto } = property;
+        return { data: dto };
+      }),
+      optionalAuthActor(req.headers.authorization, res.locals.requestId),
+    ]);
+    if (actor?.role === "advisor" && response.entry.status === 200) {
+      const dto = JSON.parse(response.entry.body.toString());
+      const [masked] = await maskPropertyLocationsForAdvisor([dto], actor);
+      res.setHeader("Cache-Control", "private, no-store");
+      return res.status(200).json(masked);
+    }
     sendPublicResponse(req, res, response);
   } catch { res.setHeader("Retry-After", "1"); res.status(503).json({ message: "Search is busy. Please try again shortly." }); }
 });

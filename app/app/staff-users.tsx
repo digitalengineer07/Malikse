@@ -64,10 +64,10 @@ export default function StaffUsersScreen() {
   const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const { user, authState } = useAuthStore();
-  const isStaff =
+  const isAdmin =
     authState === "AUTHENTICATED" &&
     Boolean(user?.id) &&
-    ["advisor", "verifier", "admin"].includes(user?.role || "");
+    user?.role === "admin";
 
   const [roleScope, setRoleScope] = useState<"user" | "all">("user");
   const [search, setSearch] = useState("");
@@ -109,7 +109,7 @@ export default function StaffUsersScreen() {
 
   useEffect(() => {
     const paramId = typeof params.userId === "string" ? params.userId : "";
-    if (!isStaff || !paramId) return;
+    if (!isAdmin || !paramId) return;
     const controller = new AbortController();
     void fetchUserDetails(paramId, controller.signal).then(() => {
       if (!controller.signal.aborted) {
@@ -117,7 +117,7 @@ export default function StaffUsersScreen() {
       }
     });
     return () => controller.abort();
-  }, [isStaff, params.userId, fetchUserDetails]);
+  }, [isAdmin, params.userId, fetchUserDetails]);
 
   const reloadDirectory = useCallback(
     (signal?: AbortSignal) => {
@@ -148,7 +148,7 @@ export default function StaffUsersScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      if (!isStaff) return;
+      if (!isAdmin) return;
       const controller = new AbortController();
       const timer = setTimeout(() => {
         void reloadDirectory(controller.signal);
@@ -157,7 +157,7 @@ export default function StaffUsersScreen() {
         clearTimeout(timer);
         controller.abort();
       };
-    }, [isStaff, search, reloadDirectory])
+    }, [isAdmin, search, reloadDirectory])
   );
 
   const loadMore = async () => {
@@ -195,19 +195,19 @@ export default function StaffUsersScreen() {
     }
   };
 
-  if (!isStaff) {
+  if (!isAdmin) {
     return (
       <WorkflowScreen title={tx("User profiles & contacts", "यूज़र प्रोफ़ाइल और संपर्क")} backgroundColor={creamSurface}>
         <View style={styles.card}>
-          <Text style={styles.sectionTitle}>{tx("Staff sign-in required", "स्टाफ साइन-इन ज़रूरी है")}</Text>
+          <Text style={styles.sectionTitle}>{tx("Admin access required", "एडमिन अनुमति आवश्यक है")}</Text>
           <Text style={styles.helperText}>
             {tx(
-              "Sign in with an Advisor, Verifier, or Admin account to view user profiles and contact details.",
-              "यूज़र प्रोफ़ाइल और संपर्क विवरण देखने के लिए एडवाइज़र, वेरिफायर या एडमिन खाते से साइन इन करें।"
+              "Only administrators can view user profiles and contact details.",
+              "केवल एडमिन ही यूज़र प्रोफ़ाइल और संपर्क विवरण देख सकते हैं।"
             )}
           </Text>
-          <Pressable accessibilityRole="button" style={styles.primaryButton} onPress={() => router.replace("/login")}>
-            <Text style={styles.primaryButtonText}>{tx("Go to sign in", "साइन इन पर जाएं")}</Text>
+          <Pressable accessibilityRole="button" style={styles.primaryButton} onPress={() => router.replace((user?.role ? dashboardRoutes[user.role] : "/login") as any)}>
+            <Text style={styles.primaryButtonText}>{user ? tx("Back to dashboard", "डैशबोर्ड पर लौटें") : tx("Go to sign in", "साइन इन पर जाएं")}</Text>
           </Pressable>
         </View>
       </WorkflowScreen>

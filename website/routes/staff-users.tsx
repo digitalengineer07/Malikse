@@ -74,10 +74,10 @@ export default function StaffUsersPage() {
   const router = useRouter();
   const params = useLocalSearchParams<{ userId?: string }>();
   const { user, authState } = useAuthStore();
-  const isStaff =
+  const isAdmin =
     authState === "AUTHENTICATED" &&
     Boolean(user?.id) &&
-    ["advisor", "verifier", "admin"].includes(user?.role || "");
+    user?.role === "admin";
 
   const [roleScope, setRoleScope] = useState<"user" | "all">("user");
   const [search, setSearch] = useState("");
@@ -118,7 +118,7 @@ export default function StaffUsersPage() {
 
   useEffect(() => {
     const paramId = typeof params.userId === "string" ? params.userId : "";
-    if (!isStaff || !paramId) return;
+    if (!isAdmin || !paramId) return;
     const controller = new AbortController();
     void fetchUserDetails(paramId, controller.signal).then(() => {
       if (!controller.signal.aborted) {
@@ -126,7 +126,7 @@ export default function StaffUsersPage() {
       }
     });
     return () => controller.abort();
-  }, [isStaff, params.userId, fetchUserDetails]);
+  }, [isAdmin, params.userId, fetchUserDetails]);
 
   const reloadDirectory = useCallback(
     (signal?: AbortSignal) => {
@@ -153,7 +153,7 @@ export default function StaffUsersPage() {
 
   useFocusEffect(
     useCallback(() => {
-      if (!isStaff) return;
+      if (!isAdmin) return;
       const controller = new AbortController();
       const timer = setTimeout(() => {
         void reloadDirectory(controller.signal);
@@ -162,7 +162,7 @@ export default function StaffUsersPage() {
         clearTimeout(timer);
         controller.abort();
       };
-    }, [isStaff, search, reloadDirectory])
+    }, [isAdmin, search, reloadDirectory])
   );
 
   const loadMore = async () => {
@@ -199,19 +199,19 @@ export default function StaffUsersPage() {
     }
   };
 
-  if (!isStaff) {
+  if (!isAdmin) {
     return (
       <View style={styles.screen}>
         <AppHeader showBack={false} />
         <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
           <View style={styles.authCard}>
             <MaterialIcons name="lock-outline" size={30} color={navy} />
-            <Text style={styles.authTitle}>Staff sign-in required</Text>
+            <Text style={styles.authTitle}>Admin access required</Text>
             <Text style={styles.helperText}>
-              Sign in with an Advisor, Verifier, or Admin account to view user profiles and contact details.
+              Only administrators can view user profiles and contact details.
             </Text>
-            <TouchableOpacity style={styles.primaryBtn} onPress={() => router.replace("/login")}>
-              <Text style={styles.primaryBtnText}>Go to sign in</Text>
+            <TouchableOpacity style={styles.primaryBtn} onPress={() => router.replace((user?.role ? dashboardRoutes[user.role] : "/login") as any)}>
+              <Text style={styles.primaryBtnText}>{user ? "Back to dashboard" : "Go to sign in"}</Text>
             </TouchableOpacity>
           </View>
           <WebFooter />

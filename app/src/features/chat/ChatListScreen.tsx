@@ -131,8 +131,54 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({ onSelectConversa
     void feed.refresh().finally(() => setRefreshing(false));
   };
 
+  // Consolidate multiple threads for the same peer user into a single chat box outside the Closed tab
+  const dedupedRows = React.useMemo(() => {
+    const raw = rows ?? [];
+    if (filterTab === "closed") return raw;
+    const isClosed = (c: ChatConversation) => {
+      const ds = typeof c.dealId === "object" ? c.dealId?.status : undefined;
+      return (
+        c.propertyId?.status === "sold" ||
+        c.status === "rejected" ||
+        (ds !== undefined && ["completed", "cancelled", "rejected"].includes(ds))
+      );
+    };
+    const byPeer = new Map<string, ChatConversation>();
+    for (const c of raw) {
+      const isBuyer = getParticipantId(c.buyerId) === currentUserId;
+      const other = isBuyer ? c.staffId : c.buyerId;
+      const peerKey = getParticipantId(other) || c.peerId || c._id;
+      const existing = byPeer.get(peerKey);
+      if (!existing) {
+        byPeer.set(peerKey, c);
+        continue;
+      }
+      const existingClosed = isClosed(existing);
+      const candidateClosed = isClosed(c);
+      const preferred =
+        existingClosed && !candidateClosed
+          ? c
+          : !existingClosed && candidateClosed
+            ? existing
+            : new Date(c.updatedAt || c.createdAt || 0).getTime() >=
+                new Date(existing.updatedAt || existing.createdAt || 0).getTime()
+              ? c
+              : existing;
+      const otherRow = preferred === c ? existing : c;
+      const mergedUnreadCount =
+        (!isClosed(preferred) ? preferred.unreadCount || (preferred.unread ? 1 : 0) : 0) +
+        (!isClosed(otherRow) ? otherRow.unreadCount || (otherRow.unread ? 1 : 0) : 0);
+      byPeer.set(peerKey, {
+        ...preferred,
+        unread: Boolean(preferred.unread || (!isClosed(otherRow) && otherRow.unread)),
+        unreadCount: mergedUnreadCount,
+      });
+    }
+    return Array.from(byPeer.values());
+  }, [rows, filterTab, currentUserId]);
+
   // Filter threads
-  const filtered = (rows ?? []).filter((c) => {
+  const filtered = dedupedRows.filter((c) => {
     if (filterTab === "open" && isClosedThread(c)) return false;
     if (filterTab === "unread" && !c.unread && (!c.unreadCount || c.unreadCount <= 0)) return false;
     if (filterTab === "closed" && !isClosedThread(c)) return false;

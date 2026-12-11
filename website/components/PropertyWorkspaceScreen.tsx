@@ -19,6 +19,7 @@ import { documentService } from "../src/services/documentService";
 import api from "../src/services/authService";
 import PublicPropertyDetails from "./PublicPropertyDetails";
 import OfferSheet from "./OfferSheet";
+import SiteVisitBookingModal from "./SiteVisitBookingModal";
 import { inquiryService } from "../src/services/inquiryService";
 import { userService } from "../src/services/userService";
 import { AppTheme } from "../constants/theme";
@@ -88,6 +89,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
   const [gps, setGps] = useState<{ lat: number; lng: number }>();
   const [revision, setRevision] = useState(0);
   const [showOffer, setShowOffer] = useState(false);
+  const [showVisit, setShowVisit] = useState(false);
   const [offerResult, setOfferResult] = useState("");
   const [isSaved, setIsSaved] = useState(false);
   const [staffFilter, setStaffFilter] = useState<"all" | "advisor" | "verifier">("all");
@@ -232,6 +234,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
           }
         }}
         canOffer={!user || user.role === "user"}
+        onBookVisit={() => setShowVisit(true)}
         onOffer={() => {
           if (!user || authState !== "AUTHENTICATED") router.push("/login");
           else if (!user.isVerifiedIdentity) router.push("/kyc");
@@ -259,6 +262,13 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
           </Modal>
         )}
         {!!offerResult && <Text style={ui.text}>{offerResult}</Text>}
+        <SiteVisitBookingModal
+          visible={showVisit}
+          propertyId={String(id || "")}
+          propertyTitle={property.title}
+          propertyLocation={[property.location?.district, property.location?.state].filter(Boolean).join(", ")}
+          onClose={() => setShowVisit(false)}
+        />
       </PublicPropertyDetails>
     );
   }

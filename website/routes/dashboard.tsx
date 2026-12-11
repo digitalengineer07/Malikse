@@ -63,6 +63,15 @@ export default function UserDashboard() {
           actionLabel: kycActionLabel,
         },
         {
+          title: "Site Visits",
+          description: "Track scheduled property visits, 4-digit meetup codes, and assigned advisors (06:00 AM – 06:00 PM IST).",
+          route: "/visits",
+          icon: "event-available",
+          tag: "Inspections",
+          accentColor: "#0A45B5",
+          actionLabel: "View site visits",
+        },
+        {
           title: "Chats & Inquiries",
           description: "Chat with buyers, sellers, and your assigned advisor.",
           route: "/messages",
