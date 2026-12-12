@@ -6996,7 +6996,19 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
 export function ListingsScreen() {
   const user = useAuthStore((x) => x.user),
     router = useRouter(),
-    feed = useData(user ? "/properties/mine" : null, [user?.id]);
+    feed = useData(user?.role === "user" ? "/properties/mine" : null, [user?.id, user?.role]);
+
+  if (user && user.role !== "user") {
+    return (
+      <MarketplaceShell title="Your Listings" back>
+        <Empty
+          title="Your listings are part of your personal account"
+          text="To post or manage your own properties, sign in with a personal account. You can review assigned work from your dashboard."
+          action={<Button title="Go to dashboard" icon="dashboard" onPress={() => router.replace(dashboardRoutes[user.role] as any)} />}
+        />
+      </MarketplaceShell>
+    );
+  }
   return (
     <MarketplaceShell
       title="Your Listings"
@@ -7005,14 +7017,20 @@ export function ListingsScreen() {
     >
       <Protected>
         <View style={s.between}>
-          <Tag>{feed.data?.length || 0} listings</Tag>
+          {feed.data && <Tag>{feed.data.length} listings</Tag>}
           <Button
             title="Post new"
             icon="add"
             onPress={() => router.push("/post")}
           />
         </View>
-        <ErrorBox text={feed.error} />
+        {feed.error && (
+          <Empty
+            title="We could not load your listings"
+            text="Please try again in a moment."
+            action={<Button title="Try again" onPress={feed.refresh} disabled={feed.loading} />}
+          />
+        )}
         {feed.loading && <ActivityIndicator />}
         {feed.data?.map((p: any) => (
           <View key={p._id} style={s.panel}>
@@ -7058,7 +7076,7 @@ export function ListingsScreen() {
             onPress={feed.loadMore}
           />
         )}
-        {feed.data?.length === 0 && (
+        {!feed.error && !feed.loading && feed.data?.length === 0 && (
           <Empty
             title="Your first listing starts here"
             text="Create a draft, add details, and submit it to your assigned reviewer."

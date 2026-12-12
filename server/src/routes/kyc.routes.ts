@@ -30,7 +30,7 @@ const extensionForMime = (mime?: string) =>
 
 async function canAccessKycFile(actor: { id: string; role: string }, file: any, fileId: string): Promise<boolean> {
   if (!file) return false;
-  if (actor.role === "admin") return true;
+
   if (actor.role === "user" && file.metadata?.ownerId === actor.id) {
     return Boolean(
       await User.exists({
@@ -42,7 +42,7 @@ async function canAccessKycFile(actor: { id: string; role: string }, file: any, 
       })
     );
   }
-  if (actor.role === "verifier") {
+  if (actor.role === "verifier" || actor.role === "admin") {
     return Boolean(
       await User.exists({
         role: "user",

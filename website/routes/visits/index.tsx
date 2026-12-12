@@ -231,12 +231,16 @@ export default function SiteVisitsListScreen() {
               </div>
             {authenticated && (
               <TouchableOpacity
+                testID="visits-refresh"
+                accessibilityRole="button"
+                accessibilityLabel={tx("Refresh visits", "विज़िट रीफ्रेश करें")}
+                accessibilityState={{ busy: refreshing }}
                 style={styles.refreshBtn}
                 disabled={refreshing || loading}
                 onPress={() => void loadVisits("refresh")}
               >
                 <MaterialIcons name="refresh" size={18} color={NAVY} />
-                <Text style={styles.refreshBtnText}>
+                <Text testID="visits-refresh-label" style={styles.refreshBtnText}>
                   {refreshing ? tx("Refreshing...", "रीफ्रेश...") : tx("Refresh", "रीफ्रेश")}
                 </Text>
               </TouchableOpacity>
@@ -281,7 +285,7 @@ export default function SiteVisitsListScreen() {
                 </TouchableOpacity>
               )}
 
-              <View style={styles.filterRow}>
+              <View testID="visits-filters" style={styles.filterRow}>
                 {(
                   [
                     ["all", tx("All", "सभी")],
@@ -300,6 +304,7 @@ export default function SiteVisitsListScreen() {
                   return (
                     <TouchableOpacity
                       key={key}
+                      accessibilityRole="button" accessibilityState={{selected:active}}
                       style={[styles.filterChip, active && styles.filterChipActive]}
                       onPress={() => setFilter(key)}
                     >
@@ -410,6 +415,7 @@ export default function SiteVisitsListScreen() {
                           <span>{visit.slotLabel}</span>
                         </div>
                         <div className="visit-agenda-status">
+                          {prop?.type && <strong className="visit-mobile-type">{prop.type}</strong>}
                           <View style={[styles.statusPill, { backgroundColor: pill.bg }]}>
                             <Text style={[styles.statusText, { color: pill.fg }]}>
                               {localizeVisitStatus(visit.status, tx)}

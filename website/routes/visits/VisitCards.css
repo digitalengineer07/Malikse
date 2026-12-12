@@ -30,7 +30,8 @@
   display:grid;place-items:center;background:linear-gradient(135deg,#fff0bd,#f7f4ec);
 }
 .visit-agenda-details {grid-area:details;display:grid;gap:6px;min-width:0}
-.visit-agenda-details strong {font-size:11px;color:#805100;letter-spacing:.08em;text-transform:uppercase}
+.visit-mobile-type {display:none}
+.visit-agenda-details strong, .visit-mobile-type {font-size:11px;color:#805100;letter-spacing:.08em;text-transform:uppercase}
 .visit-agenda-time {grid-area:time;display:grid;gap:4px;color:#526176}
 .visit-agenda-time strong {font-size:14px;color:#14263e}
 .visit-agenda-status {grid-area:status;display:grid;justify-items:start;gap:6px}
@@ -46,17 +47,28 @@
 }
 @media(max-width:660px){
   .visits-banner {padding:16px;display:grid;gap:10px;background-position:100px 0,100px 0,0 0;background-repeat:no-repeat}
-  .visits-banner > div:last-child {justify-self:start}
-  .visits-banner > .visits-heading-row {justify-self:stretch}
-  .visits-banner:has(.visits-dashboard-link) > div:last-child {margin-left:45px}
+  .visits-banner {grid-template-columns:minmax(0,1fr) auto;align-items:start}
+  .visits-banner [data-testid="visits-refresh"] {
+    width:40px;height:40px;min-height:40px;padding:0;border-radius:50%;justify-content:center;align-items:center;
+  }
+  .visits-banner [data-testid="visits-refresh-label"] {display:none}
+  [data-testid="visits-filters"] {
+    flex-wrap:nowrap!important;overflow-x:auto;max-width:100%;scroll-snap-type:x proximity;
+    scrollbar-width:none;overscroll-behavior-x:contain;padding-block:3px;
+  }
+  [data-testid="visits-filters"]::-webkit-scrollbar {display:none}
+  [data-testid="visits-filters"] > * {flex-shrink:0;white-space:nowrap;scroll-snap-align:start}
   .visits-heading-row [role=heading],.visits-heading-row h1 {font-size:22px!important;line-height:28px!important}
   .visit-agenda-card {
     grid-template-columns:82px minmax(0,1fr);
-    grid-template-areas:"photo details" "time time" "status status" "actions actions";
+    grid-template-areas:"photo status" "photo details" "time time" "actions actions";
     gap:12px; padding:14px;
   }
   .visit-photo {height:82px;align-self:start}
-  .visit-agenda-status {display:flex;flex-wrap:wrap;justify-content:space-between}
+  .visit-agenda-details > strong {display:none}
+  .visit-mobile-type {display:block}
+  .visit-agenda-status {display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px;min-width:0}
+  .visit-agenda-status > div {max-width:100%}
   .visit-agenda-time {border-top:1px solid #14263e18;padding-top:10px}
   .visit-actions {grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr))}
 }
@@ -84,4 +96,9 @@
   .visits-dashboard-link { transition: background-color .15s ease, border-color .15s ease, transform .15s ease; }
   .visits-dashboard-link span { transition: transform .15s ease; }
   .visits-dashboard-link:hover span { transform: translateX(-2px); }
+}
+
+@media(max-width:360px){
+  .visit-agenda-card {grid-template-columns:64px minmax(0,1fr);padding:10px;column-gap:8px}
+  .visit-photo {height:64px}
 }

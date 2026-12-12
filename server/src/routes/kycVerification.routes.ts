@@ -9,10 +9,13 @@ import {
   KYC_CHECKLIST_KEYS,
   sanitizeKycRecordForReviewer,
 } from "../services/kycWorkflow";
-import { readPage } from "../services/pagination";
+import { readPage, pageInput, cursorFor } from "../services/pagination";
 
 const router = Router();
-router.use(authGuard, roleGuard("verifier", "admin"));
+router.use(authGuard, roleGuard("verifier", "admin"), (_req, res, next) => {
+  res.setHeader("Cache-Control", "private, no-store");
+  next();
+});
 
 const readLimit = rateLimit({
   windowMs: 60_000,
@@ -86,7 +89,7 @@ router.get("/summary", readLimit, async (req: any, res) => {
       isSuspended: { $ne: true },
       deletionRequestedAt: { $exists: false },
     };
-    const [unassignedPending, assignedToMe, approved, correctionRequired, rejected] =
+    const [unassignedPending, assignedToMe, approved, correctionRequired, rejected, adminTotal] =
       await Promise.all([
         User.countDocuments({
           ...activeUserGuard,
@@ -102,6 +105,7 @@ router.get("/summary", readLimit, async (req: any, res) => {
         User.countDocuments({ role: "user", kycStatus: "approved", ...scopeFilter }),
         User.countDocuments({ role: "user", kycStatus: "correction_required", ...scopeFilter }),
         User.countDocuments({ role: "user", kycStatus: "rejected", ...scopeFilter }),
+        isAdmin ? User.countDocuments({role:"user",kycStatus:{$in:["pending","approved","correction_required","rejected"]}}) : undefined,
       ]);
     res.setHeader("Cache-Control", "private, no-store");
     res.json({
@@ -110,6 +114,7 @@ router.get("/summary", readLimit, async (req: any, res) => {
       approved,
       correctionRequired,
       rejected,
+      total:adminTotal ?? unassignedPending+assignedToMe+approved+correctionRequired+rejected,
     });
   } catch {
     res.status(503).json({ message: "KYC queue summary unavailable" });
@@ -128,7 +133,8 @@ router.get("/", readLimit, async (req: any, res) => {
       return res.status(400).json({ message: "Invalid KYC queue status filter" });
     }
 
-    const search = req.query.search;
+    const encoded = req.get("X-KYC-Search");
+    const search = encoded ? decodeURIComponent(encoded) : req.query.search;
     if (search !== undefined && (typeof search !== "string" || search.length > 100)) {
       return res.status(400).json({ message: "Enter a search query up to 100 characters" });
     }
@@ -177,11 +183,17 @@ router.get("/", readLimit, async (req: any, res) => {
       }
     }
 
+    if (req.query.documentType) {
+      const type = req.query.documentType;
+      if (typeof type!=="string" || !["aadhaar","pan","voter_id","passport","driving_license"].includes(type))
+        return res.status(400).json({message:"Invalid ID type"});
+      filter["kycDetails.documentType"]=type;
+    }
     const term = typeof search === "string" ? search.trim() : "";
     if (term) {
       const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const rx = new RegExp(escaped, "i");
-      const allowContactSearch = isAdmin || statusParam === "assigned";
+      const allowContactSearch = statusParam === "assigned" || statusParam === "all";
       const searchConds: any[] = [
         { name: rx },
         { "kycDetails.fullName": rx },
@@ -189,10 +201,10 @@ router.get("/", readLimit, async (req: any, res) => {
         { "kycDetails.documentLast4": rx },
       ];
       if (allowContactSearch) {
-        searchConds.push({ email: rx });
+
         const digits = term.replace(/[\s()+-]/g, "").replace(/^91(?=\d{10}$)/, "");
         if (/^\d+$/.test(digits)) {
-          searchConds.push({ mobile: new RegExp(digits) });
+          searchConds.push({ kycStatus:"pending",kycAssignedVerifierId:req.user.id,mobile: new RegExp(digits) });
         }
       }
       if (filter.$or) {
@@ -203,6 +215,32 @@ router.get("/", readLimit, async (req: any, res) => {
       }
     }
 
+    if (req.query.order==="oldest" || req.query.order==="newest") {
+      // Preserve the existing cursor contract for clients without an order parameter.
+      const {limit}=pageInput(req.query);
+      const direction=req.query.order==="oldest"?1:-1;
+      const op=direction===1?"$gt":"$lt";
+      const query=User.find(filter);
+      if(req.query.cursor){
+        const [stamp,id]=JSON.parse(Buffer.from(req.query.cursor,"base64url").toString());
+        const date=new Date(stamp);
+        const after:any[]=[{kycSubmittedAt:date,_id:{[op]:id}},{kycSubmittedAt:{[op]:date}}];
+        if(date.getTime()===0){
+          after[0]={kycSubmittedAt:null,_id:{[op]:id}};
+          if(direction===-1)after.pop();
+        }else if(direction===-1) after.push({kycSubmittedAt:null});
+        query.and([{$or:after}]);
+      }
+      const page=await query.select("name createdAt kycStatus kycSubmittedAt kycDetails.documentType kycDetails.fullName kycDetails.district kycDetails.documentLast4 kycAssignedVerifierId kycRevision kycDocuments")
+        .sort({kycSubmittedAt:direction,_id:direction}).limit(limit+1).maxTimeMS(5000).lean();
+      const last=page[limit-1];
+      res.setHeader("X-Next-Cursor",page.length>limit?cursorFor({_id:last._id,createdAt:last.kycSubmittedAt||new Date(0)}):"");
+      res.setHeader("Cache-Control","private, no-store");
+      return res.json(page.slice(0,limit).map(row=>{
+        const item=sanitizeKycRecordForReviewer(row,req.user);
+        return {...item,kycDocuments:undefined,kycHistory:undefined,canInspectFullRecord:false};
+      }));
+    }
     const rows = await readPage(User.find(filter).select(KYC_SELECT_FIELDS), req, res);
     const actorNames = await loadActorNames(rows);
     res.setHeader("Cache-Control", "private, no-store");
@@ -372,7 +410,6 @@ router.post("/:userId/decision", actionLimit, async (req: any, res) => {
       return res.status(409).json({ message: "This KYC submission is not currently pending review" });
     }
     if (
-      req.user.role !== "admin" &&
       existing.kycAssignedVerifierId?.toString() !== String(req.user.id)
     ) {
       return res.status(403).json({
@@ -406,9 +443,7 @@ router.post("/:userId/decision", actionLimit, async (req: any, res) => {
         role: "user",
         kycStatus: "pending",
         kycRevision: existing.kycRevision ?? 0,
-        ...(req.user.role === "admin"
-          ? {}
-          : { kycAssignedVerifierId: req.user.id }),
+        kycAssignedVerifierId: req.user.id,
         ...(approved
           ? {
               isActive: { $ne: false },

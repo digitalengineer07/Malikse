@@ -48,7 +48,7 @@ export function installRuntimeMiddleware(app: Express) {
     res.locals.requestId = requestId;
     res.once("finish", () => {
       const durationMs = Number(process.hrtime.bigint() - start) / 1e6;
-      console.log(`[SERVER HTTP] ${req.method} ${req.originalUrl || req.url} | Status: ${res.statusCode} | ${durationMs.toFixed(1)}ms | ReqId: ${requestId}`);
+      console.log(`[SERVER HTTP] ${req.method} ${/\/kyc(?:\/|\?|$)/i.test(req.originalUrl || req.url) ? "/kyc/[redacted]" : req.originalUrl || req.url} | Status: ${res.statusCode} | ${durationMs.toFixed(1)}ms | ReqId: ${requestId}`);
     });
     next();
   });

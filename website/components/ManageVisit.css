@@ -112,3 +112,14 @@ dialog :is(input,textarea,select){width:100%;min-width:0}
 .row .search{flex-basis:100%}.toast{width:90%}
 }
 }
+
+.mv .back{cursor:pointer;user-select:none;caret-color:transparent}
+.mv .back svg{pointer-events:none}
+.mv .activity-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.mv .activity-head b{min-width:0}
+.mv .activity-head time{flex:none;white-space:nowrap;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.mv .tl li{container-type:inline-size}
+@container (max-width:280px){
+  .mv .activity-head{flex-direction:column;gap:2px}
+  .mv .activity-head time{order:-1;align-self:flex-end}
+}

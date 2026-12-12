@@ -122,6 +122,7 @@ export interface KycReviewRecord {
 }
 
 export interface KycQueueSummary {
+  total?: number;
   unassignedPending: number;
   assignedToMe: number;
   approved: number;
@@ -378,10 +379,15 @@ export const kycService = {
   async listQueue(params: {
     status?: KycQueueStatus;
     search?: string;
+    order?: "newest" | "oldest";
+    documentType?: KycDocumentType;
     cursor?: string;
     limit?: number;
   }): Promise<{ items: KycReviewRecord[]; nextCursor?: string }> {
-    const res = await api.get("/verification/kyc", { params });
+    const {search,...query}=params;
+    const res = await api.get("/verification/kyc", {
+      params:query, headers:search?{"X-KYC-Search":encodeURIComponent(search)}:{}
+    });
     const nextCursor =
       typeof res.headers?.["x-next-cursor"] === "string" && res.headers["x-next-cursor"]
         ? res.headers["x-next-cursor"]

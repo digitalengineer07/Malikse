@@ -22,8 +22,8 @@ function Timeline({v}:{v:SiteVisit}){
  <ul className="tl">{history.map((h,i)=>{
  const actor=[v.buyerId,v.staffId].find(person=>person?._id===h.by)?.name;
  return <li key={i} className={["cancelled","no_show","code_locked"].includes(h.action)?"r":["confirmed","completed","buyer_code_verified"].includes(h.action)?"g":"b"}>
- <b>{events[h.action]||h.action.replaceAll("_"," ")}</b>
- <span>{ist(h.at)}</span><span>{actor|| (h.by?"Account ending "+String(h.by).slice(-6):"Account unavailable")}</span>
+ <div className="activity-head"><b>{events[h.action]||h.action.replaceAll("_"," ")}</b>
+ <time dateTime={h.at}>{ist(h.at)}</time></div><span>{actor|| (h.by?"Account ending "+String(h.by).slice(-6):"Account unavailable")}</span>
  {h.note&&<div>{h.note}</div>}
  {h.scheduledDate&&<span>Slot · {ist(h.scheduledDate,true)} {h.slotStart} {h.slotEnd&&"– "+h.slotEnd+" IST"}</span>}</li>
  })}</ul>
@@ -131,7 +131,7 @@ export default function ManageVisit({id}:{id:string}){
  const closedAt=closed && (v.verificationReport?.completedAt || [...(v.history||[])].reverse().find(h=>h.action===v.status)?.at);
  const chip=<span className={"chip "+tone}>{label}</span>;
  return <main className="mv"><div className="wrap">
- <section className="hero"><div className="ht"><Link className="back" aria-label="Back to site visits" to="/visits">←</Link>
+ <section className="hero"><div className="ht"><Link className="back" aria-label="Back to site visits" to="/visits"><svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg></Link>
  <div><div className="role">Verifier panel</div><h1>Manage Visit</h1></div>
  <span className="sp"/>{chip}<button disabled={busy} className="btn" onClick={refresh}>↻ Refresh</button></div>
  <ol className="steps">{steps.map((s,i)=><li key={s} aria-label={s} aria-current={i===step?"step":undefined}

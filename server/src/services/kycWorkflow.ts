@@ -235,7 +235,21 @@ export function sanitizeKycRecordForReviewer(
   const claimedByViewer = Boolean(row.kycStatus === "pending" && assignedId && assignedId === viewer.id);
   const reviewedByViewer = Boolean(row.kycStatus !== "pending" && reviewerId && reviewerId === viewer.id);
   // Verifier only sees full applicant PII & ID files while actively holding the pending claim.
-  const canInspectFullRecord = isAdmin || claimedByViewer;
+  const canInspectFullRecord = claimedByViewer;
+  const locked = row.kycStatus === "pending" && !claimedByViewer;
+  if (locked) {
+    // Never expose a previous submission's notes or applicant identifiers in an open queue.
+    return {
+      _id: String(row._id), name: "", createdAt: row.createdAt,
+      kycStatus: row.kycStatus, kycSubmittedAt: row.kycSubmittedAt,
+      kycRevision: row.kycRevision ?? 0, isVerifiedIdentity:false,
+      kycAssignedVerifierId: assignedId, canInspectFullRecord:false,
+      kycDocumentsCount: row.kycDocuments?.length || 0,
+      kycHistory: (row.kycHistory || []).map((event:any)=>({
+        action:event.action, actorRole:event.actorRole, at:event.at
+      }))
+    };
+  }
   const canSeeDecisionTrail = isAdmin || claimedByViewer || reviewedByViewer;
 
   const details = row.kycDetails

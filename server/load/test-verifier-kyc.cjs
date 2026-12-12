@@ -9,6 +9,9 @@ process.env.REQUEST_LOGS = 'false';
 const mongoose = require('mongoose');
 const sharp = require('sharp');
 const { MongoMemoryServer } = require('mongodb-memory-server-core');
+// Capture transient push requests at the queue boundary without contacting Redis.
+const sent = [];
+require('../dist/services/transientNotifications').sendNotifications = async items => { sent.push(...items); };
 const { createApp } = require('../dist/app');
 const { User } = require('../dist/models/User.model');
 const { Notification } = require('../dist/models/Notification.model');
@@ -202,10 +205,8 @@ function buildKycForm(fields, fileBytes, mime, filename) {
     });
     assert.equal(dupRes.status, 409);
 
-    // Wait briefly for fire-and-forget notification writes
-    await new Promise((r) => setTimeout(r, 150));
-    const v1Notifs = await Notification.find({ recipient: verifier1._id }).lean();
-    const disabledNotifs = await Notification.find({ recipient: disabledVerifier._id }).lean();
+    const v1Notifs = sent.filter(n=>String(n.recipient)===String(verifier1._id));
+    const disabledNotifs = sent.filter(n=>String(n.recipient)===String(disabledVerifier._id));
     assert.ok(v1Notifs.some((n) => n.title === 'New KYC Verification Request'));
     assert.equal(disabledNotifs.length, 0);
 
@@ -225,8 +226,11 @@ function buildKycForm(fields, fileBytes, mime, filename) {
     assert.equal(queuePending[0].canInspectFullRecord, false);
     assert.equal(queuePending[0].kycDocuments, undefined);
     assert.equal(queuePending[0].mobile, undefined);
-    assert.equal(queuePending[0].kycDetails.address, undefined);
-    assert.equal(queuePending[0].kycDetails.documentLast4, '0123');
+    assert.equal(queuePending[0].kycDetails, undefined);
+    assert.equal(queuePending[0].name, '');
+    const lockedAdmin=await requestJson(base, '/verification/kyc?order=newest&limit=20', admin);
+    assert.equal(lockedAdmin[0].kycDetails,undefined);
+    await requestJson(base, '/users/kyc/'+fileId+'/download', admin, {}, 404);
 
     // Prevent unverified-claim PII enumeration via phone/email search on pending queue
     const phoneProbe = await requestJson(base, '/verification/kyc?status=pending&search=9100000001', verifier1);
@@ -485,6 +489,32 @@ function buildKycForm(fields, fileBytes, mime, filename) {
       const summaryAdmin = await requestJson(base2, '/verification/kyc/summary', admin);
       assert.equal(summaryAdmin.approved, 1);
       assert.equal(summaryAdmin.rejected, 1);
+      assert.equal(summaryAdmin.total, 2);
+      // Exercise an entire cursor boundary with equal submission timestamps.
+      await User.insertMany(Array.from({length:23},(_,i)=>({
+        name:'Desk fixture '+i, role:'user', mobile:String(9200000000+i), passwordHash:'fixture-hash',
+        kycStatus:'pending', kycSubmittedAt:new Date(1750000000000+Math.floor(i/4)*1000),
+        kycDetails:{documentType:i===22?'pan':'passport',district:'Example district'}
+      })));
+      for (const order of ['oldest','newest']) {
+        const url=base2+'/verification/kyc?limit=20&status=pending&documentType=passport&order='+order;
+        const headers={Authorization:'Bearer '+generateTokens(verifier1).accessToken,
+          'X-KYC-Search':encodeURIComponent('Example district')};
+        const first=await fetch(url,{headers});
+        assert.equal(first.status,200);
+        const cursor=first.headers.get('x-next-cursor');
+        assert.ok(cursor);
+        const rows=await first.json();
+        assert.equal(rows.length,20);
+        const second=await fetch(url+'&cursor='+cursor,{headers});
+        assert.equal(second.status,200);
+        const all=rows.concat(await second.json());
+        assert.equal(all.length,22);
+        assert.equal(new Set(all.map(item=>item._id)).size,22);
+        assert.ok(all.every(item=>!item.kycDetails && !item.name && !item.mobile && !item.kycDocuments));
+        const dates=all.map(item=>Date.parse(item.kycSubmittedAt));
+        assert.deepEqual(dates,[...dates].sort((a,b)=>order==='oldest'?a-b:b-a));
+      }
     } finally {
       await new Promise((r) => server2.close(r));
     }
