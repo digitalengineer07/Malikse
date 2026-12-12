@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { AuthTokens, UserProfile, UserRole } from "../types/auth.types";
+import { apiBaseUrl, canRestoreUnscopedSession } from "../services/apiEnvironment";
 import { useUserListingsStore } from "./userListingsStore";
 
 const sessionKey = "malikse_session";
@@ -27,7 +28,11 @@ function readWebSession(): Partial<AuthStore> | null {
     const saved = sessionStorage.getItem(sessionKey);
     if (saved) {
       const session = JSON.parse(saved);
-      if (session?.accessToken?.startsWith("dummy_") || session?.user?.id === "demo_id") {
+      if (
+        session?.accessToken?.startsWith("dummy_") ||
+        session?.user?.id === "demo_id" ||
+        (session?.apiBaseUrl !== apiBaseUrl && !(session?.apiBaseUrl == null && canRestoreUnscopedSession))
+      ) {
         sessionStorage.removeItem(sessionKey);
         sessionStorage.removeItem("malikse_access");
         sessionStorage.removeItem("malikse_refresh");
@@ -36,6 +41,7 @@ function readWebSession(): Partial<AuthStore> | null {
       }
       return session;
     }
+    if (!canRestoreUnscopedSession) return null;
     const accessToken = JSON.parse(sessionStorage.getItem("malikse_access") || "null");
     const refreshToken = JSON.parse(sessionStorage.getItem("malikse_refresh") || "null");
     const user = JSON.parse(sessionStorage.getItem("malikse_user") || "null");
@@ -46,7 +52,7 @@ function readWebSession(): Partial<AuthStore> | null {
 const savedWebSession = readWebSession();
 function saveSession(state: AuthStore) {
   try {
-    if (state.user && state.accessToken) sessionStorage.setItem(sessionKey, JSON.stringify({ user: state.user, accessToken: state.accessToken, refreshToken: state.refreshToken }));
+    if (state.user && state.accessToken) sessionStorage.setItem(sessionKey, JSON.stringify({ apiBaseUrl, user: state.user, accessToken: state.accessToken, refreshToken: state.refreshToken }));
     else sessionStorage.removeItem(sessionKey);
     ["malikse_access", "malikse_refresh", "malikse_user"].forEach(key => sessionStorage.removeItem(key));
   } catch { /* Private browsing may disable storage. */ }

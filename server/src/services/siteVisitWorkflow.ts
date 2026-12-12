@@ -1,5 +1,6 @@
 import { randomInt } from "crypto";
 import mongoose, { Types } from "mongoose";
+import { AssignmentCursor } from "../models/AssignmentCursor.model";
 import { Inquiry } from "../models/Inquiry.model";
 import { Notification } from "../models/Notification.model";
 import { Property } from "../models/Property.model";
@@ -12,7 +13,6 @@ import { User } from "../models/User.model";
 import { wakeChat } from "./chatActivity";
 import {
   OfferError,
-  findReusableConversation,
   hasBlockedPair,
 } from "./marketplace";
 import { publicFields } from "./propertyWorkflow";
@@ -32,14 +32,27 @@ export const ACTIVE_VISIT_STATUSES = [
   "checked_in",
 ] as const;
 
+const visitCoordinatorFilter = {
+  role: { $in: ["admin", "verifier"] as const },
+  isActive: { $ne: false },
+  isSuspended: { $ne: true },
+  deletionRequestedAt: { $exists: false },
+};
+
 async function dispatchVisitNotifications(
   session: mongoose.ClientSession,
   notify: (items: NotificationInput[]) => void,
   items: NotificationInput[]
 ) {
-  if (!items.length) return;
+  const recipients = new Map<string, NotificationInput>();
+  for (const item of items) {
+    const recipient = String(item.recipient);
+    if (recipient !== item.data.actorId && !recipients.has(recipient)) recipients.set(recipient, item);
+  }
+  const alerts = [...recipients.values()];
+  if (!alerts.length) return;
   await Notification.create(
-    items.map((item) => ({
+    alerts.map((item) => ({
       recipient: item.recipient,
       title: item.title,
       body: item.body,
@@ -48,7 +61,7 @@ async function dispatchVisitNotifications(
     })),
     { session, ordered: true }
   );
-  notify(items);
+  notify(alerts);
 }
 
 export interface VisitSlotDef {
@@ -542,11 +555,7 @@ export async function createSiteVisit(
         );
         visit = createdVisit;
 
-        const coordinators = await User.find({
-          role: { $in: ["admin", "verifier"] },
-          isActive: { $ne: false },
-          isSuspended: { $ne: true },
-        })
+        const coordinators = await User.find(visitCoordinatorFilter)
           .select("_id")
           .session(session)
           .lean();
@@ -558,12 +567,6 @@ export async function createSiteVisit(
             body: `${buyer.name} requested a site visit on ${input.scheduledDate} (${slot.label}) for ${property.title}. Assign an available advisor.`,
             data: { kind: "site_visit", id: String(createdVisit._id), actorId: buyerId },
           })),
-          {
-            recipient: property.ownerId,
-            title: "Site visit requested",
-            body: `A KYC-verified buyer requested a site visit for ${property.title} on ${input.scheduledDate} (${slot.label}).`,
-            data: { kind: "listings", id: String(property._id), actorId: buyerId },
-          },
         ]);
       }
     );
@@ -706,7 +709,7 @@ async function persistFailedCodeAttempt(visit: ISiteVisit, actorId: string) {
 
   if (visit instanceof mongoose.Model) {
     await SiteVisit.updateOne(
-      { _id: visit._id },
+      { _id: visit._id, staffId: visit.staffId, checkInCode: visit.checkInCode },
       {
         $set: {
           "staffCheckIn.failedCodeAttempts": nextAttempts,
@@ -968,7 +971,7 @@ export async function resetSiteVisitCode(
           {
             recipient: visit.buyerId,
             title: "Site visit check-in code updated",
-            body: `A new 4-digit code (${freshCode}) has been issued for your visit to ${property.title} on ${visit.scheduledDate}.`,
+            body: `A new 4-digit code is available in your visit pass for ${property.title} on ${visit.scheduledDate}.`,
             data: { kind: "site_visit", id: String(visit._id), actorId: actor.id },
           },
         ]);
@@ -1058,7 +1061,7 @@ export async function confirmSiteVisit(
           notifyTargets.push({
             recipient: visit.buyerId,
             title: "Site visit confirmed",
-            body: `Your site visit for ${property.title} on ${visit.scheduledDate} (${visit.slotLabel}) is confirmed. Check-in code: ${visit.checkInCode}.`,
+            body: `Your site visit for ${property.title} on ${visit.scheduledDate} (${visit.slotLabel}) is confirmed. Open your visit pass for the check-in code.`,
             data: { kind: "site_visit", id: String(visit._id), actorId: actor.id },
           });
         }
@@ -1077,6 +1080,21 @@ export async function confirmSiteVisit(
     await session.endSession();
   }
   return updated;
+}
+
+// Make competing transactions for different visits write the same document
+// before reading availability. A snapshot read alone permits double booking.
+async function lockAdvisorSchedule(staffId: Types.ObjectId, session: mongoose.ClientSession) {
+  try {
+    await AssignmentCursor.updateOne(
+      { _id: "visit-schedule:" + String(staffId) },
+      { $inc: { sequence: 1 } },
+      { upsert: true, session }
+    );
+  } catch (cause: any) {
+    if (cause?.code === 11000) throw new SiteVisitError(409, "Advisor schedule changed. Refresh and try again.");
+    throw cause;
+  }
 }
 
 export async function rescheduleSiteVisit(
@@ -1112,6 +1130,7 @@ export async function rescheduleSiteVisit(
           throw new SiteVisitError(403, "Only buyer, assigned staff, verifier, or admin can reschedule");
         }
 
+        if (visit.staffId) await lockAdvisorSchedule(visit.staffId, session);
         const conflictScope = visit.staffId
           ? { $or: [{ propertyId: property._id }, { staffId: visit.staffId }] }
           : { propertyId: property._id };
@@ -1159,11 +1178,7 @@ export async function rescheduleSiteVisit(
             },
           ]);
         } else if (isBuyer) {
-          const coordinators = await User.find({
-            role: { $in: ["admin", "verifier"] },
-            isActive: { $ne: false },
-            isSuspended: { $ne: true },
-          })
+          const coordinators = await User.find(visitCoordinatorFilter)
             .select("_id")
             .session(session)
             .lean();
@@ -1440,12 +1455,6 @@ export async function completeSiteVisit(
             body: `Your site visit for ${property.title} was completed (${outcome.replace(/_/g, " ")}).`,
             data: { kind: "site_visit", id: String(visit._id), actorId: actor.id },
           },
-          {
-            recipient: visit.ownerId,
-            title: "Site visit completed",
-            body: `Scheduled site visit for ${property.title} (${visit.scheduledDate}) was completed.`,
-            data: { kind: "listings", id: String(property._id), actorId: actor.id },
-          },
         ]);
       }
     );
@@ -1491,6 +1500,14 @@ export async function cancelSiteVisit(
         }
 
         const markNoShow = Boolean(input?.noShow);
+        if (markNoShow && (!(new Date(visit.slotEndUtc).getTime() <= Date.now()) ||
+            visit.buyerCheckIn?.checkedInAt || visit.staffCheckIn?.codeVerified ||
+            visit.verificationReport?.codeVerified)) {
+          throw new SiteVisitError(409, "No-show requires an ended slot without buyer check-in or code verification.");
+        }
+        if (actor.role === "verifier" && !reason) {
+          throw new SiteVisitError(400, "A reason is required to close this visit.");
+        }
         const nextStatus = markNoShow ? "no_show" : "cancelled";
         const recordedReason =
           reason ||
@@ -1557,7 +1574,7 @@ export async function listAvailableAdvisorsForVisit(
   const advisors = await User.find({
     role: "advisor",
     isActive: { $ne: false },
-    isSuspended: { $ne: true },
+    isSuspended: { $ne: true }, deletionRequestedAt: { $exists: false },
   })
     .select("_id name advisorCode assignedDistricts")
     .sort({ name: 1 })
@@ -1650,6 +1667,9 @@ export async function assignSiteVisitAdvisor(
   }
 
   const isReassign = Boolean(options?.reassign);
+  if (isReassign && (!options?.expectedAdvisorId || !mongoose.isValidObjectId(options.expectedAdvisorId))) {
+    throw new SiteVisitError(400, "Select the current assignment before changing advisors.");
+  }
   const session = await mongoose.startSession();
   let updated!: ISiteVisit;
   let inquiryIdToWake: string | undefined;
@@ -1663,6 +1683,9 @@ export async function assignSiteVisitAdvisor(
         const visit = await SiteVisit.findById(id).session(session);
         if (!visit) throw new SiteVisitError(404, "Site visit not found");
 
+        if (isReassign && (!visit.staffId || String(visit.staffId) !== options?.expectedAdvisorId)) {
+          throw new SiteVisitError(409, "Advisor changed. Refresh this visit before assigning again.", "ALREADY_ASSIGNED");
+        }
         if (!isReassign) {
           if (!["pending", "requested"].includes(visit.status) || visit.staffId) {
             throw new SiteVisitError(
@@ -1685,12 +1708,21 @@ export async function assignSiteVisitAdvisor(
           _id: advisorId,
           role: "advisor",
           isActive: { $ne: false },
-          isSuspended: { $ne: true },
+          isSuspended: { $ne: true }, deletionRequestedAt: { $exists: false },
         }).session(session);
         if (!advisor) {
           throw new SiteVisitError(400, "Choose an active, available advisor account");
         }
 
+        if (String(advisor._id) === String(visit.buyerId)) {
+          throw new SiteVisitError(400, "The buyer cannot be their own visit advisor.");
+        }
+        const isPendingOrRequested = ["pending", "requested"].includes(visit.status);
+        if (visit.staffId && String(visit.staffId) === String(advisor._id) && !isPendingOrRequested) {
+          updated = visit;
+          return;
+        }
+        await lockAdvisorSchedule(advisor._id, session);
         const conflict = await SiteVisit.findOne({
           _id: { $ne: visit._id },
           scheduledDate: visit.scheduledDate,
@@ -1705,16 +1737,6 @@ export async function assignSiteVisitAdvisor(
           );
         }
 
-        const isPendingOrRequested = ["pending", "requested"].includes(visit.status);
-        if (
-          visit.staffId &&
-          String(visit.staffId) === String(advisor._id) &&
-          !isPendingOrRequested
-        ) {
-          updated = visit;
-          return;
-        }
-
         previousAdvisorId = visit.staffId ? String(visit.staffId) : "";
         const isSwitchingAdvisor = Boolean(
           previousAdvisorId && previousAdvisorId !== String(advisor._id)
@@ -1725,29 +1747,20 @@ export async function assignSiteVisitAdvisor(
           : advisor.name || "MalikSe Advisor";
         const visitText = `${isSwitchingAdvisor ? "Site visit advisor reassigned" : "Site visit confirmed"} for ${visit.scheduledDate} (${visit.slotLabel}) for ${visit.visitorsCount} visitor${visit.visitorsCount > 1 ? "s" : ""} with ${advisorLabel}${visit.buyerNote ? ` — "${visit.buyerNote}"` : ""}.`;
 
-        let inquiry = visit.inquiryId
-          ? await Inquiry.findById(visit.inquiryId).session(session)
-          : await findReusableConversation(visit.buyerId, advisor._id, session);
-        if (!inquiry && !isSwitchingAdvisor) {
+        // Never take over a deal, another property's thread, or a shared visit chat.
+        let inquiry = visit.inquiryId ? await Inquiry.findById(visit.inquiryId).session(session) : null;
+        if (inquiry && (
+          String(inquiry.buyerId) !== String(visit.buyerId) ||
+          String(inquiry.propertyId) !== String(property._id) ||
+          String(inquiry.staffId) !== previousAdvisorId ||
+          inquiry.dealId || inquiry.offerAmount != null || inquiry.status !== "pending" ||
+          await SiteVisit.findOne({ _id: { $ne: visit._id }, inquiryId: inquiry._id }).select("_id").session(session)
+        )) inquiry = null;
+        if (!inquiry) {
           inquiry = await Inquiry.findOne({
-            propertyId: property._id,
-            buyerId: visit.buyerId,
+            propertyId: property._id, buyerId: visit.buyerId, staffId: advisor._id,
+            status: "pending", dealId: null, offerAmount: null,
           }).session(session);
-        }
-        const sharedWithOtherActiveVisit =
-          isSwitchingAdvisor && inquiry && previousAdvisorId
-            ? await SiteVisit.findOne({
-                _id: { $ne: visit._id },
-                inquiryId: inquiry._id,
-                staffId: new Types.ObjectId(previousAdvisorId),
-                status: { $in: ACTIVE_VISIT_STATUSES },
-              })
-                .select("_id")
-                .session(session)
-            : null;
-        if (sharedWithOtherActiveVisit) {
-          // Previous advisor still owns another active visit on this thread, so bind this reassigned visit to advisor B's thread.
-          inquiry = await findReusableConversation(visit.buyerId, advisor._id, session);
         }
         if (inquiry) {
           const switchingInquiryStaff = String(inquiry.staffId) !== String(advisor._id);
@@ -1801,11 +1814,7 @@ export async function assignSiteVisitAdvisor(
           : {
               _id: visit._id,
               status: visit.status,
-              ...(options?.expectedAdvisorId
-                ? { staffId: new Types.ObjectId(options.expectedAdvisorId) }
-                : previousAdvisorId
-                  ? { staffId: new Types.ObjectId(previousAdvisorId) }
-                  : {}),
+              staffId: visit.staffId,
             };
 
         const atomicSet: Record<string, any> = {
@@ -1816,25 +1825,17 @@ export async function assignSiteVisitAdvisor(
           atomicSet.status = "confirmed";
         }
         if (isSwitchingAdvisor) {
-          atomicSet["staffCheckIn.codeVerified"] = false;
-          atomicSet["staffCheckIn.failedCodeAttempts"] = 0;
+          let code: string;
+          do { code = String(randomInt(1000, 10000)); } while (code === visit.checkInCode);
+          atomicSet.checkInCode = code;
+          atomicSet.staffCheckIn = { codeVerified: false, failedCodeAttempts: 0 };
+          atomicSet.staffNote = "";
         }
 
-        const atomicUpdate: Record<string, any> = {
+        const atomicUpdate = {
           $set: atomicSet,
           $push: { history: historyEntry },
-          ...(isSwitchingAdvisor
-            ? {
-                $unset: {
-                  "staffCheckIn.lockedAt": 1,
-                  "staffCheckIn.lat": 1,
-                  "staffCheckIn.lng": 1,
-                  "staffCheckIn.checkedInAt": 1,
-                  "staffCheckIn.distanceMeters": 1,
-                  "staffCheckIn.withinRange": 1,
-                },
-              }
-            : {}),
+          ...(isSwitchingAdvisor ? { $unset: { verificationReport: 1 } } : {}),
         };
 
         const claimed = await SiteVisit.findOneAndUpdate(
@@ -1864,21 +1865,13 @@ export async function assignSiteVisitAdvisor(
           },
           {
             recipient: visit.buyerId,
-            title: isPendingOrRequested
+            title: isSwitchingAdvisor ? "Advisor changed. Open your pass for a new code" : isPendingOrRequested
               ? "Site visit confirmed — Advisor assigned"
               : "Site visit advisor updated",
-            body: `${advisorLabel} has been assigned to your site visit for ${property.title} on ${visit.scheduledDate} (${visit.slotLabel}). Check-in code: ${visit.checkInCode}.`,
+            body: `${advisorLabel} has been assigned to your site visit for ${property.title} on ${visit.scheduledDate} (${visit.slotLabel}). Open your visit pass for the check-in code.`,
             data: { kind: "site_visit", id: String(visit._id), actorId: actor.id },
           },
         ];
-        if (isSwitchingAdvisor && previousAdvisorId) {
-          alerts.push({
-            recipient: new Types.ObjectId(previousAdvisorId),
-            title: "Site visit reassigned",
-            body: `Your site visit assignment for ${property.title} on ${visit.scheduledDate} (${visit.slotLabel}) was transferred to another advisor.`,
-            data: { kind: "site_visit", id: String(visit._id), actorId: actor.id },
-          });
-        }
         await dispatchVisitNotifications(session, notify, alerts);
       }
     );

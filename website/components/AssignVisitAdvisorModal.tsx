@@ -61,11 +61,7 @@ export default function AssignVisitAdvisorModal({
       const res = await siteVisitService.getAvailableAdvisors(visitId);
       const list = res.advisors || [];
       setAdvisors(list);
-      const preselected =
-        list.find((a) => a.isCurrentlyAssigned && a.available) ||
-        list.find((a) => a.available) ||
-        null;
-      setSelectedId(preselected ? preselected._id : "");
+      // Require a deliberate selection, including after a retry.
     } catch (e: any) {
       setError(
         extractSiteVisitError(
@@ -139,7 +135,7 @@ export default function AssignVisitAdvisorModal({
                 </Text>
               </View>
               <Text style={styles.title}>
-                {tx("Assign Available Advisor", "उपलब्ध एडवाइज़र चुनें")}
+                {visit?.staffId?._id ? tx("Change advisor", "एडवाइज़र बदलें") : tx("Assign Available Advisor", "उपलब्ध एडवाइज़र चुनें")}
               </Text>
               {Boolean(visit) && (
                 <Text style={styles.subtitle} numberOfLines={2}>
@@ -162,6 +158,14 @@ export default function AssignVisitAdvisorModal({
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollBody}
           >
+            {visit?.staffId?._id && (
+              <Text style={styles.subtitle}>
+                {tx(
+                  "The visit time stays the same. The previous advisor loses access and the buyer gets a new check-in code.",
+                  "विज़िट का समय वही रहेगा। पिछले एडवाइज़र की पहुँच हटेगी और खरीदार को नया चेक-इन कोड मिलेगा।"
+                )}
+              </Text>
+            )}
             {loading ? (
               <View style={styles.loaderBox}>
                 <ActivityIndicator color={NAVY} />
@@ -195,7 +199,7 @@ export default function AssignVisitAdvisorModal({
               <View style={{ gap: 10 }}>
                 {advisors.map((advisor) => {
                   const selected = selectedId === advisor._id;
-                  const disabled = !advisor.available;
+                  const disabled = !advisor.available || advisor.isCurrentlyAssigned || saving;
                   return (
                     <TouchableOpacity
                       key={advisor._id}
@@ -231,7 +235,7 @@ export default function AssignVisitAdvisorModal({
                               { color: advisor.available ? OK : "#B42318" },
                             ]}
                           >
-                            {advisor.available
+                            {advisor.isCurrentlyAssigned ? tx("Assigned to this visit", "इस विज़िट पर नियुक्त") : advisor.available
                               ? tx("Available in this slot", "इस स्लॉट में उपलब्ध")
                               : tx("Booked in this slot", "इस स्लॉट में व्यस्त")}
                           </Text>
@@ -242,7 +246,7 @@ export default function AssignVisitAdvisorModal({
                           )}
                           <Text style={styles.muted}>
                             · {advisor.busyVisitCountOnDate}{" "}
-                            {tx("visits today", "विज़िट आज")}
+                            {tx("other visits on this date", "इस दिन अन्य विज़िट")}
                           </Text>
                         </View>
                       </View>
@@ -284,7 +288,7 @@ export default function AssignVisitAdvisorModal({
                 <>
                   <MaterialIcons name="how-to-reg" size={20} color={NAVY} />
                   <Text style={styles.primaryBtnText}>
-                    {tx("Assign Selected Advisor", "चयनित एडवाइज़र असाइन करें")}
+                    {visit?.staffId?._id ? tx("Confirm change", "बदलाव की पुष्टि करें") : tx("Assign Selected Advisor", "चयनित एडवाइज़र असाइन करें")}
                   </Text>
                 </>
               )}

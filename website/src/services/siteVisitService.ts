@@ -30,7 +30,8 @@ export const siteVisitService = {
     const nextCursor = String(
       res.headers?.["x-next-cursor"] ?? res.headers?.["X-Next-Cursor"] ?? ""
     );
-    return { items: Array.isArray(res.data) ? res.data : [], nextCursor };
+    if (!Array.isArray(res.data)) throw new Error("Unexpected response from the site visits service.");
+    return { items: res.data, nextCursor };
   },
 
   async getVisit(id: string): Promise<SiteVisit> {

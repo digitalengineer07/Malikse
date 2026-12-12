@@ -22,6 +22,8 @@ import AppHeader from "./AppHeader";
 import NotificationFailures from "./NotificationFailures";
 import Image from "./PropertyImage";
 import WebFooter from "./WebFooter";
+import VerifierWorkspace from "./VerifierWorkspace";
+import { dashboardRoutes } from "../src/utils/accountRoutes";
 
 export type DashboardSection = {
   title: string;
@@ -81,10 +83,14 @@ export default function RoleDashboard({
   const [wishlist, setWishlist] = useState<any[]>([]);
   const [inquiries, setInquiries] = useState<any[]>([]);
   const [loadingStats, setLoadingStats] = useState(true);
+  const [listingsFailed, setListingsFailed] = useState(false);
 
   useEffect(() => {
     if (role === "admin" || authState !== "AUTHENTICATED" || user?.role !== role) return;
     let active = true;
+    setLoadingStats(true);
+    setListings([]);
+    setListingsFailed(false);
 
     Promise.allSettled([
       api.get("/properties/mine"),
@@ -95,6 +101,8 @@ export default function RoleDashboard({
         if (!active) return;
         if (listingsRes.status === "fulfilled" && Array.isArray(listingsRes.value.data)) {
           setListings(listingsRes.value.data);
+        } else {
+          setListingsFailed(true);
         }
         if (wishlistRes.status === "fulfilled" && Array.isArray(wishlistRes.value.data)) {
           setWishlist(wishlistRes.value.data);
@@ -159,43 +167,17 @@ export default function RoleDashboard({
     return `₹${num.toLocaleString("en-IN")}`;
   };
 
-  if (role === "admin" && (authState !== "AUTHENTICATED" || user?.role !== role)) {
-    if (authState === "LOADING") {
-      return <div className="page-status" role="status">Checking your session…</div>;
-    }
+  if (authState === "LOADING") {
+    return <div className="page-status" role="status">Checking your session…</div>;
+  }
 
-    if (authState === "AUTHENTICATED" && user) {
-      return <Navigate to="/profile" replace />;
-    }
-
+  if (authState !== "AUTHENTICATED" || !user) {
     const returnTo = location.pathname + location.search + location.hash;
     return <Navigate to={"/login?returnTo=" + encodeURIComponent(returnTo)} replace />;
   }
 
-  if (authState !== "AUTHENTICATED" || user?.role !== role) {
-    return (
-      <View style={styles.screen}>
-        <AppHeader showBack={false} />
-        <View style={styles.accessWrap}>
-          <View style={styles.accessPanel}>
-            <View style={styles.goldIconTile}>
-              <MaterialIcons name="lock-outline" size={24} color={C.navy} />
-            </View>
-            <Text style={styles.panelTitle}>Sign in as {role}</Text>
-            <Text style={styles.panelSubtitle}>This workspace is restricted to the {role} role.</Text>
-            <TouchableOpacity
-              accessibilityRole="button"
-              style={styles.navyButton}
-              onPress={() => router.replace("/login")}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.navyButtonLabel}>Go to sign in</Text>
-              <MaterialIcons name="arrow-forward" size={18} color={C.white} />
-            </TouchableOpacity>
-          </View>
-        </View>
-      </View>
-    );
+  if (user.role !== role) {
+    return <Navigate to={dashboardRoutes[user.role]} replace />;
   }
 
   if (role === "admin" && user) {
@@ -296,6 +278,11 @@ export default function RoleDashboard({
         <WebFooter />
       </div>
     </>;
+  }
+
+  if (role === "verifier") {
+    return <VerifierWorkspace title={title} subtitle={subtitle} sections={sections ?? []} account={user}
+      listings={listings} listingsLoading={loadingStats} listingsFailed={listingsFailed} />;
   }
 
   const displaySections: DashboardSection[] =
@@ -1380,50 +1367,4 @@ const styles = premiumStyles({
     fontWeight: "700",
   },
 
-  // Access Gate
-  accessWrap: {
-    flex: 1,
-    paddingHorizontal: 16,
-    justifyContent: "center",
-  },
-  accessPanel: {
-    width: "100%",
-    maxWidth: 480,
-    alignSelf: "center",
-    padding: 28,
-    gap: 14,
-    backgroundColor: C.white,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: C.border,
-  },
-  panelTitle: {
-    fontFamily: FONT_DISPLAY,
-    color: C.navy,
-    fontSize: 24,
-    fontWeight: "600",
-  },
-  panelSubtitle: {
-    fontFamily: FONT_BODY,
-    color: C.muted,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  navyButton: {
-    backgroundColor: C.navy,
-    borderRadius: 12,
-    paddingVertical: 13,
-    paddingHorizontal: 18,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginTop: 6,
-    cursor: "pointer",
-  },
-  navyButtonLabel: {
-    fontFamily: FONT_BODY,
-    color: C.white,
-    fontSize: 14,
-    fontWeight: "700",
-  },
 });

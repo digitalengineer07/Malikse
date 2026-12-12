@@ -9,7 +9,10 @@ npm ci
 npm run dev
 ```
 
-Development uses http://localhost:8082. Copy `.env.example` to `.env` and set `VITE_API_BASE_URL`. `VITE_` values are public build-time configuration; never put server secrets there. Existing website `EXPO_PUBLIC_` settings have been renamed to `VITE_`. Production hosting must use the new variable names and rebuild.
+Development uses http://localhost:8082 and defaults to the API at http://localhost:5000. Start the local API before signing in. Requests stay on the configured API during outages. Set `VITE_API_BASE_URL` explicitly to use a remote test API.
+
+Production builds default to https://server.malikse.com, including when a local `.env` specifies a loopback API. For a custom hosted API, set its HTTPS URL in `VITE_API_BASE_URL` at build time and configure the same URL in the website server environment for Content Security Policy. `VITE_` values are public configuration.
+
 
 ```sh
 npm run typecheck

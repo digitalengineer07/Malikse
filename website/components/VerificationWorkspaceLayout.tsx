@@ -631,7 +631,7 @@ function WorkspaceSatelliteMap({ property }: { property: Listing }) {
   );
 }
 
-function VerificationPipelineCard({ property }: { property: Listing }) {
+function VerificationPipelineCard({ property, verifier = false }: { property: Listing; verifier?: boolean }) {
   const badges = property.badges;
   const completedBadges = BADGE_CHECKS.filter(([key]) => badges?.[key] === true).length;
   const percent = badges ? Math.round((completedBadges / BADGE_CHECKS.length) * 100) : 0;
@@ -639,7 +639,7 @@ function VerificationPipelineCard({ property }: { property: Listing }) {
   const circumference = 2 * Math.PI * 42;
 
   const hasAssignedStaff = Boolean(property.assignedAdvisorId || property.assignedVerifierId);
-  const hasAnyReport = Boolean(property.advisorReview || property.verifierReview);
+  const hasAnyReport = Boolean(property.advisorReview || property.verifierReview) && !(verifier && property.status === "pending");
   const isPublished = property.status === "verified" || property.status === "sold";
   const isBlocked = property.status === "rejected" || property.status === "correction_required";
 
@@ -657,7 +657,7 @@ function VerificationPipelineCard({ property }: { property: Listing }) {
       note: hasAssignedStaff ? "Reviewer linked" : "Awaiting reviewer",
     },
     {
-      label: "Reviewed",
+      label: verifier && property.status === "pending" ? "In review" : "Reviewed",
       done: hasAnyReport || isPublished,
       active: (property.status === "pending" || property.status === "advisor_verified") && hasAssignedStaff,
       note: isBlocked
@@ -673,7 +673,9 @@ function VerificationPipelineCard({ property }: { property: Listing }) {
       label: property.status === "sold" ? "Sold" : "Published",
       done: isPublished,
       active: false,
-      note: isPublished
+      note: verifier && property.status === "sold"
+        ? formatDate(property.soldAt, false) || "Marked sold"
+        : isPublished
         ? formatDate(property.firstPublishedAt, false) || "Live on MalikSe"
         : "After approval",
     },
@@ -683,7 +685,7 @@ function VerificationPipelineCard({ property }: { property: Listing }) {
     <WorkspaceCard
       id="sec-verification"
       title="Verification status & trust checks"
-      subtitle="Lifecycle stage and completed MalikSe trust milestones"
+      subtitle={verifier ? undefined : "Lifecycle stage and completed MalikSe trust milestones"}
       icon="verified-user"
       badge={
         badges ? (
@@ -769,6 +771,7 @@ function VerificationPipelineCard({ property }: { property: Listing }) {
 }
 
 export function WorkspaceLayout({
+  inspection,
   role,
   property,
   loading,
@@ -781,6 +784,7 @@ export function WorkspaceLayout({
 }: React.PropsWithChildren<{
   role: UserRole;
   property: Listing | null;
+  inspection?: { checked: number; total: number };
   loading: boolean;
   busy: boolean;
   error: string;
@@ -813,6 +817,7 @@ export function WorkspaceLayout({
     : undefined;
 
   const [activeNav, setActiveNav] = useState<string>(navItems[0]?.id || "sec-overview");
+  const selectedSection = useRef("");
   const navIdsKey = useMemo(() => navItems.map(n => n.id).join(","), [navItems]);
 
   useEffect(() => {
@@ -823,11 +828,14 @@ export function WorkspaceLayout({
     const updateActive = () => {
       raf = 0;
       const threshold = 160;
+      let nearest = -Infinity;
       let current = navItems[0].id;
       for (const item of navItems) {
         const el = document.getElementById(item.id);
         if (!el) continue;
-        if (el.getBoundingClientRect().top <= threshold) {
+        const top = el.getBoundingClientRect().top;
+        if (top <= threshold && (role !== "verifier" || top > nearest || (top === nearest && selectedSection.current === item.id))) {
+          nearest = top;
           current = item.id;
         }
       }
@@ -846,16 +854,17 @@ export function WorkspaceLayout({
       window.removeEventListener("resize", onScroll);
       window.cancelAnimationFrame(raf);
     };
-  }, [property, navIdsKey]);
+  }, [property, navIdsKey, role]);
 
   const scrollToSection = (id: string) => {
+    selectedSection.current = id;
     setActiveNav(id);
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
   return (
-    <div className="vw-shell">
-      <AppHeader showBack={false} showNavLinks showPostPropertyBtn />
+    <div className="vw-shell" data-role={role}>
+      <AppHeader desktopMinWidth={role === "verifier" ? 1120 : undefined} showBack={false} showNavLinks showPostPropertyBtn />
       <main className="vw-page">
         <header className="vw-hero">
           <div className="vw-hero-ornament" aria-hidden="true" />
@@ -869,7 +878,7 @@ export function WorkspaceLayout({
                   <MaterialIcons name="arrow-back" size={16} color="currentColor" />
                   <span>{role === "user" ? "My properties" : "Verification queue"}</span>
                 </Link>
-                <span className="vw-role-chip">{roleWorkspaceLabel[role] || "Workspace"}</span>
+                {role !== "verifier" && <span className="vw-role-chip">{roleWorkspaceLabel[role] || "Workspace"}</span>}
               </div>
 
               <div className="vw-toolbar-right">
@@ -895,7 +904,7 @@ export function WorkspaceLayout({
               <div className="vw-lead-copy">
                 <div className="vw-eyebrow-row">
                   <p className="vw-eyebrow">Verification workspace</p>
-                  {formattedType && <span className="vw-type-pill">{formattedType}</span>}
+                  {role !== "verifier" && formattedType && <span className="vw-type-pill">{formattedType}</span>}
                 </div>
 
                 <h1>{property ? title : loading ? "Loading property…" : "Property details"}</h1>
@@ -918,11 +927,11 @@ export function WorkspaceLayout({
                     </div>
 
                     <div className="vw-hero-strip">
-                      <div className="vw-id-chip" title={property._id}>
+                      {role !== "verifier" && <div className="vw-id-chip" title={property._id}>
                         <span className="vw-id-label">ID</span>
                         <code>{shortId(property._id)}</code>
                         <CopyPill value={property._id} label="Copy" />
-                      </div>
+                      </div>}
 
                       {formatDate(property.firstPublishedAt, false) && (
                         <span className="vw-strip-item">
@@ -1004,6 +1013,11 @@ export function WorkspaceLayout({
                   <MaterialIcons name="verified-user" size={20} color="currentColor" />
                 </span>
                 <div className="vw-kpi-copy">
+                  {inspection ? <>
+                    <span className="vw-kpi-label">Inspection</span>
+                    <strong>{inspection.checked} / {inspection.total} checks</strong>
+                    <button type="button" className="vw-review-jump" onClick={() => scrollToSection("sec-inspection")}>Go to review →</button>
+                  </> : <>
                   <span className="vw-kpi-label">Verification</span>
                   <strong>
                     {badgeCount != null
@@ -1017,13 +1031,14 @@ export function WorkspaceLayout({
                         : `${Math.round((badgeCount / BADGE_CHECKS.length) * 100)}% complete`
                       : statusLabels[property.status] || "In workflow"}
                   </span>
+                  </>}
                 </div>
               </article>
             </section>
           )}
 
           {property && navItems.length > 0 && (
-            <nav className="vw-subnav" aria-label="Workspace sections">
+            <nav className="vw-subnav" data-role={role} aria-label="Workspace sections">
               {navItems.map(item => (
                 <button
                   key={item.id}
@@ -1075,6 +1090,7 @@ export function WorkspaceLayout({
 }
 
 export function ListingOverview({
+  verifier = false,
   property: p,
   documents,
   docsCount = 0,
@@ -1082,6 +1098,7 @@ export function ListingOverview({
   leftExtras,
   rightExtras,
 }: {
+  verifier?: boolean;
   property: Listing;
   documents: ReactNode;
   docsCount?: number;
@@ -1143,282 +1160,316 @@ export function ListingOverview({
     },
   ];
 
+  const dates: KeyValueRow[] = [
+    ["Created", formatDate(p.createdAt)],
+    ["First published", formatDate(p.firstPublishedAt)],
+    ["Last updated", formatDate(p.updatedAt)],
+    ...(p.soldAt ? ([["Marked sold", formatDate(p.soldAt)]] as KeyValueRow[]) : []),
+  ];
+
   const allBoundaryText = p.parcelPoints?.map((pt, i) => `${i + 1}. ${pt.lat}, ${pt.lng}`).join("\n") || "";
+
+  const overview = (
+    <WorkspaceCard
+      id="sec-overview"
+      title="Listing details & disclosures"
+      subtitle={verifier ? undefined : "Core specifications, record identifiers, and owner declarations"}
+      icon="home"
+    >
+      {p.description && (
+        <div className="vw-description-box">
+          <span className="vw-section-label">Seller description</span>
+          <p className="vw-description">{p.description}</p>
+        </div>
+      )}
+
+      {featureHighlights.length > 0 && (
+        <div className="vw-feature-chips">
+          {featureHighlights.map(feat => (
+            <div className="vw-feature-chip" key={feat.label}>
+              <span className="vw-feature-chip-icon" aria-hidden="true">
+                <MaterialIcons name={feat.icon} size={18} color="currentColor" />
+              </span>
+              <div>
+                <strong>{feat.value}</strong>
+                <span>{feat.label}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className={verifier ? "vw-review-facts" : undefined}>
+        <KeyValueList
+          items={[
+            ["Property type", capitalize(p.type)],
+            ...(verifier ? [] : [[
+              "Property ID",
+              <span className="vw-inline-id">
+                <code>{p._id}</code>
+                <CopyPill value={p._id} label="Copy" />
+              </span>,
+            ]] as KeyValueRow[]),
+            ["Sellable area", formatMeasure(p.sellableArea)],
+            ["Total area", formatMeasure(p.totalArea)],
+            [
+              "Pricing terms",
+              p.negotiable == null ? undefined : (
+                <span className={`vw-chip ${p.negotiable ? "vw-chip--ok" : "vw-chip--muted"}`}>
+                  {p.negotiable ? "Negotiable" : "Fixed price"}
+                </span>
+              ),
+            ],
+            ...(verifier ? [] : dates),
+          ]}
+        />
+      </div>
+      {verifier && (
+        <div className="vw-review-dates">
+          <span className="vw-section-label">Listing dates</span>
+          <KeyValueList items={dates} columns={1} />
+        </div>
+      )}
+
+      <div className="vw-disclosures-section">
+        <span className="vw-section-label">Owner disclosures</span>
+        <div className="vw-disclosure-grid">
+          {disclosures.map(item => (
+            <div key={item.label} className={`vw-disclosure-card is-${item.tone}`}>
+              <span className="vw-disclosure-icon" aria-hidden="true">
+                <MaterialIcons name={item.icon} size={18} color="currentColor" />
+              </span>
+              <div>
+                <small>{item.label}</small>
+                <strong>{item.value}</strong>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </WorkspaceCard>
+  );
+  const location = (
+    <WorkspaceCard
+      id="sec-location"
+      title="Location, map & land records"
+      subtitle={verifier ? undefined : "Verified coordinates, administrative address, and Bihar land identifiers"}
+      icon="map"
+    >
+      <WorkspaceSatelliteMap property={p} />
+
+      <div className="vw-subsection">
+        <span className="vw-section-label">Address & jurisdiction</span>
+        <KeyValueList
+          items={[
+            ["Street address", p.streetAddress],
+            ["Block", loc?.block?.trim()],
+            ["District", loc?.district?.trim()],
+            ["State", loc?.state?.trim()],
+            ["PIN code", loc?.pincode?.trim()],
+            ["Mauza", loc?.mauza?.trim()],
+            ["Police station", loc?.policeStation?.trim()],
+          ]}
+        />
+      </div>
+
+      <div className="vw-subsection">
+        <span className="vw-section-label">Land registry & access</span>
+        <KeyValueList
+          items={[
+            ["Khata number", p.khata?.trim()],
+            ["Khesra number", p.khesra?.trim()],
+            ["Holding number", p.holdingNumber?.trim()],
+            ["Boundary / Chauhaddi", p.boundary?.trim()],
+            ["Road width", formatMeasure(p.roadWidth, "ft")],
+          ]}
+        />
+      </div>
+
+      {!!p.parcelPoints?.length && (
+        <details className="vw-boundary">
+          <summary>
+            <span className="vw-boundary-title">
+              <MaterialIcons name="polyline" size={17} color="currentColor" />
+              Recorded parcel boundary points ({p.parcelPoints.length})
+            </span>
+            <MaterialIcons name="expand-more" size={18} color="currentColor" />
+          </summary>
+          <div className="vw-boundary-body">
+            <div className="vw-boundary-bar">
+              <span>Polygon vertices in capture order</span>
+              <CopyPill value={allBoundaryText} label="Copy coordinates" />
+            </div>
+            <ol className="vw-boundary-list">
+              {p.parcelPoints.map((pt, i) => (
+                <li key={i}>
+                  <span>#{i + 1}</span>
+                  <code>
+                    {pt.lat.toFixed(6)}, {pt.lng.toFixed(6)}
+                  </code>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </details>
+      )}
+    </WorkspaceCard>
+  );
+  const contactsAndFiles = (
+    <>
+    <WorkspaceCard
+      id="sec-people"
+      title="Seller & review team"
+      subtitle={verifier ? undefined : "Listing owner and assigned verification staff"}
+      icon="people"
+      action={
+        canReassign ? (
+          <a className="vw-card-link" href="#assignment">
+            Reassign ↓
+          </a>
+        ) : undefined
+      }
+    >
+      <div className="vw-people-list">
+        <div className="vw-person-card">
+          <span className="vw-avatar vw-avatar--navy" aria-hidden="true">
+            {initialsOf(ownerDisplay)}
+          </span>
+          <div className="vw-person-copy">
+            <div className="vw-person-top">
+              <span className="vw-person-role">Seller</span>
+            </div>
+            <strong>{ownerDisplay}</strong>
+            {owner?.mobile ? (
+              <a className="vw-person-meta vw-person-tel" href={`tel:${owner.mobile}`}>
+                <MaterialIcons name="call" size={13} color="currentColor" />
+                {owner.mobile}
+              </a>
+            ) : (
+              <span className="vw-person-meta">Phone not provided</span>
+            )}
+          </div>
+        </div>
+
+        <div className="vw-person-card">
+          <span
+            className={`vw-avatar ${advisorName ? "vw-avatar--gold" : "vw-avatar--muted"}`}
+            aria-hidden="true"
+          >
+            {advisorName ? (
+              initialsOf(advisorName)
+            ) : (
+              <MaterialIcons name="person-outline" size={18} color="currentColor" />
+            )}
+          </span>
+          <div className="vw-person-copy">
+            <div className="vw-person-top">
+              <span className="vw-person-role">Advisor</span>
+              <span className={`vw-assign-pill ${advisorName ? "is-assigned" : "is-open"}`}>
+                {advisorName ? "Assigned" : "Unassigned"}
+              </span>
+            </div>
+            <strong>{advisorName || "Awaiting assignment"}</strong>
+            <span className="vw-person-meta">Field & document advisor</span>
+          </div>
+        </div>
+
+        <div className="vw-person-card">
+          <span
+            className={`vw-avatar ${verifierName ? "vw-avatar--ok" : "vw-avatar--muted"}`}
+            aria-hidden="true"
+          >
+            {verifierName ? (
+              initialsOf(verifierName)
+            ) : (
+              <MaterialIcons name="verified-user" size={18} color="currentColor" />
+            )}
+          </span>
+          <div className="vw-person-copy">
+            <div className="vw-person-top">
+              <span className="vw-person-role">Verifier</span>
+              <span className={`vw-assign-pill ${verifierName ? "is-assigned" : "is-open"}`}>
+                {verifierName ? "Assigned" : "Unassigned"}
+              </span>
+            </div>
+            <strong>{verifierName || "Awaiting assignment"}</strong>
+            <span className="vw-person-meta">Final verification reviewer</span>
+          </div>
+        </div>
+      </div>
+    </WorkspaceCard>
+
+    <WorkspaceCard
+      id="sec-documents"
+      title="Documents & media"
+      subtitle={verifier ? undefined : "Uploaded registry papers, proofs, and video walkthroughs"}
+      icon="folder-open"
+      badge={
+        <span className="vw-pill">
+          {docsCount} file{docsCount === 1 ? "" : "s"}
+        </span>
+      }
+    >
+      {documents}
+
+      {!!p.media?.videos?.length && (
+        <div className="vw-video-section">
+          <span className="vw-section-label">
+            Property videos ({p.media.videos.length})
+          </span>
+          <div className="vw-video-list">
+            {p.media.videos.map((url, i) => (
+              <a
+                className="vw-doc-item"
+                key={url + i}
+                href={url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <span className="vw-doc-icon vw-doc-icon--video" aria-hidden="true">
+                  <MaterialIcons name="play-circle-outline" size={20} color="currentColor" />
+                </span>
+                <div className="vw-doc-meta">
+                  <strong>Property video {i + 1}</strong>
+                  <span>Opens external media player</span>
+                </div>
+                <span className="vw-doc-cta">
+                  Watch <MaterialIcons name="open-in-new" size={13} color="currentColor" />
+                </span>
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+    </WorkspaceCard>
+    </>
+  );
+
+  if (verifier) return (
+    <div className="vw-stack vw-review-layout">
+      <VerificationPipelineCard property={p} verifier />
+      <div className="vw-columns">
+        {overview}
+        <aside className="vw-stack vw-stack--rail">{contactsAndFiles}</aside>
+      </div>
+      <div className="vw-columns">
+        {location}
+        <aside className="vw-stack vw-stack--rail">{rightExtras}</aside>
+      </div>
+      {leftExtras}
+    </div>
+  );
 
   return (
     <div className="vw-columns">
       <div className="vw-stack vw-stack--main">
         <VerificationPipelineCard property={p} />
-
-        <WorkspaceCard
-          id="sec-overview"
-          title="Listing details & disclosures"
-          subtitle="Core specifications, record identifiers, and owner declarations"
-          icon="home"
-        >
-          {p.description && (
-            <div className="vw-description-box">
-              <span className="vw-section-label">Seller description</span>
-              <p className="vw-description">{p.description}</p>
-            </div>
-          )}
-
-          {featureHighlights.length > 0 && (
-            <div className="vw-feature-chips">
-              {featureHighlights.map(feat => (
-                <div className="vw-feature-chip" key={feat.label}>
-                  <span className="vw-feature-chip-icon" aria-hidden="true">
-                    <MaterialIcons name={feat.icon} size={18} color="currentColor" />
-                  </span>
-                  <div>
-                    <strong>{feat.value}</strong>
-                    <span>{feat.label}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <KeyValueList
-            items={[
-              ["Property type", capitalize(p.type)],
-              [
-                "Property ID",
-                <span className="vw-inline-id">
-                  <code>{p._id}</code>
-                  <CopyPill value={p._id} label="Copy" />
-                </span>,
-              ],
-              ["Sellable area", formatMeasure(p.sellableArea)],
-              ["Total area", formatMeasure(p.totalArea)],
-              [
-                "Pricing terms",
-                p.negotiable == null ? undefined : (
-                  <span className={`vw-chip ${p.negotiable ? "vw-chip--ok" : "vw-chip--muted"}`}>
-                    {p.negotiable ? "Negotiable" : "Fixed price"}
-                  </span>
-                ),
-              ],
-              ["Created", formatDate(p.createdAt)],
-              ["First published", formatDate(p.firstPublishedAt)],
-              ["Last updated", formatDate(p.updatedAt)],
-              ...(p.soldAt ? ([["Marked sold", formatDate(p.soldAt)]] as KeyValueRow[]) : []),
-            ]}
-          />
-
-          <div className="vw-disclosures-section">
-            <span className="vw-section-label">Owner disclosures</span>
-            <div className="vw-disclosure-grid">
-              {disclosures.map(item => (
-                <div key={item.label} className={`vw-disclosure-card is-${item.tone}`}>
-                  <span className="vw-disclosure-icon" aria-hidden="true">
-                    <MaterialIcons name={item.icon} size={18} color="currentColor" />
-                  </span>
-                  <div>
-                    <small>{item.label}</small>
-                    <strong>{item.value}</strong>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </WorkspaceCard>
-
-        <WorkspaceCard
-          id="sec-location"
-          title="Location, map & land records"
-          subtitle="Verified coordinates, administrative address, and Bihar land identifiers"
-          icon="map"
-        >
-          <WorkspaceSatelliteMap property={p} />
-
-          <div className="vw-subsection">
-            <span className="vw-section-label">Address & jurisdiction</span>
-            <KeyValueList
-              items={[
-                ["Street address", p.streetAddress],
-                ["Block", loc?.block?.trim()],
-                ["District", loc?.district?.trim()],
-                ["State", loc?.state?.trim()],
-                ["PIN code", loc?.pincode?.trim()],
-                ["Mauza", loc?.mauza?.trim()],
-                ["Police station", loc?.policeStation?.trim()],
-              ]}
-            />
-          </div>
-
-          <div className="vw-subsection">
-            <span className="vw-section-label">Land registry & access</span>
-            <KeyValueList
-              items={[
-                ["Khata number", p.khata?.trim()],
-                ["Khesra number", p.khesra?.trim()],
-                ["Holding number", p.holdingNumber?.trim()],
-                ["Boundary / Chauhaddi", p.boundary?.trim()],
-                ["Road width", formatMeasure(p.roadWidth, "ft")],
-              ]}
-            />
-          </div>
-
-          {!!p.parcelPoints?.length && (
-            <details className="vw-boundary">
-              <summary>
-                <span className="vw-boundary-title">
-                  <MaterialIcons name="polyline" size={17} color="currentColor" />
-                  Recorded parcel boundary points ({p.parcelPoints.length})
-                </span>
-                <MaterialIcons name="expand-more" size={18} color="currentColor" />
-              </summary>
-              <div className="vw-boundary-body">
-                <div className="vw-boundary-bar">
-                  <span>Polygon vertices in capture order</span>
-                  <CopyPill value={allBoundaryText} label="Copy coordinates" />
-                </div>
-                <ol className="vw-boundary-list">
-                  {p.parcelPoints.map((pt, i) => (
-                    <li key={i}>
-                      <span>#{i + 1}</span>
-                      <code>
-                        {pt.lat.toFixed(6)}, {pt.lng.toFixed(6)}
-                      </code>
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            </details>
-          )}
-        </WorkspaceCard>
-
+        {overview}
+        {location}
         {leftExtras}
       </div>
-
       <aside className="vw-stack vw-stack--rail">
-        <WorkspaceCard
-          id="sec-people"
-          title="Seller & review team"
-          subtitle="Listing owner and assigned verification staff"
-          icon="people"
-          action={
-            canReassign ? (
-              <a className="vw-card-link" href="#assignment">
-                Reassign ↓
-              </a>
-            ) : undefined
-          }
-        >
-          <div className="vw-people-list">
-            <div className="vw-person-card">
-              <span className="vw-avatar vw-avatar--navy" aria-hidden="true">
-                {initialsOf(ownerDisplay)}
-              </span>
-              <div className="vw-person-copy">
-                <div className="vw-person-top">
-                  <span className="vw-person-role">Seller</span>
-                </div>
-                <strong>{ownerDisplay}</strong>
-                {owner?.mobile ? (
-                  <a className="vw-person-meta vw-person-tel" href={`tel:${owner.mobile}`}>
-                    <MaterialIcons name="call" size={13} color="currentColor" />
-                    {owner.mobile}
-                  </a>
-                ) : (
-                  <span className="vw-person-meta">Phone not provided</span>
-                )}
-              </div>
-            </div>
-
-            <div className="vw-person-card">
-              <span
-                className={`vw-avatar ${advisorName ? "vw-avatar--gold" : "vw-avatar--muted"}`}
-                aria-hidden="true"
-              >
-                {advisorName ? (
-                  initialsOf(advisorName)
-                ) : (
-                  <MaterialIcons name="person-outline" size={18} color="currentColor" />
-                )}
-              </span>
-              <div className="vw-person-copy">
-                <div className="vw-person-top">
-                  <span className="vw-person-role">Advisor</span>
-                  <span className={`vw-assign-pill ${advisorName ? "is-assigned" : "is-open"}`}>
-                    {advisorName ? "Assigned" : "Unassigned"}
-                  </span>
-                </div>
-                <strong>{advisorName || "Awaiting assignment"}</strong>
-                <span className="vw-person-meta">Field & document advisor</span>
-              </div>
-            </div>
-
-            <div className="vw-person-card">
-              <span
-                className={`vw-avatar ${verifierName ? "vw-avatar--ok" : "vw-avatar--muted"}`}
-                aria-hidden="true"
-              >
-                {verifierName ? (
-                  initialsOf(verifierName)
-                ) : (
-                  <MaterialIcons name="verified-user" size={18} color="currentColor" />
-                )}
-              </span>
-              <div className="vw-person-copy">
-                <div className="vw-person-top">
-                  <span className="vw-person-role">Verifier</span>
-                  <span className={`vw-assign-pill ${verifierName ? "is-assigned" : "is-open"}`}>
-                    {verifierName ? "Assigned" : "Unassigned"}
-                  </span>
-                </div>
-                <strong>{verifierName || "Awaiting assignment"}</strong>
-                <span className="vw-person-meta">Final verification reviewer</span>
-              </div>
-            </div>
-          </div>
-        </WorkspaceCard>
-
-        <WorkspaceCard
-          id="sec-documents"
-          title="Documents & media"
-          subtitle="Uploaded registry papers, proofs, and video walkthroughs"
-          icon="folder-open"
-          badge={
-            <span className="vw-pill">
-              {docsCount} file{docsCount === 1 ? "" : "s"}
-            </span>
-          }
-        >
-          {documents}
-
-          {!!p.media?.videos?.length && (
-            <div className="vw-video-section">
-              <span className="vw-section-label">
-                Property videos ({p.media.videos.length})
-              </span>
-              <div className="vw-video-list">
-                {p.media.videos.map((url, i) => (
-                  <a
-                    className="vw-doc-item"
-                    key={url + i}
-                    href={url}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <span className="vw-doc-icon vw-doc-icon--video" aria-hidden="true">
-                      <MaterialIcons name="play-circle-outline" size={20} color="currentColor" />
-                    </span>
-                    <div className="vw-doc-meta">
-                      <strong>Property video {i + 1}</strong>
-                      <span>Opens external media player</span>
-                    </div>
-                    <span className="vw-doc-cta">
-                      Watch <MaterialIcons name="open-in-new" size={13} color="currentColor" />
-                    </span>
-                  </a>
-                ))}
-              </div>
-            </div>
-          )}
-        </WorkspaceCard>
-
+        {contactsAndFiles}
         {rightExtras}
       </aside>
     </div>

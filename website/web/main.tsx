@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Routes, Route, Link, useLocation } from "react-router-dom";
 import { useAuthStore } from "../src/store/authStore";
-import { authService, ensureActiveApiBase } from "../src/services/authService";
+import { authService } from "../src/services/authService";
 import { prefetchHomeRecommendations } from "../src/services/recommendationsCache";
 import {
   consumeHomeShowcasePopup,
@@ -36,9 +36,7 @@ if (typeof window !== "undefined") {
   const initialPath = window.location.pathname.replace(/\/+$/, "") || "/";
   if (initialPath === "/" || initialPath === "/home") {
     void homeRouteLoader?.();
-    void ensureActiveApiBase().then(() => {
-      prefetchHomeRecommendations(useAuthStore.getState().user?.id);
-    });
+    prefetchHomeRecommendations(useAuthStore.getState().user?.id);
   }
 }
 const pages = Object.entries(modules)

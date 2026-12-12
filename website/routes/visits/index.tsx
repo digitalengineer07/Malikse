@@ -1,6 +1,9 @@
+import "./VisitCards.css";
+import { Link } from "react-router-dom";
+import { dashboardRoutes } from "../../src/utils/accountRoutes";
 import { MaterialIcons } from "@/web/icons";
 import { useFocusEffect, useRouter } from "@/web/navigation";
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   ScrollView,
@@ -9,8 +12,8 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import PropertyImage from "../../components/PropertyImage";
 import AppHeader from "../../components/AppHeader";
-import AssignVisitAdvisorModal from "../../components/AssignVisitAdvisorModal";
 import WebFooter from "../../components/WebFooter";
 import { FONT_BODY, FONT_DISPLAY } from "../../constants/typography";
 import {
@@ -104,12 +107,18 @@ export default function SiteVisitsListScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<FilterKey>("all");
-  const [assignTarget, setAssignTarget] = useState<SiteVisit | null>(null);
+  const requestVersion = useRef(0);
   const canAssignAdvisor = user?.role === "verifier" || user?.role === "admin";
 
   const loadVisits = useCallback(
     async (mode: "initial" | "refresh" | "more" = "initial", cursor?: string) => {
+      const version = ++requestVersion.current;
       if (!authenticated) {
+        setItems([]);
+        setNextCursor("");
+        setError("");
+        setRefreshing(false);
+        setLoadingMore(false);
         setLoading(false);
         return;
       }
@@ -121,11 +130,13 @@ export default function SiteVisitsListScreen() {
         const res = await siteVisitService.listVisits(
           mode === "more" && cursor ? { cursor } : undefined
         );
+        if (version !== requestVersion.current) return;
         setItems((prev) =>
           mode === "more" ? [...prev, ...res.items] : res.items
         );
         setNextCursor(res.nextCursor);
       } catch (e: any) {
+        if (version !== requestVersion.current) return;
         setError(
           extractSiteVisitError(
             e,
@@ -133,17 +144,22 @@ export default function SiteVisitsListScreen() {
           ).message
         );
       } finally {
-        setLoading(false);
-        setRefreshing(false);
-        setLoadingMore(false);
+        if (version === requestVersion.current) {
+          setLoading(false);
+          setRefreshing(false);
+          setLoadingMore(false);
+        }
       }
     },
-    [authenticated, tx]
+    [authenticated, user?.id, user?.role, tx]
   );
 
   useFocusEffect(
     useCallback(() => {
+      setItems([]);
+      setNextCursor("");
       void loadVisits("initial");
+      return () => { requestVersion.current += 1; };
     }, [loadVisits])
   );
 
@@ -176,35 +192,25 @@ export default function SiteVisitsListScreen() {
 
   return (
     <View style={styles.screen}>
-      <AppHeader
-        showBack
-        fallbackRoute={
-          user?.role === "admin"
-            ? "/admin/dashboard"
-            : user?.role === "verifier"
-              ? "/verifier/dashboard"
-              : user?.role === "advisor"
-                ? "/advisor/dashboard"
-                : "/profile"
-        }
-      />
+      <AppHeader showBack={false} />
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.container}>
-          <View style={styles.heroCard}>
-            <View style={{ flex: 1, gap: 6 }}>
-              <View style={styles.eyebrowPill}>
-                <MaterialIcons name="event-available" size={14} color={NAVY} />
-                <Text style={styles.eyebrowText}>
-                  {canAssignAdvisor
-                    ? tx("VISITS QUEUE & ASSIGNMENT", "विज़िट कतार व असाइनमेंट")
-                    : user?.role === "advisor"
-                      ? tx("FIELD ADVISOR VISITS", "फील्ड एडवाइज़र विज़िट")
-                      : tx("ON-SITE VERIFICATION", "ऑन-साइट सत्यापन")}
+          <div className="visits-banner">
+              <div className="visits-heading-row">
+                {authenticated && user && (
+                  <Link
+                    className="visits-dashboard-link"
+                    to={dashboardRoutes[user.role]}
+                    aria-label={tx("Back to dashboard", "डैशबोर्ड पर वापस जाएं")}
+                    title={tx("Back to dashboard", "डैशबोर्ड पर वापस जाएं")}
+                  >
+                    <span aria-hidden="true"><MaterialIcons name="arrow-back" size={17} color="currentColor" /></span>
+                  </Link>
+                )}
+                <div>
+                <Text accessibilityRole="header" style={styles.heroTitle}>
+                  {tx("Property site visits", "प्रॉपर्टी साइट विज़िट")}
                 </Text>
-              </View>
-              <Text accessibilityRole="header" style={styles.heroTitle}>
-                {tx("Property site visits", "प्रॉपर्टी साइट विज़िट")}
-              </Text>
               <Text style={styles.heroSub}>
                 {canAssignAdvisor
                   ? tx(
@@ -221,7 +227,8 @@ export default function SiteVisitsListScreen() {
                         `अपनी बुक की गई साइट विज़िट, 4-अंकीय कोड और एडवाइज़र अपडेट देखें (${IST_DEFAULT_HOURS})।`
                       )}
               </Text>
-            </View>
+                </div>
+              </div>
             {authenticated && (
               <TouchableOpacity
                 style={styles.refreshBtn}
@@ -234,7 +241,7 @@ export default function SiteVisitsListScreen() {
                 </Text>
               </TouchableOpacity>
             )}
-          </View>
+          </div>
 
           {!authenticated ? (
             <View style={styles.centerCard}>
@@ -320,6 +327,12 @@ export default function SiteVisitsListScreen() {
                 <View style={styles.loaderBox}>
                   <ActivityIndicator color={NAVY} size="large" />
                 </View>
+              ) : error && items.length === 0 ? (
+                <View style={styles.emptyCard}>
+                  <TouchableOpacity style={styles.primaryBtn} disabled={refreshing} onPress={() => void loadVisits("refresh")}>
+                    <Text style={styles.primaryBtnText}>{tx("Retry loading visits", "विज़िट फिर लोड करें")}</Text>
+                  </TouchableOpacity>
+                </View>
               ) : filtered.length === 0 ? (
                 <View style={styles.emptyCard}>
                   <MaterialIcons name="event-available" size={32} color={MUTED} />
@@ -347,22 +360,56 @@ export default function SiteVisitsListScreen() {
                   </TouchableOpacity>
                 </View>
               ) : (
-                <View style={styles.cardsGrid}>
+                <div className="visit-agenda-list">
                   {filtered.map((visit) => {
                     const pill = statusStyle(visit.status);
                     const prop = visit.propertyId;
-                    const assignable =
-                      canAssignAdvisor &&
-                      ["pending", "requested", "confirmed", "rescheduled"].includes(
-                        visit.status
-                      );
                     const advisorSummary = visit.staffId?.name
                       ? `${visit.staffId.name}${visit.staffId.advisorCode ? ` (${visit.staffId.advisorCode})` : ""}`
                       : tx("Pending assignment", "असाइनमेंट लंबित");
 
                     return (
-                      <View key={visit._id} style={styles.visitCard}>
-                        <View style={styles.rowBetween}>
+                      <article key={visit._id} className="visit-agenda-card">
+                        <div className="visit-photo" aria-hidden="true">
+                          <MaterialIcons name="event" size={30} color={NAVY} />
+                          {prop?.media?.photos?.[0] && (
+                            <PropertyImage source={{ uri: prop.media.photos[0] }} thumbnailWidth={360} resizeMode="cover" style={StyleSheet.absoluteFill} />
+                          )}
+                        </div>
+                        <div className="visit-agenda-details">
+                          {prop?.type && <strong>{prop.type}</strong>}
+                        <TouchableOpacity
+                          style={{ gap: 4 }}
+                          accessibilityRole="link"
+                          onPress={() => router.push(`/visits/${visit._id}` as any)}
+                        >
+                          <Text style={styles.visitTitle} >
+                            {prop?.title || tx("Verified Property", "सत्यापित प्रॉपर्टी")}
+                          </Text>
+                          {Boolean(prop?.location?.district) && (
+                            <Text style={styles.locText}>
+                              {prop?.location?.district}
+                              {prop?.location?.state ? `, ${prop.location.state}` : ""}
+                            </Text>
+                          )}
+                        </TouchableOpacity>
+
+                          <View style={{ gap: 2 }}>
+                            <Text style={styles.metaText}>
+                              {tx("Advisor", "एडवाइज़र")}: {advisorSummary}
+                            </Text>
+                            {canAssignAdvisor && Boolean(visit.buyerId?.name) && (
+                              <Text style={styles.metaText}>
+                                {tx("Buyer", "खरीदार")}: {visit.buyerId?.name}
+                              </Text>
+                            )}
+                          </View>
+                        </div>
+                        <div className="visit-agenda-time">
+                          <strong>{formatVisitDate(visit.scheduledDate)}</strong>
+                          <span>{visit.slotLabel}</span>
+                        </div>
+                        <div className="visit-agenda-status">
                           <View style={[styles.statusPill, { backgroundColor: pill.bg }]}>
                             <Text style={[styles.statusText, { color: pill.fg }]}>
                               {localizeVisitStatus(visit.status, tx)}
@@ -376,71 +423,23 @@ export default function SiteVisitsListScreen() {
                                 <Text style={styles.codeDigits}>{visit.checkInCode}</Text>
                               </View>
                             )}
-                        </View>
+                        </div>
+                          <div className="visit-actions">
 
-                        <TouchableOpacity
-                          style={{ gap: 6 }}
-                          onPress={() => router.push(`/visits/${visit._id}` as any)}
-                        >
-                          <Text style={styles.visitTitle} numberOfLines={2}>
-                            {prop?.title || tx("Verified Property", "सत्यापित प्रॉपर्टी")}
-                          </Text>
-                          {Boolean(prop?.location?.district) && (
-                            <Text style={styles.locText}>
-                              {prop?.location?.district}
-                              {prop?.location?.state ? `, ${prop.location.state}` : ""}
-                            </Text>
-                          )}
-                          <View style={styles.scheduleRow}>
-                            <MaterialIcons name="event" size={16} color={NAVY} />
-                            <Text style={styles.scheduleText}>
-                              {formatVisitDate(visit.scheduledDate)}
-                            </Text>
-                            <Text style={styles.dot}>·</Text>
-                            <Text style={styles.scheduleText}>{visit.slotLabel}</Text>
-                          </View>
-                        </TouchableOpacity>
-
-                        <View style={styles.footerRow}>
-                          <View style={{ flex: 1, gap: 2 }}>
-                            <Text style={styles.metaText} numberOfLines={1}>
-                              {tx("Advisor", "एडवाइज़र")}: {advisorSummary}
-                            </Text>
-                            {canAssignAdvisor && Boolean(visit.buyerId?.name) && (
-                              <Text style={styles.metaText} numberOfLines={1}>
-                                {tx("Buyer", "खरीदार")}: {visit.buyerId?.name}
-                              </Text>
-                            )}
-                          </View>
-                          <View style={styles.cardActions}>
-                            {assignable && (
-                              <TouchableOpacity
-                                style={styles.assignBtn}
-                                onPress={() => setAssignTarget(visit)}
-                              >
-                                <MaterialIcons name="person-add-alt-1" size={16} color={NAVY} />
-                                <Text style={styles.assignBtnText}>
-                                  {visit.staffId?.name
-                                    ? tx("Change Advisor", "एडवाइज़र बदलें")
-                                    : tx("Assign Advisor", "एडवाइज़र असाइन करें")}
-                                </Text>
-                              </TouchableOpacity>
-                            )}
                             <TouchableOpacity
                               style={styles.manageBtn}
                               onPress={() => router.push(`/visits/${visit._id}` as any)}
                             >
                               <Text style={styles.manageBtnText}>
-                                {tx("Open Pass", "पास खोलें")}
+                                {tx("Manage Visit", "विज़िट प्रबंधन")}
                               </Text>
-                              <MaterialIcons name="chevron-right" size={18} color={NAVY} />
+                              <MaterialIcons name="chevron-right" size={18} color={SUN} />
                             </TouchableOpacity>
-                          </View>
-                        </View>
-                      </View>
+                          </div>
+                      </article>
                     );
                   })}
-                </View>
+                </div>
               )}
 
               {Boolean(nextCursor) && (
@@ -464,17 +463,7 @@ export default function SiteVisitsListScreen() {
         <WebFooter />
       </ScrollView>
 
-      <AssignVisitAdvisorModal
-        visit={assignTarget}
-        visible={Boolean(assignTarget)}
-        onClose={() => setAssignTarget(null)}
-        onAssigned={(updated) => {
-          setItems((prev) =>
-            prev.map((row) => (row._id === updated._id ? updated : row))
-          );
-          setAssignTarget(null);
-        }}
-      />
+
     </View>
   );
 }
@@ -496,33 +485,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 22,
     gap: 16,
-  },
-  heroCard: {
-    backgroundColor: NAVY,
-    borderRadius: 22,
-    padding: 22,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 16,
-  },
-  eyebrowPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    alignSelf: "flex-start",
-    backgroundColor: SUN,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  eyebrowText: {
-    fontFamily: FONT_BODY,
-    fontWeight: "800",
-    fontSize: 10.5,
-    letterSpacing: 0.7,
-    color: NAVY,
   },
   heroTitle: {
     fontFamily: FONT_DISPLAY,
@@ -603,14 +565,6 @@ const styles = StyleSheet.create({
   cardsGrid: {
     gap: 12,
   },
-  visitCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 18,
-    padding: 18,
-    gap: 10,
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.08)",
-  },
   rowBetween: {
     flexDirection: "row",
     alignItems: "center",
@@ -650,6 +604,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1.5,
   },
   visitTitle: {
+    textTransform: "capitalize",
     fontFamily: FONT_DISPLAY,
     fontWeight: "700",
     fontSize: 18,
@@ -657,40 +612,10 @@ const styles = StyleSheet.create({
     color: NAVY,
   },
   locText: {
+    textTransform: "capitalize",
     fontFamily: FONT_BODY,
     fontSize: 13,
     color: MUTED,
-  },
-  scheduleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 6,
-    backgroundColor: CREAM,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
-    alignSelf: "flex-start",
-  },
-  scheduleText: {
-    fontFamily: FONT_BODY,
-    fontWeight: "700",
-    fontSize: 13,
-    color: NAVY,
-  },
-  dot: {
-    color: MUTED,
-    fontWeight: "800",
-  },
-  footerRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: "rgba(20, 38, 62, 0.08)",
   },
   metaText: {
     fontFamily: FONT_BODY,
@@ -704,31 +629,15 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
-  assignBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: SUN_SOFT,
-    borderColor: SUN,
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-  },
-  assignBtnText: {
-    fontFamily: FONT_BODY,
-    fontWeight: "800",
-    fontSize: 12.5,
-    color: NAVY,
-  },
   manageBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    backgroundColor: CREAM,
+    backgroundColor: NAVY,
     borderRadius: 999,
     paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingVertical: 8,
+    minHeight: 44,
     borderWidth: 1,
     borderColor: "rgba(20, 38, 62, 0.12)",
   },
@@ -736,7 +645,7 @@ const styles = StyleSheet.create({
     fontFamily: FONT_BODY,
     fontWeight: "800",
     fontSize: 12.5,
-    color: NAVY,
+    color: SUN,
   },
   loaderBox: {
     paddingVertical: 48,

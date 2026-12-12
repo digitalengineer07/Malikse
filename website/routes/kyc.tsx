@@ -2,6 +2,7 @@ import * as DocumentPicker from "@/web/files";
 import { MaterialIcons } from "@/web/icons";
 import { useRouter } from "@/web/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { Navigate } from "react-router-dom";
 import {
   ActivityIndicator,
   Image,
@@ -55,7 +56,12 @@ const C = {
   dangerBg: "#FEF2F2",
 };
 
-export default function KycScreen() {
+export default function KycRoute() {
+  const role = useAuthStore(state => state.user?.role);
+  return role === "verifier" ? <Navigate to="/verifier/dashboard#account-settings" replace /> : <KycScreen />;
+}
+
+function KycScreen() {
   const router = useRouter();
   const { user, authState } = useAuthStore();
   const { width } = useWindowDimensions();

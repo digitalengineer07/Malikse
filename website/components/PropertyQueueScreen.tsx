@@ -19,10 +19,13 @@ import { useLanguageStore } from "../src/store/languageStore";
 import { useUserListingsStore } from "../src/store/userListingsStore";
 import type { UserRole } from "../src/types/auth.types";
 import { actorId, Listing, statusLabels, workflowService } from "../src/services/workflowService";
+import PropertyImage from "./PropertyImage";
+import "./VerifierQueue.css";
 import { dashboardRoutes } from "../src/utils/accountRoutes";
 import AppHeader from "./AppHeader";
 import WebFooter from "./WebFooter";
-import VerificationQueue, { QUEUE_PAGE_SIZE } from "./admin/VerificationQueue";
+import QueueStatusFilter from "./admin/QueueStatusFilter";
+import VerificationQueue, { QueuePagination, QUEUE_PAGE_SIZE } from "./admin/VerificationQueue";
 
 const leftWatermarkAsset = { uri: new URL("../assets/malikse-left-bottom-watermark.png", import.meta.url).href };
 const rightWatermarkAsset = { uri: new URL("../assets/malikse-right-bottom-watermark.png", import.meta.url).href };
@@ -61,6 +64,17 @@ const statusShortLabels: Record<string, string> = {
   sold: "Sold",
 };
 
+const reviewsPerPage = 10;
+const reviewLabels: Record<string, string> = {
+  pending: "Pending", in_review: "In Review", verified: "Verified", sold: "Sold",
+  correction_required: "Correction Needed", rejected: "Rejected", queued: "Queued", draft: "Draft",
+};
+
+function reviewStatus(item: Listing) {
+  if (item.status === "advisor_verified" || (item.status === "pending" && actorId(item.assignedVerifierId))) return "in_review";
+  return item.status;
+}
+
 export default function PropertyQueueScreen({ role }: { role: UserRole }) {
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -96,11 +110,13 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
     }, 250);
     return () => clearTimeout(timer);
   }, [view, search, pagination.search]);
+  const [reviewPage, setReviewPage] = useState(1);
+  const reviewTop = useRef<HTMLDivElement>(null);
   const [localFilter, setLocalFilter] = useState("all");
   const filter = role === "admin" ? (Object.hasOwn(statusShortLabels, view) ? view : "all") : localFilter;
   const setFilter = (value: string) => {
     if (role === "admin") setSearchParams(value === "all" ? {} : { view: value });
-    else setLocalFilter(value);
+    else { setLocalFilter(value); setReviewPage(1); }
   };
   const serverFilter = role === "admin" ? filter : "all";
   const [revision, setRevision] = useState(0);
@@ -119,6 +135,21 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
       setError("");
 
       const read = async () => {
+        if (role === "verifier") {
+          // The task API returns cursor batches without totals or verifier filters.
+          const records = new Map<string, Listing>();
+          const seen = new Set<string>();
+          let cursor: string | undefined;
+          do {
+            const batch: Listing[] & { nextCursor?: string } = await workflowService.queue(role, cursor);
+            if (!active) return [];
+            batch.forEach(item => records.set(item._id, item));
+            cursor = batch.nextCursor;
+            if (cursor && seen.has(cursor)) throw new Error("Repeated queue cursor");
+            if (cursor) seen.add(cursor);
+          } while (cursor);
+          return Array.from(records.values());
+        }
         if (role !== "admin") return workflowService.queue(role);
         const key = JSON.stringify([user.id, serverFilter, pagination.search, revision]);
         const cached = legacy.current?.key === key ? legacy.current.items : undefined;
@@ -218,8 +249,17 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
       }} />;
   }
 
-  const filtered = properties.filter((property) => filter === "all" || property.status === filter);
-  const filterOptions = [
+  const isVerifierQueue = role === "verifier";
+  const filtered = properties.filter((property) => filter === "all" || (isVerifierQueue ? reviewStatus(property) : property.status) === filter);
+  const reviewPages = Math.max(1, Math.ceil(filtered.length / reviewsPerPage));
+  const currentReviewPage = Math.min(reviewPage, reviewPages);
+  const start = (currentReviewPage - 1) * reviewsPerPage;
+  const reviewCounts: Record<string, number> = {};
+  if (isVerifierQueue) for (const item of properties) {
+    const status = reviewStatus(item);
+    reviewCounts[status] = (reviewCounts[status] || 0) + 1;
+  }
+  const legacyFilterOptions = [
     "all",
     "draft",
     "queued",
@@ -231,6 +271,10 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
   ].filter(
     (status) => role === "user" || !["draft", "queued"].includes(status)
   );
+
+  const filterOptions = isVerifierQueue
+    ? ["all", ...new Set([...Object.keys(reviewLabels), ...Object.keys(reviewCounts)])]
+    : legacyFilterOptions;
 
   const getStatusBadgeStyle = (status: string) => {
     switch (status) {
@@ -283,13 +327,14 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView
+          testID={isVerifierQueue ? "marketplace-page-scroll" : undefined}
           keyboardShouldPersistTaps="handled"
           style={{ flex: 1 }}
           contentContainerStyle={{ flexGrow: 1, justifyContent: "space-between" }}
         >
           <View style={[styles.content, isMobile && styles.contentMobile]}>
           {/* Topline Breadcrumb & Role Badge */}
-          <View style={styles.topline}>
+          {!isVerifierQueue && <View style={styles.topline}>
             <View style={styles.breadcrumbRow}>
               <Text style={styles.eyebrow}>MALIKSE</Text>
               <Text style={styles.eyebrowDivider}>/</Text>
@@ -301,8 +346,24 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
               <View style={styles.roleDot} />
               <Text style={styles.roleText}>{roleBadgeText}</Text>
             </View>
-          </View>
+          </View>}
 
+          {isVerifierQueue ? (
+            <header className="vq-header">
+              <div className="vq-heading">
+                <button aria-label="Back to dashboard" onClick={() => router.replace(dashboardRoutes.verifier)}>
+                  <MaterialIcons name="arrow-back" size={20} color="#FFFFFF" />
+                </button>
+                <div>
+                  <span className="vq-kicker"><MaterialIcons name="fact-check" size={16} color="#ffda69" />Verifier queue</span>
+                  <h1>Property reviews</h1>
+                </div>
+              </div>
+                <button aria-label={language === "hi" ? "ताज़ा करें" : "Refresh"} title="Refresh" disabled={loading} onClick={() => setRevision(v => v + 1)}>
+                  <MaterialIcons name="refresh" size={20} />
+                </button>
+            </header>
+          ) : <>
           {/* Title Row with Properly Positioned Back Button & Count Badge */}
           <View style={styles.titleRow}>
             <View style={styles.titleLeftGroup}>
@@ -323,7 +384,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
               </Text>
               <View style={styles.countBadge}>
                 <Text style={styles.countBadgeText}>
-                  {properties.length} {properties.length === 1 ? "property" : "properties"}
+                  {properties.length} {(properties.length) === 1 ? "property" : "properties"}
                 </Text>
               </View>
             </View>
@@ -332,7 +393,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
           {/* Actions & Filters Bar */}
           <View style={[styles.actionControlsRow, isMobile && styles.actionControlsRowMobile]}>
             <View style={styles.actionLeftGroup}>
-              <TouchableOpacity
+              {!isVerifierQueue && <TouchableOpacity
                 accessibilityRole="button"
                 style={styles.secondaryBtn}
                 onPress={() => router.push(dashboardRoutes[role])}
@@ -342,7 +403,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                 <Text style={styles.secondaryBtnText}>
                   {language === "hi" ? "डैशबोर्ड" : "My dashboard"}
                 </Text>
-              </TouchableOpacity>
+              </TouchableOpacity>}
 
               <TouchableOpacity
                 accessibilityRole="button"
@@ -424,8 +485,9 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
             </View>
           </View>
 
+          </>}
           {/* Verification Pipeline Stages Tracker Banner */}
-          <View style={styles.pipelineCard}>
+          {!isVerifierQueue && <View style={styles.pipelineCard}>
             <View style={styles.pipelineHeader}>
               <View style={styles.pipelineTitleRow}>
                 <MaterialIcons name="verified-user" size={18} color="#0873B9" />
@@ -483,10 +545,10 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                 </View>
               </View>
             </View>
-          </View>
+          </View>}
 
           {/* Quick Filter Status Tabs */}
-          {properties.length > 0 && (
+          {!isVerifierQueue && properties.length > 0 && (
             <View style={styles.quickChipsRow}>
               <TouchableOpacity
                 onPress={() => setFilter("all")}
@@ -549,6 +611,23 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
             </View>
           )}
 
+          {isVerifierQueue && !loading && !error && (
+            <div className="review-toolbar" ref={reviewTop}>
+              <div className="review-summary">
+                <QueueStatusFilter value={filter} onChange={setFilter}
+                  labels={Object.fromEntries(filterOptions.map(key => [key, reviewLabels[key] || key]))} />
+                <strong aria-live="polite">{filtered.length > 0 && `${start + 1}–${Math.min(start + reviewsPerPage, filtered.length)} of `}{filtered.length} {filtered.length === 1 ? "Property" : "Properties"}</strong>
+              </div>
+              <div className="review-tabs">
+                {filterOptions.filter(key => ["pending", "in_review", "verified", "sold"].includes(key) || reviewCounts[key] || (filter !== "all" && filter === key)).map(key => (
+                  <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+                    {reviewLabels[key] || key} <b>{reviewCounts[key] || 0}</b>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Error Message */}
           {!!error && (
             <View style={styles.errorBox}>
@@ -577,7 +656,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                   ? language === "hi"
                     ? "आपके पास अभी कोई लिस्टिंग नहीं है"
                     : "No properties listed yet"
-                  : `No properties found in "${statusShortLabels[filter] || filter}"`}
+                  : `No properties found in "${(isVerifierQueue ? reviewLabels : statusShortLabels)[filter] || filter}"`}
               </Text>
 
               <Text style={styles.emptySubtitle}>
@@ -628,25 +707,93 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
           )}
 
           {/* Property Cards List */}
-          {!loading &&
+          {!loading && isVerifierQueue && filtered.length > 0 && (
+            <section className="vq-grid" aria-label="Property reviews">
+              {filtered.slice(start, start + reviewsPerPage).map(property => {
+                const badge = getStatusBadgeStyle(property.status);
+                const assigned = actorId(property.assignedVerifierId);
+                const photo = property.media?.photos?.find(Boolean);
+                const area = property.sellableArea || property.totalArea;
+                const location = property.location;
+                const address = [location?.block, location?.district, location?.state, location?.pincode].filter(Boolean).join(", ");
+                const date = property.createdAt && new Date(property.createdAt);
+                return (
+                  <article className="vq-card" key={property._id}>
+                    <div className="vq-cover">
+                      <svg viewBox="0 0 360 144" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+                        <circle cx="265" cy="53" r="28" fill="#ffcf42" />
+                        <path d="M0 93Q72 41 160 89T360 67V144H0Z" fill="#e1e6df" />
+                        <path d="M0 118Q85 133 196 95T360 101V144H0Z" fill="#b6c9c9" />
+                        <path d="M0 93Q87 78 180 120T360 115V144H0Z" fill="#77949e" />
+                        <g stroke="#193650" strokeWidth="2" fill="#fffdf6" strokeLinejoin="round">
+                          {/flat|apartment|commercial/i.test(property.type) ? <>
+                            <path d="M136 113V51H166V24H206V66H225V113Z" />
+                            <path d="M166 51V113M206 66V113M146 64H156M146 76H156M146 88H156M177 38H195M177 50H195M177 62H195M177 74H195M177 86H195M181 113V99H191V113" />
+                          </> : /land|plot/i.test(property.type) ? <>
+                            <path d="M110 94L177 69L247 94L180 121Z" fill="#fff1bb" />
+                            <path d="M110 94V78M247 94V78M180 121V105M178 83Q141 44 178 34Q215 44 178 83Z" fill="#ffcb24" />
+                            <circle cx="178" cy="52" r="7" />
+                          </> : <>
+                            <path d="M131 111V68L164 38H203L231 68V111Z" />
+                            <path d="M164 38L195 68H231M195 68V111M147 111V80H166V111M205 81H220V96H205Z" />
+                          </>}
+                        </g>
+                      </svg>
+                      {photo && <PropertyImage source={{ uri: photo }} thumbnailWidth={720} resizeMode="cover" style={StyleSheet.absoluteFill} />}
+                    </div>
+                    <div className="vq-body">
+                      <div className="vq-info">
+                        {property.type && <strong>{property.type}</strong>}
+                        {date && Number.isFinite(date.getTime()) && <time dateTime={date.toISOString()}>Added {date.toLocaleDateString("en-IN", {day:"numeric", month:"short", year:"numeric", timeZone:"Asia/Kolkata"})}</time>}
+                      </div>
+                      <h2>{property.title || property.type || "Untitled property"}</h2>
+                      {address && <div className="vq-address"><MaterialIcons name="location-on" size={16} />{address}</div>}
+                      {property.rejectionReason && <p>{property.rejectionReason}</p>}
+                    </div>
+                    <div className="vq-facts">
+                        <strong>{property.price > 0 ? "₹" + property.price.toLocaleString("en-IN") : "Price on request"}</strong>
+                        {area > 0 && <span><MaterialIcons name="square-foot" size={17} />{area.toLocaleString("en-IN")} sq ft</span>}
+                      </div>
+                    <div className="vq-controls">
+                      <span className="vq-status" style={{ background: badge.bg, color: badge.text }}>
+                        <MaterialIcons name={badge.icon} size={14} color={badge.text} />{reviewLabels[reviewStatus(property)] || property.status}
+                      </span>
+                      {assigned ? (
+                        <button onClick={() => router.push({ pathname: "/verification/[id]", params: { id: property._id } })}>
+                          Open review <MaterialIcons name="arrow-forward" size={17} color="#FCC61C" />
+                        </button>
+                      ) : (
+                        <button className="vq-claim" disabled={busy} onClick={() => claim(property._id)}>
+                          Claim review <MaterialIcons name="arrow-forward" size={17} />
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+            </section>
+          )}
+
+          {!loading && !isVerifierQueue &&
             filtered.map((property) => {
               const assigned = actorId(
                 role === "advisor" ? property.assignedAdvisorId : property.assignedVerifierId
               );
               const unassigned = ["advisor", "verifier"].includes(role) && !assigned;
               const badge = getStatusBadgeStyle(property.status);
+              const locality = [property.location?.block, property.location?.district, property.location?.state, property.location?.pincode].filter(Boolean).join(", ");
+              const area = property.sellableArea || property.totalArea;
 
               return (
                 <View key={property._id} style={styles.propertyCard}>
+                  <View style={styles.legacyCardBody}>
                   <View style={styles.cardHeader}>
                     <View style={styles.cardHeaderLeft}>
-                      <View style={styles.propertyTypePill}>
-                        <Text style={styles.propertyTypeText}>
-                          {property.type ? property.type.toUpperCase() : "LAND"}
-                        </Text>
-                      </View>
+                      {property.type && <View style={styles.propertyTypePill}>
+                        <Text style={styles.propertyTypeText}>{property.type}</Text>
+                      </View>}
                       <Text style={styles.cardTitle}>
-                        {property.title || `${property.type} in ${property.location.district}`}
+                        {property.title || [property.type, property.location?.district].filter(Boolean).join(" · ") || "Untitled property"}
                       </Text>
                     </View>
 
@@ -670,34 +817,20 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
 
                   {/* Property Meta Details */}
                   <View style={styles.metaRow}>
+                    {locality && <View style={styles.metaItem}>
+                      <MaterialIcons name="location-on" size={16} color="#14263E" />
+                      <Text style={styles.metaText}>{locality}</Text>
+                    </View>}
                     <View style={styles.metaItem}>
-                      <MaterialIcons name="location-on" size={16} color="#0873B9" />
-                      <Text style={styles.metaText}>
-                        {property.location.district}, {property.location.state}
-                        {property.location.block ? ` · ${property.location.block}` : ""}
-                      </Text>
-                    </View>
-
-                    <View style={styles.metaDivider} />
-
-                    <View style={styles.metaItem}>
-                      <MaterialIcons name="payments" size={16} color="#059669" />
+                      <MaterialIcons name="payments" size={16} color="#14643B" />
                       <Text style={styles.priceText}>
-                        ₹{property.price ? property.price.toLocaleString("en-IN") : "Price on request"}
+                        {property.price > 0 ? `₹${property.price.toLocaleString("en-IN")}` : "Price on request"}
                       </Text>
                     </View>
-
-                    {(property.sellableArea || property.totalArea) ? (
-                      <>
-                        <View style={styles.metaDivider} />
-                        <View style={styles.metaItem}>
-                          <MaterialIcons name="square-foot" size={16} color="#64748B" />
-                          <Text style={styles.metaText}>
-                            {property.sellableArea || property.totalArea} sq ft
-                          </Text>
-                        </View>
-                      </>
-                    ) : null}
+                    {area > 0 && <View style={styles.metaItem}>
+                      <MaterialIcons name="square-foot" size={16} color="#536174" />
+                      <Text style={styles.metaText}>{area.toLocaleString("en-IN")} sq ft</Text>
+                    </View>}
                   </View>
 
                   {/* Rejection / Correction Note */}
@@ -711,7 +844,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                     </View>
                   )}
 
-                  {/* Card Actions Footer */}
+                  </View>
                   <View style={styles.cardFooter}>
                     {unassigned ? (
                       <TouchableOpacity
@@ -720,7 +853,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                         disabled={busy}
                         onPress={() => claim(property._id)}
                       >
-                        <MaterialIcons name="touch-app" size={16} color="#FFFFFF" />
+                        <MaterialIcons name="touch-app" size={16} color={"#FFFFFF"} />
                         <Text style={styles.cardActionPrimaryText}>Claim review</Text>
                       </TouchableOpacity>
                     ) : (
@@ -739,7 +872,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                             ? "Details and history"
                             : "Open review"}
                         </Text>
-                        <MaterialIcons name="north-east" size={15} color="#0873B9" />
+                        <MaterialIcons name="north-east" size={15} color={"#0873B9"} />
                       </TouchableOpacity>
                     )}
 
@@ -768,6 +901,16 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
               );
             })}
 
+          {isVerifierQueue && !loading && reviewPages > 1 && (
+            <div className="review-pagination">
+              <QueuePagination key={currentReviewPage} page={currentReviewPage} pageCount={reviewPages} disabled={busy}
+                onPageChange={target => {
+                  setReviewPage(target);
+                  reviewTop.current?.scrollIntoView({ block: "start" });
+                }} />
+            </div>
+          )}
+
           {/* Load More Button */}
           {!!nextCursor && (
             <TouchableOpacity
@@ -788,7 +931,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
       </KeyboardAvoidingView>
 
       {/* Two Corner Watermark Images Shifted Towards Center */}
-      {Platform.OS === "web" ? (
+      {Platform.OS === "web" && !isVerifierQueue ? (
         <>
           {/* 1st Image: Left Watermark */}
           <div
@@ -876,6 +1019,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
 }
 
 const styles = StyleSheet.create({
+  legacyCardBody: { gap: 12 },
   screen: {
     flex: 1,
     backgroundColor: "transparent",

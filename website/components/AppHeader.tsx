@@ -10,6 +10,8 @@ import { getAppStoreUrl, getPlayStoreUrl, IOS_APP_STORE_URL, IOS_STATUS } from "
 import { useAppPromo } from "../src/hooks/useAppPromo";
 import { dashboardRoutes } from "../src/utils/accountRoutes";
 import { FONT_BODY, FONT_DISPLAY, FONT_MONO } from "../constants/typography";
+import { authService } from "../src/services/authService";
+import "./HeaderAccountMenu.css";
 import malikseLogo from "../assets/images/malikse-logo.png";
 
 interface AppHeaderProps {
@@ -25,6 +27,7 @@ interface AppHeaderProps {
   showNavLinks?: boolean;
   showPostPropertyBtn?: boolean;
   showHomeButton?: boolean;
+  desktopMinWidth?: number;
 }
 
 export default function AppHeader(props: AppHeaderProps) {
@@ -34,9 +37,34 @@ export default function AppHeader(props: AppHeaderProps) {
   const router = useRouter();
   const pathname = usePathname();
   const { width } = useWindowDimensions();
-  const isDesktop = width >= 768;
-  const isCompactDesktop = width >= 768 && width < 960;
+  const isDesktop = width >= (props.desktopMinWidth ?? 768);
+  const isCompactDesktop = isDesktop && width < 960;
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
+  const [accountOpen, setAccountOpen] = React.useState(false);
+  const [signingOut, setSigningOut] = React.useState(false);
+  const accountMenu = React.useRef<HTMLDivElement>(null);
+  const accountMenuId = React.useId();
+  const showVerifierMenu = authState === "AUTHENTICATED" && user?.role === "verifier";
+
+  React.useEffect(() => {
+    if (!accountOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !accountMenu.current?.contains(event.target)) setAccountOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setAccountOpen(false);
+      if (accountMenu.current?.contains(document.activeElement)) {
+        accountMenu.current.querySelector<HTMLElement>('[aria-controls]')?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [accountOpen]);
 
   // Desktop bar vs mobile website hamburger menu separation
   const showNavLinks = isDesktop && (props.showNavLinks ?? true);
@@ -46,7 +74,8 @@ export default function AppHeader(props: AppHeaderProps) {
 
   React.useEffect(() => {
     setMobileMenuOpen(false);
-  }, [pathname, isDesktop]);
+    setAccountOpen(false);
+  }, [pathname, isDesktop, showVerifierMenu]);
 
   const cleanPath = (pathname || "/").replace(/\/+$/, "") || "/";
   const isHomeActive = cleanPath === "/home" || cleanPath === "/";
@@ -57,7 +86,7 @@ export default function AppHeader(props: AppHeaderProps) {
   const isMyListingsActive = cleanPath === "/my-properties" || cleanPath.startsWith("/my-properties/");
   const dashboardPath = user?.role ? dashboardRoutes[user.role] : "/dashboard";
   const isDashboardActive = cleanPath === dashboardPath || cleanPath.startsWith(dashboardPath + "/");
-  const isProfileActive = cleanPath === "/profile";
+  const isProfileActive = user?.role === "verifier" ? isDashboardActive : cleanPath === "/profile";
   const isKycActive = cleanPath === "/kyc";
   const isSupportActive = cleanPath === "/support";
   const isPrivacyActive = cleanPath === "/privacy-policy";
@@ -94,6 +123,14 @@ export default function AppHeader(props: AppHeaderProps) {
     setMobileMenuOpen(false);
     if (replace) router.replace(target);
     else router.push(target);
+  };
+
+  const signOut = async () => {
+    setSigningOut(true);
+    await authService.logout();
+    setAccountOpen(false);
+    setSigningOut(false);
+    navigateTo("/home", true);
   };
 
   return (
@@ -241,13 +278,25 @@ export default function AppHeader(props: AppHeaderProps) {
             </TouchableOpacity>
           )}
 
+          <div ref={accountMenu} className="header-account-menu">
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={showVerifierMenu ? "Verifier account" : undefined}
+            aria-controls={showVerifierMenu && accountOpen ? accountMenuId : undefined}
+            accessibilityState={showVerifierMenu ? { expanded: accountOpen } : undefined}
             style={[
               styles.topProfileBtn,
               !isDesktop && width < 400 && styles.topProfileBtnCompact,
               isProfileActive && styles.topProfileBtnActive,
             ]}
-            onPress={() => navigateTo(authState === "AUTHENTICATED" ? "/profile" : "/login")}
+            onPress={() => {
+              if (showVerifierMenu) {
+                setMobileMenuOpen(false);
+                setAccountOpen(open => !open);
+              } else {
+                navigateTo(authState === "AUTHENTICATED" ? "/profile" : "/login");
+              }
+            }}
             activeOpacity={0.85}
           >
             <View style={styles.avatarSmall}>
@@ -264,7 +313,7 @@ export default function AppHeader(props: AppHeaderProps) {
                 </Text>
                 {isDesktop && (
                   <MaterialIcons
-                    name="keyboard-arrow-down"
+                    name={showVerifierMenu && accountOpen ? "keyboard-arrow-up" : "keyboard-arrow-down"}
                     size={16}
                     color={isProfileActive ? "#14263E" : "rgba(255,255,255,0.7)"}
                   />
@@ -272,6 +321,21 @@ export default function AppHeader(props: AppHeaderProps) {
               </View>
             )}
           </TouchableOpacity>
+
+            {showVerifierMenu && accountOpen && (
+              <div id={accountMenuId} className="header-account-popover" role="group" aria-label="Verifier account actions">
+                <button type="button" onClick={() => {
+                  setAccountOpen(false);
+                  navigateTo(dashboardPath);
+                }}>
+                  <span aria-hidden="true"><MaterialIcons name="space-dashboard" size={18} color="currentColor" /></span> Dashboard
+                </button>
+                <button type="button" className="header-account-signout" disabled={signingOut} onClick={signOut}>
+                  <span aria-hidden="true"><MaterialIcons name="logout" size={18} color="currentColor" /></span> {signingOut ? "Signing out…" : "Sign out"}
+                </button>
+              </div>
+            )}
+          </div>
 
           {!isDesktop && (
             <TouchableOpacity
@@ -472,6 +536,12 @@ export default function AppHeader(props: AppHeaderProps) {
                   </Text>
                 </TouchableOpacity>
               </View>
+              {authState === "AUTHENTICATED" && (
+                <button type="button" className="header-account-signout mobile-menu-signout" disabled={signingOut} onClick={signOut}>
+                  <span aria-hidden="true"><MaterialIcons name="logout" size={18} color="currentColor" /></span>
+                  {signingOut ? "Signing out…" : "Sign out"}
+                </button>
+              )}
             </ScrollView>
           </View>
         </View>

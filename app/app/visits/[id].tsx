@@ -2,8 +2,10 @@ import { MaterialIcons } from "@expo/vector-icons";
 import * as Location from "expo-location";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
+  Animated,
   ActivityIndicator,
   Linking,
   Modal,
@@ -16,12 +18,13 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import Svg, { Line } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AccountHeaderBackdrop, accountHeaderStyle } from "../../components/AccountHeaderBackdrop";
+import { AccountHeaderBackdrop } from "../../components/AccountHeaderBackdrop";
 import AssignVisitAdvisorModal from "../../components/AssignVisitAdvisorModal";
 import { BrandLockup } from "../../components/BrandLockup";
 import VerifiedPropertyMap from "../../components/VerifiedPropertyMap";
-import { useL } from "../../src/i18n/localize";
+import { tx as translate, useL } from "../../src/i18n/localize";
 import {
   extractSiteVisitError,
   siteVisitService,
@@ -53,6 +56,7 @@ function formatVisitDate(dateStr: string) {
   const parsed = new Date(`${dateStr}T12:00:00+05:30`);
   if (!Number.isFinite(parsed.getTime())) return dateStr;
   return parsed.toLocaleDateString("en-IN", {
+    timeZone: "Asia/Kolkata",
     weekday: "short",
     day: "numeric",
     month: "short",
@@ -111,11 +115,65 @@ function formatTimelineAction(action: string, tx: (en: string, hi: string) => st
   }
 }
 
+function VisitTimeline({ history, visible, tx }: {
+  history: NonNullable<SiteVisit["history"]>;
+  visible: boolean;
+  tx: (en: string, hi: string) => string;
+}) {
+  const progress = useRef(new Animated.Value(1)).current;
+  const played = useRef(false);
+
+  useEffect(() => {
+    if (!visible || played.current || history.length === 0) return;
+    let active = true;
+    const animation = Animated.timing(progress, { toValue: 1, duration: 650, useNativeDriver: true });
+    void AccessibilityInfo.isReduceMotionEnabled().then(reduced => {
+      if (!active || reduced) return;
+      played.current = true;
+      progress.setValue(0);
+      animation.start();
+    }).catch(() => {});
+    return () => { active = false; animation.stop(); progress.setValue(1); };
+  }, [visible, history.length, progress]);
+
+  return <View style={styles.timelineList}>
+    {history.length === 0 && <Text style={styles.mutedText}>{tx("No visit activity recorded yet.", "अभी कोई विज़िट गतिविधि दर्ज नहीं हुई है।")}</Text>}
+    {history.map((entry, index) => {
+      const latest = index === history.length - 1;
+      const start = Math.min(index, 5) * 0.09;
+      const range = [0, start + 0.001, start + 0.5, 1];
+      const date = new Date(entry.at);
+      return <Animated.View key={entry.action + "-" + entry.at + "-" + index}
+        style={[styles.timelineRow, {
+          opacity: progress.interpolate({ inputRange: range, outputRange: [0.45, 0.45, 1, 1] }),
+          transform: [{ translateY: progress.interpolate({ inputRange: range, outputRange: [8, 8, 0, 0] }) }],
+        }]}>
+        <View style={styles.timelineRail} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          {!latest && <View style={styles.timelineConnector}><Svg width="4" height="100%">
+            <Line x1="2" x2="2" y1="0" y2="100%" stroke="#9AAABC" strokeWidth="2"
+              strokeDasharray="1 5" strokeLinecap="round" />
+          </Svg></View>}
+          <View style={[styles.timelineDot, latest && styles.timelineDotLatest]} />
+        </View>
+        <View style={[styles.timelineEntry, latest && styles.timelineLatest]}>
+          <Text style={styles.timelineAction}>{formatTimelineAction(entry.action, tx)}</Text>
+          {Number.isFinite(date.getTime()) && <Text style={styles.smallLabel}>
+            {date.toLocaleDateString(tx("en-IN", "hi-IN"), { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" })}
+            {" · "}{date.toLocaleTimeString(tx("en-IN", "hi-IN"), { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" })} IST
+          </Text>}
+          {!!entry.note && <Text style={styles.timelineNote}>{entry.note}</Text>}
+        </View>
+      </Animated.View>;
+    })}
+  </View>;
+}
+
 export default function SiteVisitDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { tx } = useL();
+  const { language } = useL();
+  const tx = useCallback((en: string, hi: string) => translate(language, en, hi), [language]);
   const user = useAuthStore((s) => s.user);
   const authState = useAuthStore((s) => s.authState);
   const authenticated = authState === "AUTHENTICATED" && Boolean(user);
@@ -128,6 +186,14 @@ export default function SiteVisitDetailScreen() {
   const [feedback, setFeedback] = useState("");
 
   // Check-in & verification report states
+  const timelineTop = useRef(Infinity);
+  const viewport = useRef({ top: 0, height: 0 });
+  const [timelineVisible, setTimelineVisible] = useState(false);
+  const checkTimeline = () => {
+    if (viewport.current.height > 0 && viewport.current.top + viewport.current.height > timelineTop.current + 36) {
+      setTimelineVisible(true);
+    }
+  };
   const [codeInput, setCodeInput] = useState("");
   const [outcome, setOutcome] =
     useState<SiteVisitVerificationOutcome>("location_matched");
@@ -461,6 +527,7 @@ export default function SiteVisitDetailScreen() {
           <View style={styles.topRow}>
             <TouchableOpacity
               accessibilityRole="button"
+              accessibilityLabel={tx("Go back", "वापस जाएँ")}
               style={styles.iconBtn}
               onPress={() =>
                 router.canGoBack() ? router.back() : router.replace("/visits" as any)
@@ -472,16 +539,18 @@ export default function SiteVisitDetailScreen() {
               <BrandLockup />
             </View>
             <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={tx("Refresh visit", "विज़िट रीफ़्रेश करें")}
               style={styles.iconBtn}
               onPress={() => void loadVisit(true)}
             >
               <MaterialIcons name="refresh" size={20} color="#FFF" />
             </TouchableOpacity>
           </View>
-          <View style={accountHeaderStyle.titleGroup}>
+          <View style={styles.titleGroup}>
             <Text
               accessibilityRole="header"
-              style={[styles.headerTitle, accountHeaderStyle.heading]}
+              style={styles.headerTitle}
             >
               {tx("Site visit pass", "साइट विज़िट पास")}
             </Text>
@@ -515,6 +584,9 @@ export default function SiteVisitDetailScreen() {
         </View>
       ) : (
         <ScrollView
+          onLayout={event => { viewport.current.height = event.nativeEvent.layout.height; checkTimeline(); }}
+          onScroll={event => { viewport.current.top = event.nativeEvent.contentOffset.y; checkTimeline(); }}
+          scrollEventThrottle={32}
           contentContainerStyle={[
             styles.body,
             { paddingBottom: Math.max(insets.bottom, 24) + 32 },
@@ -619,29 +691,18 @@ export default function SiteVisitDetailScreen() {
                 </View>
               )}
 
+            <View style={styles.schedulePanel}>
+              <View style={styles.scheduleIcon} accessibilityElementsHidden importantForAccessibility="no">
+                <MaterialIcons name="event" size={21} color={NAVY} />
+              </View>
+              <View style={styles.scheduleCopy}>
+                <Text style={styles.metaTileLabel}>{tx("VISIT SCHEDULE", "विज़िट का समय")}</Text>
+                <Text style={styles.scheduleDate}>{formatVisitDate(visit.scheduledDate)}</Text>
+                <Text style={styles.scheduleTime}>{visit.slotLabel}</Text>
+              </View>
+            </View>
+
             <View style={styles.metaGrid}>
-              <View style={styles.metaTile}>
-                <View style={styles.metaLabelRow}>
-                  <MaterialIcons name="event" size={14} color={MUTED} />
-                  <Text style={styles.metaTileLabel}>
-                    {tx("VISIT DATE", "तारीख")}
-                  </Text>
-                </View>
-                <Text style={styles.metaTileValue}>
-                  {formatVisitDate(visit.scheduledDate)}
-                </Text>
-              </View>
-
-              <View style={styles.metaTile}>
-                <View style={styles.metaLabelRow}>
-                  <MaterialIcons name="schedule" size={14} color={MUTED} />
-                  <Text style={styles.metaTileLabel}>
-                    {tx("TIME WINDOW", "समय स्लॉट")}
-                  </Text>
-                </View>
-                <Text style={styles.metaTileValue}>{visit.slotLabel}</Text>
-              </View>
-
               <View style={styles.metaTile}>
                 <View style={styles.metaLabelRow}>
                   <MaterialIcons name="support-agent" size={14} color={MUTED} />
@@ -649,7 +710,7 @@ export default function SiteVisitDetailScreen() {
                     {tx("ADVISOR", "एडवाइज़र")}
                   </Text>
                 </View>
-                <Text style={styles.metaTileValue} numberOfLines={2}>
+                <Text style={styles.metaTileValue}>
                   {visit.staffId?.name
                     ? `${visit.staffId.name}${visit.staffId.advisorCode ? `\n(${visit.staffId.advisorCode})` : ""}`
                     : tx("Pending assignment", "असाइनमेंट लंबित")}
@@ -707,6 +768,7 @@ export default function SiteVisitDetailScreen() {
             <View style={styles.linkRow}>
               {Boolean(prop?._id) && (
                 <TouchableOpacity
+                  accessibilityRole="button"
                   style={styles.secondaryBtn}
                   onPress={() => router.push(`/property/${prop!._id}` as any)}
                 >
@@ -718,6 +780,7 @@ export default function SiteVisitDetailScreen() {
               )}
               {Boolean(visit.inquiryId) && (isBuyer || isAssignedAdvisor) && (
                 <TouchableOpacity
+                  accessibilityRole="button"
                   style={[styles.secondaryBtn, styles.chatActionBtn]}
                   onPress={() =>
                     router.push({
@@ -726,8 +789,8 @@ export default function SiteVisitDetailScreen() {
                     } as any)
                   }
                 >
-                  <MaterialIcons name="chat-bubble-outline" size={17} color="#0A45B5" />
-                  <Text style={[styles.secondaryBtnText, { color: "#0A45B5" }]}>
+                  <MaterialIcons name="chat-bubble-outline" size={17} color={NAVY} />
+                  <Text style={styles.secondaryBtnText}>
                     {tx("Open Chat", "चैट खोलें")}
                   </Text>
                 </TouchableOpacity>
@@ -778,6 +841,7 @@ export default function SiteVisitDetailScreen() {
                   <VerifiedPropertyMap properties={[prop as any]} onSelect={() => {}} />
                 </View>
                 <TouchableOpacity
+                  accessibilityRole="button"
                   style={styles.mapFooterBtn}
                   onPress={() =>
                     void Linking.openURL(
@@ -785,11 +849,11 @@ export default function SiteVisitDetailScreen() {
                     )
                   }
                 >
-                  <MaterialIcons name="directions" size={18} color="#0A45B5" />
+                  <MaterialIcons name="directions" size={18} color={NAVY} />
                   <Text style={styles.directionsLink}>
-                    {tx("Open in Map", "मैप में खोलें")}
+                    {tx("Get directions", "दिशा-निर्देश देखें")}
                   </Text>
-                  <MaterialIcons name="open-in-new" size={15} color="#0A45B5" />
+                  <MaterialIcons name="open-in-new" size={15} color={NAVY} />
                 </TouchableOpacity>
               </View>
             )
@@ -1164,20 +1228,18 @@ export default function SiteVisitDetailScreen() {
 
           {/* Completed Report */}
           {visit.status === "completed" && visit.verificationReport && (
-            <View style={[styles.card, { borderColor: OK }]}>
+            <View style={[styles.card, styles.reportCard]}>
               <View style={styles.rowBetween}>
-                <Text style={[styles.sectionTitle, { color: OK }]}>
-                  {tx("Verification Report", "सत्यापन रिपोर्ट")}
-                </Text>
-                <MaterialIcons name="verified" size={22} color={OK} />
+                <View style={styles.reportIcon}><MaterialIcons name="verified" size={21} color={OK} /></View>
+                <Text style={styles.reportHeading}>{tx("Verification report", "सत्यापन रिपोर्ट")}</Text>
               </View>
               <Text style={styles.boldValue}>
-                {visit.verificationReport.outcome?.replace(/_/g, " ").toUpperCase()}
+                {visit.verificationReport.outcome?.replace(/_/g, " ").replace(/^./, char => char.toUpperCase())}
               </Text>
               {visit.verificationReport.distanceMeters != null && (
                 <Text style={styles.mutedText}>
                   {tx("Verified GPS distance", "सत्यापित GPS दूरी")}:{" "}
-                  {visit.verificationReport.distanceMeters}m
+                  {visit.verificationReport.distanceMeters.toLocaleString("en-IN")} m
                 </Text>
               )}
               {Boolean(visit.verificationReport.codeVerified) && (
@@ -1191,27 +1253,15 @@ export default function SiteVisitDetailScreen() {
             </View>
           )}
 
-          {/* Timeline */}
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>
-              {tx("Visit Activity Timeline", "विज़िट गतिविधि समयरेखा")}
-            </Text>
-            {(visit.history || []).map((entry, idx) => (
-              <View key={`${entry.action}-${idx}`} style={styles.timelineRow}>
-                <View style={styles.timelineDot} />
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={styles.timelineAction}>
-                    {formatTimelineAction(entry.action, tx)}
-                  </Text>
-                  <Text style={styles.smallLabel}>
-                    {new Date(entry.at).toLocaleString()}
-                  </Text>
-                  {Boolean(entry.note) && (
-                    <Text style={styles.noteBody}>{entry.note}</Text>
-                  )}
-                </View>
-              </View>
-            ))}
+          <View style={[styles.card, styles.timelineCard]}
+            onLayout={event => { timelineTop.current = event.nativeEvent.layout.y; checkTimeline(); }}>
+            <View style={styles.timelineHeading}>
+              <View style={styles.timelineIcon}><MaterialIcons name="history" size={21} color={NAVY} /></View>
+              <Text accessibilityRole="header" style={styles.timelineTitle}>
+                {tx("Visit activity timeline", "विज़िट गतिविधि समयरेखा")}
+              </Text>
+            </View>
+            <VisitTimeline history={visit.history || []} tx={tx} visible={timelineVisible} />
           </View>
         </ScrollView>
       )}
@@ -1466,7 +1516,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  titleGroup: { gap: 5, paddingTop: 6 },
   headerTitle: {
+    fontSize: 28,
+    lineHeight: 34,
     fontFamily: "FrauncesBold",
     color: "#FFF",
   },
@@ -1489,12 +1542,13 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.04,
     shadowRadius: 10,
-    elevation: 2,
+    elevation: 1,
   },
   rowBetween: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    flexWrap: "wrap",
     gap: 8,
   },
   statusPill: {
@@ -1549,14 +1603,34 @@ const styles = StyleSheet.create({
   mutedText: { fontFamily: "Manrope", fontSize: 13, color: MUTED },
   smallLabel: { fontFamily: "ManropeBold", fontSize: 11.5, color: MUTED },
   boldValue: { fontFamily: "ManropeExtraBold", fontSize: 13.5, color: NAVY },
+  schedulePanel: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 11,
+    backgroundColor: CREAM,
+    padding: 12,
+    borderRadius: 14,
+  },
+  scheduleIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: SUN_SOFT,
+  },
+  scheduleCopy: { flex: 1, gap: 3 },
+  scheduleDate: { fontFamily: "ManropeExtraBold", fontSize: 15, color: NAVY },
+  scheduleTime: { fontFamily: "ManropeBold", fontSize: 13, color: MUTED },
   metaGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
   },
   metaTile: {
-    width: "48.6%",
-    backgroundColor: CREAM,
+    flexGrow: 1,
+    flexBasis: "43%",
+    backgroundColor: "#FBFAF7",
     borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: 10,
@@ -1645,8 +1719,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   chatActionBtn: {
-    backgroundColor: "#E7EDF8",
-    borderColor: "rgba(10, 69, 181, 0.22)",
+    backgroundColor: SUN,
+    borderColor: SUN,
   },
   secondaryBtnText: {
     fontFamily: "ManropeExtraBold",
@@ -1656,7 +1730,7 @@ const styles = StyleSheet.create({
   directionsLink: {
     fontFamily: "ManropeExtraBold",
     fontSize: 13.5,
-    color: "#0A45B5",
+    color: NAVY,
   },
   mapCard: {
     backgroundColor: "#FFF",
@@ -1709,6 +1783,7 @@ const styles = StyleSheet.create({
   },
   mapWrap: { height: 200 },
   mapFooterBtn: {
+    minHeight: 46,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
@@ -1806,17 +1881,23 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   successText: { fontFamily: "ManropeBold", fontSize: 12.5, color: OK, flex: 1 },
-  timelineRow: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
-  timelineDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: SUN,
-    borderWidth: 2,
-    borderColor: NAVY,
-    marginTop: 4,
-  },
-  timelineAction: { fontFamily: "ManropeExtraBold", fontSize: 12, color: NAVY },
+  reportCard: { backgroundColor: "#F5FCF7", borderColor: "#CAE7D3" },
+  reportIcon: { width: 36, height: 36, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: "#E1F4E8" },
+  reportHeading: { flex: 1, color: NAVY, fontFamily: "ManropeExtraBold", fontSize: 16 },
+  timelineCard: { gap: 16 },
+  timelineHeading: { flexDirection: "row", alignItems: "center", gap: 10 },
+  timelineIcon: { width: 36, height: 36, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: SUN_SOFT },
+  timelineTitle: { flex: 1, fontFamily: "ManropeExtraBold", color: NAVY, fontSize: 16 },
+  timelineList: { marginLeft: 2 },
+  timelineRow: { flexDirection: "row", gap: 10 },
+  timelineRail: { width: 16, alignItems: "center" },
+  timelineConnector: { position: "absolute", top: 18, bottom: -10, left: 6, width: 4 },
+  timelineDot: { width: 11, height: 11, borderRadius: 6, marginTop: 9, backgroundColor: "#FFF", borderWidth: 2, borderColor: NAVY },
+  timelineDotLatest: { backgroundColor: SUN, borderColor: NAVY },
+  timelineEntry: { flex: 1, padding: 9, marginBottom: 5, borderRadius: 13, gap: 4 },
+  timelineLatest: { backgroundColor: CREAM, marginBottom: 0 },
+  timelineAction: { fontFamily: "ManropeExtraBold", fontSize: 13.5, color: NAVY },
+  timelineNote: { fontFamily: "Manrope", fontSize: 12.5, lineHeight: 19, color: NAVY },
   modalBackdrop: {
     flex: 1,
     justifyContent: "flex-end",

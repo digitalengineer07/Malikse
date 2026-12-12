@@ -28,14 +28,10 @@ export default defineConfig(({ mode, command }) => {
 
   // If accidentally configured with the frontend website domain or left empty, safely target production API
   const isFrontendDomain = /^(https?:\/\/)?(www\.)?(malikse\.com|malikse\.devoxa\.in)\/?$/i.test(rawConfigured);
-  const isLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/i.test(rawConfigured);
-
-  let targetApi = productionApi;
-  if (rawConfigured && !isFrontendDomain && !isLocalhost) {
-    targetApi = rawConfigured;
-  } else if (rawConfigured && isLocalhost) {
-    targetApi = rawConfigured;
-  }
+  const development = command === "serve" && mode !== "production";
+  const localApi = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(?:\/|$)/i.test(rawConfigured);
+  const defaultApi = development ? "http://localhost:5000" : productionApi;
+  const targetApi = rawConfigured && !isFrontendDomain && (development || !localApi) ? rawConfigured : defaultApi;
 
   const proxyRoutes = [
     "/recommendations",

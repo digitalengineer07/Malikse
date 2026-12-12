@@ -5,6 +5,7 @@ import { MaterialIcons } from "@/web/icons";
 import {
   capitalize,
   formatDate,
+  formatMeasure,
   ListingOverview,
   type NavSectionItem,
   WorkspaceCard,
@@ -39,6 +40,28 @@ const decisionMeta: Record<string, { label: string; tone: "ok" | "warn" | "dange
   correction: { label: "Corrections requested", tone: "warn" },
   reject: { label: "Rejected", tone: "danger" },
 };
+
+function submittedReview(report: Listing["verifierReview"], role: "advisor" | "verifier") {
+  if (!report || !Object.hasOwn(decisionMeta, report.decision)) return undefined;
+  // Older records can lack a timestamp. A decision alone is not evidence of submission.
+  if (!report.submittedAt && !report.signature && !report.notes && !Object.keys(report.checklist || {}).length) return undefined;
+  return { ...report, role };
+}
+
+function inspectionEvidence(p: Listing, documents: string): Record<string, string> {
+  const owner = typeof p.ownerId === "object" ? p.ownerId : undefined;
+  const loc = p.location;
+  const declared = (flag?: boolean) => flag == null ? "Not stated" : flag ? "Yes" : "No";
+  const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(" · ") || "Not provided";
+  return {
+    ownership: join(owner?.name, p.khata && "Khata " + p.khata, p.khesra && "Khesra " + p.khesra, p.holdingNumber && "Holding " + p.holdingNumber),
+    location: join(p.streetAddress, loc?.block, loc?.district, loc?.state, loc?.pincode),
+    boundaries: join(p.boundary, p.roadWidth != null ? p.roadWidth + " ft road" : undefined, p.parcelPoints?.length ? p.parcelPoints.length + " boundary points" : undefined),
+    area: "Total " + (formatMeasure(p.totalArea) || "not provided") + " · Sellable " + (formatMeasure(p.sellableArea) || "not provided"),
+    disclosures: join("Loan " + declared(p.disclosures?.hasLoan), "Dispute " + declared(p.disclosures?.hasDispute), p.disclosures?.possessionStatus || "Possession not stated"),
+    documentsReviewed: documents,
+  };
+}
 
 const historyActionLabel: Record<string, string> = {
   assigned: "Reviewer assigned",
@@ -75,6 +98,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
   const router = useRouter();
   const { user, authState, hydrated } = useAuthStore();
   const [property, setProperty] = useState<Listing | null>(null);
+  const [docsFailed, setDocsFailed] = useState(false);
   const [docCursor, setDocCursor] = useState<string>();
   const [staffCursor, setStaffCursor] = useState<string>();
   const [docs, setDocs] = useState<any[]>([]);
@@ -102,6 +126,8 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
     setError("");
     setProperty(null);
     setDocs([]);
+    setDocsFailed(false);
+    setDocCursor(undefined);
     setChecklist({});
     setGps(undefined);
     setNotes("");
@@ -110,9 +136,17 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
       try {
         const result = await workflowService.detail(id, publicView);
         if (!active) return;
-        setProperty(result);
+        setProperty(user?.role === "verifier" && !publicView ? {
+          ...result,
+          advisorReview: submittedReview(result.advisorReview, "advisor"),
+          verifierReview: submittedReview(result.verifierReview, "verifier"),
+          badges: result.status === "pending" && result.badges ? { ...result.badges, fullyVerified: false } : result.badges,
+        } : result);
         if (!publicView) {
-          const documents = await documentService.getDocuments(id);
+          const documents = await documentService.getDocuments(id).catch(cause => {
+            if (active) setDocsFailed(true);
+            throw cause;
+          });
           if (active) {
             setDocs(documents);
             setDocCursor((documents as any).nextCursor);
@@ -283,6 +317,11 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
     );
   }
 
+  const verifierReview = user?.role === "verifier" && canReview;
+  const evidence = verifierReview && property ? inspectionEvidence(property,
+    docsFailed ? "Documents unavailable. Refresh to retry." : docs.length
+      ? docs.map(doc => doc.fileName || doc.type || "Supporting document").join(", ") + (docCursor ? " · More files available" : "")
+      : "No documents uploaded") : undefined;
   const reports = property ? [property.advisorReview, property.verifierReview].filter(Boolean) : [];
   const historyEvents = property?.verificationHistory || [];
   const checkedCount = keys.filter(key => !!checklist[key]).length;
@@ -290,6 +329,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
   const currentVerifierId = property ? actorId(property.assignedVerifierId) : undefined;
 
   const missingForApproval: string[] = [];
+  if (verifierReview && (docsFailed || docCursor)) missingForApproval.push("load all document pages");
   if (keys.some(key => !checklist[key])) missingForApproval.push("tick all checklist items");
   if (notes.trim().length < 5) missingForApproval.push("add at least 5 characters of report notes");
   if (signature.trim().length < 2) missingForApproval.push("enter your full name as signature");
@@ -308,9 +348,14 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
       ]
     : [];
 
+  if (user?.role === "verifier") {
+    const order = ["sec-verification", "sec-overview", "sec-people", "sec-documents", "sec-location", "sec-history", "sec-inspection", "sec-reports"];
+    navItems.sort((a,b) => order.indexOf(a.id) - order.indexOf(b.id));
+  }
+
   const documentsPanel = (
     <div className="vw-docs-wrap">
-      {!docs.length ? (
+      {docsFailed && user?.role === "verifier" ? <p role="alert">Documents could not be loaded. Refresh to retry.</p> : !docs.length ? (
         <div className="vw-empty-box">
           <span className="vw-empty-icon" aria-hidden="true">
             <MaterialIcons name="description" size={22} color="currentColor" />
@@ -385,7 +430,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
           id="sec-inspection"
           className="vw-card--inspection"
           icon="fact-check"
-          title={user?.role === "advisor" ? "Advisor inspection workbench" : "Verifier inspection workbench"}
+          title={user?.role === "advisor" ? "Advisor inspection workbench" : "Inspection checklist"}
           subtitle="Complete every check, record notes, and submit your signed verification decision"
           badge={
             <span className={`vw-pill ${checkedCount === keys.length ? "vw-pill--ok" : "vw-pill--gold"}`}>
@@ -393,6 +438,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
             </span>
           }
         >
+          {verifierReview && <progress className="vw-inspection-progress" aria-label="Inspection progress" value={checkedCount} max={keys.length} />}
           <div className="vw-check-grid" role="group" aria-label="Inspection checklist">
             {keys.map(key => {
               const checked = !!checklist[key];
@@ -408,7 +454,9 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
                   <span className="vw-check-box" aria-hidden="true">
                     {checked && <MaterialIcons name="check" size={15} color="currentColor" />}
                   </span>
-                  <span className="vw-check-label">{checks[key]}</span>
+                  <span className="vw-check-label">{checks[key]}
+                    {evidence && <small>{evidence[key]}</small>}
+                  </span>
                 </button>
               );
             })}
@@ -440,17 +488,20 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
             <label className="vw-field">
               <span>Report notes / correction or rejection reason</span>
               <textarea
-                rows={4}
+                rows={5}
+                maxLength={5000}
                 placeholder="Summarize physical inspection findings, document verification status, or required corrections…"
                 value={notes}
                 onChange={e => setNotes(e.target.value)}
               />
+              {verifierReview && <small>Record findings, missing evidence and any corrections. Correction and rejection reasons are shared with the seller. {notes.length}/5000</small>}
             </label>
 
             <label className="vw-field">
               <span>Your full name as report signature</span>
               <input
                 type="text"
+                maxLength={200}
                 placeholder="Enter your full name"
                 value={signature}
                 onChange={e => setSignature(e.target.value)}
@@ -471,13 +522,14 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
             </span>
           </div>
 
+          {verifierReview && error && <p role="alert">{error}</p>}
           <div className="vw-decision-row">
             {(["approve", "correction", "reject"] as const).map(decision => {
               const disabled =
                 busy ||
                 signature.trim().length < 2 ||
                 notes.trim().length < 5 ||
-                (decision === "approve" && keys.some(key => !checklist[key]));
+                (decision === "approve" && missingForApproval.length > 0);
               const variant =
                 decision === "approve"
                   ? "vw-btn--primary"
@@ -536,7 +588,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
                 key={report!.role}
                 icon="assignment-turned-in"
                 title={(report!.role === "advisor" ? "Advisor" : "Verifier") + " inspection report"}
-                subtitle={`Submitted ${formatDate(report!.submittedAt) || "recently"}`}
+                subtitle={formatDate(report!.submittedAt) ? "Submitted " + formatDate(report!.submittedAt) : "Submission date unavailable"}
                 badge={
                   <span className={`vw-pill vw-pill--${meta.tone}`}>{meta.label}</span>
                 }
@@ -564,7 +616,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
                 <div className="vw-report-footer">
                   <span className="vw-report-meta">
                     <MaterialIcons name="draw" size={15} color="currentColor" />
-                    Signed by <strong>{report!.signature}</strong>
+                    {report!.signature ? <>Signed by <strong>{report!.signature}</strong></> : "Signature unavailable"}
                   </span>
                   {report!.gpsCheckIn && (
                     <a
@@ -720,7 +772,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
       <WorkspaceCard
         id="sec-history"
         title="Verification history"
-        subtitle="Chronological audit trail of assignments and review actions"
+        subtitle={user?.role === "verifier" ? undefined : "Chronological audit trail of assignments and review actions"}
         icon="history"
         badge={
           <span className="vw-pill">
@@ -746,7 +798,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
                 <div className="vw-timeline-card">
                   <div className="vw-timeline-head">
                     <strong>
-                      {historyActionLabel[event.action] || capitalize(event.action) || "Activity"}
+                      {historyActionLabel[event.action] || capitalize(user?.role === "verifier" ? event.action?.replace(/_/g, " ") : event.action) || "Activity"}
                     </strong>
                     <span className="vw-timeline-role">{capitalize(event.role)}</span>
                   </div>
@@ -783,6 +835,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
     <WorkspaceLayout
       role={user!.role}
       property={property}
+      inspection={verifierReview ? { checked: checkedCount, total: keys.length } : undefined}
       loading={loading}
       busy={busy}
       error={error}
@@ -823,6 +876,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
           )}
 
           <ListingOverview
+            verifier={user!.role === "verifier"}
             property={property}
             documents={documentsPanel}
             docsCount={docs.length}

@@ -1,3 +1,4 @@
+import ManageVisit from "../../components/ManageVisit";
 import { MaterialIcons } from "@/web/icons";
 import * as Location from "@/web/location";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "@/web/navigation";
@@ -83,6 +84,8 @@ function formatTimelineAction(
   switch (action) {
     case "requested":
       return tx("Visit requested", "विज़िट अनुरोध भेजा गया");
+    case "advisor_reassigned":
+      return tx("Advisor changed", "एडवाइज़र बदला गया");
     case "advisor_assigned":
       return tx("Advisor assigned", "एडवाइज़र असाइन हुआ");
     case "confirmed":
@@ -107,6 +110,20 @@ function formatTimelineAction(
 }
 
 export default function SiteVisitDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const user = useAuthStore(s => s.user);
+  const authenticated = useAuthStore(s => s.authState === "AUTHENTICATED");
+  if (authenticated && (user?.role === "verifier" || user?.role === "admin")) {
+    return <div>
+      <AppHeader showBack={false} />
+      <ManageVisit key={String(id) + user.id} id={String(id)} />
+      <WebFooter />
+    </div>;
+  }
+  return <ParticipantVisit />;
+}
+
+function ParticipantVisit() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const language = useLanguageStore((s) => s.language);

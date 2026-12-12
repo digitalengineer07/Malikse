@@ -3,7 +3,7 @@ import RoleDashboard from "../components/RoleDashboard";
 import { useAuthStore } from "../src/store/authStore";
 
 export default function UserDashboard() {
-  const user = useAuthStore((state) => state.user);
+  const user = useAuthStore(state => state.user);
   const isKycDone = Boolean(user?.isVerifiedIdentity);
   const kycStatus = user?.kycStatus || (isKycDone ? "approved" : "not_submitted");
 

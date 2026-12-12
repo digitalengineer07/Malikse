@@ -3,6 +3,7 @@ import Redis from "ioredis";
 import { Types } from "mongoose";
 import { Property } from "../models/Property.model";
 import { User } from "../models/User.model";
+import SiteVisit from "../models/SiteVisit.model";
 import { deliverDeviceAlert } from "./deviceAlerts";
 import { publishedFilter } from "./marketplace";
 import { publishLive } from "./realtime";
@@ -21,6 +22,24 @@ export function startTransientNotificationWorker(connection: Redis) {
       item: { id: item.id, title: item.messageId ? "New message" : item.title,
         body: item.body, target: inboxTarget, createdAt: new Date(item.createdAt), transient: true, eventType: item.data.eventType },
     });
+
+    if (target.kind === "site_visit") {
+      if (item.listingBroadcast || !Types.ObjectId.isValid(target.id) || !Types.ObjectId.isValid(item.recipient)) return;
+      const [visit, account] = await Promise.all([
+        SiteVisit.findById(target.id).select("buyerId staffId").lean(),
+        User.findOne({
+          _id: item.recipient,
+          isActive: { $ne: false },
+          isSuspended: { $ne: true },
+          deletionRequestedAt: { $exists: false },
+        }).select("role").lean(),
+      ]);
+      if (!visit || !account) return;
+      const isBuyer = String(visit.buyerId) === item.recipient;
+      const isAdvisor = account.role === "advisor" && String(visit.staffId) === item.recipient;
+      const isCoordinator = account.role === "admin" || account.role === "verifier";
+      if (!isBuyer && !isAdvisor && !isCoordinator) return;
+    }
 
     if (item.listingBroadcast) {
       const published = await Property.exists({

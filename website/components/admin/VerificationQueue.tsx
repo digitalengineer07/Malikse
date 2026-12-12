@@ -105,7 +105,7 @@ function PropertyRow({ item, status }: { item: Listing; status: string }) {
   </article>;
 }
 
-function QueuePagination({ page, pageCount, disabled, onPageChange }: {
+export function QueuePagination({ page, pageCount, disabled, onPageChange }: {
   page: number; pageCount: number; disabled: boolean; onPageChange: (target: number) => void;
 }) {
   const [jump, setJump] = useState(String(page));

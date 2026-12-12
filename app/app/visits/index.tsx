@@ -12,11 +12,11 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { AccountHeaderBackdrop, accountHeaderStyle } from "../../components/AccountHeaderBackdrop";
+import { AccountHeaderBackdrop } from "../../components/AccountHeaderBackdrop";
 import AssignVisitAdvisorModal from "../../components/AssignVisitAdvisorModal";
 import { BrandLockup } from "../../components/BrandLockup";
 import NotificationBell from "../../components/NotificationBell";
-import { useL } from "../../src/i18n/localize";
+import { tx as translate, useL } from "../../src/i18n/localize";
 import {
   IST_DEFAULT_HOURS,
   extractSiteVisitError,
@@ -32,7 +32,7 @@ const CREAM = "#F7F4EC";
 const MUTED = "#536174";
 const OK = "#0B8A3E";
 
-type FilterKey = "all" | "requested" | "active" | "completed" | "closed";
+type FilterKey = "unassigned" | "all" | "requested" | "active" | "completed" | "closed";
 
 function statusStyle(status: SiteVisitStatus) {
   switch (status) {
@@ -82,6 +82,7 @@ function formatVisitDate(dateStr: string) {
   const parsed = new Date(`${dateStr}T12:00:00+05:30`);
   if (!Number.isFinite(parsed.getTime())) return dateStr;
   return parsed.toLocaleDateString("en-IN", {
+    timeZone: "Asia/Kolkata",
     weekday: "short",
     day: "numeric",
     month: "short",
@@ -92,7 +93,8 @@ function formatVisitDate(dateStr: string) {
 export default function SiteVisitsListScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { tx } = useL();
+  const { language } = useL();
+  const tx = useCallback((en: string, hi: string) => translate(language, en, hi), [language]);
   const user = useAuthStore((s) => s.user);
   const authState = useAuthStore((s) => s.authState);
   const authenticated = authState === "AUTHENTICATED" && Boolean(user);
@@ -147,8 +149,11 @@ export default function SiteVisitsListScreen() {
     }, [loadVisits])
   );
 
+  const needsAdvisor = (visit: SiteVisit) => !visit.staffId && ["pending", "requested", "confirmed", "rescheduled"].includes(visit.status);
+
   const filtered = useMemo(() => {
     return items.filter((v) => {
+      if (filter === "unassigned") return needsAdvisor(v);
       if (filter === "requested") {
         return v.status === "pending" || v.status === "requested";
       }
@@ -177,12 +182,13 @@ export default function SiteVisitsListScreen() {
   return (
     <View style={styles.screen}>
       <StatusBar style="light" />
-      <View style={[styles.header, { paddingTop: insets.top + 14 }]}>
+      <View style={[styles.header, canAssignAdvisor && styles.adminHeader, { paddingTop: insets.top + 14 }]}>
         <AccountHeaderBackdrop top={insets.top + 4} />
         <View style={styles.headerInner}>
           <View style={styles.topRow}>
             <TouchableOpacity
               accessibilityRole="button"
+              accessibilityLabel={tx("Go back", "वापस जाएँ")}
               style={styles.iconBtn}
               onPress={() =>
                 router.canGoBack() ? router.back() : router.replace("/home")
@@ -195,30 +201,29 @@ export default function SiteVisitsListScreen() {
             </View>
             {authenticated && <NotificationBell />}
           </View>
-          <View style={accountHeaderStyle.titleGroup}>
+          {!canAssignAdvisor && <View style={styles.titleGroup}>
             <Text
               accessibilityRole="header"
-              style={[styles.headerTitle, accountHeaderStyle.heading]}
+              style={styles.headerTitle}
             >
               {tx("Property site visits", "प्रॉपर्टी साइट विज़िट")}
             </Text>
             <Text style={styles.headerSub}>
-              {canAssignAdvisor
-                ? tx(
-                    "Review pending site visits & assign available advisors.",
-                    "लंबित साइट विज़िट देखें और उपलब्ध एडवाइज़र असाइन करें।"
-                  )
-                : user?.role === "advisor"
+              {user?.role === "advisor"
                 ? tx(
                     "Open assigned visits, enter buyer 4-digit code & complete GPS checks.",
                     "असाइन की गई विज़िट खोलें, खरीदार का 4-अंकीय कोड दर्ज करें और GPS जांच पूरी करें।"
                   )
                 : tx(
-                    `Schedule & track site visits (${IST_DEFAULT_HOURS}).`,
-                    `साइट विज़िट देखें और ट्रैक करें (${IST_DEFAULT_HOURS})।`
+                    "Track your scheduled property visits.",
+                    "अपनी तय प्रॉपर्टी विज़िट देखें।"
                   )}
             </Text>
-          </View>
+            {user?.role !== "advisor" && <View style={styles.hours}>
+              <MaterialIcons name="schedule" size={14} color={SUN} />
+              <Text style={styles.hoursText}>{IST_DEFAULT_HOURS}</Text>
+            </View>}
+          </View>}
         </View>
       </View>
 
@@ -270,11 +275,12 @@ export default function SiteVisitsListScreen() {
             </TouchableOpacity>
           )}
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.filterRow}
-          >
+          {canAssignAdvisor && <View style={styles.adminIntro}>
+            <Text accessibilityRole="header" style={styles.adminTitle}>{tx("Property site visits", "प्रॉपर्टी साइट विज़िट")}</Text>
+            <Text style={styles.adminSubtitle}>{tx("Review visits and assign advisors.", "विज़िट देखें और एडवाइज़र असाइन करें।")}</Text>
+          </View>}
+
+          <View style={[styles.filterRow, canAssignAdvisor && styles.adminFilters]}>
             {(
               [
                 ["all", tx("All", "सभी")],
@@ -284,7 +290,8 @@ export default function SiteVisitsListScreen() {
                     ? `${tx("Pending", "लंबित")} (${requestedCount})`
                     : tx("Pending", "लंबित"),
                 ],
-                ["active", tx("Upcoming / Active", "आगामी / सक्रिय")],
+                ...(canAssignAdvisor ? [["unassigned", tx("Needs advisor", "एडवाइज़र चाहिए")]] as const : []),
+                ["active", tx("Active", "सक्रिय")],
                 ["completed", tx("Verified", "सत्यापित")],
                 ["closed", tx("Cancelled", "रद्द")],
               ] as const
@@ -293,7 +300,9 @@ export default function SiteVisitsListScreen() {
               return (
                 <TouchableOpacity
                   key={key}
-                  style={[styles.filterChip, active && styles.filterChipActive]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={[styles.filterChip, canAssignAdvisor && styles.adminFilterChip, active && styles.filterChipActive]}
                   onPress={() => setFilter(key)}
                 >
                   <Text
@@ -307,7 +316,11 @@ export default function SiteVisitsListScreen() {
                 </TouchableOpacity>
               );
             })}
-          </ScrollView>
+          </View>
+
+          {canAssignAdvisor && !loading && filtered.length > 0 && (
+            <Text style={styles.resultsLabel}>{tx("Visit queue", "विज़िट सूची")} · {filtered.length}</Text>
+          )}
 
           {Boolean(error) && (
             <View style={styles.errorBanner}>
@@ -359,17 +372,33 @@ export default function SiteVisitsListScreen() {
                 ? `${visit.staffId.name}${visit.staffId.advisorCode ? ` (${visit.staffId.advisorCode})` : ""}`
                 : tx("Pending assignment", "असाइनमेंट लंबित");
 
+              const showCode = Boolean(visit.checkInCode) &&
+                ["confirmed", "checked_in"].includes(visit.status) &&
+                String(visit.buyerId?._id ?? "") === (user?.id || (user as any)?._id || "");
+              const statusBadge = (
+                <View style={[styles.badge, { backgroundColor: pill.bg }]}>
+                  <View style={[styles.statusDot, { backgroundColor: pill.fg }]} />
+                  <Text style={[styles.badgeText, { color: pill.fg }]}>{localizeVisitStatus(visit.status, tx)}</Text>
+                </View>
+              );
+              const date = new Date(visit.scheduledDate + "T12:00:00+05:30");
+              const validDate = Number.isFinite(date.getTime());
+              const locale = tx("en-IN", "hi-IN");
+              const month = validDate ? date.toLocaleDateString(locale, { month: "short", timeZone: "Asia/Kolkata" }) : "";
+              const day = validDate ? date.toLocaleDateString(locale, { day: "numeric", timeZone: "Asia/Kolkata" }) : "";
+
               return (
-                <TouchableOpacity
-                  key={visit._id}
-                  style={styles.visitCard}
-                  onPress={() => router.push(`/visits/${visit._id}` as any)}
-                >
+                <View key={visit._id} style={[styles.visitCard, canAssignAdvisor && styles.adminCard]}>
                   <View style={styles.cardTop}>
                     <View style={styles.cardIdentity}>
-                      <View style={styles.propIcon}>
+                      {canAssignAdvisor && validDate ? (
+                        <View style={styles.dateTile} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                          <Text style={styles.dateMonth}>{month}</Text>
+                          <Text style={styles.dateDay}>{day}</Text>
+                        </View>
+                      ) : <View style={styles.propIcon}>
                         <MaterialIcons name="home-work" size={19} color={NAVY} />
-                      </View>
+                      </View>}
                       <View style={{ flex: 1, gap: 2 }}>
                         <Text style={styles.propTitle} numberOfLines={2}>
                           {prop?.title || tx("Property Site Visit", "प्रॉपर्टी साइट विज़िट")}
@@ -384,35 +413,46 @@ export default function SiteVisitsListScreen() {
                         </View>
                       </View>
                     </View>
-                    <View style={styles.badgesCol}>
-                      <View style={[styles.badge, { backgroundColor: pill.bg }]}>
-                        <Text style={[styles.badgeText, { color: pill.fg }]}>
-                          {localizeVisitStatus(visit.status, tx)}
-                        </Text>
-                      </View>
-                      {Boolean(visit.checkInCode) &&
-                        ["confirmed", "checked_in"].includes(visit.status) &&
-                        String(visit.buyerId?._id ?? "") ===
-                          (user?.id || (user as any)?._id || "") && (
-                          <View style={styles.codePill}>
-                            <Text style={styles.codeText}>
-                              {tx("Code", "कोड")}: {visit.checkInCode}
-                            </Text>
-                          </View>
-                        )}
+                  </View>
+
+                  {(!canAssignAdvisor || showCode) && (
+                    <View style={styles.badgesRow}>
+                      {!canAssignAdvisor && statusBadge}
+                      {showCode && <View style={styles.codePill}>
+                        <Text style={styles.codeText}>{tx("Code", "कोड")}: {visit.checkInCode}</Text>
+                      </View>}
+                    </View>
+                  )}
+
+                  <View style={[styles.metaRow, canAssignAdvisor && styles.adminSchedule]}>
+                    <MaterialIcons name={canAssignAdvisor ? "schedule" : "event"} size={canAssignAdvisor ? 16 : 20} color={canAssignAdvisor ? MUTED : NAVY} />
+                    <View style={styles.schedule}>
+                      <Text style={styles.metaText}>{formatVisitDate(visit.scheduledDate)}</Text>
+                      <Text style={styles.slotText}>{visit.slotLabel}</Text>
                     </View>
                   </View>
 
-                  <View style={styles.metaRow}>
-                    <MaterialIcons name="event" size={16} color={NAVY} />
-                    <Text style={styles.metaText}>{formatVisitDate(visit.scheduledDate)}</Text>
-                    <Text style={styles.metaDot}>·</Text>
-                    <Text style={styles.metaText}>{visit.slotLabel}</Text>
-                  </View>
-
-                  <View style={styles.cardFooter}>
-                    <View style={{ flex: 1, gap: 2 }}>
-                      {(canAssignAdvisor || user?.role === "advisor") && (
+                  <View style={[styles.cardFooter, canAssignAdvisor && styles.adminFooter]}>
+                    {canAssignAdvisor ? (
+                      <View style={styles.adminPeople}>
+                        <View style={styles.adminPerson}>
+                          <Text style={styles.personLabel}>{tx("Buyer", "खरीदार")}</Text>
+                          <Text style={styles.personName}>
+                            {visit.buyerId?.name || tx("Verified Buyer", "सत्यापित खरीदार")}
+                          </Text>
+                        </View>
+                        <View style={styles.adminPerson}>
+                          <Text style={styles.personLabel}>{tx("Advisor", "एडवाइज़र")}</Text>
+                          <Text style={styles.personName}>
+                            {visit.staffId?.name || tx("Pending assignment", "असाइनमेंट लंबित")}
+                          </Text>
+                          {!!visit.staffId?.advisorCode && (
+                            <Text style={styles.personCode}>{visit.staffId.advisorCode}</Text>
+                          )}
+                        </View>
+                      </View>
+                    ) : <View style={styles.parties}>
+                      {user?.role === "advisor" && (
                         <Text style={styles.partyText}>
                           {tx("Buyer", "खरीदार")}:{" "}
                           {visit.buyerId?.name || tx("Verified Buyer", "सत्यापित खरीदार")}
@@ -423,33 +463,34 @@ export default function SiteVisitsListScreen() {
                           {tx("Advisor", "एडवाइज़र")}: {advisorSummary}
                         </Text>
                       )}
-                    </View>
-                    <View style={styles.footerActions}>
-                      {assignable && (
-                        <TouchableOpacity
-                          style={styles.assignBtn}
-                          onPress={(e) => {
-                            e.stopPropagation();
-                            setAssignTarget(visit);
-                          }}
-                        >
-                          <MaterialIcons name="person-add-alt-1" size={15} color={NAVY} />
-                          <Text style={styles.assignBtnText}>
-                            {visit.staffId?.name
-                              ? tx("Assign Advisor", "एडवाइज़र बदलें")
-                              : tx("Assign Advisor", "एडवाइज़र चुनें")}
+                    </View>}
+                    <View style={[styles.footerActions, canAssignAdvisor && styles.adminActions]}>
+                      {canAssignAdvisor && statusBadge}
+                      <View style={[styles.actionPair, assignable && styles.equalActions]}>
+                        {assignable && (
+                          <TouchableOpacity
+                            style={[styles.footerButton, styles.assignBtn, styles.equalButton]}
+                            accessibilityRole="button"
+                            onPress={() => setAssignTarget(visit)}
+                          >
+                            <Text style={styles.footerButtonText}>
+                              {visit.staffId?.name
+                                ? tx("Reassign", "एडवाइज़र बदलें")
+                                : tx("Assign advisor", "एडवाइज़र चुनें")}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
+                        <TouchableOpacity accessibilityRole="button" style={[styles.footerButton, styles.viewLink, assignable && styles.equalButton]}
+                          onPress={() => router.push(`/visits/${visit._id}` as any)}>
+                          <Text style={styles.footerButtonText}>
+                            {tx("Manage", "विवरण देखें")}
                           </Text>
+                          <MaterialIcons name="chevron-right" size={14} color={NAVY} />
                         </TouchableOpacity>
-                      )}
-                      <View style={styles.viewLink}>
-                        <Text style={styles.viewLinkText}>
-                          {tx("Manage", "विवरण देखें")}
-                        </Text>
-                        <MaterialIcons name="chevron-right" size={18} color={NAVY} />
                       </View>
                     </View>
                   </View>
-                </TouchableOpacity>
+                </View>
               );
             })
           )}
@@ -496,6 +537,19 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 26,
     borderBottomRightRadius: 26,
   },
+  adminHeader: { paddingBottom: 14, borderBottomLeftRadius: 20, borderBottomRightRadius: 20 },
+  adminIntro: { gap: 4, paddingTop: 4 },
+  adminTitle: { fontFamily: "FrauncesBold", color: NAVY, fontSize: 27, lineHeight: 34 },
+  adminSubtitle: { fontFamily: "Manrope", color: MUTED, fontSize: 13, lineHeight: 19 },
+  adminFilters: { gap: 6, paddingVertical: 0 },
+  adminFilterChip: { flexBasis: "30%", flexGrow: 1, alignItems: "center", minHeight: 44 },
+  dateTile: { minWidth: 48, paddingHorizontal: 6, minHeight: 52, borderRadius: 12, backgroundColor: NAVY, alignItems: "center", justifyContent: "center" },
+  dateMonth: { fontFamily: "ManropeBold", fontSize: 10, color: SUN, textTransform: "uppercase" },
+  dateDay: { fontFamily: "ManropeExtraBold", fontSize: 20, color: "#FFF" },
+  resultsLabel: { fontFamily: "ManropeBold", fontSize: 12, color: MUTED, marginLeft: 2 },
+  adminCard: { borderColor: "#14263E1A", gap: 10 },
+  adminSchedule: { backgroundColor: "transparent", padding: 0, gap: 7 },
+  statusDot: { flexShrink: 0, width: 6, height: 6, borderRadius: 3 },
   headerInner: {
     width: "100%",
     maxWidth: 760,
@@ -515,7 +569,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  titleGroup: { gap: 5, paddingTop: 6 },
+  hours: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, marginTop: 5 },
+  hoursText: { color: "#E2EAF4", fontFamily: "ManropeBold", fontSize: 12 },
   headerTitle: {
+    fontSize: 28,
+    lineHeight: 34,
     fontFamily: "FrauncesBold",
     color: "#FFFFFF",
   },
@@ -552,10 +611,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: MUTED,
   },
-  filterRow: { gap: 8, paddingVertical: 2 },
+  filterRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, paddingVertical: 2 },
   filterChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingHorizontal: 10,
+    minHeight: 44,
+    justifyContent: "center",
     borderRadius: 999,
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
@@ -571,7 +631,7 @@ const styles = StyleSheet.create({
     color: NAVY,
   },
   filterTextActive: {
-    color: "#FFFFFF",
+    color: SUN,
   },
   errorBanner: {
     flexDirection: "row",
@@ -656,7 +716,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 12,
-    backgroundColor: CREAM,
+    backgroundColor: SUN_SOFT,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 1,
@@ -666,16 +726,18 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 3,
   },
-  badgesCol: {
-    alignItems: "flex-end",
-    gap: 6,
-  },
+  badgesRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
   badge: {
+    flexShrink: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
   },
   badgeText: {
+    flexShrink: 1,
     fontFamily: "ManropeExtraBold",
     fontSize: 11.5,
   },
@@ -692,8 +754,8 @@ const styles = StyleSheet.create({
   },
   propTitle: {
     fontFamily: "ManropeExtraBold",
-    fontSize: 15.5,
-    lineHeight: 21,
+    fontSize: 17,
+    lineHeight: 23,
     color: NAVY,
   },
   propLoc: {
@@ -703,32 +765,46 @@ const styles = StyleSheet.create({
   },
   metaRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
     alignItems: "center",
-    gap: 6,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: "rgba(20, 38, 62, 0.07)",
+    gap: 10,
+    padding: 11,
+    borderRadius: 13,
+    backgroundColor: CREAM,
   },
-  metaText: {
-    fontFamily: "ManropeBold",
-    fontSize: 12.5,
-    color: NAVY,
-  },
-  metaDot: {
-    fontFamily: "ManropeBold",
-    fontSize: 12.5,
-    color: MUTED,
-  },
+  schedule: { flex: 1, gap: 2 },
+  metaText: { fontFamily: "ManropeExtraBold", fontSize: 13, color: NAVY },
+  slotText: { fontFamily: "ManropeBold", fontSize: 12, color: MUTED },
   cardFooter: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    flexWrap: "wrap",
     gap: 8,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: "rgba(20, 38, 62, 0.07)",
   },
+  adminFooter: { flexDirection: "column", alignItems: "stretch", gap: 5 },
+  adminPeople: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12,
+    paddingTop: 9,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: "#D6DDE3",
+  },
+  adminPerson: { flex: 1, minWidth: 110, gap: 3 },
+  personLabel: { color: MUTED, fontFamily: "ManropeBold", fontSize: 11.5 },
+  personName: { color: NAVY, fontFamily: "ManropeExtraBold", fontSize: 13.5 },
+  personCode: { color: MUTED, fontFamily: "Manrope", fontSize: 11.5 },
+  adminActions: {
+    justifyContent: "space-between",
+    flexWrap: "nowrap",
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: "#D6DDE3",
+    paddingTop: 7,
+  },
+  actionPair: { flexDirection: "row", alignItems: "stretch", gap: 6 },
+  equalActions: { flexGrow: 1, flexShrink: 0, flexBasis: "60%" },
+  equalButton: { flex: 1, minWidth: 0 },
+  parties: { flexGrow: 1, flexShrink: 1, flexBasis: 144, gap: 2 },
   partyText: {
     fontFamily: "Manrope",
     fontSize: 12.5,
@@ -736,35 +812,24 @@ const styles = StyleSheet.create({
   },
   footerActions: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: 8,
   },
-  assignBtn: {
+  footerButton: {
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: SUN_SOFT,
-    borderWidth: 1,
-    borderColor: SUN,
-  },
-  assignBtnText: {
-    fontFamily: "ManropeExtraBold",
-    fontSize: 11.5,
-    color: NAVY,
-  },
-  viewLink: {
-    flexDirection: "row",
-    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 7,
+    paddingVertical: 5,
     gap: 2,
+    borderRadius: 999,
+    borderWidth: 1,
   },
-  viewLinkText: {
-    fontFamily: "ManropeExtraBold",
-    fontSize: 13,
-    color: NAVY,
-  },
+  assignBtn: { backgroundColor: SUN_SOFT, borderColor: SUN },
+  viewLink: { backgroundColor: CREAM, borderColor: "#14263E14" },
+  footerButtonText: { flexShrink: 1, textAlign: "center", fontFamily: "ManropeExtraBold", fontSize: 12, color: NAVY },
   loadMoreBtn: {
     minHeight: 44,
     borderRadius: 999,

@@ -180,6 +180,9 @@
   .vq-message { padding: 36px 18px; display: grid; justify-items: center; text-align: center; gap: 14px; }
   .vq-placeholder { height: 124px; margin-bottom: 14px; background: linear-gradient(105deg, white 35%, #f1f3f5 50%, white 65%); background-size: 300% 100%; }
   .vq-heading h2 { scroll-margin-top: 90px; }
+}
+
+:is(.staff-page .verification-queue, .review-pagination) {
   .vq-pager {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
     gap: 12px 20px; margin-top: 22px; padding: 14px 20px; color: var(--navy);
@@ -216,6 +219,9 @@
     .vq-pager form { justify-content: center; flex-basis: 100%; }
   }
 
+}
+
+.staff-page .verification-queue {
   @media (prefers-reduced-motion: no-preference) {
     .vq-row, .vq-totals button, .vq-link { transition: transform .2s, border-color .2s, background-color .2s; }
     .vq-row:hover, .vq-totals button:hover { transform: translateY(-2px); border-color: var(--sun); }

@@ -5,7 +5,7 @@ export default function Dashboard() {
     <RoleDashboard
       role="verifier"
       title="Verifier dashboard"
-      subtitle="Inspect user KYC submissions, review submitted properties, and manage published quality."
+      subtitle="Review identities, property listings and site visits."
       sections={[
         {
           title: "KYC verification requests",
@@ -15,19 +15,19 @@ export default function Dashboard() {
         },
         {
           title: "Site visits",
-          description: "View requested site visits and assign available advisors.",
+          description: "Review visit requests and assign an advisor.",
           route: "/visits",
           icon: "event-available",
         },
         {
           title: "Property review queue",
-          description: "Open assigned properties, claim pending reviews, approve, request corrections or decline.",
+          description: "Open assigned properties and claim pending reviews.",
           route: "/verifier/properties",
           icon: "fact-check",
         },
         {
           title: "Verified marketplace",
-          description: "Browse published properties on the live marketplace.",
+          description: "Browse live property listings.",
           route: "/search",
           icon: "storefront",
         },

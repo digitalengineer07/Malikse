@@ -1,0 +1,54 @@
+.header-account-menu { position: relative; }
+.header-account-popover {
+  position: absolute;
+  z-index: 2;
+  inset: calc(100% + 10px) 0 auto auto;
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px;
+  border: 1px solid #14263e20;
+  border-radius: 19px;
+  background: #fff;
+  box-shadow: 0 14px 30px #14263e32;
+}
+.header-account-popover button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: #f5f1e7;
+  color: #14263e;
+  font: 750 14px Manrope, system-ui, sans-serif;
+  cursor: pointer;
+}
+.header-account-popover button:hover { background: #ffedb1; }
+:is(.header-account-popover button, .mobile-menu-signout):focus-visible { outline: 2px solid #946000; outline-offset: 2px; }
+.header-account-popover .header-account-signout, .mobile-menu-signout { background: #fce8eb; color: #9b1b33; }
+.header-account-popover .header-account-signout:hover, .mobile-menu-signout:hover { background: #f8d4dc; }
+:is(.header-account-popover button, .mobile-menu-signout):active { transform: translateY(1px); }
+:is(.header-account-popover button, .mobile-menu-signout):disabled { opacity: .65; cursor: wait; }
+
+
+/* The avatar-only trigger needs room for readable action labels. */
+@media (max-width: 399px) {
+  .header-account-popover { min-width: 132px; }
+}
+
+.mobile-menu-signout {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 12px;
+  font: 750 14px Manrope, system-ui, sans-serif;
+  cursor: pointer;
+}

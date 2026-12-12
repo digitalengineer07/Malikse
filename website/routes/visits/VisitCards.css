@@ -1,0 +1,87 @@
+.visits-banner {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 22px;
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 79% 120%, transparent 68px, #fcc61c9c 69px 78px, transparent 79px 92px, #fcc61c44 93px 96px, transparent 97px),
+    radial-gradient(circle at 87% -35%, transparent 76px, #fcc61c38 77px 96px, transparent 97px),
+    #14263e;
+}
+.visits-heading-row {flex:1; align-items:flex-start;}
+.visits-heading-row > div {display:grid;gap:5px;min-width:0}
+.visit-agenda-list {
+  background:white; border:1px solid #14263e1a; border-radius:22px;
+  overflow:hidden; box-shadow:0 8px 24px #14263e09;
+}
+.visit-agenda-card {
+  display:grid;
+  grid-template-columns: 132px minmax(0,1fr) 170px 155px 164px;
+  grid-template-areas:"photo details time status actions";
+  align-items:center; gap:16px; padding:18px;
+  font:13px/1.45 Manrope,system-ui,sans-serif;
+  color:#14263e; overflow-wrap:anywhere;
+}
+.visit-agenda-card + .visit-agenda-card {border-top:1px solid #14263e1a}
+.visit-agenda-card:hover,.visit-agenda-card:focus-within {background:#fffdf6}
+.visit-photo {
+  grid-area:photo; position:relative; height:100px; border-radius:14px; overflow:hidden;
+  display:grid;place-items:center;background:linear-gradient(135deg,#fff0bd,#f7f4ec);
+}
+.visit-agenda-details {grid-area:details;display:grid;gap:6px;min-width:0}
+.visit-agenda-details strong {font-size:11px;color:#805100;letter-spacing:.08em;text-transform:uppercase}
+.visit-agenda-time {grid-area:time;display:grid;gap:4px;color:#526176}
+.visit-agenda-time strong {font-size:14px;color:#14263e}
+.visit-agenda-status {grid-area:status;display:grid;justify-items:start;gap:6px}
+.visit-actions {grid-area:actions;display:grid;gap:7px}
+.visit-actions > div {justify-content:center;min-height:44px}
+@media(max-width:960px){
+  .visit-agenda-card {
+    grid-template-columns:116px minmax(0,1fr) 165px;
+    grid-template-areas:"photo details status" "photo details actions" "time time time";
+    gap:10px 14px;
+  }
+  .visit-agenda-time {display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px}
+}
+@media(max-width:660px){
+  .visits-banner {padding:16px;display:grid;gap:10px;background-position:100px 0,100px 0,0 0;background-repeat:no-repeat}
+  .visits-banner > div:last-child {justify-self:start}
+  .visits-banner > .visits-heading-row {justify-self:stretch}
+  .visits-banner:has(.visits-dashboard-link) > div:last-child {margin-left:45px}
+  .visits-heading-row [role=heading],.visits-heading-row h1 {font-size:22px!important;line-height:28px!important}
+  .visit-agenda-card {
+    grid-template-columns:82px minmax(0,1fr);
+    grid-template-areas:"photo details" "time time" "status status" "actions actions";
+    gap:12px; padding:14px;
+  }
+  .visit-photo {height:82px;align-self:start}
+  .visit-agenda-status {display:flex;flex-wrap:wrap;justify-content:space-between}
+  .visit-agenda-time {border-top:1px solid #14263e18;padding-top:10px}
+  .visit-actions {grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr))}
+}
+
+.visits-heading-row { display: flex; align-items: flex-start; gap: 9px; min-width: 0; }
+.visits-dashboard-link {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  flex: 0 0 36px;
+  height: 36px;
+  border: 1px solid #ffe190;
+  border-radius: 50%;
+  background: #fff0bd;
+  color: #14263e;
+  box-shadow: 0 4px 12px #0b18264d;
+  text-decoration: none;
+}
+.visits-dashboard-link span { display: flex; }
+.visits-dashboard-link:hover { background: #fcc61c; border-color: #fcc61c; }
+.visits-dashboard-link:focus-visible { outline: 2px solid #fcc61c; outline-offset: 3px; }
+
+.visits-dashboard-link:active { transform: scale(.96); }
+@media (prefers-reduced-motion: no-preference) {
+  .visits-dashboard-link { transition: background-color .15s ease, border-color .15s ease, transform .15s ease; }
+  .visits-dashboard-link span { transition: transform .15s ease; }
+  .visits-dashboard-link:hover span { transform: translateX(-2px); }
+}

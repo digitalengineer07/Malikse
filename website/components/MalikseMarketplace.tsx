@@ -1,7 +1,7 @@
 import AdminProfile from "./AdminProfile";
 import SiteVisitBookingModal from "./SiteVisitBookingModal";
 import "./ProfileWorkspace.css";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import "./SavedProperties.css";
 import "./PostProperty.css";
 import { formatExploreArea, type ExploreAreaUnit } from "../src/utils/exploreArea";
@@ -5963,10 +5963,19 @@ export function WishlistScreen() {
   );
 }
 export function ProfileScreen() {
+  const role = useAuthStore(state => state.user?.role);
+  return role === "verifier" ? <Navigate to="/verifier/dashboard#account-settings" replace /> : <AccountProfile />;
+}
+
+export function VerifierAccountSettings() {
+  return <AccountProfile embedded />;
+}
+
+function AccountProfile({ embedded = false }: { embedded?: boolean }) {
   const user = useAuthStore((x) => x.user),
     router = useRouter(),
     action = useAction(),
-    [expandedSection, setExpandedSection] = useState<string | null>(null),
+    [expandedSection, setExpandedSection] = useState<string | null>(embedded ? "personal_info" : null),
     [name, setName] = useState(user?.name || ""),
     [email, setEmail] = useState(user?.email || ""),
     [saveSuccess, setSaveSuccess] = useState(false),
@@ -5984,13 +5993,13 @@ export function ProfileScreen() {
       emailSent: boolean;
       email: string | null;
     } | null>(null),
-    myListings = useData(user ? "/properties/mine" : null, [user?.id]),
-    mySaved = useData(user ? "/users/wishlist" : null, [user?.id]),
-    myVisits = useData(user ? "/visits" : null, [user?.id]);
+    myListings = useData(user && user.role !== "verifier" ? "/properties/mine" : null, [user?.id]),
+    mySaved = useData(user && !embedded ? "/users/wishlist" : null, [user?.id]),
+    myVisits = useData(user && user.role !== "verifier" ? "/visits" : null, [user?.id]);
 
   useEffect(() => {
-    void authService.getMe().catch(() => { });
-  }, []);
+    if (!embedded) void authService.getMe().catch(() => { });
+  }, [embedded]);
 
   useEffect(() => {
     if (user) {
@@ -6078,6 +6087,8 @@ export function ProfileScreen() {
     setExpandedSection(null);
   };
 
+  const isVerifier = user?.role === "verifier";
+  const optionCardStyle = [profileStyles.optionCard, isVerifier && profileStyles.verifierOptionCard];
   const isApproved = approved(user);
   const conversations = useData(user?.role === "admin" ? "/inquiries" : null, [user?.id, user?.role]);
   if (user?.role === "admin") {
@@ -6122,109 +6133,38 @@ export function ProfileScreen() {
     );
   }
 
-  return (
-    <MarketplaceShell title="Your account">
-      <Protected>
-        {user && (
-          <View style={{ gap: 20 }}>
-            {/* Top Profile Header Card */}
-            <View style={profileStyles.profileHeaderCard}>
-              <View style={profileStyles.profileHeaderRow}>
-                <View style={profileStyles.profileUserGroup}>
-                  <View style={profileStyles.avatarCircle}>
-                    <Text style={profileStyles.avatarInitial}>
-                      {(user.name?.[0] || "M").toUpperCase()}
-                    </Text>
-                  </View>
-                  <View style={profileStyles.profileInfo}>
-                    <Text style={profileStyles.userName}>{user.name}</Text>
-                    <View style={profileStyles.contactRow}>
-                      <View style={profileStyles.contactItem}>
-                        <MaterialIcons name="phone" size={15} color={"#64748B"} />
-                        <Text style={profileStyles.contactText}>
-                          {user.mobile ? `+91 ${user.mobile}` : "No mobile"}
-                        </Text>
-                      </View>
-                      {!!user.email && (
-                        <View style={profileStyles.contactItem}>
-                          <MaterialIcons name="email" size={15} color={"#64748B"} />
-                          <Text style={profileStyles.contactText}>{user.email}</Text>
-                        </View>
-                      )}
-                    </View>
-                    <View style={profileStyles.badgeRow}>
-                      <View style={isApproved ? profileStyles.approvedBadge : profileStyles.pendingBadge}>
-                        <MaterialIcons
-                          name={isApproved ? "verified" : "schedule"}
-                          size={14}
-                          color={isApproved ? "#059669" : "#D97706"}
-                        />
-                        <Text style={isApproved ? profileStyles.approvedBadgeText : profileStyles.pendingBadgeText}>
-                          {isApproved ? "Identity approved" : "Identity Verification Pending"}
-                        </Text>
-                      </View>
-                      <View style={profileStyles.roleBadge}>
-                        <Text style={profileStyles.roleBadgeText}>
-                          {user.role === "user" ? "Property Owner / Buyer" : String(user.role).toUpperCase()}
-                        </Text>
-                      </View>
-                    </View>
-                  </View>
-                </View>
-
-                {/* Right side stats & action */}
-                <View style={profileStyles.statsRow}>
-                  <>
-                      <TouchableOpacity
-                        style={profileStyles.statTile}
-                        onPress={() => toggleSection("my_properties")}
-                        activeOpacity={0.8}
-                      >
-                        <View style={[profileStyles.statTileIconWrap, { backgroundColor: "#EFF6FF" }]}>
-                          <MaterialIcons name="apartment" size={20} color="#0A45B5" />
-                        </View>
-                        <View>
-                          <Text style={profileStyles.statTileVal}>{myListings.data?.length ?? 0}</Text>
-                          <Text style={profileStyles.statTileLabel}>Properties</Text>
-                        </View>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        style={profileStyles.statTile}
-                        onPress={() => router.push("/saved")}
-                        activeOpacity={0.8}
-                      >
-                        <View style={[profileStyles.statTileIconWrap, { backgroundColor: "#FDF2F8" }]}>
-                          <MaterialIcons name="favorite" size={20} color="#DB2777" />
-                        </View>
-                        <View>
-                          <Text style={profileStyles.statTileVal}>{mySaved.data?.length ?? 0}</Text>
-                          <Text style={profileStyles.statTileLabel}>Wishlist</Text>
-                        </View>
-                      </TouchableOpacity>
-                    </>
-
-                  <TouchableOpacity
-                    style={profileStyles.editProfileBtn}
-                    onPress={() => toggleSection("personal_info")}
-                    activeOpacity={0.8}
-                  >
-                    <MaterialIcons name="edit" size={16} color={"#0A45B5"} />
-                    <Text style={profileStyles.editProfileBtnText}>Edit profile</Text>
-                  </TouchableOpacity>
-
-                </View>
-              </View>
-            </View>
-
-            <div className="profile-settings-layout">
-              <section className="profile-settings-group" aria-labelledby="profile-settings-title">
-                <h2 id="profile-settings-title">{"Account & security"}</h2>
+  const settings = (
+<div className={isVerifier ? "profile-settings-layout verifier-profile-settings" : "profile-settings-layout"}>
+              <section className="profile-settings-group" id="profile-account-panel" aria-labelledby="profile-settings-title">
+                <div className={isVerifier ? "verifier-security-heading" : undefined}>
+                  <h2 id="profile-settings-title" tabIndex={isVerifier ? -1 : undefined}>Account &amp; security</h2>
+                  {isVerifier && <p>Manage your contact details and password.</p>}
+                </div>
+                <div className={isVerifier ? "verifier-security-layout" : undefined} style={isVerifier ? undefined : { display: "contents" }}>
+                  {isVerifier && <nav className="verifier-security-nav" aria-label="Account settings">
+                    {([
+                      ["personal_info", "person-outline", "Personal information"],
+                      ["security", "lock-outline", "Security & password"],
+                    ] as const).map(([id, icon, title]) => (
+                      <button type="button" key={id} aria-pressed={expandedSection === id}
+                        aria-controls={expandedSection === id ? "verifier-setting-" + id : undefined}
+                        onClick={() => {
+                          if (expandedSection !== id) toggleSection(id);
+                        }}>
+                        <span className="verifier-security-icon" aria-hidden="true"><MaterialIcons name={icon} size={21} color="currentColor" /></span>
+                        <span>{title}</span>
+                      </button>
+                    ))}
+                  </nav>}
+                  {isVerifier && !expandedSection && <div className="verifier-security-empty">
+                    <h3>Choose an account setting</h3>
+                    <p>Select an option to view or update your account details.</p>
+                  </div>}
                 {/* 1. Personal Information Option */}
-                <View style={{ gap: 10 }}>
-                  <TouchableOpacity
+                <View style={{ gap: 10, display: isVerifier && expandedSection !== "personal_info" ? "none" : undefined }}>
+                  {!isVerifier && <TouchableOpacity
                     style={[
-                      profileStyles.optionCard,
+                      optionCardStyle,
 
                       expandedSection === "personal_info" && profileStyles.optionCardActive,
 
@@ -6246,10 +6186,10 @@ export function ProfileScreen() {
                       size={24}
                       color={expandedSection === "personal_info" ? "#0A45B5" : "#94A3B8"}
                     />
-                  </TouchableOpacity>
+                  </TouchableOpacity>}
 
                   {expandedSection === "personal_info" && (
-                    <View style={profileStyles.expandableBox}>
+                    <View style={profileStyles.expandableBox} nativeID={isVerifier ? "verifier-setting-" + "personal_info" : undefined}>
                       <View style={profileStyles.expandableHeader}>
                         <Text style={profileStyles.expandableTitle}>Update Personal Information</Text>
                         <TouchableOpacity onPress={() => setExpandedSection(null)}>
@@ -6307,7 +6247,7 @@ export function ProfileScreen() {
 
                       <View style={profileStyles.formActionsRow}>
                         <TouchableOpacity
-                          style={profileStyles.saveBtn}
+                          style={[profileStyles.saveBtn, isVerifier && { backgroundColor: "#14263e", borderRadius: 999 }]}
                           onPress={handleSaveProfile}
                           disabled={action.busy}
                           activeOpacity={0.8}
@@ -6317,7 +6257,7 @@ export function ProfileScreen() {
                           ) : (
                             <MaterialIcons name="check" size={18} color="#FFFFFF" />
                           )}
-                          <Text style={profileStyles.saveBtnText}>
+                          <Text style={[profileStyles.saveBtnText, isVerifier && { color: "#fcc61c" }]}>
                             {action.busy ? "Saving Changes..." : "Save Changes"}
                           </Text>
                         </TouchableOpacity>
@@ -6335,10 +6275,10 @@ export function ProfileScreen() {
                 </View>
 
                 {/* 2. Security & Password Option */}
-                <View style={{ gap: 10 }}>
-                  <TouchableOpacity
+                <View style={{ gap: 10, display: isVerifier && expandedSection !== "security" ? "none" : undefined }}>
+                  {!isVerifier && <TouchableOpacity
                     style={[
-                      profileStyles.optionCard,
+                      optionCardStyle,
 
                       expandedSection === "security" && profileStyles.optionCardActive,
 
@@ -6366,10 +6306,10 @@ export function ProfileScreen() {
                       size={24}
                       color={expandedSection === "security" ? "#0A45B5" : "#94A3B8"}
                     />
-                  </TouchableOpacity>
+                  </TouchableOpacity>}
 
                   {expandedSection === "security" && (
-                    <View style={profileStyles.expandableBox}>
+                    <View style={profileStyles.expandableBox} nativeID={isVerifier ? "verifier-setting-" + "security" : undefined}>
                       <View style={profileStyles.expandableHeader}>
                         <View style={{ gap: 2 }}>
                           <Text style={profileStyles.expandableTitle}>
@@ -6535,6 +6475,7 @@ export function ProfileScreen() {
                         <TouchableOpacity
                           style={[
                             profileStyles.saveBtn,
+                            isVerifier && { backgroundColor: "#14263e", borderRadius: 999 },
                             (((hasExistingPassword && !oldPassword) || !newPassword || !confirmPassword || passwordBusy)) && { opacity: 0.7 },
                           ]}
                           onPress={handleChangePassword}
@@ -6546,7 +6487,7 @@ export function ProfileScreen() {
                           ) : (
                             <MaterialIcons name={hasExistingPassword ? "lock-reset" : "add-moderator"} size={18} color="#FFFFFF" />
                           )}
-                          <Text style={profileStyles.saveBtnText}>
+                          <Text style={[profileStyles.saveBtnText, isVerifier && { color: "#fcc61c" }]}>
                             {passwordBusy
                               ? (hasExistingPassword ? "Updating Password..." : "Setting Password...")
                               : (hasExistingPassword ? "Update Password" : "Set Password")}
@@ -6572,10 +6513,10 @@ export function ProfileScreen() {
                 </View>
 
                 {/* 4. Identity Verification (KYC) Option */}
-                <View style={{ gap: 10 }}>
+                {!isVerifier && <View style={{ gap: 10 }}>
                   <TouchableOpacity
                     style={[
-                      profileStyles.optionCard,
+                      optionCardStyle,
 
                       expandedSection === "kyc" && profileStyles.optionCardActive,
 
@@ -6638,15 +6579,16 @@ export function ProfileScreen() {
                       </TouchableOpacity>
                     </View>
                   )}
-                </View>
+                </View>}
+                </div>
               </section>
-              <section className="profile-settings-group" aria-labelledby="profile-activity-title">
+              {!isVerifier && <section className="profile-settings-group" id="profile-activity-panel" aria-labelledby="profile-activity-title">
                 <h2 id="profile-activity-title">{"Marketplace activity"}</h2>
                 {/* 3. My Posted Properties Option */}
-                <View style={{ gap: 10 }}>
+                <div style={{ display: "grid", gap: 10 }}>
                   <TouchableOpacity
                     style={[
-                      profileStyles.optionCard,
+                      optionCardStyle,
 
                       expandedSection === "my_properties" && profileStyles.optionCardActive,
 
@@ -6773,11 +6715,12 @@ export function ProfileScreen() {
                       )}
                     </View>
                   )}
-                </View>
+                </div>
 
+                <div style={{ display: "contents" }}>
                 {/* 3. Wishlist Option */}
                 <TouchableOpacity
-                  style={profileStyles.optionCard}
+                  style={optionCardStyle}
                   onPress={() => router.push("/saved")}
                   activeOpacity={0.8}
                 >
@@ -6797,7 +6740,7 @@ export function ProfileScreen() {
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={profileStyles.optionCard}
+                  style={optionCardStyle}
                   onPress={() => router.push("/visits" as any)}
                   activeOpacity={0.8}
                 >
@@ -6806,7 +6749,7 @@ export function ProfileScreen() {
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={profileStyles.optionTitle}>Site visits</Text>
-                    <Text style={profileStyles.optionSubtitle}>View all site visit requests &amp; 4-digit codes</Text>
+                    <Text style={profileStyles.optionSubtitle}>{user.role === "verifier" ? "Review requests and assign advisors" : "View all site visit requests & 4-digit codes"}</Text>
                   </View>
                   <View style={[profileStyles.countPill, { backgroundColor: "#EFF6FF", borderColor: "#DBEAFE" }]}>
                     <Text style={[profileStyles.countPillText, { color: "#0A45B5" }]}>
@@ -6817,7 +6760,7 @@ export function ProfileScreen() {
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={profileStyles.optionCard}
+                  style={optionCardStyle}
                   onPress={() => router.push("/messages")}
                   activeOpacity={0.8}
                 >
@@ -6826,48 +6769,17 @@ export function ProfileScreen() {
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={profileStyles.optionTitle}>Conversations</Text>
-                    <Text style={profileStyles.optionSubtitle}>{"Direct chat with assigned advisor and verifier"}</Text>
+                    <Text style={profileStyles.optionSubtitle}>{user.role === "verifier" ? "Open your messages" : "Direct chat with assigned advisor and verifier"}</Text>
                   </View>
                   <MaterialIcons name="chevron-right" size={22} color="#94A3B8" />
                 </TouchableOpacity>
-              </section>
+                </div>
+              </section>}
             </div>
+  );
 
-            {/* Staff Dashboard (if staff) */}
-            {user.role !== "user" && dashboardRoutes[user.role] && (
-              <TouchableOpacity
-                style={profileStyles.optionCard}
-                onPress={() => router.push(dashboardRoutes[user.role] as any)}
-                activeOpacity={0.8}
-              >
-                <View style={[profileStyles.optionIconBox, { backgroundColor: "#FFF7ED" }]}>
-                  <MaterialIcons name="dashboard" size={22} color="#EA580C" />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={profileStyles.optionTitle}>Staff dashboard</Text>
-                  <Text style={profileStyles.optionSubtitle}>Assigned work, queue inspections, and reviews</Text>
-                </View>
-                <MaterialIcons name="chevron-right" size={22} color="#94A3B8" />
-              </TouchableOpacity>
-            )}
-
-            {/* Log out Button */}
-            <TouchableOpacity
-              style={profileStyles.logoutBtn}
-              onPress={() =>
-                action.run(async () => {
-                  await authService.logout();
-                  router.replace("/home");
-                })
-              }
-              activeOpacity={0.8}
-            >
-              <MaterialIcons name="logout" size={18} color="#E11D48" />
-              <Text style={profileStyles.logoutBtnText}>{"Log out of MalikSe"}</Text>
-            </TouchableOpacity>
-
-            {/* Password Change Confirmation Modal Window */}
-            <Modal
+  const passwordConfirmation = (
+<Modal
               visible={!!passwordSuccessModal?.visible}
               transparent
               animationType="fade"
@@ -6933,6 +6845,148 @@ export function ProfileScreen() {
                 </View>
               </View>
             </Modal>
+  );
+
+  if (embedded) {
+    return user.role === "verifier" ? (
+      <div id="account-settings" className="verifier-dashboard-settings">
+        {settings}
+        {passwordConfirmation}
+      </div>
+    ) : null;
+  }
+
+  return (
+    <MarketplaceShell title="Your account">
+      <Protected>
+        {user && (
+          <View style={{ gap: 20 }}>
+            {/* Top Profile Header Card */}
+            <View style={profileStyles.profileHeaderCard}>
+              <View style={profileStyles.profileHeaderRow}>
+                <View style={profileStyles.profileUserGroup}>
+                  <View style={profileStyles.avatarCircle}>
+                    <Text style={profileStyles.avatarInitial}>
+                      {(user.name?.[0] || "M").toUpperCase()}
+                    </Text>
+                  </View>
+                  <View style={profileStyles.profileInfo}>
+                    <Text style={profileStyles.userName}>{user.name}</Text>
+                    <View style={profileStyles.contactRow}>
+                      <View style={profileStyles.contactItem}>
+                        <MaterialIcons name="phone" size={15} color={"#64748B"} />
+                        <Text style={profileStyles.contactText}>
+                          {user.mobile ? `+91 ${user.mobile}` : "No mobile"}
+                        </Text>
+                      </View>
+                      {!!user.email && (
+                        <View style={profileStyles.contactItem}>
+                          <MaterialIcons name="email" size={15} color={"#64748B"} />
+                          <Text style={profileStyles.contactText}>{user.email}</Text>
+                        </View>
+                      )}
+                    </View>
+                    <View style={profileStyles.badgeRow}>
+                      <View style={isApproved ? profileStyles.approvedBadge : profileStyles.pendingBadge}>
+                        <MaterialIcons
+                          name={isApproved ? "verified" : "schedule"}
+                          size={14}
+                          color={isApproved ? "#059669" : "#D97706"}
+                        />
+                        <Text style={isApproved ? profileStyles.approvedBadgeText : profileStyles.pendingBadgeText}>
+                          {isApproved ? "Identity approved" : "Identity Verification Pending"}
+                        </Text>
+                      </View>
+                      <View style={profileStyles.roleBadge}>
+                        <Text style={profileStyles.roleBadgeText}>
+                          {user.role === "user" ? "Property Owner / Buyer" : String(user.role).toUpperCase()}
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+                </View>
+
+                {/* Right side stats & action */}
+                <View style={profileStyles.statsRow}>
+                  <>
+                      <TouchableOpacity
+                        style={profileStyles.statTile}
+                        onPress={() => toggleSection("my_properties")}
+                        activeOpacity={0.8}
+                      >
+                        <View style={[profileStyles.statTileIconWrap, { backgroundColor: "#EFF6FF" }]}>
+                          <MaterialIcons name="apartment" size={20} color="#0A45B5" />
+                        </View>
+                        <View>
+                          <Text style={profileStyles.statTileVal}>{myListings.data?.length ?? 0}</Text>
+                          <Text style={profileStyles.statTileLabel}>Properties</Text>
+                        </View>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={profileStyles.statTile}
+                        onPress={() => router.push("/saved")}
+                        activeOpacity={0.8}
+                      >
+                        <View style={[profileStyles.statTileIconWrap, { backgroundColor: "#FDF2F8" }]}>
+                          <MaterialIcons name="favorite" size={20} color="#DB2777" />
+                        </View>
+                        <View>
+                          <Text style={profileStyles.statTileVal}>{mySaved.data?.length ?? 0}</Text>
+                          <Text style={profileStyles.statTileLabel}>Wishlist</Text>
+                        </View>
+                      </TouchableOpacity>
+                    </>
+
+                  <TouchableOpacity
+                    style={profileStyles.editProfileBtn}
+                    onPress={() => toggleSection("personal_info")}
+                    activeOpacity={0.8}
+                  >
+                    <MaterialIcons name="edit" size={16} color={"#0A45B5"} />
+                    <Text style={profileStyles.editProfileBtnText}>Edit profile</Text>
+                  </TouchableOpacity>
+
+                </View>
+              </View>
+            </View>
+
+            {settings}
+
+            {/* Staff Dashboard (if staff) */}
+            {user.role !== "user" && user.role !== "verifier" && dashboardRoutes[user.role] && (
+              <TouchableOpacity
+                style={optionCardStyle}
+                onPress={() => router.push(dashboardRoutes[user.role] as any)}
+                activeOpacity={0.8}
+              >
+                <View style={[profileStyles.optionIconBox, { backgroundColor: "#FFF7ED" }]}>
+                  <MaterialIcons name="dashboard" size={22} color="#EA580C" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={profileStyles.optionTitle}>Staff dashboard</Text>
+                  <Text style={profileStyles.optionSubtitle}>Assigned work, queue inspections, and reviews</Text>
+                </View>
+                <MaterialIcons name="chevron-right" size={22} color="#94A3B8" />
+              </TouchableOpacity>
+            )}
+
+            {/* Log out Button */}
+            <TouchableOpacity
+              style={profileStyles.logoutBtn}
+              onPress={() =>
+                action.run(async () => {
+                  await authService.logout();
+                  router.replace("/home");
+                })
+              }
+              activeOpacity={0.8}
+            >
+              <MaterialIcons name="logout" size={18} color="#E11D48" />
+              <Text style={profileStyles.logoutBtnText}>{"Log out of MalikSe"}</Text>
+            </TouchableOpacity>
+
+            {passwordConfirmation}
           </View>
         )}
       </Protected>
@@ -12131,6 +12185,18 @@ const postStyles = StyleSheet.create({
 
 
 const profileStyles = StyleSheet.create({
+  verifierOptionCard: {
+    borderWidth: 0,
+    borderBottomWidth: 1,
+    borderBottomColor: "#14263E14",
+    borderRadius: 0,
+    paddingHorizontal: 4,
+    paddingVertical: 12,
+    minHeight: 60,
+    backgroundColor: "transparent",
+    shadowOpacity: 0,
+    elevation: 0,
+  },
   profileHeaderCard: {
     backgroundColor: "#FFFFFF",
     borderRadius: 20,

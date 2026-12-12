@@ -327,7 +327,11 @@ describe("Property Site Visit Workflow", () => {
     }
   });
 
-  test("SiteVisit defaults to pending without auto-assigned advisor and changes to confirmed with buyer notification when advisor is assigned", async () => {
+  test("SiteVisit defaults to pending without auto-assigned advisor and changes to confirmed with buyer notification when advisor is assigned", async (t) => {
+    t.mock.method(AssignmentCursor, "updateOne", async (_filter, _update, options) => {
+      assert.ok(options.session);
+      return { acknowledged: true };
+    });
     const propertyId = new mongoose.Types.ObjectId();
     const buyerId = new mongoose.Types.ObjectId();
     const ownerId = new mongoose.Types.ObjectId();
@@ -461,7 +465,8 @@ describe("Property Site Visit Workflow", () => {
       assert.ok(buyerAlert && buyerSaved, "Buyer notification should be persisted and sent on advisor assignment");
       assert.match(buyerAlert.title, /confirmed/i);
       assert.match(buyerAlert.body, /Field Advisor \(ADV-689149\)/);
-      assert.match(buyerAlert.body, /4821/);
+      assert.match(buyerAlert.body, /open your visit pass/i);
+      assert.ok(sentAlerts.every(alert => !alert.body.includes("4821")));
       assert.ok(advisorAlert, "Assigned advisor notification should be sent");
 
       // Concurrent coordinator assign on already-confirmed visit returns 409 Conflict without overwriting
@@ -1027,7 +1032,11 @@ describe("Property Site Visit Workflow", () => {
     }
   });
 
-  test("reassigning confirmed visit transfers chat access to new advisor and blocks previous advisor; cancel and no_show work without 4-digit code", async () => {
+  test("reassigning confirmed visit transfers chat access to new advisor and blocks previous advisor; cancel and no_show work without 4-digit code", async (t) => {
+    t.mock.method(AssignmentCursor, "updateOne", async (_filter, _update, options) => {
+      assert.ok(options.session);
+      return { acknowledged: true };
+    });
     const propertyId = new mongoose.Types.ObjectId();
     const buyerId = new mongoose.Types.ObjectId();
     const ownerId = new mongoose.Types.ObjectId();
@@ -1149,9 +1158,29 @@ describe("Property Site Visit Workflow", () => {
         },
       ];
       Notification.create = async (docs) => docs;
+      const queuedAlerts = [];
       transientNotifications.notifyAfterCommit = async (transact, action) =>
-        transact((s) => action(s, () => {}));
+        transact((s) => action(s, (alerts) => queuedAlerts.push(...alerts)));
 
+      const coordinator = { id: String(verifierId), role: "verifier" };
+      await assert.rejects(
+        () => reassignSiteVisitAdvisor(String(visitId), coordinator, String(advisorB), String(advisorB)),
+        error => error.status === 409
+      );
+      assert.equal(queuedAlerts.length, 0);
+      assert.equal(String(inquiryState.staffId), String(advisorA));
+      const findVisit = SiteVisit.findOne;
+      SiteVisit.findOne = () => wrapChain({ _id: new mongoose.Types.ObjectId() });
+      await assert.rejects(
+        () => reassignSiteVisitAdvisor(String(visitId), coordinator, String(advisorB), String(advisorA)),
+        error => error.status === 409 && /already booked/.test(error.message)
+      );
+      SiteVisit.findOne = findVisit;
+      assert.equal(visitState.checkInCode, "8844");
+      assert.equal(visitState.history.length, 0);
+      assert.equal(queuedAlerts.length, 0);
+      visitState.staffNote = "old note";
+      visitState.staffCheckIn.accuracyMeters = 5;
       // Reassign confirmed/checked_in visit from Advisor A to Advisor B
       const reassigned = await reassignSiteVisitAdvisor(
         String(visitId),
@@ -1161,7 +1190,16 @@ describe("Property Site Visit Workflow", () => {
       );
       assert.equal(String(reassigned.staffId), String(advisorB));
       assert.equal(reassigned.status, "confirmed");
-      assert.equal(reassigned.staffCheckIn.codeVerified, false);
+      assert.deepEqual(queuedAlerts.map(alert => String(alert.recipient)).sort(), [String(advisorB), String(buyerId)].sort());
+      assert.ok(queuedAlerts.every(alert => !alert.body.includes(visitState.checkInCode)));
+      assert.deepEqual(reassigned.staffCheckIn, {codeVerified:false, failedCodeAttempts:0});
+      assert.equal(reassigned.staffNote, "");
+      assert.notEqual(reassigned.checkInCode, "8844");
+      assert.match(reassigned.checkInCode, /^[0-9]{4}$/);
+      assert.equal(reassigned.history.at(-1).action, "advisor_reassigned");
+      await reassignSiteVisitAdvisor(String(visitId), coordinator, String(advisorB), String(advisorB));
+      assert.equal(queuedAlerts.length, 2);
+      assert.equal(reassigned.history.length, 1);
       assert.equal(String(inquiryState.staffId), String(advisorB));
 
       // Chat resolution & inquiry guard: Advisor B allowed, Advisor A immediately blocked (403)
@@ -1184,6 +1222,19 @@ describe("Property Site Visit Workflow", () => {
         (err) => err instanceof SiteVisitError && err.status === 403
       );
 
+      const expectBlocked = () => assert.rejects(
+        () => cancelSiteVisit(String(visitId), coordinator, { noShow: true, reason: "Absent" }),
+        (err) => err instanceof SiteVisitError && err.status === 409
+      );
+      visitState.slotEndUtc = new Date(Date.now()+60000);
+      await expectBlocked();
+      visitState.slotEndUtc = new Date(Date.now()-60000);
+      visitState.buyerCheckIn = { checkedInAt: new Date() };
+      await expectBlocked();
+      visitState.buyerCheckIn = undefined;
+      visitState.staffCheckIn = { codeVerified: true };
+      await expectBlocked();
+      visitState.staffCheckIn = { codeVerified: false };
       const noShowVisit = await cancelSiteVisit(
         String(visitId),
         { id: String(advisorB), role: "advisor" },
