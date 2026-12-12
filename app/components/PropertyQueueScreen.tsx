@@ -13,38 +13,45 @@ import { BrandLockup } from "./BrandLockup";
 import AccountArtworkFooter from "./AccountArtworkFooter";
 import { AccountHeaderBackdrop, accountHeaderStyle } from "./AccountHeaderBackdrop";
 import { dashboardRoutes } from "../src/utils/accountRoutes";
+import { localizePropertyStatus, localizePropertyType, tx as localizeTx, useL, type Language } from "../src/i18n/localize";
+import { useLanguageStore } from "../src/store/languageStore";
 
 const reviewPageSize = 10;
 
 const advisorFilters = [
-  { id: "all", label: "All" },
-  { id: "pending", label: "To review" },
-  { id: "correction_required", label: "Corrections" },
-  { id: "verified", label: "Published" },
-  { id: "rejected", label: "Rejected" },
-  { id: "sold", label: "Sold" },
+  { id: "all", en: "All", hi: "सभी" },
+  { id: "pending", en: "To review", hi: "जांच बाकी" },
+  { id: "correction_required", en: "Corrections", hi: "सुधार ज़रूरी" },
+  { id: "verified", en: "Published", hi: "प्रकाशित" },
+  { id: "rejected", en: "Rejected", hi: "अस्वीकृत" },
+  { id: "sold", en: "Sold", hi: "बिक चुकी" },
 ] as const;
 
 const adminFilters = [
   ...advisorFilters,
-  { id: "draft", label: "Draft" },
-  { id: "queued", label: "Queued" },
-  { id: "advisor_verified", label: "Awaiting verifier" },
+  { id: "draft", en: "Draft", hi: "ड्राफ्ट" },
+  { id: "queued", en: "Queued", hi: "प्रोसेस में" },
+  { id: "advisor_verified", en: "Awaiting verifier", hi: "अंतिम जांच बाकी" },
 ] as const;
 
-const adminReviewLabels: Record<string, string | undefined> = { verified: "Verified", advisor_verified: "Awaiting verifier" };
-
 const neutralReview = { surface: "#FFFFFF", border: "#DEDCD5", badge: "#F0EEE8", ink: "#536174" };
-const inReview = { label: "In review", surface: "#FFFCF2", border: "#E9D6A1", badge: "#FFF1C0", ink: "#705213" };
-const reviewAppearance: Record<string, (typeof neutralReview & { label: string }) | undefined> = {
-  verified: { label: "Verified · Published", surface: "#F7FCF8", border: "#C5DDCC", badge: "#E1F2E7", ink: "#245A3B" },
-  rejected: { label: "Rejected", surface: "#FFF8F8", border: "#E9C8CE", badge: "#FBE7EA", ink: "#882A40" },
-  pending: inReview,
-  advisor_verified: inReview,
-  queued: { ...inReview, label: "Queued" },
-  correction_required: { label: "Corrections requested", surface: "#FFF9F3", border: "#EFD0B2", badge: "#FCEBD9", ink: "#8C4518" },
-  sold: { label: "Sold", surface: "#F7F9FD", border: "#CFD9EB", badge: "#E7EDF8", ink: "#304F7D" },
+const inReviewAppearance = { surface: "#FFFCF2", border: "#E9D6A1", badge: "#FFF1C0", ink: "#705213" };
+const reviewAppearance: Record<string, typeof neutralReview | undefined> = {
+  verified: { surface: "#F7FCF8", border: "#C5DDCC", badge: "#E1F2E7", ink: "#245A3B" },
+  rejected: { surface: "#FFF8F8", border: "#E9C8CE", badge: "#FBE7EA", ink: "#882A40" },
+  pending: inReviewAppearance,
+  advisor_verified: inReviewAppearance,
+  queued: inReviewAppearance,
+  correction_required: { surface: "#FFF9F3", border: "#EFD0B2", badge: "#FCEBD9", ink: "#8C4518" },
+  sold: { surface: "#F7F9FD", border: "#CFD9EB", badge: "#E7EDF8", ink: "#304F7D" },
 };
+
+function queueStatusLabel(status: string, isAdmin: boolean, language: Language) {
+  if (isAdmin && status === "verified") return localizeTx(language, "Verified", "सत्यापित");
+  if (isAdmin && status === "pending") return localizeTx(language, "In review", "जांच जारी");
+  if (!isAdmin && status === "advisor_verified") return localizeTx(language, "In review", "जांच जारी");
+  return localizePropertyStatus(status, language) || statusLabels[status] || status;
+}
 
 function matchesQueueFilter(status: string, filter: string, role: UserRole) {
   return filter === "all" || status === filter ||
@@ -52,6 +59,7 @@ function matchesQueueFilter(status: string, filter: string, role: UserRole) {
 }
 
 export default function PropertyQueueScreen({ role }: { role: UserRole }) {
+  const { language, tx } = useL();
   const router = useRouter();
   const focused = useIsFocused();
   const insets = useSafeAreaInsets();
@@ -89,7 +97,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
       setQueueOwner(user.id); setProperties(data); setNextCursor(data.nextCursor);
       if (isReviewQueue) setLoadedPageKey(pageKey);
       if (!isReviewQueue && data.some(property => property.status === "queued")) timer = setTimeout(refresh, 3000);
-    }).catch((cause) => { if (active) { if (!isReviewQueue) setProperties([]); setError(cause.response?.data?.message || "Could not load properties"); } }).finally(() => { if (active) setLoading(false); });
+    }).catch((cause) => { if (active) { if (!isReviewQueue) setProperties([]); setError(cause.response?.data?.message || localizeTx(useLanguageStore.getState().language, "Could not load properties", "प्रॉपर्टी लोड नहीं हो सकीं")); } }).finally(() => { if (active) setLoading(false); });
     void refresh();
     return () => { active = false; clearTimeout(timer); };
   // Refresh on account changes and explicit reloads, even when the role is unchanged.
@@ -104,14 +112,14 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
   const claim = async (id: string) => {
     setBusy(true); setError("");
     try { await workflowService.claim(id); router.push({ pathname: "/verification/[id]", params: { id } }); }
-    catch (cause: any) { setError(cause.response?.data?.message || "Could not claim property"); setRevision(value => value + 1); }
+    catch (cause: any) { setError(cause.response?.data?.message || tx("Could not claim property", "प्रॉपर्टी जांच के लिए नहीं ली जा सकी")); setRevision(value => value + 1); }
     finally { setBusy(false); }
   };
   const loadMore = async () => {
     if (busy || !nextCursor) return;
     setBusy(true);
     try { const rows = await workflowService.queue(role, nextCursor); setProperties(old => [...old, ...rows]); setNextCursor(rows.nextCursor); }
-    catch { setError("Could not load the next page. Please try again."); } finally { setBusy(false); }
+    catch { setError(tx("Could not load the next page. Please try again.", "अगला पेज लोड नहीं हो सका। फिर कोशिश करें।")); } finally { setBusy(false); }
   };
   const filterOptions = ["all", "draft", "queued", "pending", "advisor_verified", "correction_required", "rejected", "verified"].filter(status => role === "user" || !["draft", "queued"].includes(status));
   
@@ -123,6 +131,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
       listRef.current?.scrollToOffset({ offset: 0, animated: false });
     };
     const backToDashboard = () => router.dismissTo(isAdmin ? dashboardRoutes.admin : dashboardRoutes.advisor);
+    const activeFilter = reviewFilters.find(option => option.id === filter);
     return (
       <View style={localStyles.reviewScreen}>
         {focused && <StatusBar style="light" />}
@@ -130,18 +139,18 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
           <AccountHeaderBackdrop top={insets.top + 4} />
           <View style={localStyles.reviewHeaderInner}>
             <View style={localStyles.reviewToolbar}>
-              <Pressable accessibilityRole="button" accessibilityLabel="Back to dashboard" onPress={backToDashboard} style={localStyles.headerIcon}>
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("Back to dashboard", "डैशबोर्ड पर लौटें")} onPress={backToDashboard} style={localStyles.headerIcon}>
                 <MaterialIcons name="arrow-back" size={22} color="#fff" />
               </Pressable>
               <BrandLockup style={localStyles.queueBrand} />
-              <Pressable accessibilityRole="button" accessibilityLabel="Refresh reviews" disabled={loading}
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("Refresh reviews", "सूची रीफ्रेश करें")} disabled={loading}
                 onPress={() => setRevision(value => value + 1)} style={localStyles.headerIcon}>
                 {loading ? <ActivityIndicator size="small" color="#FCC61C" /> : <MaterialIcons name="refresh" size={22} color="#fff" />}
               </Pressable>
             </View>
             <View style={accountHeaderStyle.titleGroup}>
-              <Text accessibilityRole="header" style={[localStyles.queueTitle, accountHeaderStyle.heading]}>{isAdmin ? "Property verification" : "Advisor review queue"}</Text>
-              <Text style={localStyles.queueHint}>{isAdmin ? "Track reviews and assign staff." : "Review assigned properties and find past decisions."}</Text>
+              <Text accessibilityRole="header" style={[localStyles.queueTitle, accountHeaderStyle.heading]}>{isAdmin ? tx("Property verification", "प्रॉपर्टी सत्यापन") : tx("Advisor review queue", "एडवाइज़र जांच सूची")}</Text>
+              <Text style={localStyles.queueHint}>{isAdmin ? tx("Track reviews and assign staff.", "जांच स्थिति देखें और स्टाफ नियुक्त करें।") : tx("Review assigned properties and find past decisions.", "सौंपी गई प्रॉपर्टी जांचें और पिछले निर्णय देखें।")}</Text>
             </View>
           </View>
         </View>
@@ -155,12 +164,12 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
           ListHeaderComponent={
             <View style={localStyles.queueFilters}>
               <View style={localStyles.filterToolbar}>
-                <Text accessibilityRole="header" style={localStyles.filterHeading}>{isAdmin ? "Filter by status" : "Review status"}</Text>
-                {!filtersExpanded && <Text style={localStyles.reviewMeta}>
-                  {reviewFilters.find(option => option.id === filter)?.label}
+                <Text accessibilityRole="header" style={localStyles.filterHeading}>{isAdmin ? tx("Filter by status", "स्थिति के अनुसार फ़िल्टर") : tx("Review status", "जांच की स्थिति")}</Text>
+                {!filtersExpanded && activeFilter && <Text style={localStyles.reviewMeta}>
+                  {tx(activeFilter.en, activeFilter.hi)}
                 </Text>}
                 <Pressable accessibilityRole="button"
-                  accessibilityLabel={filtersExpanded ? "Hide review status filters" : "Show review status filters"}
+                  accessibilityLabel={filtersExpanded ? tx("Hide review status filters", "फ़िल्टर छिपाएं") : tx("Show review status filters", "फ़िल्टर दिखाएं")}
                   accessibilityState={{ expanded: filtersExpanded }}
                   onPress={() => setFiltersExpanded(expanded => !expanded)}
                   style={localStyles.filterChevron}>
@@ -168,7 +177,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                 </Pressable>
               </View>
               {filtersExpanded && <View style={localStyles.filterOptions}>
-                {reviewFilters.map(({ id, label }) => (
+                {reviewFilters.map(({ id, en, hi }) => (
                   <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: id === filter }}
                     style={[localStyles.filterOption, id === filter && localStyles.selectedOption]}
                     onPress={() => {
@@ -177,7 +186,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                       changePage([undefined]);
                     }}>
                     {id === filter && <MaterialIcons name="check" size={15} color="#14263E" />}
-                    <Text style={localStyles.queueLabel}>{label}</Text>
+                    <Text style={localStyles.queueLabel}>{tx(en, hi)}</Text>
                   </Pressable>
                 ))}
               </View>}
@@ -185,16 +194,18 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
             </View>
           }
           ListEmptyComponent={loading ? <ActivityIndicator color="#14263E" /> : !error
-            ? <Text style={localStyles.emptyQueue}>No properties match this status.</Text>
+            ? <Text style={localStyles.emptyQueue}>{tx("No properties match this status.", "इस स्थिति में कोई प्रॉपर्टी नहीं है।")}</Text>
             : undefined}
           renderItem={({ item: property }) => {
             const unassigned = !isAdmin && !actorId(property.assignedAdvisorId);
-            const actionLabel = isAdmin ? "View property details and history" : unassigned ? "Claim review" : "Open review";
+            const actionLabel = isAdmin ? tx("View property details and history", "प्रॉपर्टी विवरण और इतिहास देखें") : unassigned ? tx("Claim review", "जांच अपने नाम लें") : tx("Open review", "जांच खोलें");
             const sellerName = property.sellerName?.trim() ||
               (typeof property.ownerId === "object" ? property.ownerId?.name?.trim() : undefined);
-            const appearance = reviewAppearance[property.status];
-            const colors = appearance ?? neutralReview;
-            const status = (isAdmin ? adminReviewLabels[property.status] : undefined) ?? appearance?.label ?? statusLabels[property.status] ?? property.status;
+            const colors = reviewAppearance[property.status] ?? neutralReview;
+            const status = queueStatusLabel(property.status, isAdmin, language);
+            const fallbackTitle = language === "hi"
+              ? `${localizePropertyType(property.type, language)} · ${property.location.district}`
+              : `${property.type} in ${property.location.district}`;
             return (
               <Pressable accessibilityRole="button" accessibilityLabel={`${actionLabel}, ${property.title || property.type}`}
                 disabled={unassigned && busy} style={[localStyles.reviewCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
@@ -202,7 +213,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                 <View style={localStyles.reviewTop}>
                   <View style={localStyles.reviewIdentity}>
                     <View style={localStyles.reviewIcon}><MaterialIcons name="home-work" size={19} color="#14263E" /></View>
-                    <Text style={localStyles.reviewTitle}>{property.title || `${property.type} in ${property.location.district}`}</Text>
+                    <Text style={localStyles.reviewTitle}>{property.title || fallbackTitle}</Text>
                   </View>
                   <View style={[localStyles.reviewStatusBadge, { backgroundColor: colors.badge }]}>
                     <Text style={[localStyles.reviewStatus, { color: colors.ink }]}>{status}</Text>
@@ -211,13 +222,13 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                 <View style={localStyles.reviewDetails}>
                   {(!isAdmin || sellerName) && <View style={localStyles.reviewMetaRow}>
                     <MaterialIcons name="person-outline" size={17} color="#536174" />
-                    <Text style={localStyles.reviewMeta}>Seller: {sellerName || (unassigned ? "Available after claiming" : "Name unavailable")}</Text>
+                    <Text style={localStyles.reviewMeta}>{tx("Seller:", "विक्रेता:")} {sellerName || (unassigned ? tx("Available after claiming", "जांच लेने के बाद दिखेगा") : tx("Name unavailable", "नाम उपलब्ध नहीं"))}</Text>
                   </View>}
                   <View style={localStyles.reviewMetaRow}>
                     <MaterialIcons name="place" size={17} color="#536174" />
                     <Text style={localStyles.reviewMeta}>
                       {[property.streetAddress, property.location.district, property.location.state, property.location.pincode]
-                        .filter(Boolean).join(", ") || "Property address unavailable"}
+                        .filter(Boolean).join(", ") || tx("Property address unavailable", "पता उपलब्ध नहीं")}
                     </Text>
                   </View>
                   {!!property.rejectionReason && <Text style={ui.error}>{property.rejectionReason}</Text>}
@@ -225,7 +236,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                 <View style={localStyles.reviewFooter}>
                   <Text style={localStyles.reviewPrice}>₹{property.price.toLocaleString("en-IN")}</Text>
                   <View style={localStyles.reviewFooterAction}>
-                    {unassigned && <Text style={localStyles.queueLabel}>Claim review</Text>}
+                    {unassigned && <Text style={localStyles.queueLabel}>{tx("Claim review", "जांच लें")}</Text>}
                     <MaterialIcons name="chevron-right" size={21} color="#14263E" />
                   </View>
                 </View>
@@ -237,13 +248,13 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
               <Pressable accessibilityRole="button" style={localStyles.queueFilter} disabled={loading || busy || pageCursors.length === 1}
                 accessibilityState={{ disabled: loading || busy || pageCursors.length === 1 }}
                 onPress={() => changePage(pageCursors.slice(0, -1))}>
-                <Text style={localStyles.queueLabel}>Previous</Text>
+                <Text style={localStyles.queueLabel}>{tx("Previous", "पिछला")}</Text>
               </Pressable>
-              <Text style={localStyles.reviewMeta}>Page {pageCursors.length}</Text>
+              <Text style={localStyles.reviewMeta}>{tx(`Page ${pageCursors.length}`, `पेज ${pageCursors.length}`)}</Text>
               <Pressable accessibilityRole="button" style={localStyles.queueFilter} disabled={loading || busy || !currentPage || !nextCursor}
                 accessibilityState={{ disabled: loading || busy || !currentPage || !nextCursor }}
                 onPress={() => { if (nextCursor) changePage([...pageCursors, nextCursor]); }}>
-                <Text style={localStyles.queueLabel}>Next</Text>
+                <Text style={localStyles.queueLabel}>{tx("Next", "अगला")}</Text>
               </Pressable>
             </View>
           ) : undefined}
@@ -255,24 +266,24 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
     );
   }
 
-  return <WorkflowScreen title={role === "user" ? "My listings" : "Verifier review queue"}>
+  return <WorkflowScreen title={role === "user" ? tx("My listings", "मेरी लिस्टिंग") : tx("Verifier review queue", "वेरिफायर जांच सूची")}>
     <View style={[ui.row, { justifyContent: "space-between", zIndex: 10 }]}>
       <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
-        <Action title="My dashboard" secondary onPress={() => router.push(dashboardRoutes[role])} />
-        <Action title="Refresh" secondary onPress={() => setRevision(value => value + 1)} />
-        {role === "user" && <Action title="List a property" onPress={() => router.push((user.isVerifiedIdentity || user.demoKycComplete) ? "/listing/create" : "/kyc")} />}
+        <Action title={tx("My dashboard", "मेरा डैशबोर्ड")} secondary onPress={() => router.push(dashboardRoutes[role])} />
+        <Action title={tx("Refresh", "रीफ्रेश")} secondary onPress={() => setRevision(value => value + 1)} />
+        {role === "user" && <Action title={tx("List a property", "प्रॉपर्टी जोड़ें")} onPress={() => router.push((user.isVerifiedIdentity || user.demoKycComplete) ? "/listing/create" : "/kyc")} />}
       </View>
       
       <View style={{ position: "relative", zIndex: 20 }}>
         <TouchableOpacity accessibilityRole="button" onPress={() => setDropdownOpen(!dropdownOpen)} style={localStyles.dropdownToggle}>
-          <Text style={localStyles.dropdownToggleText}>Status: {filter === "all" ? "All" : statusLabels[filter]}</Text>
+          <Text style={localStyles.dropdownToggleText}>{tx("Status:", "स्थिति:")} {filter === "all" ? tx("All", "सभी") : localizePropertyStatus(filter, language)}</Text>
           <MaterialIcons name={dropdownOpen ? "arrow-drop-up" : "arrow-drop-down"} size={22} color="#111827" />
         </TouchableOpacity>
         {dropdownOpen && (
           <View style={[localStyles.dropdownMenu, Platform.OS === "web" && { backdropFilter: "none" } as any]}>
             {filterOptions.map(status => (
               <TouchableOpacity key={status} onPress={() => { setFilter(status); setDropdownOpen(false); }} style={[localStyles.dropdownItem, filter === status && localStyles.dropdownItemActive]}>
-                <Text style={[localStyles.dropdownItemText, filter === status && localStyles.dropdownItemTextActive]}>{status === "all" ? "All" : statusLabels[status]}</Text>
+                <Text style={[localStyles.dropdownItemText, filter === status && localStyles.dropdownItemTextActive]}>{status === "all" ? tx("All", "सभी") : localizePropertyStatus(status, language)}</Text>
                 {filter === status && <MaterialIcons name="check" size={16} color="#111827" />}
               </TouchableOpacity>
             ))}
@@ -280,22 +291,25 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
         )}
       </View>
     </View>
-    <Text style={ui.muted}>Draft → Assigned staff review → Published. Corrections return to the seller and restart review after resubmission.</Text>
+    <Text style={ui.muted}>{tx("Draft → Assigned staff review → Published. Corrections return to the seller and restart review after resubmission.", "ड्राफ्ट → स्टाफ जांच → प्रकाशन। सुधार मांगे जाने पर विक्रेता द्वारा अपडेट के बाद फिर जांच होती है।")}</Text>
     {!!error && <Text accessibilityRole="alert" style={ui.error}>{error}</Text>}
-    {loading ? <ActivityIndicator color={AppTheme.colors.primary} /> : !error && filtered.length === 0 ? <Text style={ui.text}>No properties in this queue.</Text> : null}
+    {loading ? <ActivityIndicator color={AppTheme.colors.primary} /> : !error && filtered.length === 0 ? <Text style={ui.text}>{tx("No properties in this queue.", "इस सूची में कोई प्रॉपर्टी नहीं है।")}</Text> : null}
     {loading ? null : filtered.map(property => {
       const assigned = actorId(property.assignedVerifierId);
       const unassigned = ["advisor", "verifier"].includes(role) && !assigned;
+      const fallbackTitle = language === "hi"
+        ? `${localizePropertyType(property.type, language)} · ${property.location.district}`
+        : `${property.type} in ${property.location.district}`;
       return <View key={property._id} style={ui.card}>
-        <Text style={ui.heading}>{property.title || `${property.type} in ${property.location.district}`}</Text>
-        <Text style={ui.text}>{statusLabels[property.status] || property.status}</Text>
+        <Text style={ui.heading}>{property.title || fallbackTitle}</Text>
+        <Text style={ui.text}>{localizePropertyStatus(property.status, language)}</Text>
         <Text style={ui.muted}>{property.location.district}, {property.location.state} · ₹{property.price.toLocaleString("en-IN")}</Text>
         {property.rejectionReason ? <Text style={ui.error}>{property.rejectionReason}</Text> : null}
-        {unassigned ? <Action title="Claim review" disabled={busy} onPress={() => claim(property._id)} /> : <Action title={role === "user" ? "Details and history" : "Open review"} onPress={() => router.push({ pathname: "/verification/[id]", params: { id: property._id } })} />}
-        {role === "user" && ["draft", "correction_required"].includes(property.status) ? <Action title={property.status === "draft" ? "Continue listing" : "Correct and resubmit"} secondary onPress={() => router.push({ pathname: "/listing/create", params: { id: property._id } })} /> : null}
+        {unassigned ? <Action title={tx("Claim review", "जांच लें")} disabled={busy} onPress={() => claim(property._id)} /> : <Action title={role === "user" ? tx("Details and history", "विवरण और इतिहास") : tx("Open review", "जांच खोलें")} onPress={() => router.push({ pathname: "/verification/[id]", params: { id: property._id } })} />}
+        {role === "user" && ["draft", "correction_required"].includes(property.status) ? <Action title={property.status === "draft" ? tx("Continue listing", "लिस्टिंग पूरी करें") : tx("Correct and resubmit", "सुधारें और फिर भेजें")} secondary onPress={() => router.push({ pathname: "/listing/create", params: { id: property._id } })} /> : null}
       </View>;
     })}
-    {!!nextCursor && <Action title={busy ? "Loading…" : "Load more properties"} disabled={busy} onPress={loadMore} />}
+    {!!nextCursor && <Action title={busy ? tx("Loading…", "लोड हो रहा है…") : tx("Load more properties", "और प्रॉपर्टी देखें")} disabled={busy} onPress={loadMore} />}
   </WorkflowScreen>;
 }
 

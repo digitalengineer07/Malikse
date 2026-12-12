@@ -1,30 +1,9 @@
-import { AccountHeaderBackdrop, accountHeaderStyle } from "./AccountHeaderBackdrop";
-import { BrandLockup, brandHeader } from "./BrandLockup";
-import { randomUUID } from "expo-crypto";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { StatusBar } from "expo-status-bar";
+import { MaterialIcons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { isRunningInExpoGo } from "expo";
-import React, { useCallback, useEffect, useState, useRef } from "react";
-import {
-  Linking,
-  KeyboardAvoidingView,
-  ActivityIndicator,
-  BackHandler,
-  Image,
-  Platform,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  type ScrollViewInstance,
-  type ScrollViewProps,
-  type StyleProp,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-  type ViewStyle,
-  useWindowDimensions,
-} from "react-native";
+import Constants from "expo-constants";
+import { randomUUID } from "expo-crypto";
+import * as DocumentPicker from "expo-document-picker";
 import {
   useFocusEffect,
   useIsFocused,
@@ -33,27 +12,70 @@ import {
   useRouter,
   useSegments,
 } from "expo-router";
-import { MaterialIcons } from "@expo/vector-icons";
-import AccountArtworkFooter from "./AccountArtworkFooter";
+import { StatusBar } from "expo-status-bar";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  BackHandler,
+  Image,
+  Keyboard,
+  KeyboardAvoidingView,
+  Linking,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+  type ScrollViewInstance,
+  type ScrollViewProps,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Rect } from "react-native-svg";
-import * as DocumentPicker from "expo-document-picker";
-import { currentMapLocation, LocationPermissionBlocked } from "../src/services/currentMapLocation";
-import { validMapPoint, type MapFocus, type MapPoint } from "../src/utils/nativeMapHtml";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import {
+  formatAppDate,
+  localizeDealStatus,
+  localizeHomeMessage,
+  localizeKycStatus,
+  localizePropertyStatus,
+  localizePropertyType,
+  tx as localizeTx,
+  useL,
+  type Language,
+} from "../src/i18n/localize";
+import {
+  distanceKm,
+  ensureCandidateCoordinates,
+  fetchAddressAvailability,
+  resolveSearchAddress,
+  type AddressCandidate,
+} from "../src/services/addressSearch";
 import api, { authService } from "../src/services/authService";
+import { currentMapLocation, LocationPermissionBlocked } from "../src/services/currentMapLocation";
 import { homeFeedBusyMessage, loadHomeRecommendations } from "../src/services/homeRecommendations";
+import { prepareUpload } from "../src/services/prepareUpload";
+import { fetchRegionCounts } from "../src/services/regionService";
+import { userService } from "../src/services/userService";
 import { useAuthStore } from "../src/store/authStore";
 import { useLanguageStore } from "../src/store/languageStore";
-import NotificationBell from "./NotificationBell";
-import { userService } from "../src/services/userService";
-import { prepareUpload } from "../src/services/prepareUpload";
-import EmailChangeForm from "./EmailChangeForm";
-import VerifiedPropertyMap from "./VerifiedPropertyMap";
-import MapParcelPicker, { LatLngPoint } from "./MapParcelPicker";
-import PropertyImage from "./PropertyImage";
 import { dashboardRoutes } from "../src/utils/accountRoutes";
+import { validMapPoint, type MapFocus, type MapPoint } from "../src/utils/nativeMapHtml";
 import { getFallbackPropertyPhotoSource, resolvePropertyPhotoSource } from "../src/utils/propertyImages";
 import { websiteUrl } from "../src/utils/websiteUrl";
+import AccountArtworkFooter from "./AccountArtworkFooter";
+import { AccountHeaderBackdrop, accountHeaderStyle } from "./AccountHeaderBackdrop";
+import { brandHeader, BrandLockup } from "./BrandLockup";
+import EmailChangeForm from "./EmailChangeForm";
+import MapParcelPicker, { LatLngPoint } from "./MapParcelPicker";
+import NotificationBell from "./NotificationBell";
+import PropertyImage from "./PropertyImage";
+import SearchAddressDropdown from "./SearchAddressDropdown";
+import VerifiedPropertyMap from "./VerifiedPropertyMap";
 const C = {
   bg: "#F7F4EC",
   ink: "#14263E",
@@ -64,25 +86,31 @@ const C = {
   line: "rgba(20, 38, 62, 0.12)",
   green: "#076c31",
 };
-const money = (n: number) =>
-  `₹${n >= 10000000 ? (n / 10000000).toFixed(2) + " Cr" : n >= 100000 ? (n / 100000).toFixed(1) + " Lakh" : Number(n || 0).toLocaleString("en-IN")}`;
-const label = (p: any) =>
-  p.title || `${p.type} in ${p.location?.district || ""}`;
+const money = (n: number, language: Language = "en") => {
+  const num = Number(n || 0);
+  if (n >= 10000000) return `₹${(n / 10000000).toFixed(2)}${language === "hi" ? " करोड़" : " Cr"}`;
+  if (n >= 100000) return `₹${(n / 100000).toFixed(1)}${language === "hi" ? " लाख" : " Lakh"}`;
+  return `₹${num.toLocaleString("en-IN")}`;
+};
+const label = (p: any, language: Language = "en") =>
+  p.title || (language === "hi"
+    ? `${localizePropertyType(p.type, language)} · ${p.location?.district || ""}`
+    : `${p.type} in ${p.location?.district || ""}`);
 const errorText = (e: any) =>
   e?.response?.data?.message ||
   e?.response?.data?.error ||
   e?.message ||
-  "Please retry.";
+  (useLanguageStore.getState().language === "hi" ? "कृपया फिर कोशिश करें।" : "Please retry.");
 const identity = (v: any) => (typeof v === "string" ? v : v?._id);
 const approved = (u: any) => u?.isVerifiedIdentity || u?.demoKycComplete;
 const types = [
-  ["", "All", "domain"],
-  ["flat", "Apartment", "apartment"],
-  ["house", "House", "home"],
-  ["land", "Plot", "landscape"],
-  ["shop", "Commercial", "storefront"],
-  ["office", "Office", "business"],
-];
+  ["", "All", "सभी", "domain"],
+  ["flat", "Apartment", "फ्लैट", "apartment"],
+  ["house", "House", "घर", "home"],
+  ["land", "Plot", "ज़मीन", "landscape"],
+  ["shop", "Commercial", "दुकान", "storefront"],
+  ["office", "Office", "ऑफिस", "business"],
+] as const;
 function Icon({ name, color = C.blue, size = 22 }: any) {
   return <MaterialIcons name={name} size={size} color={color} />;
 }
@@ -126,16 +154,17 @@ function Tag({ children, green = false }: any) {
   );
 }
 function Empty({
-  title = "Nothing here yet",
-  text = "New activity will appear here.",
+  title,
+  text,
   icon = "real-estate-agent",
   action,
 }: any) {
+  const { tx } = useL();
   return (
     <View style={[s.panel, { alignItems: "center", padding: 32 }]}>
       <Icon name={icon} size={40} />
-      <Text style={s.h2}>{title}</Text>
-      <Text style={s.muted}>{text}</Text>
+      <Text style={s.h2}>{title ?? tx("Nothing here yet", "अभी यहाँ कुछ नहीं है")}</Text>
+      <Text style={s.muted}>{text ?? tx("New activity will appear here.", "नई जानकारी यहाँ दिखाई देगी।")}</Text>
       {action}
     </View>
   );
@@ -205,7 +234,7 @@ async function getData(path: string, signal?: AbortSignal) {
       });
     }
   }
-  throw new Error(searchBusy);
+  throw new Error(localizeTx(useLanguageStore.getState().language, searchBusy, "खोज अभी व्यस्त है। फिर से कोशिश करें दबाएं।"));
 }
 
 function useData(path: string | null, deps: any[] = [], homeScope?: string, keepLoadedPages = false) {
@@ -265,7 +294,7 @@ function useData(path: string | null, deps: any[] = [], homeScope?: string, keep
   const loadPages = async (all: boolean) => {
     const signal = isPropertySearch(path) ? searchScope.current?.signal : undefined;
     if (!path || !nextCursor || loading || resultKey !== requestKey ||
-        (pagingRequest.current?.key === requestKey && !pagingRequest.current.signal?.aborted)) return;
+      (pagingRequest.current?.key === requestKey && !pagingRequest.current.signal?.aborted)) return;
     const request = { key: requestKey, signal };
     pagingRequest.current = request;
     setLoading(true);
@@ -362,6 +391,7 @@ export function MarketplaceShell({
   listBody = false,
   backgroundArtwork,
   fixedHeader,
+  belowHeaderOverlay,
   transcriptRef,
   transcriptEvents,
   showDock = true,
@@ -371,6 +401,7 @@ export function MarketplaceShell({
   scrollFooter,
   dockArtwork = false,
   scrollEnabled = true,
+  onRegisterScrollLock,
   refreshControl,
   step,
 }: {
@@ -386,6 +417,7 @@ export function MarketplaceShell({
   listBody?: boolean;
   backgroundArtwork?: React.ReactNode;
   fixedHeader?: React.ReactNode;
+  belowHeaderOverlay?: React.ReactNode;
   transcriptRef?: React.RefObject<ScrollViewInstance | null>;
   transcriptEvents?: Pick<ScrollViewProps, "onLayout" | "onScroll" | "onScrollBeginDrag" | "onContentSizeChange">;
   showDock?: boolean;
@@ -395,11 +427,21 @@ export function MarketplaceShell({
   scrollFooter?: (dockClearance: number) => React.ReactElement;
   dockArtwork?: boolean;
   scrollEnabled?: boolean;
+  onRegisterScrollLock?: (fn: (locked: boolean) => void) => void;
   refreshControl?: ScrollViewProps["refreshControl"];
   step?: number;
 }) {
+  const { tx } = useL();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    const showSub = Keyboard.addListener("keyboardDidShow", () => setKeyboardVisible(true));
+    const hideSub = Keyboard.addListener("keyboardDidHide", () => setKeyboardVisible(false));
+    return () => { showSub.remove(); hideSub.remove(); };
+  }, []);
+  const dockVisible = showDock && !keyboardVisible;
   const smallHeader = compactHeader && (width < 370 || height - insets.top - insets.bottom < 620);
   const dockBottom = Math.max(insets.bottom, 8);
   const dockClearance = dockBottom - insets.bottom + dockHeight;
@@ -409,18 +451,25 @@ export function MarketplaceShell({
   const focused = useIsFocused();
   const [routeGroup] = useSegments();
   const contextualTab =
-    path === "/saved" ? ["/saved", "favorite-border", "Wishlist"] :
-      path === "/my-properties" ? ["/my-properties", "apartment", "Listings"] :
-        path.startsWith("/deal/") ? [path, "handshake", "Deal"] :
-          ["/messages", "chat-bubble-outline", "Chats"];
+    path === "/saved" ? ["/saved", "favorite-border", tx("Wishlist", "पसंदीदा")] :
+      path === "/my-properties" ? ["/my-properties", "apartment", tx("Listings", "लिस्टिंग")] :
+        path.startsWith("/deal/") ? [path, "handshake", tx("Deal", "डील")] :
+          ["/messages", "chat-bubble-outline", tx("Chats", "चैट")];
   const scroll = useRef<ScrollViewInstance>(null);
   useEffect(() => {
     if (step !== undefined) scroll.current?.scrollTo({ y: 0, animated: false });
   }, [step]);
+  useEffect(() => {
+    if (!onRegisterScrollLock) return;
+    onRegisterScrollLock((locked: boolean) => {
+      const target = (transcriptRef ?? scroll).current as { setNativeProps?: (props: { scrollEnabled: boolean }) => void } | null;
+      target?.setNativeProps?.({ scrollEnabled: !locked });
+    });
+  }, [onRegisterScrollLock, transcriptRef]);
   const isProfile = path === "/profile" || Boolean(profileHeader);
   const hero = !fixedHeader && (
     <View style={[s.hero, { paddingTop: insets.top + (smallHeader ? 8 : 14) }, compactHeader && s.compactHero,
-      smallHeader && s.smallHero, isProfile && !profileHeader && s.guestProfileHero, profileHeader && s.profileHero]}>
+    smallHeader && s.smallHero, isProfile && !profileHeader && s.guestProfileHero, profileHeader && s.profileHero]}>
       {isProfile ? <AccountHeaderBackdrop top={insets.top + 4} /> : (
         <>
           <View pointerEvents="none" style={s.heroSun} />
@@ -434,7 +483,7 @@ export function MarketplaceShell({
               <View style={[s.row, { flex: 1, minWidth: 0 }]}>
                 {back ? (
                   <Pressable
-                    accessibilityLabel="Back"
+                    accessibilityLabel={tx("Back", "पीछे")}
                     accessibilityRole="button"
                     style={s.heroIcon}
                     onPress={onBack ?? (() =>
@@ -450,7 +499,7 @@ export function MarketplaceShell({
               </View>
               {headerAction ?? (
                 <Pressable
-                  accessibilityLabel="Wishlist"
+                  accessibilityLabel={tx("Wishlist", "पसंदीदा")}
                   accessibilityRole="button"
                   style={s.heroIcon}
                   onPress={() => router.push("/saved")}
@@ -465,8 +514,8 @@ export function MarketplaceShell({
                 <View style={heroIllustration ? { flex: 1, minWidth: 0, gap: 2 } : { gap: 4 }}>
                   <Text accessibilityRole="header" style={[s.heroTitle, isProfile && accountHeaderStyle.heading]}>{title}</Text>
                   {Boolean(subtitle) && <Text numberOfLines={compactHeader || heroIllustration ? 1 : undefined}
-                  adjustsFontSizeToFit={compactHeader || Boolean(heroIllustration)} minimumFontScale={heroIllustration ? 0.9 : 0.85}
-                  style={[s.heroSubtitle, (smallHeader || Boolean(heroIllustration)) && s.smallHeroSubtitle]}>{subtitle}</Text>}
+                    adjustsFontSizeToFit={compactHeader || Boolean(heroIllustration)} minimumFontScale={heroIllustration ? 0.9 : 0.85}
+                    style={[s.heroSubtitle, (smallHeader || Boolean(heroIllustration)) && s.smallHeroSubtitle]}>{subtitle}</Text>}
                 </View>
                 {heroIllustration}
               </View>
@@ -488,7 +537,7 @@ export function MarketplaceShell({
         {backgroundArtwork}
         {listBody ? <>
           {hero}
-          <View style={{ flex: 1, paddingBottom: showDock ? dockBottom + dockHeight + 12 : 0 }}>{children}</View>
+          <View style={{ flex: 1, paddingBottom: dockVisible ? dockBottom + dockHeight + 12 : 0 }}>{children}</View>
         </> : <ScrollView
           ref={transcriptRef ?? scroll}
           {...transcriptEvents}
@@ -496,33 +545,40 @@ export function MarketplaceShell({
           scrollEnabled={scrollEnabled}
           refreshControl={refreshControl}
           style={{ flex: 1 }}
-          contentContainerStyle={[s.scroll, !showDock && { paddingBottom: 12 }, scrollFooter && s.scrollWithArtwork,
+          contentContainerStyle={[s.scroll, !dockVisible && { paddingBottom: 12 }, scrollFooter && s.scrollWithArtwork,
           !scrollEnabled && scrollFooter && s.fitArtworkToViewport,
-          !scrollEnabled && scrollFooter && showDock && !dockArtwork && { paddingBottom: dockBottom + dockHeight + 16 },
-          showDock && dockArtwork && { paddingBottom: dockBottom + dockHeight + 54 }]}
-          keyboardShouldPersistTaps="handled"
+          !scrollEnabled && scrollFooter && dockVisible && !dockArtwork && { paddingBottom: dockBottom + dockHeight + 16 },
+          dockVisible && dockArtwork && { paddingBottom: dockBottom + dockHeight + 54 }]}
+          keyboardShouldPersistTaps={belowHeaderOverlay ? "always" : "handled"}
         >
           {hero}
-          <View style={[s.content, profileHeader && s.profileContent]}>
-            {children}
+          <View style={s.bodyOverlayHost}>
+            <View style={[s.content, profileHeader && s.profileContent]}>
+              {children}
+            </View>
+            {belowHeaderOverlay ? (
+              <View pointerEvents="box-none" style={s.belowHeaderOverlay}>
+                {belowHeaderOverlay}
+              </View>
+            ) : null}
           </View>
-          {scrollFooter?.(showDock ? dockClearance : 0)}
+          {scrollFooter?.(dockVisible ? dockClearance : 0)}
         </ScrollView>}
       </View>
       {footer && <View style={[s.footer, footerStyle, { paddingBottom: Math.max(insets.bottom, 12) }]}>{footer}</View>}
-      {showDock && dockArtwork && <View pointerEvents="none" style={s.dockArtwork}>
+      {dockVisible && dockArtwork && <View pointerEvents="none" style={s.dockArtwork}>
         <AccountArtworkFooter wavesOnly bottomExtension={dockClearance} hideWhileTyping={false} />
       </View>}
-      {showDock && <View
+      {dockVisible && <View
         style={[s.dockWrapper, { bottom: dockBottom, pointerEvents: "box-none" }]}
       >
         <View style={s.nav}>
           {[
-            ["/home", "home", "Home"],
-            ["/search", "search", "Search"],
-            ["/post", "add", "Post"],
+            ["/home", "home", tx("Home", "होम")],
+            ["/search", "search", tx("Search", "खोजें")],
+            ["/post", "add", tx("Post", "जोड़ें")],
             contextualTab,
-            ["/profile", "person-outline", "Profile"],
+            ["/profile", "person-outline", tx("Profile", "प्रोफ़ाइल")],
           ].map(([url, icon, text]) => {
             const isActive = path === url;
             const isPost = url === "/post";
@@ -581,6 +637,7 @@ function Protected({ children, kyc = false, guest }: {
   kyc?: boolean;
   guest?: { title: string; text: string; icon: keyof typeof MaterialIcons.glyphMap };
 }) {
+  const { tx } = useL();
   const user = useAuthStore((x) => x.user),
     gate = useGate();
   if (!user || (kyc && !approved(user)))
@@ -589,17 +646,17 @@ function Protected({ children, kyc = false, guest }: {
         icon={!user ? guest?.icon : undefined}
         title={
           !user
-            ? guest?.title ?? "Your next step starts here"
-            : "Complete identity verification"
+            ? guest?.title ?? tx("Your next step starts here", "आगे बढ़ने के लिए साइन इन करें")
+            : tx("Complete identity verification", "पहचान (KYC) पूरी करें")
         }
         text={
           !user
-            ? guest?.text ?? "Browse freely. Sign in to save properties and manage your account."
-            : "Approved KYC is required to sell, make an offer or contact assigned staff."
+            ? guest?.text ?? tx("Browse freely. Sign in to save properties and manage your account.", "आराम से प्रॉपर्टी देखें। पसंद सेव करने और खाता संभालने के लिए साइन इन करें।")
+            : tx("Approved KYC is required to sell, make an offer or contact assigned staff.", "प्रॉपर्टी बेचने, ऑफ़र देने या टीम से बात करने के लिए KYC मंज़ूरी ज़रूरी है।")
         }
         action={
           <Button
-            title={!user ? "Sign in / Register" : "Continue to KYC"}
+            title={!user ? tx("Sign in / Register", "साइन इन / नया खाता") : tx("Continue to KYC", "KYC पूरा करें")}
             onPress={() => gate(kyc)}
           />
         }
@@ -612,7 +669,9 @@ function PropertyCard({
   compact = false,
   onSaved,
   initiallySaved = false,
+  distanceLabel,
 }: any) {
+  const { language, tx } = useL();
   const router = useRouter(),
     gate = useGate(),
     action = useAction(),
@@ -632,15 +691,15 @@ function PropertyCard({
           resizeMode="cover"
         />
         <View style={s.imageTags}>
-          <Tag green>✓ Verified Owner</Tag>
+          <Tag green>{tx("✓ Verified Owner", "✓ सत्यापित मालिक")}</Tag>
         </View>
       </Pressable>
       <View style={[s.cardBody, compact && { flex: 1 }]}>
         <View style={s.between}>
-          <Text style={s.price}>{money(p.price)}</Text>
+          <Text style={s.price}>{money(p.price, language)}</Text>
           <Pressable
             accessibilityLabel={
-              saved ? "Remove from wishlist" : "Save property"
+              saved ? tx("Remove from wishlist", "पसंदीदा से हटाएं") : tx("Save property", "पसंदीदा में सेव करें")
             }
             disabled={action.busy}
             style={[s.heartBtn, saved && { backgroundColor: C.sun }]}
@@ -663,14 +722,14 @@ function PropertyCard({
           </Pressable>
         </View>
         <Pressable onPress={() => router.push(`/property/${p._id}` as any)}>
-          <Text style={s.cardTitle} numberOfLines={1}>{label(p)}</Text>
+          <Text style={s.cardTitle} numberOfLines={1}>{label(p, language)}</Text>
         </Pressable>
         <Text style={s.muted} numberOfLines={1}>
-          ⌖ {p.location?.district}, {p.location?.state}
+          ⌖ {p.location?.district}, {p.location?.state}{distanceLabel ? ` · ${distanceLabel}` : ""}
         </Text>
         <View style={s.row}>
-          <Tag>{p.type}</Tag>
-          <Text style={s.small}>{p.sellableArea || p.totalArea} sq ft</Text>
+          <Tag>{localizePropertyType(p.type, language)}</Tag>
+          <Text style={s.small}>{p.sellableArea || p.totalArea} {tx("sq ft", "वर्गफ़ीट")}</Text>
         </View>
         <ErrorBox text={action.error} />
       </View>
@@ -678,6 +737,7 @@ function PropertyCard({
   );
 }
 export function HomeScreen() {
+  const { language, tx } = useL();
   const user = useAuthStore((x) => x.user),
     router = useRouter(),
     [query, setQuery] = useState(""),
@@ -717,8 +777,8 @@ export function HomeScreen() {
   const homeBusy = [personal, recent, trending].some(feed => feed.error === homeFeedBusyMessage);
   return (
     <MarketplaceShell
-      title={<>Find your next home.{"\n"}<Text style={{ color: C.sun }}>Direct from owners.</Text></>}
-      subtitle="Explore homes and plots by locality, property type, and budget."
+      title={<>{tx("Find your next home.", "अपना अगला घर खोजें।")}{"\n"}<Text style={{ color: C.sun }}>{tx("Direct from owners.", "सीधे मालिकों से।")}</Text></>}
+      subtitle={tx("Explore homes and plots by locality, property type, and budget.", "इलाके, प्रॉपर्टी के प्रकार और बजट के हिसाब से घर व ज़मीन खोजें।")}
       refreshControl={Platform.OS !== "web" ? (
         <RefreshControl refreshing={refreshingHome} onRefresh={() => void refreshHome()}
           tintColor={C.sun} colors={[C.ink]} progressBackgroundColor={C.sunSoft} />
@@ -729,8 +789,8 @@ export function HomeScreen() {
           <View style={[s.input, s.row, { flex: 1, backgroundColor: "#ffffff" }]}>
             <Icon name="search" size={19} />
             <TextInput
-              accessibilityLabel="Search location"
-              placeholder="Search city, locality or property"
+              accessibilityLabel={tx("Search location", "लोकेशन खोजें")}
+              placeholder={tx("Search city, locality or property", "शहर, इलाका या प्रॉपर्टी खोजें")}
               placeholderTextColor="#6f82a8"
               value={query}
               onChangeText={setQuery}
@@ -744,7 +804,7 @@ export function HomeScreen() {
             />
           </View>
           <Button
-            title="Search"
+            title={tx("Search", "खोजें")}
             onPress={() =>
               router.push({
                 pathname: "/search",
@@ -757,7 +817,7 @@ export function HomeScreen() {
           <Pressable accessibilityRole="button" style={s.homeDistrict}
             onPress={() => router.push({ pathname: "/search", params: { q: prefs.district } })}>
             <Icon name="location-on" size={17} color={C.ink} />
-            <Text style={s.homeDistrictLabel}>Browse {prefs.district}</Text>
+            <Text style={s.homeDistrictLabel}>{tx(`Browse ${prefs.district}`, `${prefs.district} की प्रॉपर्टी देखें`)}</Text>
             <Icon name="arrow-forward" size={15} color={C.ink} />
           </Pressable>
         ) : null}
@@ -766,46 +826,48 @@ export function HomeScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ gap: 8 }}
         >
-          {types.map(([id, text, icon]) => (
+          {types.map(([id, textEn, textHi, icon]) => (
             <Pressable
               key={id}
               onPress={() => setType(type === id ? "" : id)}
               style={[s.typeChip, type === id && { backgroundColor: C.blue }]}
             >
               <Icon name={icon} color={type === id ? C.sun : C.blue} size={16} />
-              <Text style={[s.small, { color: type === id ? C.sun : C.ink }]}>{text}</Text>
+              <Text style={[s.small, { color: type === id ? C.sun : C.ink }]}>{language === "hi" ? textHi : textEn}</Text>
             </Pressable>
           ))}
         </ScrollView>
       </View>
       {homeBusy && <View style={s.panel}>
-        <Text accessibilityRole="alert" style={s.body}>{homeFeedBusyMessage}</Text>
-        <Button title="Retry listings" secondary disabled={refreshingHome} onPress={() => void refreshHome()} />
+        <Text accessibilityRole="alert" style={s.body}>{localizeHomeMessage(homeFeedBusyMessage, language)}</Text>
+        <Button title={tx("Retry listings", "फिर से लोड करें")} secondary disabled={refreshingHome} onPress={() => void refreshHome()} />
       </View>}
       {[
         [
-          "Recommended for You",
-          "Inspired by your searches and wishlist",
+          "recommended",
+          tx("Recommended for You", "आपके लिए खास सुझाव"),
+          tx("Inspired by your searches and wishlist", "आपकी खोज और पसंदीदा प्रॉपर्टी के अनुसार"),
           personal,
         ],
-        ["New Properties", "Recently verified and published", recent],
+        ["recent", tx("New Properties", "नई प्रॉपर्टी"), tx("Recently verified and published", "हाल ही में जांची और प्रकाशित"), recent],
         [
-          "Trending Properties",
-          "Popular with property seekers this week",
+          "trending",
+          tx("Trending Properties", "लोकप्रिय प्रॉपर्टी"),
+          tx("Popular with property seekers this week", "इस सप्ताह लोगों की पहली पसंद"),
           trending,
         ],
-      ].map(([title, sub, feed]: any) => {
+      ].map(([key, title, sub, feed]: any) => {
         const listings = (feed.data || []).filter((p: any) => !type || p.type === type).slice(0, 6);
-        const carousel = title === "Recommended for You" && width < 650;
+        const carousel = key === "recommended" && width < 650;
         return (
-          <View key={title} style={{ gap: 14 }}>
+          <View key={key} style={{ gap: 14 }}>
             <View style={s.between}>
               <View style={{ flex: 1 }}>
                 <Text style={s.h2}>{title}</Text>
                 <Text style={s.small}>{sub}</Text>
               </View>
               <Pressable onPress={() => router.push({ pathname: "/search", params: { type } })}>
-                <Text style={s.link}>View all →</Text>
+                <Text style={s.link}>{tx("View all →", "सभी देखें →")}</Text>
               </Pressable>
             </View>
             {feed.error === homeFeedBusyMessage && !listings.length ? null : (feed.loading || (feed === personal && storedPrefs?.scope !== scope)) && !listings.length ? (
@@ -814,8 +876,8 @@ export function HomeScreen() {
               <ErrorBox text={feed.error} />
             ) : !listings.length ? (
               <Empty
-                title={type ? "No listings in this category" : "Properties are on their way"}
-                text={type ? "Choose another property type to see more listings." : "Verified listings will appear here as they become available."}
+                title={type ? tx("No listings in this category", "इस श्रेणी में अभी प्रॉपर्टी नहीं है") : tx("Properties are on their way", "प्रॉपर्टी जल्द आ रही हैं")}
+                text={type ? tx("Choose another property type to see more listings.", "और प्रॉपर्टी देखने के लिए दूसरा प्रकार चुनें।") : tx("Verified listings will appear here as they become available.", "सत्यापित प्रॉपर्टी उपलब्ध होते ही यहाँ दिखेंगी।")}
               />
             ) : (
               <ScrollView horizontal={carousel} scrollEnabled={carousel} showsHorizontalScrollIndicator={false}
@@ -826,13 +888,13 @@ export function HomeScreen() {
                     style={{
                       width:
                         width > 1000 ? "31.8%" : width > 650 ? "48.5%" :
-                          title === "Recommended for You" ? Math.min(width - 64, 320) :
-                            title === "Trending Properties" && width >= 360 ? "47.5%" : "100%",
+                          key === "recommended" ? Math.min(width - 64, 320) :
+                            key === "trending" && width >= 360 ? "47.5%" : "100%",
                     }}
                   >
                     <PropertyCard
                       property={p}
-                      compact={title === "New Properties" && width < 650}
+                      compact={key === "recent" && width < 650}
                     />
                   </View>
                 ))}
@@ -843,17 +905,18 @@ export function HomeScreen() {
       })}
       <View style={[s.panel, { backgroundColor: C.sunSoft }]}>
         <View style={{ flex: 1 }}>
-          <Text style={s.h2}>List your property</Text>
+          <Text style={s.h2}>{tx("List your property", "अपनी प्रॉपर्टी बेचें")}</Text>
           <Text style={s.muted}>
-            Your assigned team helps with questions, offers and deal closure.
+            {tx("Your assigned team helps with questions, offers and deal closure.", "आपकी टीम सवालों, ऑफ़र और डील पूरी करने में मदद करेगी।")}
           </Text>
         </View>
-        <Button title="Post property" icon="add" onPress={() => router.push("/post")} />
+        <Button title={tx("Post property", "प्रॉपर्टी जोड़ें")} icon="add" onPress={() => router.push("/post")} />
       </View>
     </MarketplaceShell>
   );
 }
 export function SearchScreen() {
+  const { language, tx } = useL();
   const params = useLocalSearchParams(),
     router = useRouter(),
     user = useAuthStore((x) => x.user),
@@ -865,6 +928,13 @@ export function SearchScreen() {
     [selected, setSelected] = useState<any>(null),
     [submitted, setSubmitted] = useState(String(params.q || ""));
   const [nearby, setNearby] = useState<MapFocus>();
+  const [regionFocus, setRegionFocus] = useState<MapFocus>();
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [suggestions, setSuggestions] = useState<AddressCandidate[]>([]);
+  const [suggesting, setSuggesting] = useState(false);
+  const [suggestionsQuery, setSuggestionsQuery] = useState("");
+  const [resolvingSearch, setResolvingSearch] = useState(false);
+  const [searchNotice, setSearchNotice] = useState("");
   const locationAction = useAction();
   const [locationPermissionBlocked, setLocationPermissionBlocked] = useState(false);
   const directionsAction = useAction();
@@ -873,123 +943,509 @@ export function SearchScreen() {
     `/properties/search?limit=50&location=${encodeURIComponent(nearby ? "" : submitted)}${type ? "&type=" + type : ""}${max ? "&maxPrice=" + max : ""}${nearbyQuery}`,
   );
   const select = useCallback((p: any) => setSelected(p), []);
-  const [mapGestureActive, setMapGestureActive] = useState(false);
+  const searchInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [editAutoFocus, setEditAutoFocus] = useState(false);
+  const blurSearchInput = useCallback(() => {
+    searchInputRef.current?.blur();
+    setSearchFocused(false);
+    setEditAutoFocus(false);
+    Keyboard.dismiss();
+  }, []);
+  const scrollLockRef = useRef<(locked: boolean) => void>(() => { });
+  const scrollLockedRef = useRef(false);
+  const registerScrollLock = useCallback((fn: (locked: boolean) => void) => {
+    scrollLockRef.current = fn;
+  }, []);
+  const lockMapScroll = useCallback((locked: boolean) => {
+    if (scrollLockedRef.current === locked) return;
+    scrollLockedRef.current = locked;
+    scrollLockRef.current(locked);
+  }, []);
   const [mapFitVersion, setMapFitVersion] = useState(0);
   const { height } = useWindowDimensions();
-  const properties = feed.data || [];
+  const knownPointsRef = useRef<MapPoint[]>([]);
+  const knownKeysRef = useRef<Set<string>>(new Set());
+  const resolveControllerRef = useRef<AbortController | null>(null);
+  const lastPickedRef = useRef<{ query: string; candidate: AddressCandidate } | null>(null);
+  const autoResolvedParamRef = useRef("");
+
+  useEffect(() => {
+    void fetchRegionCounts({ state: "Bihar" }).catch(() => { });
+  }, []);
+
+  useEffect(() => {
+    for (const item of feed.data || []) {
+      if (validMapPoint(item.location)) {
+        const key = `${item.location.lat.toFixed(4)},${item.location.lng.toFixed(4)}`;
+        if (!knownKeysRef.current.has(key)) {
+          knownKeysRef.current.add(key);
+          knownPointsRef.current.push({ lat: item.location.lat, lng: item.location.lng });
+        }
+      }
+    }
+  }, [feed.data]);
+
+  const properties = useMemo(() => {
+    const rows = feed.data || [];
+    if (!nearby) return rows;
+    return [...rows].sort((a: any, b: any) => {
+      const da = validMapPoint(a.location) ? distanceKm(nearby, a.location) : Number.POSITIVE_INFINITY;
+      const db = validMapPoint(b.location) ? distanceKm(nearby, b.location) : Number.POSITIVE_INFINITY;
+      return da - db;
+    });
+  }, [feed.data, nearby]);
+
+  const activeFocus = nearby ?? regionFocus;
   const visibleSelection = selected && properties.find((property: any) => property._id === selected._id);
   const hasMapSelection = Boolean(map && visibleSelection);
+
+  const formatDistance = (property: any): string | undefined => {
+    if (!nearby || !validMapPoint(property?.location)) return undefined;
+    const km = distanceKm(nearby, property.location);
+    if (!Number.isFinite(km)) return undefined;
+    return km < 1
+      ? tx(`${Math.round(km * 1000)} m away`, `${Math.round(km * 1000)} मी. दूर`)
+      : tx(`${km.toFixed(1)} km away`, `${km.toFixed(1)} किमी दूर`);
+  };
+
+  useEffect(() => {
+    const clean = query.trim();
+    if (!dropdownOpen || clean.length < 2) return;
+    if (lastPickedRef.current?.query === clean) return;
+    const controller = new AbortController();
+    let active = true;
+    const timer = setTimeout(() => {
+      setSuggesting(true);
+      void fetchAddressAvailability(clean, {
+        type: (type || undefined) as any,
+        signal: controller.signal,
+        propertyPoints: knownPointsRef.current,
+      })
+        .then(items => {
+          if (!active) return;
+          setSuggestions(items);
+          setSuggestionsQuery(clean);
+        })
+        .catch(() => {
+          if (active) setSuggestions([]);
+        })
+        .finally(() => {
+          if (active) setSuggesting(false);
+        });
+    }, 200);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, type, dropdownOpen]);
+
+  useEffect(() => {
+    const routeQ = String(params.q || "").trim();
+    if (!routeQ || autoResolvedParamRef.current === routeQ) return;
+    autoResolvedParamRef.current = routeQ;
+    const controller = new AbortController();
+    void resolveSearchAddress(routeQ, {
+      signal: controller.signal,
+      propertyPoints: knownPointsRef.current,
+    }).then(resolution => {
+      if (controller.signal.aborted) return;
+      if (resolution.kind === "region") {
+        setNearby(undefined);
+        setRegionFocus(resolution.focus);
+        setSubmitted(resolution.query);
+      } else if (resolution.kind === "nearby") {
+        setRegionFocus(undefined);
+        setNearby(resolution.focus);
+        setSubmitted("");
+      }
+    }).catch(() => { });
+    return () => controller.abort();
+  }, [params.q]);
+
+  useFocusEffect(useCallback(() => () => {
+    resolveControllerRef.current?.abort();
+  }, []));
+
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    const hideSub = Keyboard.addListener("keyboardDidHide", () => {
+      searchInputRef.current?.blur();
+      setSearchFocused(false);
+      setEditAutoFocus(false);
+      setDropdownOpen(false);
+    });
+    return () => hideSub.remove();
+  }, []);
+
   useFocusEffect(useCallback(() => {
     if (Platform.OS !== "android") return;
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (hasMapSelection) {
+      if (dropdownOpen) {
+        setDropdownOpen(false);
+      } else if (hasMapSelection) {
         setSelected(null);
       } else if (filter) {
         setFilter(false);
-      } else if (nearby) {
+      } else if (nearby || regionFocus) {
         setNearby(undefined);
+        setRegionFocus(undefined);
         setSelected(null);
       } else if (!map) {
         setMap(true);
       }
-      setMapGestureActive(false);
+      lockMapScroll(false);
       // Search is a primary tab. Home is available from the bottom navigation.
       return true;
     });
     return () => subscription.remove();
-  }, [filter, hasMapSelection, map, nearby]));
+  }, [dropdownOpen, filter, hasMapSelection, lockMapScroll, map, nearby, regionFocus]));
   useFocusEffect(useCallback(() => () => setSelected(null), []));
+
   const destination = visibleSelection?.location;
   const directionsUrl = validMapPoint(destination)
     ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${destination.lat},${destination.lng}`)}&dir_action=navigate`
     : null;
   const recordedSearch = useRef("");
   useEffect(() => {
-    const activityKey = JSON.stringify([user?.id, submitted]);
-    if (!user?.id || !submitted || !feed.data?.length || recordedSearch.current === activityKey) return;
+    const activityKey = JSON.stringify([user?.id, submitted, nearby?.lat, nearby?.lng]);
+    if (!user?.id || (!submitted && !nearby) || !feed.data?.length || recordedSearch.current === activityKey) return;
     recordedSearch.current = activityKey;
     for (const property of feed.data.slice(0, 5))
-      void api.post(`/recommendations/${property._id}/activity`, { kind: "search" }).catch(() => {});
-  }, [feed.data, submitted, user?.id]);
-  const search = () => {
-    if (!nearby && query === submitted) {
-      void feed.refresh();
-      return;
-    }
-    setNearby(undefined);
-    setSelected(null);
-    setSubmitted(query);
-    if (user)
+      void api.post(`/recommendations/${property._id}/activity`, { kind: "search" }).catch(() => { });
+  }, [feed.data, nearby, submitted, user?.id]);
+
+  const saveSearchPreference = (locationText: string) => {
+    if (user) {
       void api
         .post("/recommendations/preferences", {
-          district: query,
+          district: locationText,
           type,
           ...(max ? { maxPrice: Number(max) } : {}),
         })
         .catch(() => { });
+    }
     void AsyncStorage.setItem(
       `marketplace_preferences_${user?.id || "guest"}`,
-      JSON.stringify({ district: query, type, maxPrice: max }),
+      JSON.stringify({ district: locationText, type, maxPrice: max }),
     );
   };
+
+  const applyResolvedCandidate = (candidate: AddressCandidate) => {
+    setSelected(null);
+    setMap(true);
+    if (candidate.kind === "district" || candidate.kind === "state") {
+      const distName = candidate.district || candidate.mainText;
+      setNearby(undefined);
+      setRegionFocus({ lat: candidate.lat, lng: candidate.lng, zoom: candidate.zoom || 11.5, label: candidate.mainText });
+      setSubmitted(distName);
+      saveSearchPreference(distName);
+    } else {
+      setRegionFocus(undefined);
+      setNearby({
+        lat: candidate.lat,
+        lng: candidate.lng,
+        zoom: candidate.kind === "pincode" ? 13.5 : 14.5,
+        label: candidate.mainText,
+      });
+      setSubmitted("");
+      saveSearchPreference(candidate.fullLabel);
+    }
+  };
+
+  const onSelectSuggestion = async (candidate: AddressCandidate) => {
+    blurSearchInput();
+    setDropdownOpen(false);
+    setSearchNotice("");
+    setQuery(candidate.fullLabel);
+    setResolvingSearch(true);
+    resolveControllerRef.current?.abort();
+    const controller = new AbortController();
+    resolveControllerRef.current = controller;
+    try {
+      const resolved = await ensureCandidateCoordinates(candidate, controller.signal);
+      if (controller.signal.aborted) return;
+      if (validMapPoint(resolved) && (Math.abs(resolved.lat) > 0.01 || Math.abs(resolved.lng) > 0.01)) {
+        lastPickedRef.current = { query: resolved.fullLabel, candidate: resolved };
+        applyResolvedCandidate(resolved);
+      } else {
+        setNearby(undefined);
+        setRegionFocus(undefined);
+        setSubmitted(candidate.district || candidate.mainText);
+        saveSearchPreference(candidate.fullLabel);
+      }
+    } finally {
+      if (!controller.signal.aborted) setResolvingSearch(false);
+    }
+  };
+
+  const clearSearchInput = () => {
+    resolveControllerRef.current?.abort();
+    lastPickedRef.current = null;
+    blurSearchInput();
+    setQuery("");
+    setSuggestions([]);
+    setSuggestionsQuery("");
+    setDropdownOpen(false);
+    setSuggesting(false);
+    setResolvingSearch(false);
+    setSearchNotice("");
+    setNearby(undefined);
+    setRegionFocus(undefined);
+    setSelected(null);
+    setSubmitted("");
+  };
+
+  const onChangeQuery = (nextText: string) => {
+    setQuery(nextText);
+    setSearchNotice("");
+    lastPickedRef.current = null;
+    if (nextText.trim().length >= 2) {
+      setDropdownOpen(true);
+      setSuggesting(true);
+    } else {
+      setDropdownOpen(false);
+      setSuggesting(false);
+      setSuggestions([]);
+      setSuggestionsQuery("");
+    }
+  };
+
+  const triggerNearMe = () => {
+    setDropdownOpen(false);
+    Keyboard.dismiss();
+    void locationAction.run(async () => {
+      setLocationPermissionBlocked(false);
+      let point: MapPoint;
+      try {
+        point = await currentMapLocation({ allowRecent: true });
+      } catch (error) {
+        setLocationPermissionBlocked(error instanceof LocationPermissionBlocked);
+        throw error;
+      }
+      setSelected(null);
+      setRegionFocus(undefined);
+      setNearby({ ...point, zoom: 11, label: tx("Near you", "आपके पास") });
+      setMap(true);
+    });
+  };
+
+  const search = async () => {
+    blurSearchInput();
+    setDropdownOpen(false);
+    setSearchNotice("");
+    const clean = query.trim();
+    if (!clean) {
+      const alreadyReset = !nearby && !regionFocus && submitted === "";
+      setNearby(undefined);
+      setRegionFocus(undefined);
+      setSelected(null);
+      setSubmitted("");
+      if (alreadyReset) void feed.refresh();
+      return;
+    }
+
+    if (lastPickedRef.current && lastPickedRef.current.query.trim().toLowerCase() === clean.toLowerCase()) {
+      const picked = lastPickedRef.current.candidate;
+      const isRegion = picked.kind === "district" || picked.kind === "state";
+      if (
+        (isRegion && regionFocus?.lat === picked.lat && regionFocus?.lng === picked.lng) ||
+        (!isRegion && nearby?.lat === picked.lat && nearby?.lng === picked.lng)
+      ) {
+        void feed.refresh();
+        return;
+      }
+      applyResolvedCandidate(picked);
+      return;
+    }
+
+    resolveControllerRef.current?.abort();
+    const controller = new AbortController();
+    resolveControllerRef.current = controller;
+    setResolvingSearch(true);
+    try {
+      const resolution = await resolveSearchAddress(clean, {
+        type: (type || undefined) as any,
+        signal: controller.signal,
+        propertyPoints: knownPointsRef.current,
+        currentSuggestions: suggestions,
+        suggestionsQuery,
+      });
+      if (controller.signal.aborted) return;
+
+      if (resolution.kind === "keyword") {
+        setNearby(undefined);
+        setRegionFocus(undefined);
+        setSelected(null);
+        if (submitted === resolution.query) void feed.refresh();
+        else setSubmitted(resolution.query);
+        saveSearchPreference(resolution.query);
+      } else if (resolution.kind === "region") {
+        const sameFocus =
+          regionFocus &&
+          Math.abs(regionFocus.lat - resolution.focus.lat) < 0.0005 &&
+          Math.abs(regionFocus.lng - resolution.focus.lng) < 0.0005 &&
+          submitted === resolution.query;
+        setSelected(null);
+        setNearby(undefined);
+        setRegionFocus(resolution.focus);
+        setMap(true);
+        setSubmitted(resolution.query);
+        lastPickedRef.current = { query: clean, candidate: resolution.candidate };
+        saveSearchPreference(resolution.query);
+        if (sameFocus) void feed.refresh();
+      } else if (resolution.kind === "nearby") {
+        const sameNearby =
+          nearby &&
+          Math.abs(nearby.lat - resolution.focus.lat) < 0.0005 &&
+          Math.abs(nearby.lng - resolution.focus.lng) < 0.0005 &&
+          submitted === "";
+        setSelected(null);
+        setRegionFocus(undefined);
+        setNearby(resolution.focus);
+        setMap(true);
+        setSubmitted("");
+        lastPickedRef.current = { query: clean, candidate: resolution.candidate };
+        saveSearchPreference(resolution.candidate.fullLabel);
+        if (sameNearby) void feed.refresh();
+      } else {
+        setNearby(undefined);
+        setRegionFocus(undefined);
+        setSelected(null);
+        setSearchNotice(
+          tx(
+            `Could not pinpoint "${clean}" on the map — searching matching listing text instead.`,
+            `"${clean}" नक्शे पर नहीं मिला — लिस्टिंग के नाम से खोज रहे हैं।`
+          )
+        );
+        if (submitted === clean) void feed.refresh();
+        else setSubmitted(clean);
+        saveSearchPreference(clean);
+      }
+    } finally {
+      if (!controller.signal.aborted) setResolvingSearch(false);
+    }
+  };
+
   return (
     <MarketplaceShell
-      title="Search properties"
-      subtitle="Search by area or explore listings on the map."
-      scrollEnabled={!mapGestureActive}
+      title={tx("Search properties", "प्रॉपर्टी खोजें")}
+      subtitle={tx("Search by area or explore listings on the map.", "इलाके के नाम से खोजें या नक्शे पर प्रॉपर्टी देखें।")}
+      onRegisterScrollLock={registerScrollLock}
       headerContent={
         <View style={s.searchControls}>
           <View style={s.searchInputRow}>
-            <TextInput
-              accessibilityLabel="Search properties"
-              value={query}
-              onChangeText={setQuery}
-              placeholder="Locality, project or city"
-              placeholderTextColor="#6f82a8"
-              onSubmitEditing={search}
-              returnKeyType="search"
-              style={s.searchInputText}
-            />
-            <Pressable accessibilityRole="button" accessibilityLabel="Search" onPress={search} style={s.searchSubmit}>
-              <Icon name="search" size={21} />
+            {!searchFocused && query.trim().length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={query}
+                onPress={() => {
+                  setEditAutoFocus(true);
+                  setSearchFocused(true);
+                  if (query.trim().length >= 2) setDropdownOpen(true);
+                }}
+                style={s.searchDisplayButton}
+              >
+                <Text numberOfLines={1} ellipsizeMode="tail" style={s.searchDisplayText}>
+                  {query}
+                </Text>
+              </Pressable>
+            ) : (
+              <TextInput
+                ref={searchInputRef}
+                autoFocus={editAutoFocus}
+                accessibilityLabel={tx("Search properties", "प्रॉपर्टी खोजें")}
+                value={query}
+                onChangeText={onChangeQuery}
+                onFocus={() => {
+                  setSearchFocused(true);
+                  if (query.trim().length >= 2) setDropdownOpen(true);
+                }}
+                onBlur={() => {
+                  setSearchFocused(false);
+                  setEditAutoFocus(false);
+                }}
+                placeholder={tx("Address, landmark, area or pincode", "पता, पहचान, इलाका या पिनकोड")}
+                placeholderTextColor="#6f82a8"
+                onSubmitEditing={() => {
+                  blurSearchInput();
+                  void search();
+                }}
+                returnKeyType="search"
+                autoCorrect={false}
+                style={s.searchInputText}
+              />
+            )}
+            {query.length > 0 && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={tx("Clear search text", "खोज साफ़ करें")}
+                onPress={clearSearchInput}
+                style={s.searchClear}
+              >
+                <Icon name="close" size={17} color={C.muted} />
+              </Pressable>
+            )}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={tx("Search", "खोजें")}
+              disabled={resolvingSearch}
+              onPress={() => void search()}
+              style={s.searchSubmit}
+            >
+              {resolvingSearch ? <ActivityIndicator size="small" color={C.ink} /> : <Icon name="search" size={21} color={C.ink} />}
             </Pressable>
           </View>
           <Button
-            title="Filters"
+            title={tx("Filters", "फ़िल्टर")}
             secondary
             icon="tune"
-            onPress={() => setFilter(!filter)}
+            onPress={() => {
+              blurSearchInput();
+              setDropdownOpen(false);
+              setFilter(!filter);
+            }}
           />
         </View>
+      }
+      belowHeaderOverlay={
+        <SearchAddressDropdown
+          visible={dropdownOpen}
+          query={query}
+          loading={suggesting}
+          suggestions={suggestions}
+          onSelect={candidate => void onSelectSuggestion(candidate)}
+        />
       }
     >
       {filter && (
         <View style={[s.panel, s.searchFilterPanel]}>
           <View style={s.searchFilterHeader}>
             <View style={s.searchFilterIcon}><Icon name="tune" color={C.ink} size={20} /></View>
-            <Text accessibilityRole="header" style={s.searchFilterTitle}>Refine your search</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close filters" onPress={() => setFilter(false)} style={s.searchFilterClose}>
+            <Text accessibilityRole="header" style={s.searchFilterTitle}>{tx("Refine your search", "खोज फ़िल्टर करें")}</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel={tx("Close filters", "फ़िल्टर बंद करें")} onPress={() => setFilter(false)} style={s.searchFilterClose}>
               <Icon name="close" color={C.ink} size={20} />
             </Pressable>
           </View>
           <Field
-            title="Maximum price (₹)"
+            title={tx("Maximum price (₹)", "अधिकतम कीमत (₹)")}
             value={max}
             onChangeText={setMax}
             numeric
           />
-          <Text style={s.fieldLabel}>Property type</Text>
+          <Text style={s.fieldLabel}>{tx("Property type", "प्रॉपर्टी का प्रकार")}</Text>
           <View style={s.wrap}>
-            {types.map(([id, text]) => (
+            {types.map(([id, textEn, textHi]) => (
               <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: type === id }}
                 onPress={() => setType(id)} style={[s.searchFilterChip, type === id && s.searchFilterChipSelected]}>
-                <Text style={[s.searchMapLoadingText, type === id && s.searchFilterChipTextSelected]}>{text}</Text>
+                <Text style={[s.searchMapLoadingText, type === id && s.searchFilterChipTextSelected]}>{language === "hi" ? textHi : textEn}</Text>
               </Pressable>
             ))}
           </View>
           <Button
             secondary
-            title="Reset filters"
+            title={tx("Reset filters", "फ़िल्टर साफ़ करें")}
             onPress={() => {
               setType("");
               setMax("");
@@ -1000,58 +1456,54 @@ export function SearchScreen() {
       <View style={s.searchResultsControls}>
         <Button
           secondary
-          title={map ? "List view" : "Map view"}
+          title={map ? tx("List view", "सूची देखें") : tx("Map view", "नक्शा देखें")}
           icon={map ? "view-list" : "map"}
-          onPress={() => { setMapGestureActive(false); setSelected(null); setMap(!map); }}
+          onPress={() => { lockMapScroll(false); setSelected(null); setMap(!map); }}
         />
-        <Button title="Show all on map" icon="map" disabled={feed.loading || !properties.length}
+        <Button title={tx("Show all on map", "सभी नक्शे पर दिखाएं")} icon="map" disabled={feed.loading || !properties.length}
           onPress={() => {
-            setMapGestureActive(false);
+            lockMapScroll(false);
             setSelected(null);
+            setRegionFocus(undefined);
             setMap(true);
             if (!feed.nextCursor) setMapFitVersion(version => version + 1);
             void feed.loadAll();
           }} />
       </View>
-      {nearby && <View style={s.searchResultsControls}>
-        <Tag>Within 25 km of your location</Tag>
-        <Button title="Clear nearby" secondary onPress={() => { setNearby(undefined); setSelected(null); }} />
-      </View>}
+      {!!searchNotice && (
+        <Text style={[s.small, s.searchNoticeText]}>{searchNotice}</Text>
+      )}
       <ErrorBox text={feed.error} />
-      {!!feed.error && <Button title="Retry search" secondary disabled={feed.loading} onPress={() => void feed.refresh()} />}
+      {!!feed.error && <Button title={tx("Retry search", "फिर खोजें")} secondary disabled={feed.loading} onPress={() => void feed.refresh()} />}
       <ErrorBox text={locationAction.error} />
-      {locationPermissionBlocked && locationAction.error && <Button title="Open app settings" icon="settings" secondary
+      {locationPermissionBlocked && locationAction.error && <Button title={tx("Open app settings", "ऐप सेटिंग खोलें")} icon="settings" secondary
         onPress={() => void locationAction.run(() => Linking.openSettings())} />}
       {feed.loading && !map && <ActivityIndicator color={C.blue} />}
       {map && (
         <View style={[s.map, { height: Math.min(420, Math.max(260, height * 0.44)), zIndex: 0 }]}
-          onTouchStart={event => { if (Platform.OS !== "web" && event.nativeEvent.touches.length === 2) setMapGestureActive(true); }}
-          onTouchEnd={event => { if (Platform.OS !== "web" && event.nativeEvent.touches.length === 0) setMapGestureActive(false); }}
-          onTouchCancel={() => setMapGestureActive(false)}>
+          onTouchStartCapture={event => { if (Platform.OS !== "web" && event.nativeEvent.touches.length >= 2) lockMapScroll(true); }}
+          onTouchMoveCapture={event => { if (Platform.OS !== "web" && event.nativeEvent.touches.length >= 2) lockMapScroll(true); }}
+          onTouchEndCapture={event => { if (Platform.OS !== "web" && event.nativeEvent.touches.length === 0) lockMapScroll(false); }}
+          onTouchCancel={() => lockMapScroll(false)}>
           <VerifiedPropertyMap key={mapFitVersion} properties={properties} onSelect={select}
-            focus={nearby} selectedId={visibleSelection ? visibleSelection.id || visibleSelection._id : null} zoomControls twoFingerPan />
-          <Pressable accessibilityRole="button" accessibilityLabel="Find properties near my location"
+            focus={activeFocus} selectedId={visibleSelection ? visibleSelection.id || visibleSelection._id : null} zoomControls twoFingerPan onGestureChange={lockMapScroll} />
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("Find properties near my location", "मेरी लोकेशन के पास प्रॉपर्टी खोजें")}
             accessibilityState={{ disabled: locationAction.busy, busy: locationAction.busy }}
             disabled={locationAction.busy} style={s.searchMapLocation}
-            onPress={() => void locationAction.run(async () => {
-              setLocationPermissionBlocked(false);
-              let point: MapPoint;
-              try {
-                point = await currentMapLocation({ allowRecent: true });
-              } catch (error) {
-                setLocationPermissionBlocked(error instanceof LocationPermissionBlocked);
-                throw error;
-              }
-              setSelected(null);
-              setNearby({ ...point, zoom: 9 });
-            })}>
+            onPress={triggerNearMe}>
             {locationAction.busy ? <ActivityIndicator color={C.ink} /> : <Icon name="my-location" color={C.ink} />}
           </Pressable>
-          {(locationAction.busy || feed.loading) && (
+          {(locationAction.busy || resolvingSearch || feed.loading) && (
             <View pointerEvents="none" style={[StyleSheet.absoluteFill, s.searchMapLoading]} accessibilityLiveRegion="polite">
               <View style={s.searchMapLoadingPill}>
                 <ActivityIndicator color={C.ink} />
-                <Text style={s.searchMapLoadingText}>{locationAction.busy ? "Finding your location…" : "Loading properties…"}</Text>
+                <Text style={s.searchMapLoadingText}>
+                  {locationAction.busy
+                    ? tx("Finding your location…", "लोकेशन ढूँढ रहे हैं…")
+                    : resolvingSearch
+                      ? tx("Locating address on map…", "नक्शे पर पता खोज रहे हैं…")
+                      : tx("Loading properties…", "प्रॉपर्टी लोड हो रही हैं…")}
+                </Text>
               </View>
             </View>
           )}
@@ -1059,8 +1511,8 @@ export function SearchScreen() {
       )}
       {visibleSelection && map && (
         <View style={s.panel}>
-          <PropertyCard property={visibleSelection} compact />
-          {directionsUrl && <Button title="Google Maps directions" icon="directions" disabled={directionsAction.busy}
+          <PropertyCard property={visibleSelection} compact distanceLabel={formatDistance(visibleSelection)} />
+          {directionsUrl && <Button title={tx("Google Maps directions", "Google Maps से रास्ता")} icon="directions" disabled={directionsAction.busy}
             onPress={() => void directionsAction.run(async () => {
               await Linking.openURL(directionsUrl);
               setSelected(null);
@@ -1068,23 +1520,23 @@ export function SearchScreen() {
           <ErrorBox text={directionsAction.error} />
           <Button
             secondary
-            title="View full property details"
+            title={tx("View full property details", "पूरी जानकारी देखें")}
             onPress={() => router.push(`/property/${visibleSelection._id}` as any)}
           />
         </View>
       )}
       {(!map || !visibleSelection) && (
         <View style={s.grid}>
-          {(feed.data || []).map((p: any) => (
+          {properties.map((p: any) => (
             <View style={{ minWidth: 270, flex: 1, maxWidth: 520 }} key={p._id}>
-              <PropertyCard property={p} />
+              <PropertyCard property={p} distanceLabel={formatDistance(p)} />
             </View>
           ))}
         </View>
       )}
       {Boolean(feed.nextCursor) && (
         <Button
-          title="Load more properties"
+          title={tx("Load more properties", "और प्रॉपर्टी देखें")}
           secondary
           disabled={feed.loading}
           onPress={feed.loadMore}
@@ -1092,14 +1544,27 @@ export function SearchScreen() {
       )}
       {feed.data?.length === 0 && (
         <Empty
-          title="No matches yet"
-          text="Try a different location or budget."
+          title={tx("No matches yet", "कोई प्रॉपर्टी नहीं मिली")}
+          text={
+            nearby?.label
+              ? tx(
+                  `No verified properties within 25 km of ${nearby.label} match your current filters.`,
+                  `${nearby.label} के 25 किमी के भीतर अभी ऐसी कोई सत्यापित प्रॉपर्टी नहीं है।`
+                )
+              : tx("Try a different location or budget.", "कोई दूसरा इलाका या बजट आज़माएं।")
+          }
+          action={
+            nearby || regionFocus || submitted ? (
+              <Button title={tx("Show all properties", "सभी प्रॉपर्टी देखें")} secondary onPress={clearSearchInput} />
+            ) : undefined
+          }
         />
       )}
     </MarketplaceShell>
   );
 }
 export function WishlistScreen() {
+  const { tx } = useL();
   const router = useRouter();
   const goToChats = useCallback(() => router.navigate("/messages"), [router]);
   useFocusEffect(useCallback(() => {
@@ -1119,7 +1584,7 @@ export function WishlistScreen() {
   if (sort) rows.sort((a, b) => a.price - b.price);
   return (
     <MarketplaceShell
-      title="Wishlist"
+      title={tx("Wishlist", "पसंदीदा")}
       dockArtwork
       scrollEnabled={rows.length > 0}
       scrollFooter={showArtwork ? () => (
@@ -1127,11 +1592,11 @@ export function WishlistScreen() {
           <View style={s.wishlistWatermarkFrame}>
             <Image source={require("../assets/images/wishlist_watermark.png")}
               style={s.watermarkImage} resizeMode="contain"
-              accessible={Boolean(user)} accessibilityLabel={user ? "Your wishlist is empty" : undefined} />
+              accessible={Boolean(user)} accessibilityLabel={user ? tx("Your wishlist is empty", "आपकी पसंदीदा सूची खाली है") : undefined} />
           </View>
         </View>
       ) : undefined}
-      subtitle="Keep a shortlist of properties to revisit."
+      subtitle={tx("Keep a shortlist of properties to revisit.", "पसंद की गई प्रॉपर्टी को बाद के लिए यहाँ संभाल कर रखें।")}
       headerAction={false}
       headerContent={user ? (
         <View style={s.wishlistToolbar}>
@@ -1139,19 +1604,19 @@ export function WishlistScreen() {
             <Icon name="favorite" size={16} color={C.sun} />
             <Text style={s.wishlistSummaryText}>
               {user && feed.data
-                ? `${savedCount} saved ${rows.length === 1 && !feed.nextCursor ? "property" : "properties"}`
-                : "Tap the heart on a listing to save it."}
+                ? tx(`${savedCount} saved ${rows.length === 1 && !feed.nextCursor ? "property" : "properties"}`, `${savedCount} सेव की गई प्रॉपर्टी`)
+                : tx("Tap the heart on a listing to save it.", "प्रॉपर्टी सेव करने के लिए दिल वाले निशान पर टैप करें।")}
             </Text>
           </View>
           {rows.length > 1 ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={sort ? "Show newest saved first" : "Sort by lowest price"}
+              accessibilityLabel={sort ? tx("Show newest saved first", "नई सेव प्रॉपर्टी पहले दिखाएं") : tx("Sort by lowest price", "सबसे कम कीमत के अनुसार क्रम से रखें")}
               onPress={() => setSort(current => !current)}
               style={({ pressed }) => [s.wishlistSort, pressed && { opacity: 0.8 }]}
             >
               <Icon name="sort" size={17} />
-              <Text style={s.wishlistSortText}>{sort ? "Newest saved" : "Sort by price"}</Text>
+              <Text style={s.wishlistSortText}>{sort ? tx("Newest saved", "नई पहले") : tx("Sort by price", "कीमत अनुसार")}</Text>
             </Pressable>
           ) : (
             <Pressable
@@ -1160,7 +1625,7 @@ export function WishlistScreen() {
               style={({ pressed }) => [s.wishlistSort, s.wishlistBrowse, pressed && { opacity: 0.8 }]}
             >
               <Icon name="search" size={17} />
-              <Text style={s.wishlistSortText}>Browse properties</Text>
+              <Text style={s.wishlistSortText}>{tx("Browse properties", "प्रॉपर्टी देखें")}</Text>
             </Pressable>
           )}
         </View>
@@ -1169,12 +1634,12 @@ export function WishlistScreen() {
           <Pressable accessibilityRole="button" onPress={() => router.navigate("/(tabs)/search")}
             style={({ pressed }) => [s.wishlistHeaderBrowse, pressed && { opacity: 0.8 }]}>
             <Icon name="search" size={18} />
-            <Text style={s.wishlistSortText}>Browse properties</Text>
+            <Text style={s.wishlistSortText}>{tx("Browse properties", "प्रॉपर्टी देखें")}</Text>
             <Icon name="arrow-forward" size={16} />
           </Pressable>
           <View style={s.wishlistSaveTip}>
             <Icon name="favorite-border" color={C.sun} size={17} />
-            <Text style={s.wishlistSaveTipText}>Tap a heart to save a listing.</Text>
+            <Text style={s.wishlistSaveTipText}>{tx("Tap a heart to save a listing.", "लिस्टिंग सेव करने के लिए दिल पर टैप करें।")}</Text>
           </View>
         </View>
       )}
@@ -1182,8 +1647,8 @@ export function WishlistScreen() {
       onBack={goToChats}
     >
       <Protected guest={{
-        title: "Keep your favourites together",
-        text: "Sign in, then tap the heart on any listing to add it to your Wishlist.",
+        title: tx("Keep your favourites together", "अपनी पसंदीदा प्रॉपर्टी एक साथ रखें"),
+        text: tx("Sign in, then tap the heart on any listing to add it to your Wishlist.", "साइन इन करें और किसी भी प्रॉपर्टी को सेव करने के लिए दिल के निशान पर टैप करें।"),
         icon: "favorite-border",
       }}>
         <ErrorBox text={feed.error} />
@@ -1199,7 +1664,7 @@ export function WishlistScreen() {
         ))}
         {Boolean(feed.nextCursor) && (
           <Button
-            title="Load more properties"
+            title={tx("Load more properties", "और प्रॉपर्टी देखें")}
             secondary
             disabled={feed.loading}
             onPress={feed.loadMore}
@@ -1216,7 +1681,7 @@ export function ProfileScreen() {
     [editing, setEditing] = useState(false),
     [name, setName] = useState(user?.name || ""),
     [email, setEmail] = useState(user?.email || "");
-  const { language, setLanguage } = useLanguageStore();
+  const { language, setLanguage, tx } = useL();
   const [openPreference, setOpenPreference] = useState<"language" | "notifications" | null>(null);
   const notificationSettingsAvailable = Platform.OS !== "web" && !isRunningInExpoGo();
   const listings = useData(user?.role === "user" ? "/properties/mine" : null, [user?.id]);
@@ -1226,13 +1691,17 @@ export function ProfileScreen() {
   const listingCount = listings.data ? `${listings.data.length}${listings.nextCursor ? "+" : ""}` : null;
   const savedCount = wishlist.data ? `${wishlist.data.length}${wishlist.nextCursor ? "+" : ""}` : null;
   const listingSummary = listings.data && !listings.nextCursor
-    ? `${listings.data.filter((property: any) => property.status === "verified").length} active · ${listings.data.filter((property: any) => ["queued", "pending", "advisor_verified"].includes(property.status)).length} under review`
-    : "Manage properties and track reviews";
-  const kycLabel = approved(user) || kyc.data?.isVerifiedIdentity ? "Verified" :
-    kyc.data?.kycStatus === "pending" ? "In review" :
-      kyc.data?.kycStatus === "correction_required" ? "Action needed" :
-        kyc.data?.kycStatus === "rejected" ? "Rejected" :
-          kyc.data ? "Not submitted" : null;
+    ? tx(
+      `${listings.data.filter((property: any) => property.status === "verified").length} active · ${listings.data.filter((property: any) => ["queued", "pending", "advisor_verified"].includes(property.status)).length} under review`,
+      `${listings.data.filter((property: any) => property.status === "verified").length} लाइव · ${listings.data.filter((property: any) => ["queued", "pending", "advisor_verified"].includes(property.status)).length} जांच में`
+    )
+    : tx("Manage properties and track reviews", "प्रॉपर्टी और उनकी जांच स्थिति देखें");
+  const isKycVerified = Boolean(approved(user) || kyc.data?.isVerifiedIdentity);
+  const kycLabel = isKycVerified ? tx("Verified", "सत्यापित") :
+    kyc.data?.kycStatus === "pending" ? tx("In review", "जांच जारी") :
+      kyc.data?.kycStatus === "correction_required" ? tx("Action needed", "सुधार ज़रूरी") :
+        kyc.data?.kycStatus === "rejected" ? tx("Rejected", "अस्वीकृत") :
+          kyc.data ? tx("Not submitted", "जमा नहीं हुआ") : null;
 
   const openEditor = () => {
     if (editing) {
@@ -1247,11 +1716,11 @@ export function ProfileScreen() {
     <>
       <View style={s.between}>
         <View style={s.profileHeaderCopy}>
-          <Text accessibilityRole="header" style={[s.heroTitle, accountHeaderStyle.heading]}>Profile</Text>
-          <Text numberOfLines={1} style={[s.heroSubtitle, s.profileHeroCaption]}>Your account and activity</Text>
+          <Text accessibilityRole="header" style={[s.heroTitle, accountHeaderStyle.heading]}>{tx("Profile", "प्रोफ़ाइल")}</Text>
+          <Text numberOfLines={1} style={[s.heroSubtitle, s.profileHeroCaption]}>{tx("Your account and activity", "आपका खाता और गतिविधियां")}</Text>
         </View>
         <View style={s.row}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Edit profile"
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("Edit profile", "प्रोफ़ाइल संपादित करें")}
             accessibilityState={{ expanded: editing }} onPress={openEditor} style={s.profileEdit}>
             <Icon name="edit" color={C.sun} />
           </Pressable>
@@ -1266,31 +1735,81 @@ export function ProfileScreen() {
           <Text style={s.profileName}>{user.name}</Text>
           {!!user.mobile && <Text style={s.heroSubtitle}>{/^\d{10}$/.test(user.mobile) ? `+91 ${user.mobile}` : user.mobile}</Text>}
           {!!user.email && <Text style={s.heroSubtitle}>{user.email}</Text>}
-          <Pressable accessibilityRole="button" accessibilityLabel="Identity verification"
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("Identity verification", "पहचान (KYC) जांच")}
             style={s.profileVerification} onPress={() => router.push("/kyc")}>
-            <Icon name="verified-user" size={17} color={kycLabel === "Verified" ? C.green : C.ink} />
-            <Text style={[s.cardTitle, { flexShrink: 1 }, kycLabel === "Verified" && { color: C.green }]}>
-              {kycLabel === "Verified" ? "Identity verified" : kycLabel || "Identity verification"}
+            <Icon name="verified-user" size={17} color={isKycVerified ? C.green : C.ink} />
+            <Text style={[s.cardTitle, { flexShrink: 1 }, isKycVerified && { color: C.green }]}>
+              {isKycVerified ? tx("Identity verified", "पहचान सत्यापित है") : kycLabel || tx("Identity verification", "पहचान (KYC) जांच")}
             </Text>
           </Pressable>
         </View>
       </View>
     </>
   ) : undefined;
+  const quickActions = user
+    ? [
+      {
+        title: tx("Conversations", "बातचीत"),
+        subtitle: tx("Messages & replies", "संदेश और जवाब"),
+        icon: "forum",
+        tone: "sun" as const,
+        onPress: () => router.push("/messages"),
+      },
+      ...(user.role !== "user"
+        ? [{
+          title: tx("Staff dashboard", "स्टाफ डैशबोर्ड"),
+          subtitle: tx("Workspace & tasks", "कार्यक्षेत्र और काम"),
+          icon: "dashboard",
+          tone: "navy" as const,
+          onPress: () => router.push(dashboardRoutes[user.role] as any),
+        }]
+        : []),
+      {
+        title: user.role === "admin" ? tx("Support inbox", "सहायता इनबॉक्स") : tx("Contact support", "सहायता से बात"),
+        subtitle: user.role === "admin" ? tx("Open help tickets", "मदद अनुरोध देखें") : tx("Get assistance", "मदद प्राप्त करें"),
+        icon: "support-agent",
+        tone: "sun" as const,
+        onPress: () =>
+          user.role === "admin"
+            ? router.navigate("/support")
+            : action.run(() => Linking.openURL(websiteUrl("/support"))),
+      },
+      {
+        title: tx("Privacy policy", "प्राइवेसी पॉलिसी"),
+        subtitle: tx("Terms & data", "नियम और डेटा सुरक्षा"),
+        icon: "lock-outline",
+        tone: "sun" as const,
+        onPress: () => action.run(() => Linking.openURL(websiteUrl("/privacy-policy"))),
+      },
+      ...(user.role === "user"
+        ? [{
+          title: tx("Delete account", "खाता हटाएं"),
+          subtitle: tx("Permanent removal", "हमेशा के लिए हटाएं"),
+          icon: "delete-outline",
+          tone: "danger" as const,
+          onPress: () => router.push("/delete-account" as any),
+        }]
+        : []),
+    ]
+    : [];
+  const quickActionRows = Array.from(
+    { length: Math.ceil(quickActions.length / 2) },
+    (_, rowIndex) => quickActions.slice(rowIndex * 2, rowIndex * 2 + 2)
+  );
   return (
-    <MarketplaceShell title="Profile" subtitle="Your saved homes and account settings." profileHeader={profileHeader}
+    <MarketplaceShell title={tx("Profile", "प्रोफ़ाइल")} subtitle={tx("Your saved homes and account settings.", "आपके सेव किए घर और खाता सेटिंग्स।")} profileHeader={profileHeader}
       scrollFooter={!user ? bottomExtension => <AccountArtworkFooter bottomExtension={bottomExtension} /> : undefined}>
       {user ? (
         <>
           <View style={s.profileStats}>
             {[
-              { label: "Listings", value: listingCount, onPress: user.role === "user" ? () => router.push("/my-properties") : undefined },
-              { label: "Saved", value: savedCount, onPress: () => router.push("/saved") },
-              { label: "Rating", value: null, onPress: undefined },
-            ].map(({ label, value, onPress }) => (
-              <Pressable key={label} disabled={!onPress} accessibilityRole={onPress ? "button" : undefined}
-                accessibilityLabel={value == null ? `${label} unavailable` : `${value} ${label}`}
-                style={[s.profileStat, label !== "Listings" && s.profileDivider]} onPress={onPress}>
+              { id: "listings", label: tx("Listings", "लिस्टिंग"), value: listingCount, onPress: user.role === "user" ? () => router.push("/my-properties") : undefined },
+              { id: "saved", label: tx("Saved", "सहेजी गई"), value: savedCount, onPress: () => router.push("/saved") },
+              { id: "rating", label: tx("Rating", "रेटिंग"), value: null, onPress: undefined },
+            ].map(({ id, label, value, onPress }, index) => (
+              <Pressable key={id} disabled={!onPress} accessibilityRole={onPress ? "button" : undefined}
+                accessibilityLabel={value == null ? `${label}` : `${value} ${label}`}
+                style={[s.profileStat, index > 0 && s.profileDivider]} onPress={onPress}>
                 <Text style={s.profileStatValue}>{value ?? "—"}</Text>
                 <Text style={s.muted}>{label}</Text>
               </Pressable>
@@ -1298,15 +1817,15 @@ export function ProfileScreen() {
           </View>
           <View style={s.profileMenu}>
             {[
-              { title: "Profile", icon: "person-outline", sub: "Name, phone and email", onPress: openEditor },
+              { id: "profile", title: tx("Profile", "प्रोफ़ाइल"), icon: "person-outline", sub: tx("Name, phone and email", "नाम, फ़ोन और ईमेल"), onPress: openEditor },
               ...(user.role === "user" ? [{
-                title: "My listings", icon: "apartment", sub: listingSummary, badge: listingCount,
+                id: "listings", title: tx("My listings", "मेरी लिस्टिंग"), icon: "apartment", sub: listingSummary, badge: listingCount,
                 onPress: () => router.push("/my-properties"),
               }] : []),
-              { title: "KYC verification", icon: "badge", sub: "Identity and documents", badge: kycLabel, onPress: () => router.push("/kyc") },
-              { title: "Wishlist", icon: "favorite-border", sub: savedCount == null ? "Your saved properties" : `${savedCount} saved properties`, badge: savedCount, onPress: () => router.push("/saved") },
-            ].map(({ title, icon, sub, badge, onPress }, index) => (
-              <Pressable key={title} accessibilityRole="button" onPress={onPress}
+              { id: "kyc", title: tx("KYC verification", "KYC सत्यापन"), icon: "badge", sub: tx("Identity and documents", "पहचान और दस्तावेज़"), badge: kycLabel, onPress: () => router.push("/kyc") },
+              { id: "wishlist", title: tx("Wishlist", "पसंदीदा"), icon: "favorite-border", sub: savedCount == null ? tx("Your saved properties", "आपकी सेव की गई प्रॉपर्टी") : tx(`${savedCount} saved properties`, `${savedCount} सेव की गई प्रॉपर्टी`), badge: savedCount, onPress: () => router.push("/saved") },
+            ].map(({ id, title, icon, sub, badge, onPress }, index) => (
+              <Pressable key={id} accessibilityRole="button" onPress={onPress}
                 style={[s.preferenceRow, index > 0 && s.preferenceSeparator]}>
                 <View style={s.preferenceIcon}><Icon name={icon} /></View>
                 <View style={{ flex: 1 }}>
@@ -1314,8 +1833,8 @@ export function ProfileScreen() {
                   <Text style={s.muted}>{sub}</Text>
                 </View>
                 {badge != null ? (
-                  <View style={[s.profileBadge, title === "KYC verification" && s.profileKycBadge]}>
-                    <Text style={[s.profileBadgeText, title === "KYC verification" && { color: C.ink }]}>{badge}</Text>
+                  <View style={[s.profileBadge, id === "kyc" && s.profileKycBadge]}>
+                    <Text style={[s.profileBadgeText, id === "kyc" && { color: C.ink }]}>{badge}</Text>
                   </View>
                 ) : (
                   <View style={s.profileChevron}><Icon name="chevron-right" size={19} /></View>
@@ -1325,12 +1844,12 @@ export function ProfileScreen() {
           </View>
           {editing && (
             <View style={s.panel}>
-              <Text style={s.h2}>Edit profile</Text>
-              <Field title="Full name" value={name} onChangeText={setName} />
-              <Field title="New email" value={email} onChangeText={setEmail} />
+              <Text style={s.h2}>{tx("Edit profile", "प्रोफ़ाइल बदलें")}</Text>
+              <Field title={tx("Full name", "पूरा नाम")} value={name} onChangeText={setName} />
+              <Field title={tx("New email", "नया ईमेल")} value={email} onChangeText={setEmail} />
               <EmailChangeForm email={email} />
               <Button
-                title="Save profile"
+                title={tx("Save profile", "प्रोफ़ाइल सेव करें")}
                 disabled={action.busy}
                 onPress={() =>
                   action.run(async () => {
@@ -1342,11 +1861,12 @@ export function ProfileScreen() {
               />
             </View>
           )}
-          <Text style={s.h2}>Preferences</Text>
+          <Text style={s.h2}>{tx("Preferences", "प्राथमिकताएं")}</Text>
           <View style={s.profileMenu}>
             {[
               {
-                title: "Notifications", subtitle: "Advisor replies & deal updates", icon: "notifications-none",
+                id: "notifications",
+                title: tx("Notifications", "सूचनाएं"), subtitle: tx("Advisor replies & deal updates", "एडवाइज़र जवाब और डील अपडेट"), icon: "notifications-none",
                 expanded: notificationSettingsAvailable ? undefined : openPreference === "notifications",
                 onPress: () => {
                   if (notificationSettingsAvailable) void action.run(() => Linking.openSettings());
@@ -1354,16 +1874,23 @@ export function ProfileScreen() {
                 },
               },
               {
-                title: "Language", subtitle: "English · हिंदी", icon: "language",
+                id: "language",
+                title: tx("Language", "भाषा"), subtitle: "English · हिंदी", icon: "language",
                 expanded: openPreference === "language",
                 onPress: () => setOpenPreference(current => current === "language" ? null : "language"),
               },
               {
-                title: "Help & support", subtitle: "Talk to the MalikSe team", icon: "help-outline",
-                onPress: () => void action.run(() => Linking.openURL(websiteUrl("/support"))),
+                id: "about",
+                title: tx("About", "ऐप के बारे में"),
+                subtitle: tx(
+                  `Version ${Constants.expoConfig?.version || "3.1.2"} · App info & policies`,
+                  `संस्करण ${Constants.expoConfig?.version || "3.1.2"} · ऐप जानकारी और नीतियां`
+                ),
+                icon: "info-outline",
+                onPress: () => router.push("/about" as any),
               },
-            ].map(({ title, subtitle, icon, expanded, onPress }, index) => (
-              <React.Fragment key={title}>
+            ].map(({ id, title, subtitle, icon, expanded, onPress }, index) => (
+              <React.Fragment key={id}>
                 <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
                   onPress={onPress} style={[s.preferenceRow, index > 0 && s.preferenceSeparator]}>
                   <View style={s.preferenceIcon}><Icon name={icon} /></View>
@@ -1373,10 +1900,10 @@ export function ProfileScreen() {
                   </View>
                   <View style={s.profileChevron}><Icon name={expanded ? "expand-less" : "chevron-right"} size={19} /></View>
                 </Pressable>
-                {expanded && title === "Notifications" && (
-                  <Text style={[s.muted, s.preferenceDetails]}>Push notifications are available in the installed MalikSe app.</Text>
+                {expanded && id === "notifications" && (
+                  <Text style={[s.muted, s.preferenceDetails]}>{tx("Push notifications are available in the installed MalikSe app.", "पुश सूचनाएं इंस्टॉल किए गए MalikSe ऐप में उपलब्ध हैं।")}</Text>
                 )}
-                {expanded && title === "Language" && (
+                {expanded && id === "language" && (
                   <View style={[s.wrap, s.preferenceDetails]}>
                     {([{ id: "en", label: "English" }, { id: "hi", label: "हिंदी" }] as const).map(option => (
                       <Pressable key={option.id} accessibilityRole="radio" accessibilityState={{ checked: language === option.id }}
@@ -1390,14 +1917,62 @@ export function ProfileScreen() {
               </React.Fragment>
             ))}
           </View>
-          <Button title="Conversations" icon="chat-bubble-outline" secondary onPress={() => router.push("/messages")} />
-          {user.role !== "user" && <Button title="Staff dashboard" icon="dashboard" secondary onPress={() => router.push(dashboardRoutes[user.role] as any)} />}
-          <Button title={user.role === "admin" ? "Support inbox" : "Contact support"} icon="help-outline" secondary onPress={() => user.role === "admin" ? router.navigate("/support") : action.run(() => Linking.openURL(websiteUrl("/support")))} />
-          <Button title="Privacy policy" secondary onPress={() => action.run(() => Linking.openURL(websiteUrl("/privacy-policy")))} />
-          {user.role === "user" && <Button title="Delete account" secondary onPress={() => router.push("/delete-account" as any)} />}
+          <Text style={s.h2}>{tx("Quick actions", "त्वरित विकल्प")}</Text>
+          <View style={s.profileActionGrid}>
+            {quickActionRows.map((rowItems, rowIndex) => (
+              <View key={rowIndex} style={s.profileActionRow}>
+                {rowItems.map(item => {
+                  const isDanger = item.tone === "danger";
+                  const isNavy = item.tone === "navy";
+                  return (
+                    <Pressable
+                      key={item.title}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${item.title}, ${item.subtitle}`}
+                      onPress={item.onPress}
+                      style={({ pressed }) => [
+                        s.profileActionTile,
+                        isDanger && s.profileActionDangerTile,
+                        pressed && s.profileActionPressed,
+                      ]}
+                    >
+                      <View style={s.profileActionTop}>
+                        <View
+                          style={[
+                            s.profileActionIcon,
+                            isNavy && s.profileActionNavyIcon,
+                            isDanger && s.profileActionDangerIcon,
+                          ]}
+                        >
+                          <Icon
+                            name={item.icon}
+                            size={20}
+                            color={isNavy ? C.sun : isDanger ? "#A52239" : C.ink}
+                          />
+                        </View>
+                        <Icon
+                          name="north-east"
+                          size={16}
+                          color={isDanger ? "#A52239" : C.muted}
+                        />
+                      </View>
+                      <View style={s.profileActionCopy}>
+                        <Text numberOfLines={1} style={[s.profileActionTitle, isDanger && s.dangerButtonText]}>
+                          {item.title}
+                        </Text>
+                        <Text numberOfLines={1} style={s.profileActionSub}>
+                          {item.subtitle}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ))}
+          </View>
           <ErrorBox text={action.error} />
           <Button
-            title="Log out of MalikSe"
+            title={tx("Log out of MalikSe", "MalikSe से लॉग आउट करें")}
             danger
             icon="logout"
             onPress={() =>
@@ -1411,26 +1986,33 @@ export function ProfileScreen() {
       ) : (
         <View style={[s.card, s.guestAccountCard]}>
           <View style={s.guestAccountHeading}>
-            <Text accessibilityRole="header" style={s.guestAccountTitle}>Make yourself at home</Text>
+            <Text accessibilityRole="header" style={s.guestAccountTitle}>{tx("Make yourself at home", "MalikSe में आपका स्वागत है")}</Text>
             <View style={s.guestAccountIcon} accessible={false}>
               <Icon name="vpn-key" color={C.ink} size={22} />
             </View>
           </View>
-          <Text style={s.guestAccountDescription}>Sign in to revisit saved listings and manage your enquiries.</Text>
-          <Button title="Sign in / Register" onPress={() => router.push({ pathname: "/login", params: { returnTo: "/profile" } })} />
+          <Text style={s.guestAccountDescription}>{tx("Sign in to revisit saved listings and manage your enquiries.", "अपनी पसंदीदा प्रॉपर्टी देखने और पूछताछ संभालने के लिए साइन इन करें।")}</Text>
+          <Button title={tx("Sign in / Register", "साइन इन / नया खाता")} onPress={() => router.push({ pathname: "/login", params: { returnTo: "/profile" } })} />
+          <Button
+            title={tx(`About MalikSe · v${Constants.expoConfig?.version || "3.1.2"}`, `MalikSe के बारे में · v${Constants.expoConfig?.version || "3.1.2"}`)}
+            secondary
+            icon="info-outline"
+            onPress={() => router.push("/about" as any)}
+          />
         </View>
       )}
     </MarketplaceShell>
   );
 }
 export function ListingsScreen() {
+  const { language, tx } = useL();
   const user = useAuthStore((x) => x.user),
     router = useRouter(),
     feed = useData(user ? "/properties/mine" : null, [user?.id]);
   const groups = [
-    { id: "all", label: "All listings", status: null },
-    { id: "verified", label: "Verified", status: ["verified"] },
-    { id: "review", label: "In review", status: ["queued", "pending", "advisor_verified"] },
+    { id: "all", label: tx("All listings", "सभी लिस्टिंग"), status: null },
+    { id: "verified", label: tx("Verified", "सत्यापित"), status: ["verified"] },
+    { id: "review", label: tx("In review", "जांच जारी"), status: ["queued", "pending", "advisor_verified"] },
   ].map(group => ({
     ...group,
     rows: (feed.data || []).filter((property: any) => !group.status || group.status.includes(property.status)),
@@ -1439,9 +2021,9 @@ export function ListingsScreen() {
   const visible = groups.find(group => group.id === activeGroup)?.rows ?? groups[0].rows;
   return (
     <MarketplaceShell
-      title="My listings"
-      subtitle="Manage your properties"
-      headerAction={<Button title="Post new" icon="add" onPress={() => router.push("/post")} />}
+      title={tx("My listings", "मेरी लिस्टिंग")}
+      subtitle={tx("Manage your properties", "अपनी प्रॉपर्टी संभालें")}
+      headerAction={<Button title={tx("Post new", "नई जोड़ें")} icon="add" onPress={() => router.push("/post")} />}
       back
     >
       <Protected>
@@ -1472,10 +2054,10 @@ export function ListingsScreen() {
                 thumbnailWidth={240}
               />
               <View style={{ flex: 1, gap: 4 }}>
-                <Tag green={p.status === "verified"}>{p.status.replaceAll("_", " ")}</Tag>
-                <Text style={s.cardTitle}>{label(p)}</Text>
-                <Text style={s.muted}>{[p.location?.district, p.totalArea ? `${p.totalArea} sq ft` : null].filter(Boolean).join(" · ")}</Text>
-                <Text style={s.price}>{money(p.price)}</Text>
+                <Tag green={p.status === "verified"}>{localizePropertyStatus(p.status, language)}</Tag>
+                <Text style={s.cardTitle}>{label(p, language)}</Text>
+                <Text style={s.muted}>{[p.location?.district, p.totalArea ? `${p.totalArea} ${tx("sq ft", "वर्गफ़ीट")}` : null].filter(Boolean).join(" · ")}</Text>
+                <Text style={s.price}>{money(p.price, language)}</Text>
               </View>
             </View>
             {Boolean(p.rejectionReason) && <ErrorBox text={p.rejectionReason} />}
@@ -1483,7 +2065,7 @@ export function ListingsScreen() {
               {["draft", "correction_required"].includes(p.status) && (
                 <Button
                   secondary
-                  title="Edit listing"
+                  title={tx("Edit listing", "लिस्टिंग सुधारें")}
                   icon="edit"
                   onPress={() =>
                     router.push({
@@ -1495,18 +2077,18 @@ export function ListingsScreen() {
               )}
               <Button
                 secondary
-                title="Track verification"
+                title={tx("Track verification", "जांच स्थिति देखें")}
                 onPress={() => router.push(`/verification/${p._id}` as any)}
               />
             </View>
           </View>
         ))}
         {feed.data?.length > 0 && visible.length === 0 && (
-          <Empty title="No matching listings" text={feed.nextCursor ? "Load more properties to see additional listings." : "Choose All listings to view your other properties."} />
+          <Empty title={tx("No matching listings", "इस सूची में कोई प्रॉपर्टी नहीं")} text={feed.nextCursor ? tx("Load more properties to see additional listings.", "और प्रॉपर्टी देखने के लिए नीचे लोड करें।") : tx("Choose All listings to view your other properties.", "बाकी प्रॉपर्टी देखने के लिए 'सभी लिस्टिंग' चुनें।")} />
         )}
         {Boolean(feed.nextCursor) && (
           <Button
-            title="Load more properties"
+            title={tx("Load more properties", "और प्रॉपर्टी देखें")}
             secondary
             disabled={feed.loading}
             onPress={feed.loadMore}
@@ -1514,8 +2096,8 @@ export function ListingsScreen() {
         )}
         {feed.data?.length === 0 && (
           <Empty
-            title="Your first listing starts here"
-            text="Create a draft, add details, and submit it to your assigned reviewer."
+            title={tx("Your first listing starts here", "अपनी पहली प्रॉपर्टी यहाँ जोड़ें")}
+            text={tx("Create a draft, add details, and submit it to your assigned reviewer.", "ड्राफ्ट बनाएं, जानकारी भरें और जांच के लिए जमा करें।")}
           />
         )}
       </Protected>
@@ -1523,6 +2105,7 @@ export function ListingsScreen() {
   );
 }
 export function KycScreen() {
+  const { language, tx } = useL();
   const user = useAuthStore((x) => x.user),
     router = useRouter(),
     params = useLocalSearchParams(),
@@ -1531,13 +2114,13 @@ export function KycScreen() {
     action = useAction();
   return (
     <MarketplaceShell
-      title="KYC verification"
-      subtitle="Verify your identity to sell, make offers and contact staff."
+      title={tx("KYC verification", "KYC सत्यापन")}
+      subtitle={tx("Verify your identity to sell, make offers and contact staff.", "प्रॉपर्टी बेचने, ऑफ़र देने और स्टाफ से बात करने के लिए पहचान सत्यापित करें।")}
       back
       showDock={false}
       footer={user && feed.data && !feed.data.isVerifiedIdentity && feed.data.kycStatus !== "pending" ? (
         <Button
-          title="Submit KYC for review"
+          title={tx("Submit KYC for review", "जांच के लिए KYC जमा करें")}
           disabled={action.busy || !files.length}
           onPress={() =>
             action.run(async () => {
@@ -1564,20 +2147,19 @@ export function KycScreen() {
           <View style={s.row}>
             <View style={s.featureIcon}><Icon name="verified-user" size={26} /></View>
             <View style={{ flex: 1 }}>
-              <Text style={s.h2}>Verification status</Text>
+              <Text style={s.h2}>{tx("Verification status", "सत्यापन स्थिति")}</Text>
               <Tag green={feed.data?.isVerifiedIdentity}>
                 {feed.data?.isVerifiedIdentity
-                  ? "Approved"
-                  : (feed.data?.kycStatus || "not_submitted").replaceAll(
-                    "_",
-                    " ",
-                  )}
+                  ? tx("Approved", "मंज़ूर")
+                  : localizeKycStatus(feed.data?.kycStatus || "not_submitted", language)}
               </Tag>
             </View>
           </View>
           <Text style={s.body}>
-            Your documents are private and reviewed by authorized staff.
-            Submission does not automatically approve your identity.
+            {tx(
+              "Your documents are private and reviewed by authorized staff. Submission does not automatically approve your identity.",
+              "आपके कागज़ात निजी रहते हैं और अधिकृत स्टाफ द्वारा जांचे जाते हैं। जमा करने से अपने आप मंज़ूरी नहीं मिलती।"
+            )}
           </Text>
           {Boolean(feed.data?.identityReview?.notes) && (
             <Text style={s.muted}>{feed.data.identityReview.notes}</Text>
@@ -1588,12 +2170,14 @@ export function KycScreen() {
         {feed.data && !feed.data.isVerifiedIdentity &&
           feed.data.kycStatus !== "pending" && (
             <View style={s.panel}>
-              <Text style={s.h2}>Identity documents</Text>
+              <Text style={s.h2}>{tx("Identity documents", "पहचान के कागज़ात")}</Text>
               <Text style={s.muted}>
-                Upload clear identity documents. JPG, PNG or PDF, up to 5 MB
-                each; maximum 3 files.
+                {tx(
+                  "Upload clear identity documents. JPG, PNG or PDF, up to 5 MB each; maximum 3 files.",
+                  "साफ़ पहचान पत्र अपलोड करें। JPG, PNG या PDF (हर फ़ाइल 5 MB तक, अधिकतम 3 फ़ाइलें)।"
+                )}
               </Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="Choose identity documents"
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("Choose identity documents", "पहचान पत्र चुनें")}
                 disabled={action.busy} style={s.uploadTarget}
                 onPress={() =>
                   action.run(async () => {
@@ -1607,8 +2191,8 @@ export function KycScreen() {
                 }
               >
                 <View style={s.featureIcon}><Icon name="cloud-upload" size={24} /></View>
-                <Text style={s.cardTitle}>{files.length ? "Replace documents" : "Tap to upload documents"}</Text>
-                <Text style={s.muted}>JPG, PNG or PDF</Text>
+                <Text style={s.cardTitle}>{files.length ? tx("Replace documents", "कागज़ात बदलें") : tx("Tap to upload documents", "कागज़ात अपलोड करने के लिए टैप करें")}</Text>
+                <Text style={s.muted}>JPG, PNG {tx("or", "या")} PDF</Text>
               </Pressable>
               {files.map((f) => (
                 <View key={f.uri} style={s.documentRow}><Icon name="description" size={18} /><Text style={[s.body, { flex: 1 }]}>{f.name}</Text></View>
@@ -1617,7 +2201,7 @@ export function KycScreen() {
           )}
         {feed.data?.isVerifiedIdentity && (
           <Button
-            title="Continue"
+            title={tx("Continue", "आगे बढ़ें")}
             onPress={() => {
               void authService.getMe();
               router.replace(
@@ -1635,13 +2219,18 @@ export function KycScreen() {
   );
 }
 export function PropertyDetailScreen() {
+  const { language, tx } = useL();
   const { id } = useLocalSearchParams(),
     router = useRouter(),
     gate = useGate(),
     feed = useData(id ? `/properties/${id}` : null),
     [galleryIndex, setGalleryIndex] = useState(0),
     [amount, setAmount] = useState(""),
-    [message, setMessage] = useState("I am interested in this property."),
+    [message, setMessage] = useState(() =>
+      useLanguageStore.getState().language === "hi"
+        ? "मुझे इस प्रॉपर्टी में रुचि है।"
+        : "I am interested in this property."
+    ),
     action = useAction(),
     p = feed.data;
   const userId = useAuthStore((state) => state.user?.id);
@@ -1680,21 +2269,21 @@ export function PropertyDetailScreen() {
   const photos: string[] = p?.media?.photos || [];
   const activePhoto = Math.min(galleryIndex, Math.max(0, photos.length - 1));
   const checks = [
-    ["identityVerified", "Owner identity verified"],
-    ["documentsChecked", "Property documents checked"],
-    ["siteVisited", "Site visit completed"],
-    ["lawyerReviewed", "Reviewed by a lawyer"],
+    ["identityVerified", tx("Owner identity verified", "मालिक की पहचान सत्यापित")],
+    ["documentsChecked", tx("Property documents checked", "प्रॉपर्टी के कागज़ात जांचे गए")],
+    ["siteVisited", tx("Site visit completed", "साइट का दौरा पूरा हुआ")],
+    ["lawyerReviewed", tx("Reviewed by a lawyer", "वकील द्वारा समीक्षा की गई")],
   ].filter(([key]) => p?.badges?.[key]);
   return (
-    <MarketplaceShell title="Property details" back showDock={false}
+    <MarketplaceShell title={tx("Property details", "प्रॉपर्टी विवरण")} back showDock={false}
       headerContent={p && userId && userRole !== "admin" ? (
-        <Button title="Report this listing" icon="flag" secondary
+        <Button title={tx("Report this listing", "लिस्टिंग की रिपोर्ट करें")} icon="flag" secondary
           onPress={() => router.push({ pathname: "/support", params: { referenceKind: "property", referenceId: String(p._id) } })} />
       ) : undefined}
       footer={p && (
         <View style={s.between}>
-          <Text style={s.price}>{money(p.price)}</Text>
-          <Button title="Chat with assigned staff" icon="chat-bubble-outline" disabled={action.busy} onPress={() => contact()} />
+          <Text style={s.price}>{money(p.price, language)}</Text>
+          <Button title={tx("Chat with assigned staff", "टीम से चैट करें")} icon="chat-bubble-outline" disabled={action.busy} onPress={() => contact()} />
         </View>
       )}
     >
@@ -1715,13 +2304,13 @@ export function PropertyDetailScreen() {
               style={StyleSheet.absoluteFill}
               resizeMode="cover"
             />
-            {photos.length > 0 && <Text style={s.photoCounter}>{activePhoto + 1} / {photos.length} photos</Text>}
+            {photos.length > 0 && <Text style={s.photoCounter}>{activePhoto + 1} / {photos.length} {tx("photos", "फ़ोटो")}</Text>}
             <View style={s.imageTags}>
-              <Tag green>✓ Verified property</Tag>
+              <Tag green>{tx("✓ Verified property", "✓ सत्यापित प्रॉपर्टी")}</Tag>
             </View>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={saved ? "Remove from wishlist" : "Save property"}
+              accessibilityLabel={saved ? tx("Remove from wishlist", "पसंदीदा से हटाएं") : tx("Save property", "पसंदीदा में सेव करें")}
               accessibilityState={{ selected: saved }}
               disabled={action.busy || wishlist.loading}
               style={[s.heartBtn, s.gallerySave, saved && { backgroundColor: C.sun }]}
@@ -1743,7 +2332,7 @@ export function PropertyDetailScreen() {
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
               {photos.map((uri, index) => (
                 <Pressable key={`${uri}-${index}`} accessibilityRole="button"
-                  accessibilityLabel={`View photo ${index + 1}`}
+                  accessibilityLabel={tx(`View photo ${index + 1}`, `फ़ोटो ${index + 1} देखें`)}
                   accessibilityState={{ selected: index === activePhoto }}
                   onPress={() => setGalleryIndex(index)} style={[s.galleryThumb, index === activePhoto && { borderColor: C.sun }]}>
                   <PropertyImage
@@ -1757,36 +2346,36 @@ export function PropertyDetailScreen() {
             </ScrollView>
           )}
           <View style={s.panel}>
-            <Text style={[s.price, { fontSize: 22, lineHeight: 28 }]}>{money(p.price)}</Text>
-            <Text style={s.h1}>{label(p)}</Text>
+            <Text style={[s.price, { fontSize: 22, lineHeight: 28 }]}>{money(p.price, language)}</Text>
+            <Text style={s.h1}>{label(p, language)}</Text>
             <Text style={s.muted}>
               ⌖ {p.location?.district}, {p.location?.state}
             </Text>
             <View style={s.wrap}>
-              <Tag>{p.type}</Tag>
-              <Tag>{p.sellableArea} sq ft</Tag>
-              <Tag>{p.negotiable ? "Negotiable" : "Fixed price"}</Tag>
+              <Tag>{localizePropertyType(p.type, language)}</Tag>
+              <Tag>{p.sellableArea} {tx("sq ft", "वर्गफ़ीट")}</Tag>
+              <Tag>{p.negotiable ? tx("Negotiable", "बातचीत योग्य") : tx("Fixed price", "तय कीमत")}</Tag>
             </View>
           </View>
           {checks.length > 0 && <View style={[s.panel, s.kycSummary]}>
-            <Text style={s.h2}>Why you can trust this listing</Text>
+            <Text style={s.h2}>{tx("Why you can trust this listing", "इस प्रॉपर्टी पर भरोसा क्यों करें")}</Text>
             {checks.map(([key, title]) => (
               <View key={key} style={s.row}><Icon name="check-circle" size={19} color={C.green} /><Text style={s.body}>{title}</Text></View>
             ))}
           </View>}
           <View style={s.panel}>
-            <Text style={s.h2}>About this property</Text>
+            <Text style={s.h2}>{tx("About this property", "प्रॉपर्टी के बारे में")}</Text>
             <View style={s.wrap}>
               {[
-                ["Total area", `${p.totalArea} sq ft`],
-                ["Sellable area", `${p.sellableArea} sq ft`],
+                [tx("Total area", "कुल क्षेत्रफल"), `${p.totalArea} ${tx("sq ft", "वर्गफ़ीट")}`],
+                [tx("Sellable area", "बिक्री क्षेत्रफल"), `${p.sellableArea} ${tx("sq ft", "वर्गफ़ीट")}`],
                 [
-                  "Possession",
-                  p.disclosures?.possessionStatus || "Not specified",
+                  tx("Possession", "कब्ज़ा स्थिति"),
+                  p.disclosures?.possessionStatus || tx("Not specified", "दर्ज नहीं"),
                 ],
                 [
-                  "Road width",
-                  p.roadWidth ? `${p.roadWidth} ft` : "Not specified",
+                  tx("Road width", "सड़क की चौड़ाई"),
+                  p.roadWidth ? `${p.roadWidth} ${tx("ft", "फीट")}` : tx("Not specified", "दर्ज नहीं"),
                 ],
               ].map(([key, value]) => (
                 <View key={key} style={s.spec}>
@@ -1797,45 +2386,49 @@ export function PropertyDetailScreen() {
             </View>
             <Text style={s.muted}>
               {p.description ||
-                "Contact the assigned team for more details about this property."}
+                tx("Contact the assigned team for more details about this property.", "इस प्रॉपर्टी की अधिक जानकारी के लिए जुड़ी हुई टीम से संपर्क करें।")}
             </Text>
           </View>
           <View style={s.panel}>
             <View style={s.row}>
               <Icon name="support-agent" size={36} />
               <View style={{ flex: 1 }}>
-                <Text style={s.h2}>Your assigned property team</Text>
+                <Text style={s.h2}>{tx("Your assigned property team", "आपकी प्रॉपर्टी टीम")}</Text>
                 <Text style={s.muted}>
-                  An Advisor or Verifier handles questions, site visits and
-                  negotiation.
+                  {tx(
+                    "An Advisor or Verifier handles questions, site visits and negotiation.",
+                    "एडवाइज़र या वेरिफायर आपके सवाल, साइट दौरा और बातचीत में मदद करते हैं।"
+                  )}
                 </Text>
               </View>
             </View>
           </View>
           <View style={s.panel}>
-            <Text style={s.h2}>Location</Text>
+            <Text style={s.h2}>{tx("Location", "लोकेशन")}</Text>
             <View style={s.map}><VerifiedPropertyMap properties={[p]} onSelect={() => { }} /></View>
           </View>
           <View style={s.panel}>
-            <Text style={s.h2}>Make an offer</Text>
+            <Text style={s.h2}>{tx("Make an offer", "ऑफ़र भेजें")}</Text>
             <Text style={s.muted}>
-              Your offer goes privately to the assigned Advisor or Verifier.
-              Approved KYC is required.
+              {tx(
+                "Your offer goes privately to the assigned Advisor or Verifier. Approved KYC is required.",
+                "आपका ऑफ़र सीधे जुड़ी हुई टीम के पास जाता है। इसके लिए KYC मंज़ूर होना ज़रूरी है।"
+              )}
             </Text>
             <Field
-              title="Offer amount (₹)"
+              title={tx("Offer amount (₹)", "ऑफ़र राशि (₹)")}
               numeric
               value={amount}
               onChangeText={setAmount}
             />
             <Field
-              title="Message to assigned staff"
+              title={tx("Message to assigned staff", "टीम के लिए संदेश")}
               value={message}
               onChangeText={setMessage}
               multiline
             />
             <Button
-              title="Send offer"
+              title={tx("Send offer", "ऑफ़र भेजें")}
               disabled={action.busy || !Number(amount) || Number(amount) <= 0}
               onPress={() => contact(true)}
             />
@@ -1848,6 +2441,7 @@ export function PropertyDetailScreen() {
 
 
 export function DealScreen() {
+  const { language, tx } = useL();
   const { id } = useLocalSearchParams(),
     user = useAuthStore((x) => x.user),
     feed = useData(user && id ? `/deals/${id}` : null, [user?.id]),
@@ -1870,42 +2464,42 @@ export function DealScreen() {
       await feed.refresh();
     });
   return (
-    <MarketplaceShell title="Offer & deal" back>
+    <MarketplaceShell title={tx("Offer & deal", "ऑफ़र और डील")} back>
       <Protected>
         <ErrorBox text={feed.error || action.error} />
         {d && (
           <View style={s.panel}>
-            <Tag>{d.status.replaceAll("_", " ")}</Tag>
-            <Text style={s.h2}>{d.propertyId?.title || "Property deal"}</Text>
+            <Tag>{localizeDealStatus(d.status, language)}</Tag>
+            <Text style={s.h2}>{d.propertyId?.title || tx("Property deal", "प्रॉपर्टी डील")}</Text>
             <Text style={s.price}>
-              {money(d.counterAmount || d.offerAmount)}
+              {money(d.counterAmount || d.offerAmount, language)}
             </Text>
             <Text style={s.muted}>
-              Assigned staff: {d.staffId?.name || "Property team"}
+              {tx("Assigned staff:", "नियुक्त स्टाफ:")} {d.staffId?.name || tx("Property team", "प्रॉपर्टी टीम")}
             </Text>
             {staff && ["offered", "countered"].includes(d.status) && (
               <>
                 <Field
-                  title="Counteroffer amount (₹)"
+                  title={tx("Counteroffer amount (₹)", "नया प्रस्ताव राशि (₹)")}
                   value={counter}
                   onChangeText={setCounter}
                   numeric
                 />
                 <View style={s.wrap}>
                   <Button
-                    title="Accept & reserve"
+                    title={tx("Accept & reserve", "स्वीकार करें और बुक करें")}
                     disabled={action.busy || ownProposal}
                     onPress={() => update("accepted")}
                   />
                   <Button
                     secondary
-                    title="Reject offer"
+                    title={tx("Reject offer", "ऑफ़र अस्वीकार करें")}
                     disabled={action.busy}
                     onPress={() => update("rejected")}
                   />
                   <Button
                     secondary
-                    title="Send counteroffer"
+                    title={tx("Send counteroffer", "नया प्रस्ताव भेजें")}
                     disabled={action.busy || Number(counter) <= 0 || !counter}
                     onPress={() => update("countered")}
                   />
@@ -1915,13 +2509,13 @@ export function DealScreen() {
             {!staff && d.status === "countered" && (
               <View style={s.wrap}>
                 <Button
-                  title="Accept counteroffer"
+                  title={tx("Accept counteroffer", "नया प्रस्ताव स्वीकार करें")}
                   disabled={action.busy || ownProposal}
                   onPress={() => update("accepted")}
                 />
                 <Button
                   secondary
-                  title="Reject counteroffer"
+                  title={tx("Reject counteroffer", "नया प्रस्ताव अस्वीकार करें")}
                   onPress={() => update("rejected")}
                 />
               </View>
@@ -1929,13 +2523,13 @@ export function DealScreen() {
             {!staff && d.status === "countered" && (
               <View style={s.panel}>
                 <Field
-                  title="Your revised offer (₹)"
+                  title={tx("Your revised offer (₹)", "आपका नया ऑफ़र (₹)")}
                   value={counter}
                   onChangeText={setCounter}
                   numeric
                 />
                 <Button
-                  title="Send revised offer"
+                  title={tx("Send revised offer", "संशोधित ऑफ़र भेजें")}
                   disabled={action.busy || !counter || Number(counter) <= 0}
                   onPress={() => update("countered")}
                 />
@@ -1945,7 +2539,7 @@ export function DealScreen() {
               d.status,
             ) && (
                 <Button
-                  title="Cancel offer / reservation"
+                  title={tx("Cancel offer / reservation", "ऑफ़र / बुकिंग रद्द करें")}
                   secondary
                   disabled={action.busy}
                   onPress={() => update("cancelled")}
@@ -1953,16 +2547,18 @@ export function DealScreen() {
               )}
             {staff && ["accepted", "token_paid"].includes(d.status) && (
               <View style={s.panel}>
-                <Text style={s.cardTitle}>Confirm the completed sale</Text>
+                <Text style={s.cardTitle}>{tx("Confirm the completed sale", "पूरी हुई बिक्री की पुष्टि करें")}</Text>
                 <Text style={s.muted}>
-                  Only confirm once the deal is complete. This removes the
-                  property from the marketplace and closes competing offers.
+                  {tx(
+                    "Only confirm once the deal is complete. This removes the property from the marketplace and closes competing offers.",
+                    "जब सौदा पूरा हो जाए तभी पुष्टि करें। इससे प्रॉपर्टी बाज़ार से हट जाएगी और बाकी ऑफ़र बंद हो जाएंगे।"
+                  )}
                 </Text>
                 <Button
                   title={
                     confirm
-                      ? "Confirm sale and mark sold"
-                      : "Close completed deal"
+                      ? tx("Confirm sale and mark sold", "बिक्री पक्की करें")
+                      : tx("Close completed deal", "पूरी हुई डील बंद करें")
                   }
                   disabled={action.busy}
                   onPress={() =>
@@ -1973,10 +2569,10 @@ export function DealScreen() {
             )}
             {d.history?.map((h: any, i: number) => (
               <View key={i} style={s.history}>
-                <Text style={s.cardTitle}>{h.status.replaceAll("_", " ")}</Text>
+                <Text style={s.cardTitle}>{localizeDealStatus(h.status, language)}</Text>
                 <Text style={s.small}>
-                  {new Date(h.at).toLocaleString()}
-                  {h.amount ? " · " + money(h.amount) : ""}
+                  {formatAppDate(h.at, language, true)}
+                  {h.amount ? " · " + money(h.amount, language) : ""}
                 </Text>
               </View>
             ))}
@@ -1999,13 +2595,14 @@ function PostSection({ number, title, children }: { number?: number; title: stri
 }
 
 const postDocumentOptions = [
-  { type: "Registry", title: "Sale deed / title document", subtitle: "Optional · PDF, JPG or PNG" },
-  { type: "Utility or Tax Bill", title: "Electricity or tax bill", subtitle: "Optional · Supporting proof" },
+  { type: "Registry", titleEn: "Sale deed / title document", titleHi: "रजिस्ट्री / मालिकाना कागज़", subEn: "Optional · PDF, JPG or PNG", subHi: "वैकल्पिक · PDF, JPG या PNG" },
+  { type: "Utility or Tax Bill", titleEn: "Electricity or tax bill", titleHi: "बिजली बिल या रसीद", subEn: "Optional · Supporting proof", subHi: "वैकल्पिक · सहायक प्रमाण" },
 ] as const;
 type PostDocumentType = (typeof postDocumentOptions)[number]["type"];
 type PostDocument = { asset: DocumentPicker.DocumentPickerAsset; type: PostDocumentType };
 
 export function PostScreen() {
+  const { language, tx } = useL();
   const router = useRouter(),
     params = useLocalSearchParams(),
     user = useAuthStore((x) => x.user),
@@ -2059,13 +2656,13 @@ export function PostScreen() {
         if (res.data?.valid) {
           setAdvisorStatus({ loading: false, valid: true, name: res.data.advisor?.name });
         } else {
-          setAdvisorStatus({ loading: false, valid: false, message: res.data?.message || "Advisor not found." });
+          setAdvisorStatus({ loading: false, valid: false, message: res.data?.message || localizeTx(useLanguageStore.getState().language, "Advisor not found.", "एडवाइज़र नहीं मिला।") });
         }
       } catch (err: any) {
         setAdvisorStatus({
           loading: false,
           valid: false,
-          message: err?.response?.data?.message || "Advisor not found. Leave blank to auto-assign.",
+          message: err?.response?.data?.message || localizeTx(useLanguageStore.getState().language, "Advisor not found. Leave blank to auto-assign.", "एडवाइज़र नहीं मिला। अपने आप टीम जुड़ने के लिए इसे खाली छोड़ दें।"),
         });
       }
     }, 400);
@@ -2153,11 +2750,12 @@ export function PostScreen() {
   };
   const submit = () =>
     action.run(async () => {
-      if (!canPost) throw new Error("A verified buyer/seller account is required to post property.");
+      const lang = useLanguageStore.getState().language;
+      if (!canPost) throw new Error(localizeTx(lang, "A verified buyer/seller account is required to post property.", "प्रॉपर्टी जोड़ने के लिए सत्यापित खरीदार/विक्रेता खाता ज़रूरी है।"));
       if (!consent)
-        throw new Error("Accept the declaration before submitting.");
+        throw new Error(localizeTx(lang, "Accept the declaration before submitting.", "जमा करने से पहले घोषणा पर सही का निशान लगाएं।"));
       if (points.length > 0 && points.length < 3)
-        throw new Error("Complete the boundary with at least 3 points, or clear it.");
+        throw new Error(localizeTx(lang, "Complete the boundary with at least 3 points, or clear it.", "सीमा पूरी करने के लिए कम से कम 3 बिंदु चुनें, या इसे साफ़ करें।"));
       const payload = {
         title: form.title,
         description: form.description,
@@ -2191,7 +2789,7 @@ export function PostScreen() {
         media: form.media,
       };
       if (!form.lat || !form.lng)
-        throw new Error("Set the property location before submitting.");
+        throw new Error(localizeTx(useLanguageStore.getState().language, "Set the property location before submitting.", "जमा करने से पहले नक्शे पर प्रॉपर्टी की लोकेशन सेट करें।"));
       let id = draftId;
       if (id) await api.patch(`/properties/${id}`, payload);
       else {
@@ -2237,12 +2835,12 @@ export function PostScreen() {
   if (user?.role === "advisor") {
     return (
       <MarketplaceShell
-        title="Post property"
-        subtitle="Review property details and track the status of your assigned listings."
+        title={tx("Post property", "प्रॉपर्टी जोड़ें")}
+        subtitle={tx("Review property details and track the status of your assigned listings.", "प्रॉपर्टी की जानकारी जांचें और अपनी लिस्टिंग की स्थिति देखें।")}
         headerContent={
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Open Advisor dashboard"
+            accessibilityLabel={tx("Open Advisor dashboard", "एडवाइज़र डैशबोर्ड खोलें")}
             onPress={() => router.push(dashboardRoutes.advisor)}
             style={({ pressed }) => [s.advisorPostShortcut, pressed && { opacity: 0.8 }]}
           >
@@ -2250,8 +2848,8 @@ export function PostScreen() {
               <Icon name="assignment" size={21} color={C.ink} />
             </View>
             <View style={s.advisorPostShortcutCopy}>
-              <Text style={s.advisorPostShortcutTitle}>Assigned listings</Text>
-              <Text style={s.advisorPostShortcutHint}>Open Advisor dashboard</Text>
+              <Text style={s.advisorPostShortcutTitle}>{tx("Assigned listings", "सौंपी गई लिस्टिंग")}</Text>
+              <Text style={s.advisorPostShortcutHint}>{tx("Open Advisor dashboard", "एडवाइज़र डैशबोर्ड खोलें")}</Text>
             </View>
             <Icon name="arrow-forward" size={21} color={C.ink} />
           </Pressable>
@@ -2266,32 +2864,170 @@ export function PostScreen() {
         )}
       >
         <View style={[s.card, s.advisorPostCard]}>
-          <Text accessibilityRole="header" style={s.advisorPostTitle}>Who can post a property?</Text>
-          <Text style={s.advisorPostDescription}>New listings are created by verified buyer or seller accounts.</Text>
+          <Text accessibilityRole="header" style={s.advisorPostTitle}>{tx("Who can post a property?", "प्रॉपर्टी कौन जोड़ सकता है?")}</Text>
+          <Text style={s.advisorPostDescription}>{tx("New listings are created by verified buyer or seller accounts.", "नई प्रॉपर्टी सत्यापित खरीदार या विक्रेता खाते से जोड़ी जाती है।")}</Text>
         </View>
       </MarketplaceShell>
     );
   }
   if (user && user.role !== "user") {
+    const isAdmin = user.role === "admin";
+    const staffMeta = isAdmin
+      ? {
+          subtitle: tx(
+            "Sellers submit properties here; use your admin console to assign reviewers and approve listings.",
+            "यहाँ विक्रेता प्रॉपर्टी जोड़ते हैं; आप एडमिन पैनल से समीक्षक चुनने और मंज़ूरी का काम संभालते हैं।"
+          ),
+          shortcutIcon: "fact-check" as const,
+          shortcutTitle: tx("Verification queue", "सत्यापन कतार"),
+          shortcutHint: tx("Assign advisors and review listing approvals", "एडवाइज़र जोड़ें और पेंडिंग व मंज़ूर प्रॉपर्टी देखें"),
+          shortcutRoute: "/admin/properties",
+          roleBadge: tx("Admin access", "एडमिन एक्सेस"),
+          badgeIcon: "admin-panel-settings" as const,
+          cardTitle: tx("Seller accounts create listings", "प्रॉपर्टी जोड़ने के लिए विक्रेता खाता चाहिए"),
+          cardBody: tx(
+            "Only verified customer accounts can submit property listings so ownership details stay accurate before publishing.",
+            "प्रकाशन से पहले मालिकाना जानकारी सही रखने के लिए नई प्रॉपर्टी केवल सत्यापित ग्राहक खाते से ही जोड़ी जा सकती है।"
+          ),
+          highlights: [
+            {
+              icon: "fact-check" as const,
+              text: tx(
+                "Assign advisors, check documents, and approve listings",
+                "एडवाइज़र नियुक्त करें, दस्तावेज़ जांचें और सही प्रॉपर्टी प्रकाशित करें"
+              ),
+            },
+            {
+              icon: "person-outline" as const,
+              text: tx(
+                "Switch to a verified customer account if you need to test posting",
+                "लिस्टिंग जोड़कर देखने के लिए सत्यापित ग्राहक खाते से साइन इन करें"
+              ),
+            },
+          ],
+          primaryTitle: tx("Admin dashboard", "एडमिन डैशबोर्ड"),
+          primaryRoute: dashboardRoutes.admin,
+          secondaryTitle: tx("Manage users", "यूज़र खाते"),
+          secondaryRoute: "/admin/users",
+        }
+      : {
+          subtitle: tx(
+            "Listings come from verified owners; complete assigned inspections from your workspace.",
+            "प्रॉपर्टी सत्यापित मालिक जोड़ते हैं; अपने डैशबोर्ड से सौंपी गई जांचें पूरी करें।"
+          ),
+          shortcutIcon: "verified-user" as const,
+          shortcutTitle: tx("Assigned reviews", "सौंपी गई जांचें"),
+          shortcutHint: tx("Open Verifier dashboard", "वेरिफायर डैशबोर्ड खोलें"),
+          shortcutRoute: dashboardRoutes.verifier,
+          roleBadge: tx("Verifier access", "वेरिफायर एक्सेस"),
+          badgeIcon: "verified-user" as const,
+          cardTitle: tx("Seller accounts create listings", "प्रॉपर्टी जोड़ने के लिए विक्रेता खाता चाहिए"),
+          cardBody: tx(
+            "New listings are submitted by verified customer accounts before reaching your verification queue.",
+            "आपकी जांच कतार में आने से पहले नई प्रॉपर्टी सत्यापित ग्राहक खाते से जोड़ी जाती है।"
+          ),
+          highlights: [
+            {
+              icon: "fact-check" as const,
+              text: tx(
+                "Review documents, site GPS check-ins, and advisor reports",
+                "कागज़ात, साइट GPS चेक-इन और एडवाइज़र रिपोर्ट जांचें"
+              ),
+            },
+            {
+              icon: "person-outline" as const,
+              text: tx(
+                "Use a verified customer account to create a new listing",
+                "नई प्रॉपर्टी जोड़ने के लिए सत्यापित ग्राहक खाते का उपयोग करें"
+              ),
+            },
+          ],
+          primaryTitle: tx("Verifier dashboard", "वेरिफायर डैशबोर्ड"),
+          primaryRoute: dashboardRoutes.verifier,
+        };
     return (
-      <MarketplaceShell title="Post property" back>
-        <Empty
-          title="Posting requires a buyer/seller account"
-          text="Use a verified buyer/seller account to create a listing. Use your staff dashboard to manage assigned listings."
-          action={<Button title="Staff dashboard" onPress={() => router.push(dashboardRoutes[user.role] as any)} />}
-        />
+      <MarketplaceShell
+        title={tx("Post property", "प्रॉपर्टी जोड़ें")}
+        subtitle={staffMeta.subtitle}
+        headerContent={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={staffMeta.shortcutTitle}
+            onPress={() => router.push(staffMeta.shortcutRoute as any)}
+            style={({ pressed }) => [s.advisorPostShortcut, pressed && { opacity: 0.8 }]}
+          >
+            <View style={s.advisorPostIcon}>
+              <Icon name={staffMeta.shortcutIcon} size={21} color={C.ink} />
+            </View>
+            <View style={s.advisorPostShortcutCopy}>
+              <Text style={s.advisorPostShortcutTitle}>{staffMeta.shortcutTitle}</Text>
+              <Text style={s.advisorPostShortcutHint}>{staffMeta.shortcutHint}</Text>
+            </View>
+            <Icon name="arrow-forward" size={21} color={C.ink} />
+          </Pressable>
+        }
+        back
+        dockArtwork
+        scrollFooter={() => (
+          <View style={[s.postWatermarkFrame, s.staffPostArtwork]} aria-hidden pointerEvents="none">
+            <Image
+              source={require("../assets/images/post_property_watermark.png")}
+              style={s.watermarkImage}
+              resizeMode="contain"
+              accessible={false}
+            />
+          </View>
+        )}
+      >
+        <View style={[s.card, s.staffPostCard]}>
+          <View style={s.staffPostTop}>
+            <View style={s.staffPostBadgeIcon}>
+              <Icon name={staffMeta.badgeIcon} size={22} color={C.ink} />
+            </View>
+            <View style={s.staffRoleChip}>
+              <Text style={s.staffRoleChipText}>{staffMeta.roleBadge}</Text>
+            </View>
+          </View>
+          <Text accessibilityRole="header" style={s.advisorPostTitle}>{staffMeta.cardTitle}</Text>
+          <Text style={s.advisorPostDescription}>{staffMeta.cardBody}</Text>
+          <View style={s.staffPostPoints}>
+            {staffMeta.highlights.map(item => (
+              <View key={item.icon} style={s.row}>
+                <View style={s.postPrepIcon}><Icon name={item.icon} size={18} color={C.ink} /></View>
+                <Text style={[s.small, s.staffPostPointText]}>{item.text}</Text>
+              </View>
+            ))}
+          </View>
+          <View style={s.staffPostActions}>
+            <View style={s.staffPostActionBtn}>
+              <Button
+                title={staffMeta.primaryTitle}
+                onPress={() => router.push(staffMeta.primaryRoute as any)}
+              />
+            </View>
+            {"secondaryRoute" in staffMeta && staffMeta.secondaryRoute && (
+              <View style={s.staffPostActionBtn}>
+                <Button
+                  title={staffMeta.secondaryTitle}
+                  secondary
+                  onPress={() => router.push(staffMeta.secondaryRoute as any)}
+                />
+              </View>
+            )}
+          </View>
+        </View>
       </MarketplaceShell>
     );
   }
   return (
     <MarketplaceShell
-      title="Post property"
+      title={tx("Post property", "प्रॉपर्टी जोड़ें")}
       subtitle={
         done
-          ? "Your listing has been submitted"
+          ? tx("Your listing has been submitted", "आपकी लिस्टिंग जमा हो गई है")
           : canPost
-            ? `Step ${step} of 5 · Private until verified`
-            : "Create a listing for your property on MalikSe."
+            ? tx(`Step ${step} of 5 · Private until verified`, `चरण ${step} / 5 · सत्यापन तक निजी रहेगी`)
+            : tx("Create a listing for your property on MalikSe.", "MalikSe पर अपनी प्रॉपर्टी बेचने के लिए लिस्टिंग जोड़ें।")
       }
       back={Boolean(user)}
       showDock={!canPost || done}
@@ -2306,7 +3042,7 @@ export function PostScreen() {
       footer={canPost && !done ? (
         <View style={s.between}>
           <Button
-            title="Back"
+            title={tx("Back", "पीछे")}
             secondary
             disabled={step === 1 || action.busy}
             onPress={() => setStep(step - 1)}
@@ -2314,10 +3050,10 @@ export function PostScreen() {
           <Button
             title={
               action.busy
-                ? "Submitting…"
+                ? tx("Submitting…", "जमा हो रहा है…")
                 : step === 5
-                  ? "Submit for verification"
-                  : "Continue →"
+                  ? tx("Submit for verification", "जांच के लिए जमा करें")
+                  : tx("Continue →", "आगे बढ़ें →")
             }
             disabled={action.busy || (step === 5 && !consent)}
             onPress={() => (step === 5 ? submit() : setStep(step + 1))}
@@ -2326,14 +3062,20 @@ export function PostScreen() {
       ) : undefined}
       headerContent={canPost && !done ? (
         <View style={s.progress}>
-          {["Basics", "Location", "Details", "Uploads", "Review"].map((label, index) => {
+          {[
+            tx("Basics", "मूल बातें"),
+            tx("Location", "लोकेशन"),
+            tx("Details", "विवरण"),
+            tx("Uploads", "फ़ोटो/कागज़"),
+            tx("Review", "समीक्षा"),
+          ].map((label, index) => {
             const number = index + 1;
             const complete = number < step;
             const reached = number <= step;
             return (
-              <React.Fragment key={label}>
+              <React.Fragment key={number}>
                 {index > 0 && <View style={[s.progressLine, reached && { backgroundColor: C.sun }]} />}
-                <View style={s.progressStep} accessibilityLabel={complete ? `${label}, completed` : label} accessibilityState={{ selected: step === number }}>
+                <View style={s.progressStep} accessibilityLabel={complete ? `${label}, ${tx("completed", "पूरा")}` : label} accessibilityState={{ selected: step === number }}>
                   <View style={[s.progressCircle, reached && s.progressReached]}>
                     {complete ? <Icon name="check" size={17} /> :
                       <Text style={[s.progressNumber, reached && { color: C.ink }]}>{number}</Text>}
@@ -2347,17 +3089,17 @@ export function PostScreen() {
       ) : undefined}
     >
       <Protected kyc guest={{
-        title: "Start your property listing",
-        text: "Sign in or create an account to add your property details and submit your listing for verification.",
+        title: tx("Start your property listing", "अपनी प्रॉपर्टी जोड़ना शुरू करें"),
+        text: tx("Sign in or create an account to add your property details and submit your listing for verification.", "प्रॉपर्टी की जानकारी जोड़ने और जांच के लिए जमा करने के लिए साइन इन या नया खाता बनाएं।"),
         icon: "real-estate-agent",
       }}>
         {done ? (
           <Empty
-            title="Submitted for review"
-            text="Your assigned Advisor or Verifier will review your property. Track updates in My Listings."
+            title={tx("Submitted for review", "जांच के लिए जमा हो गया")}
+            text={tx("Your assigned Advisor or Verifier will review your property. Track updates in My Listings.", "आपकी टीम जल्द ही प्रॉपर्टी की जांच करेगी। ताज़ा स्थिति 'मेरी लिस्टिंग' में देखें।")}
             action={
               <Button
-                title="View my listings"
+                title={tx("View my listings", "मेरी लिस्टिंग देखें")}
                 onPress={() => router.replace("/my-properties")}
               />
             }
@@ -2367,26 +3109,26 @@ export function PostScreen() {
             <ErrorBox text={action.error} />
             {step === 1 && (
               <>
-                <PostSection number={1} title="What are you listing?">
-                  <View style={s.postPurpose} accessibilityLabel="Listing purpose">
-                    <View accessible accessibilityLabel="Sell" accessibilityState={{ selected: true }}
+                <PostSection number={1} title={tx("What are you listing?", "आप क्या जोड़ रहे हैं?")}>
+                  <View style={s.postPurpose} accessibilityLabel={tx("Listing purpose", "लिस्टिंग का उद्देश्य")}>
+                    <View accessible accessibilityLabel={tx("Sell", "बेचना")} accessibilityState={{ selected: true }}
                       style={[s.postPurposeOption, s.postPurposeSelected]}>
-                      <Text style={s.postPurposeText}>Sell</Text>
+                      <Text style={s.postPurposeText}>{tx("Sell", "बेचें")}</Text>
                     </View>
-                    <View accessible accessibilityLabel="Rent out, unavailable" accessibilityState={{ disabled: true }}
+                    <View accessible accessibilityLabel={tx("Rent out, unavailable", "किराए पर, अभी उपलब्ध नहीं")} accessibilityState={{ disabled: true }}
                       style={s.postPurposeOption}>
-                      <Text style={s.postPurposeUnavailable}>Rent out</Text>
-                      <Text style={s.small}>Unavailable</Text>
+                      <Text style={s.postPurposeUnavailable}>{tx("Rent out", "किराए पर")}</Text>
+                      <Text style={s.small}>{tx("Unavailable", "उपलब्ध नहीं")}</Text>
                     </View>
                   </View>
                   <View style={s.postTypeGrid}>
                     {[
-                      { id: "flat", title: "Apartment", icon: "apartment" },
-                      { id: "house", title: "House", icon: "home" },
-                      { id: null, title: "Villa", icon: "park" },
-                      { id: "land", title: "Plot", icon: "map" },
-                      { id: "shop", title: "Commercial", icon: "people-outline" },
-                      { id: null, title: "PG / Room", icon: "hotel" },
+                      { id: "flat", title: tx("Apartment", "फ्लैट"), icon: "apartment" },
+                      { id: "house", title: tx("House", "घर"), icon: "home" },
+                      { id: null, title: tx("Villa", "विला"), icon: "park" },
+                      { id: "land", title: tx("Plot", "ज़मीन / प्लॉट"), icon: "map" },
+                      { id: "shop", title: tx("Commercial", "व्यावसायिक"), icon: "people-outline" },
+                      { id: null, title: tx("PG / Room", "PG / कमरा"), icon: "hotel" },
                     ].map(({ id, title, icon }) => {
                       const disabled = id === null;
                       const selected = !disabled && (form.type === id || (id === "shop" && form.type === "office"));
@@ -2402,85 +3144,88 @@ export function PostScreen() {
                       >
                         <Icon name={icon} color={selected ? C.sun : disabled ? C.muted : C.ink} size={26} />
                         <Text style={[s.postTypeLabel, selected && { color: C.sun }, disabled && { color: C.muted }]}>{title}</Text>
-                        {disabled && <Text style={s.small}>Unavailable</Text>}
+                        {disabled && <Text style={s.small}>{tx("Unavailable", "उपलब्ध नहीं")}</Text>}
                       </Pressable>;
                     })}
                   </View>
                   {["shop", "office"].includes(form.type) && (
-                    <View style={s.wrap} accessibilityLabel="Commercial property type">
-                      <Button title="Shop" secondary={form.type !== "shop"} onPress={() => set("type")("shop")} />
-                      <Button title="Office" secondary={form.type !== "office"} onPress={() => set("type")("office")} />
+                    <View style={s.wrap} accessibilityLabel={tx("Commercial property type", "व्यावसायिक प्रॉपर्टी का प्रकार")}>
+                      <Button title={tx("Shop", "दुकान")} secondary={form.type !== "shop"} onPress={() => set("type")("shop")} />
+                      <Button title={tx("Office", "ऑफिस")} secondary={form.type !== "office"} onPress={() => set("type")("office")} />
                     </View>
                   )}
                 </PostSection>
-                <PostSection number={2} title="Property details">
+                <PostSection number={2} title={tx("Property details", "प्रॉपर्टी की जानकारी")}>
                   <Field
-                    title="Listing title"
+                    title={tx("Listing title", "प्रॉपर्टी का शीर्षक")}
                     uppercaseLabel
                     value={form.title}
                     onChangeText={set("title")}
                   />
                   <View style={s.row}>
-                    <Field uppercaseLabel numeric title="Expected price (₹)" value={form.price} onChangeText={set("price")} />
-                    <Field uppercaseLabel numeric title="Area (sq ft)" value={form.totalArea} onChangeText={set("totalArea")} />
+                    <Field uppercaseLabel numeric title={tx("Expected price (₹)", "अपेक्षित कीमत (₹)")} value={form.price} onChangeText={set("price")} />
+                    <Field uppercaseLabel numeric title={tx("Area (sq ft)", "क्षेत्रफल (वर्गफ़ीट)")} value={form.totalArea} onChangeText={set("totalArea")} />
                   </View>
                   {["flat", "house"].includes(form.type) && <>
-                    {[["bedrooms", "Bedrooms"], ["bathrooms", "Bathrooms"]].map(([key, title]) => (
+                    {[["bedrooms", tx("Bedrooms", "बेडरूम")], ["bathrooms", tx("Bathrooms", "बाथरूम")]].map(([key, title]) => (
                       <View key={key} style={[s.between, s.postCounter]}>
                         <Text style={s.cardTitle}>{title}</Text>
                         <View style={s.row}>
-                          <Pressable accessibilityRole="button" accessibilityLabel={`Decrease ${key}`} disabled={!form[key]}
+                          <Pressable accessibilityRole="button" accessibilityLabel={tx(`Decrease ${key}`, `${title} कम करें`)} disabled={!form[key]}
                             style={s.postCounterButton} onPress={() => set(key)(Math.max(0, Number(form[key]) - 1))}>
                             <Icon name="remove" size={18} />
                           </Pressable>
                           <Text style={s.postCounterValue}>{form[key] ?? "—"}</Text>
-                          <Pressable accessibilityRole="button" accessibilityLabel={`Increase ${key}`} disabled={form[key] >= 99}
+                          <Pressable accessibilityRole="button" accessibilityLabel={tx(`Increase ${key}`, `${title} बढ़ाएं`)} disabled={form[key] >= 99}
                             style={[s.postCounterButton, s.postPurposeSelected]} onPress={() => set(key)(Math.min(99, (form[key] ?? 0) + 1))}>
                             <Icon name="add" color={C.sun} size={18} />
                           </Pressable>
                         </View>
                       </View>
                     ))}
-                    <Text style={[s.fieldLabel, s.postFieldLabel]}>Furnishing</Text>
+                    <Text style={[s.fieldLabel, s.postFieldLabel]}>{tx("Furnishing", "फर्नीचर स्थिति")}</Text>
                     <View style={s.wrap}>
-                      {["Unfurnished", "Semi-furnished", "Fully furnished"].map(label => {
-                        const value = label.toLowerCase();
-                        const selected = form.furnishing === value;
-                        return <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected }}
-                          onPress={() => set("furnishing")(value)}
+                      {[
+                        { value: "unfurnished", label: tx("Unfurnished", "बिना फर्नीचर") },
+                        { value: "semi-furnished", label: tx("Semi-furnished", "आधा फर्नीचर") },
+                        { value: "fully furnished", label: tx("Fully furnished", "पूरा फर्नीचर") },
+                      ].map(option => {
+                        const selected = form.furnishing === option.value;
+                        return <Pressable key={option.value} accessibilityRole="button" accessibilityState={{ selected }}
+                          onPress={() => set("furnishing")(option.value)}
                           style={[s.typeChip, selected && s.postPurposeSelected]}>
-                          <Text style={[s.cardTitle, selected && { color: C.sun }]}>{label}</Text>
+                          <Text style={[s.cardTitle, selected && { color: C.sun }]}>{option.label}</Text>
                         </Pressable>;
                       })}
                     </View>
                   </>}
                   <Field
-                    title="Description"
+                    title={tx("Description", "विवरण")}
                     uppercaseLabel
                     value={form.description}
                     onChangeText={set("description")}
-              multiline
+                    multiline
                   />
                 </PostSection>
               </>
             )}
             {step === 2 && (
               <>
-                <PostSection number={3} title="Location">
-                  <Text style={s.muted}>Add the property address and use the map to confirm its location.</Text>
-                  <Field uppercaseLabel title="Society / street address" value={form.streetAddress || ""} onChangeText={set("streetAddress")} />
+                <PostSection number={3} title={tx("Location", "लोकेशन")}>
+                  <Text style={s.muted}>{tx("Add the property address and use the map to confirm its location.", "प्रॉपर्टी का पता लिखें और नक्शे पर सही लोकेशन पक्की करें।")}</Text>
+                  <Field uppercaseLabel title={tx("Society / street address", "मोहल्ला / गली / सोसाइटी का पता")} value={form.streetAddress || ""} onChangeText={set("streetAddress")} />
                   <View style={s.row}>
-                    <Field uppercaseLabel title="Locality" value={form.block} onChangeText={set("block")} />
-                    <Field uppercaseLabel numeric title="Pincode" value={form.pincode} onChangeText={set("pincode")} />
+                    <Field uppercaseLabel title={tx("Locality", "इलाका / प्रखंड")} value={form.block} onChangeText={set("block")} />
+                    <Field uppercaseLabel numeric title={tx("Pincode", "पिनकोड")} value={form.pincode} onChangeText={set("pincode")} />
                   </View>
                   <View style={s.row}>
-                    <Field uppercaseLabel title="State" value={form.state} onChangeText={set("state")} />
-                    <Field uppercaseLabel title="City / district" value={form.district} onChangeText={set("district")} />
+                    <Field uppercaseLabel title={tx("State", "राज्य")} value={form.state} onChangeText={set("state")} />
+                    <Field uppercaseLabel title={tx("City / district", "शहर / ज़िला")} value={form.district} onChangeText={set("district")} />
                   </View>
                 </PostSection>
-                <PostSection title="Map & boundary">
-                  <Text style={s.muted}>Search for the property area or use GPS if you’re on site.</Text>
-                  <Button secondary title="Use current location" icon="my-location" disabled={action.busy}
+                <PostSection title={tx("Map & boundary", "नक्शा और सीमा")}>
+                  <Text style={s.muted}>{tx("Search for the property area or use GPS if you’re on site.", "प्रॉपर्टी का इलाका खोजें या साइट पर हों तो GPS इस्तेमाल करें।")}</Text>
+                  <Button secondary title={tx("Use current location", "मेरी मौजूदा लोकेशन लें")} icon="my-location" disabled={action.busy}
                     onPress={() => action.run(async () => {
                       const point = await currentMapLocation();
                       setPropertyLocation(point);
@@ -2490,34 +3235,34 @@ export function PostScreen() {
                   <MapParcelPicker initialPoints={points} onParcelChange={onParcelChange} areaSqFt={form.totalArea}
                     locationFocus={parcelFocus} showLocate={false} onLocationSet={setPropertyLocation}
                     selectedLocation={selectedLocation} initialSearch={form.pincode || form.district || ""} />
-                  {points.length > 0 && <Text style={s.small}>{points.length} {points.length === 1 ? "corner" : "corners"} marked</Text>}
+                  {points.length > 0 && <Text style={s.small}>{points.length} {tx(points.length === 1 ? "corner marked" : "corners marked", "कोने चिह्नित किए गए")}</Text>}
                   <Pressable accessibilityRole="button" accessibilityState={{ expanded: showCoordinates }}
                     style={s.postCoordinates} onPress={() => setShowCoordinates(current => !current)}>
                     <Icon name="place" size={20} />
                     <View style={{ flex: 1 }}>
-                      <Text style={s.cardTitle}>GPS coordinates</Text>
-                      <Text style={s.small}>{form.lat && form.lng ? "Location set · edit manually" : "Enter latitude and longitude manually"}</Text>
+                      <Text style={s.cardTitle}>{tx("GPS coordinates", "GPS कोऑर्डिनेट")}</Text>
+                      <Text style={s.small}>{form.lat && form.lng ? tx("Location set · edit manually", "लोकेशन सेट है · चाहें तो बदलें") : tx("Enter latitude and longitude manually", "चाहें तो अक्षांश और देशांतर खुद लिखें")}</Text>
                     </View>
                     <Icon name={showCoordinates ? "expand-less" : "expand-more"} size={20} />
                   </Pressable>
                   {showCoordinates && (
                     <View style={s.row}>
-                      <Field uppercaseLabel title="Latitude" value={form.lat} onChangeText={set("lat")} numeric />
-                      <Field uppercaseLabel title="Longitude" value={form.lng} onChangeText={set("lng")} numeric />
+                      <Field uppercaseLabel title={tx("Latitude", "अक्षांश (Latitude)")} value={form.lat} onChangeText={set("lat")} numeric />
+                      <Field uppercaseLabel title={tx("Longitude", "देशांतर (Longitude)")} value={form.lng} onChangeText={set("lng")} numeric />
                     </View>
                   )}
-                  <Field uppercaseLabel title="Boundary notes (optional)" value={form.boundary} onChangeText={set("boundary")} multiline />
-                  <Field uppercaseLabel title="Road width (ft)" value={form.roadWidth} onChangeText={set("roadWidth")} numeric />
+                  <Field uppercaseLabel title={tx("Boundary notes (optional)", "चौहद्दी / सीमा की जानकारी (वैकल्पिक)")} value={form.boundary} onChangeText={set("boundary")} multiline />
+                  <Field uppercaseLabel title={tx("Road width (ft)", "सड़क की चौड़ाई (फीट)")} value={form.roadWidth} onChangeText={set("roadWidth")} numeric />
                 </PostSection>
               </>
             )}
             {step === 3 && (
-              <PostSection title="Additional details">
-                <Field uppercaseLabel numeric title="Sellable area (sq ft)" value={form.sellableArea} onChangeText={set("sellableArea")} />
+              <PostSection title={tx("Additional details", "अतिरिक्त जानकारी")}>
+                <Field uppercaseLabel numeric title={tx("Sellable area (sq ft)", "बिक्री क्षेत्रफल (वर्गफ़ीट)")} value={form.sellableArea} onChangeText={set("sellableArea")} />
                 {[
-                  ["negotiable", "Price is negotiable"],
-                  ["hasLoan", "Property has an existing loan"],
-                  ["hasDispute", "Property has a dispute"],
+                  ["negotiable", tx("Price is negotiable", "कीमत पर बातचीत हो सकती है")],
+                  ["hasLoan", tx("Property has an existing loan", "प्रॉपर्टी पर कोई चालू लोन है")],
+                  ["hasDispute", tx("Property has a dispute", "प्रॉपर्टी पर कोई विवाद है")],
                 ].map(([key, title]) => (
                   <Pressable
                     key={key}
@@ -2534,7 +3279,7 @@ export function PostScreen() {
                 ))}
                 <Field
                   uppercaseLabel
-                  title="Possession status"
+                  title={tx("Possession status", "कब्ज़े की स्थिति")}
                   value={form.possessionStatus}
                   onChangeText={set("possessionStatus")}
                 />
@@ -2542,13 +3287,13 @@ export function PostScreen() {
             )}
             {step === 4 && (
               <>
-                <PostSection number={4} title="Photos">
+                <PostSection number={4} title={tx("Photos", "फ़ोटो")}>
                   <View style={s.postTypeGrid}>
-                    <Pressable accessibilityRole="button" accessibilityLabel="Add photo"
+                    <Pressable accessibilityRole="button" accessibilityLabel={tx("Add photo", "फ़ोटो जोड़ें")}
                       style={[s.postMediaTile, s.postMediaAdd]} disabled={action.busy || form.media.photos.length + photos.length >= 10}
                       onPress={() => action.run(() => pick())}>
                       <Icon name="photo-camera" size={26} />
-                      <Text style={s.cardTitle}>Add photo</Text>
+                      <Text style={s.cardTitle}>{tx("Add photo", "फ़ोटो जोड़ें")}</Text>
                     </Pressable>
                     {form.media.photos.map((uri: string, index: number) => (
                       <View key={uri} style={s.postMediaTile}>
@@ -2557,14 +3302,14 @@ export function PostScreen() {
                           fallbackSource={getFallbackPropertyPhotoSource(form, index)}
                           style={StyleSheet.absoluteFill}
                         />
-                        {index === 0 && <Text style={s.postCover}>Cover</Text>}
+                        {index === 0 && <Text style={s.postCover}>{tx("Cover", "मुख्य फ़ोटो")}</Text>}
                       </View>
                     ))}
                     {photos.map((photo, index) => (
                       <View key={photo.uri} style={s.postMediaTile}>
                         <Image source={{ uri: photo.uri }} style={StyleSheet.absoluteFill} />
-                        {index === 0 && !form.media.photos.length && <Text style={s.postCover}>Cover</Text>}
-                        <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${photo.name}`}
+                        {index === 0 && !form.media.photos.length && <Text style={s.postCover}>{tx("Cover", "मुख्य फ़ोटो")}</Text>}
+                        <Pressable accessibilityRole="button" accessibilityLabel={`${tx("Remove", "हटाएं")} ${photo.name}`}
                           disabled={action.busy} style={s.postPhotoRemove}
                           onPress={() => setPhotos(current => current.filter(item => item.uri !== photo.uri))}>
                           <Icon name="close" color="white" size={18} />
@@ -2572,39 +3317,39 @@ export function PostScreen() {
                       </View>
                     ))}
                   </View>
-                  <Text style={s.muted}>Add at least one property photo. The first photo is the cover.</Text>
+                  <Text style={s.muted}>{tx("Add at least one property photo. The first photo is the cover.", "कम से कम एक प्रॉपर्टी फ़ोटो जोड़ें। पहली फ़ोटो मुख्य तस्वीर दिखेगी।")}</Text>
                 </PostSection>
-                <PostSection number={5} title="Documents">
-                  {postDocumentOptions.map(({ type, title, subtitle }) => {
+                <PostSection number={5} title={tx("Documents", "कागज़ात")}>
+                  {postDocumentOptions.map(({ type, titleEn, titleHi, subEn, subHi }) => {
                     const selected = documents.filter(document => document.type === type);
                     return (
                       <View key={type} style={[s.row, s.postCounter]}>
                         <View style={s.postDocumentIcon}><Icon name="description" size={22} /></View>
                         <View style={{ flex: 1 }}>
-                          <Text style={s.cardTitle}>{title}</Text>
+                          <Text style={s.cardTitle}>{language === "hi" ? titleHi : titleEn}</Text>
                           {selected.length ? selected.map(({ asset }) => (
                             <Text key={asset.uri} style={s.small}>
                               {asset.name}{asset.size != null ? ` · ${(asset.size / 1048576).toFixed(2)} MB` : ""}
                             </Text>
-                          )) : <Text style={s.muted}>{subtitle}</Text>}
-                          {selected.length > 0 && <Text style={[s.small, { color: C.green }]}>Ready to upload</Text>}
+                          )) : <Text style={s.muted}>{language === "hi" ? subHi : subEn}</Text>}
+                          {selected.length > 0 && <Text style={[s.small, { color: C.green }]}>{tx("Ready to upload", "अपलोड के लिए तैयार")}</Text>}
                         </View>
-                        <Button title={selected.length ? "Replace" : "Upload"} disabled={action.busy} onPress={() => action.run(() => pick(type))} />
+                        <Button title={selected.length ? tx("Replace", "बदलें") : tx("Upload", "अपलोड करें")} disabled={action.busy} onPress={() => action.run(() => pick(type))} />
                       </View>
                     );
                   })}
                   <View style={s.row}>
                     <Icon name="lock-outline" color={C.muted} size={18} />
-                    <Text style={[s.muted, { flex: 1 }]}>Ownership documents are private and used for verification.</Text>
+                    <Text style={[s.muted, { flex: 1 }]}>{tx("Ownership documents are private and used for verification.", "मालिकाना कागज़ात निजी रहते हैं और केवल सत्यापन के लिए इस्तेमाल होते हैं।")}</Text>
                   </View>
                 </PostSection>
               </>
             )}
             {step === 5 && (
-              <PostSection title="Review & submit">
+              <PostSection title={tx("Review & submit", "समीक्षा और जमा करें")}>
                 <Field
                   uppercaseLabel
-                  title="Advisor ID (Optional)"
+                  title={tx("Advisor ID (Optional)", "एडवाइज़र ID (वैकल्पिक)")}
                   placeholder="e.g. ADV-482910"
                   value={form.requestedAdvisorId}
                   onChangeText={onAdvisorIdChange}
@@ -2612,40 +3357,43 @@ export function PostScreen() {
                 {advisorStatus.loading ? (
                   <View style={[s.row, { marginTop: 6, gap: 6 }]}>
                     <ActivityIndicator size="small" color={C.blue} />
-                    <Text style={[s.small, { color: C.muted }]}>Verifying Advisor ID...</Text>
+                    <Text style={[s.small, { color: C.muted }]}>{tx("Verifying Advisor ID...", "एडवाइज़र ID जांच रहे हैं...")}</Text>
                   </View>
                 ) : advisorStatus.valid ? (
                   <View style={[s.row, { marginTop: 6, padding: 10, backgroundColor: "#EBF7EE", borderRadius: 8, gap: 6 }]}>
                     <Icon name="check-circle" color={C.green} size={18} />
                     <Text style={[s.small, { color: C.green, fontWeight: "600", flex: 1 }]}>
-                      ✓ Verified Advisor: {advisorStatus.name}
+                      {tx("✓ Verified Advisor:", "✓ सत्यापित एडवाइज़र:")} {advisorStatus.name}
                     </Text>
                   </View>
                 ) : form.requestedAdvisorId?.trim() ? (
                   <View style={[s.row, { marginTop: 6, padding: 10, backgroundColor: "#FDF4E7", borderRadius: 8, gap: 6 }]}>
                     <Icon name="error-outline" color="#B45309" size={18} />
                     <Text style={[s.small, { color: "#B45309", flex: 1 }]}>
-                      {advisorStatus.message || "Advisor not found. Leave blank to auto-assign."}
+                      {advisorStatus.message || tx("Advisor not found. Leave blank to auto-assign.", "एडवाइज़र नहीं मिला। अपने आप टीम जुड़ने के लिए खाली छोड़ दें।")}
                     </Text>
                   </View>
                 ) : (
                   <View style={[s.row, { marginTop: 6, padding: 10, backgroundColor: "#F0F5FA", borderRadius: 8, gap: 6 }]}>
                     <Icon name="bolt" color={C.blue} size={18} />
                     <Text style={[s.small, { color: C.blue, flex: 1 }]}>
-                      Auto-Assignment: Leave blank to automatically match with an active advisor covering {form.district || "your district"}.
+                      {tx(
+                        `Auto-Assignment: Leave blank to automatically match with an active advisor covering ${form.district || "your district"}.`,
+                        `ऑटो असाइन: ${form.district || "आपके ज़िले"} के सक्रिय एडवाइज़र से अपने आप जुड़ने के लिए इसे खाली छोड़ दें।`
+                      )}
                     </Text>
                   </View>
                 )}
-                <Text style={s.cardTitle}>{form.title || `${form.type} in ${form.district || ""}`}</Text>
-                <Text style={s.price}>{money(Number(form.price))}</Text>
+                <Text style={s.cardTitle}>{label(form, language)}</Text>
+                <Text style={s.price}>{money(Number(form.price), language)}</Text>
                 {points.length >= 3 && (
                   <Text style={[s.small, { color: C.green, fontWeight: "600", marginTop: 4 }]}>
-                    ✓ Boundary demarcated with {points.length} map points
+                    {tx(`✓ Boundary demarcated with ${points.length} map points`, `✓ नक्शे पर ${points.length} बिंदुओं से सीमा चिह्नित`)}
                   </Text>
                 )}
                 {!!form.boundary && (
                   <Text style={[s.small, { color: C.muted, marginTop: 2 }]}>
-                    Boundary: {form.boundary}
+                    {tx("Boundary:", "चौहद्दी:")} {form.boundary}
                   </Text>
                 )}
                 <Pressable
@@ -2658,16 +3406,20 @@ export function PostScreen() {
                     name={consent ? "check-box" : "check-box-outline-blank"}
                   />
                   <Text style={[s.body, { flex: 1 }]}>
-                    I am authorized to list this property and confirm that its
-                    details and disclosures are accurate.
+                    {tx(
+                      "I am authorized to list this property and confirm that its details and disclosures are accurate.",
+                      "मुझे इस प्रॉपर्टी को लिस्ट करने का अधिकार है और मेरे द्वारा दी गई सभी जानकारियां सही हैं।"
+                    )}
                   </Text>
                 </Pressable>
               </PostSection>
             )}
             {Boolean(draftId) && (
               <Text style={s.small}>
-                Draft saved: {draftId}. Uploads are retained if submission needs
-                to be retried.
+                {tx(
+                  `Draft saved: ${draftId}. Uploads are retained if submission needs to be retried.`,
+                  `ड्राफ्ट सेव: ${draftId}। जरूरत पड़ने पर दोबारा कोशिश करने पर अपलोड सुरक्षित रहेंगे।`
+                )}
               </Text>
             )}
           </>
@@ -2675,11 +3427,11 @@ export function PostScreen() {
       </Protected>
       {!canPost && (
         <View style={s.panel}>
-          <Text accessibilityRole="header" style={s.h2}>What you’ll need</Text>
+          <Text accessibilityRole="header" style={s.h2}>{tx("What you’ll need", "क्या ज़रूरी होगा")}</Text>
           {([
-            ["place", "Property address and location"],
-            ["photo-camera", "Clear photos and property details"],
-            ["description", "Ownership documents for verification"],
+            ["place", tx("Property address and location", "प्रॉपर्टी का पता और लोकेशन")],
+            ["photo-camera", tx("Clear photos and property details", "साफ़ फ़ोटो और प्रॉपर्टी की जानकारी")],
+            ["description", tx("Ownership documents for verification", "सत्यापन के लिए मालिकाना कागज़ात")],
           ] as const).map(([icon, text]) => (
             <View key={icon} style={s.row}>
               <View style={s.postPrepIcon}><Icon name={icon} size={19} color={C.ink} /></View>
@@ -2745,8 +3497,37 @@ const s = StyleSheet.create({
   advisorPostTitle: { fontFamily: fontDisplay, fontSize: 22, lineHeight: 27, color: C.ink },
   advisorPostDescription: { fontFamily: font, fontSize: 14, lineHeight: 20, color: C.muted },
   advisorPostArtwork: { minHeight: 152, maxHeight: 265, marginTop: 10 },
+  staffPostCard: { padding: 18, gap: 12, backgroundColor: "#FFFDF7" },
+  staffPostTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  staffPostBadgeIcon: {
+    width: 42, height: 42, borderRadius: 14, backgroundColor: C.sunSoft,
+    alignItems: "center", justifyContent: "center",
+  },
+  staffRoleChip: {
+    paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, backgroundColor: C.sunSoft,
+    borderWidth: 1, borderColor: "rgba(20, 38, 62, 0.1)",
+  },
+  staffRoleChipText: { fontFamily: "ManropeExtraBold", fontSize: 11.5, color: C.ink },
+  staffPostPoints: {
+    gap: 10, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "rgba(20, 38, 62, 0.12)",
+  },
+  staffPostPointText: { flex: 1, lineHeight: 17 },
+  staffPostActions: { flexDirection: "row", flexWrap: "wrap", gap: 10, paddingTop: 2 },
+  staffPostActionBtn: { flexGrow: 1, flexBasis: 138 },
+  staffPostArtwork: { minHeight: 165, maxHeight: 250, marginTop: 6, opacity: 0.94 },
   postWatermarkFrame: { flex: 1, minHeight: 0, width: "86%", maxWidth: 420, alignSelf: "center" },
   postPrepIcon: { width: 36, height: 36, borderRadius: 12, alignItems: "center", justifyContent: "center", backgroundColor: "#FFF1C0" },
+  bodyOverlayHost: { position: "relative" },
+  belowHeaderOverlay: {
+    position: "absolute",
+    top: -8,
+    left: 20,
+    right: 20,
+    maxWidth: 1140,
+    alignSelf: "center",
+    zIndex: 500,
+    elevation: 24,
+  },
   content: { width: "100%", maxWidth: 1180, alignSelf: "center", padding: 20, gap: 18 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   between: {
@@ -2758,8 +3539,15 @@ const s = StyleSheet.create({
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   searchControls: { flexDirection: "row", alignItems: "center", gap: 8 },
   searchInputRow: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", padding: 4, borderRadius: 16, backgroundColor: "#fff" },
-  searchInputText: { flex: 1, minWidth: 0, minHeight: 44, paddingHorizontal: 8, color: C.ink, fontSize: 14 },
+  searchInputText: {
+    flex: 1, minWidth: 0, minHeight: 44, paddingLeft: 10, paddingRight: 4, paddingVertical: 0,
+    color: C.ink, fontFamily: "ManropeBold", fontSize: 15.5, textAlignVertical: "center",
+  },
+  searchDisplayButton: { flex: 1, minWidth: 0, minHeight: 44, paddingLeft: 10, paddingRight: 4, justifyContent: "center" },
+  searchDisplayText: { fontFamily: "ManropeBold", fontSize: 15.5, lineHeight: 20, color: C.ink },
+  searchClear: { width: 28, height: 38, marginRight: 2, alignItems: "center", justifyContent: "center", borderRadius: 10 },
   searchSubmit: { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, backgroundColor: C.sun },
+  searchNoticeText: { color: "#8C4518", backgroundColor: "#FCEBD9", paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12 },
   searchResultsControls: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8 },
   searchFilterPanel: { gap: 12 },
   searchFilterHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
@@ -3120,6 +3908,32 @@ const s = StyleSheet.create({
   profileBadgeText: { color: C.sun, fontFamily: "ManropeExtraBold", fontSize: 12 },
   profileKycBadge: { backgroundColor: C.sunSoft },
   profileChevron: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: C.bg },
+  profileActionGrid: { gap: 11 },
+  profileActionRow: { flexDirection: "row", gap: 11 },
+  profileActionTile: {
+    flex: 1,
+    minWidth: 0,
+    padding: 14,
+    borderRadius: 20,
+    backgroundColor: "#fff",
+    borderWidth: 1,
+    borderColor: "rgba(20, 38, 62, 0.10)",
+    gap: 12,
+    shadowColor: C.ink,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.07,
+    shadowRadius: 14,
+    elevation: 2,
+  },
+  profileActionDangerTile: { backgroundColor: "#FFFDFD", borderColor: "#EAC3CA" },
+  profileActionPressed: { opacity: 0.85, transform: [{ scale: 0.985 }] },
+  profileActionTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  profileActionIcon: { width: 40, height: 40, borderRadius: 13, backgroundColor: C.sun, alignItems: "center", justifyContent: "center" },
+  profileActionNavyIcon: { backgroundColor: C.ink },
+  profileActionDangerIcon: { backgroundColor: "#FFF0F2" },
+  profileActionCopy: { gap: 2 },
+  profileActionTitle: { fontFamily: "ManropeExtraBold", fontSize: 14.5, lineHeight: 20, color: C.ink },
+  profileActionSub: { fontFamily: font, fontSize: 12, lineHeight: 16, color: C.muted },
   stat: { flex: 1, minHeight: 52, borderRadius: 12, alignItems: "center", justifyContent: "center" },
   listingPhoto: { width: 96, height: 104, borderRadius: 16, backgroundColor: C.bg },
 });

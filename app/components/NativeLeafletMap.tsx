@@ -11,9 +11,9 @@ type ParcelControls = {
   zoomRequest?: { delta: number };
   onPin: (point: MapPoint) => void;
 };
-type MapProps = { options: NativeMapOptions; focus?: MapFocus; selectedId?: string | null; onSelect?: (id: string) => void; onPoints?: (points: MapPoint[]) => void; parcelControls?: ParcelControls };
+type MapProps = { options: NativeMapOptions; focus?: MapFocus; selectedId?: string | null; onSelect?: (id: string) => void; onPoints?: (points: MapPoint[]) => void; parcelControls?: ParcelControls; onGestureChange?: (active: boolean) => void };
 
-export default function NativeLeafletMap({ options, focus, selectedId, onSelect, onPoints, parcelControls }: MapProps) {
+export default function NativeLeafletMap({ options, focus, selectedId, onSelect, onPoints, parcelControls, onGestureChange }: MapProps) {
   const [assets, setAssets] = useState(cachedMapAssets);
   const [assetsReady, setAssetsReady] = useState(!!assets);
   useEffect(() => {
@@ -24,7 +24,7 @@ export default function NativeLeafletMap({ options, focus, selectedId, onSelect,
   // Region data and camera changes use the bridge, not a new browser document.
   const documentKey = JSON.stringify(options.regions
     ? { ...options, focus: undefined, pins: [], parcels: [], regions: { groups: [], level: "state" } }
-    : options.twoFingerPan ? { ...options, pins: [], parcels: [] } : options);
+    : options.twoFingerPan ? { ...options, focus: undefined, pins: [], parcels: [] } : options);
   const html = useMemo(() => nativeMapHtml(JSON.parse(documentKey), assets), [documentKey, assets]);
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => {
@@ -33,9 +33,9 @@ export default function NativeLeafletMap({ options, focus, selectedId, onSelect,
   }, []);
   if (!assetsReady) return <View style={styles.container}><View style={styles.overlay}><ActivityIndicator color="#1A365D" /><Text style={styles.text}>Preparing map…</Text></View></View>;
   if (!assets) return <View style={styles.container}><View style={styles.overlay}><Text style={styles.text}>Map files could not download. Check your connection and try again.</Text><TouchableOpacity accessibilityRole="button" style={styles.retry} onPress={retry}><Text style={styles.retryText}>Retry map</Text></TouchableOpacity></View></View>;
-  return <NativeMapContent key={html + attempt} html={html} options={options} focus={focus ?? options.focus} selectedId={selectedId} onSelect={onSelect} onPoints={onPoints} parcelControls={parcelControls} retry={retry} />;
+  return <NativeMapContent key={html + attempt} html={html} options={options} focus={focus ?? options.focus} selectedId={selectedId} onSelect={onSelect} onPoints={onPoints} parcelControls={parcelControls} onGestureChange={onGestureChange} retry={retry} />;
 }
-function NativeMapContent({ html, options, focus, selectedId, onSelect, onPoints, parcelControls, retry }: MapProps & { html: string; retry: () => void }) {
+function NativeMapContent({ html, options, focus, selectedId, onSelect, onPoints, parcelControls, onGestureChange, retry }: MapProps & { html: string; retry: () => void }) {
   const webview = useRef<WebView<unknown>>(null);
   const source = useMemo(() => ({ html, baseUrl: "https://malikse.local/" }), [html]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -54,11 +54,22 @@ function NativeMapContent({ html, options, focus, selectedId, onSelect, onPoints
   const regionsJson = JSON.stringify(options.regions);
   const [previousRegions, setPreviousRegions] = useState(regionsJson);
   if (previousRegions !== regionsJson) { setPreviousRegions(regionsJson); setBoundaryError(false); }
+  const focusRef = useRef(focus);
+  useEffect(() => {
+    focusRef.current = focus;
+  }, [focus]);
+  const wasFocused = useRef(Boolean(focus));
+  const gestureRef = useRef(onGestureChange);
+  useEffect(() => {
+    gestureRef.current = onGestureChange;
+  }, [onGestureChange]);
+
   const propertiesJson = JSON.stringify({ pins: options.pins?.filter(validMapPoint) ?? [], parcels: options.parcels ?? [] });
   useEffect(() => {
     if (status !== "ready" || (!options.regions && !options.twoFingerPan)) return;
-    webview.current?.injectJavaScript(`(function(){const data=${propertiesJson.replace(/</g, "\\u003c")};window.updatePropertyData(data.pins,data.parcels,${Boolean(options.twoFingerPan && !focus)});})();true;`);
-  }, [propertiesJson, status, options.regions, options.twoFingerPan, focus]);
+    const shouldFit = Boolean(options.twoFingerPan && !focusRef.current);
+    webview.current?.injectJavaScript(`(function(){const data=${propertiesJson.replace(/</g, "\\u003c")};window.updatePropertyData(data.pins,data.parcels,${shouldFit});})();true;`);
+  }, [propertiesJson, status, options.regions, options.twoFingerPan]);
   useEffect(() => {
     if (status !== "ready" || selectedId === undefined) return;
     webview.current?.injectJavaScript(`window.selectPropertyPin(${JSON.stringify(selectedId).replace(/</g, "\\u003c")});true;`);
@@ -74,10 +85,17 @@ function NativeMapContent({ html, options, focus, selectedId, onSelect, onPoints
     webview.current?.injectJavaScript(`window.updateRegions && window.updateRegions(${regionsJson.replace(/</g, "\\u003c")}); true;`);
   }, [regionsJson, status]);
   useEffect(() => {
-    if (status === "ready" && focus && validMapPoint(focus) && Number.isFinite(focus.zoom)) {
-      webview.current?.injectJavaScript(`window.focusMap && window.focusMap(${focus.lat},${focus.lng},${Math.max(1, Math.min(19, focus.zoom))}); true;`);
+    if (status !== "ready") return;
+    if (focus && validMapPoint(focus) && Number.isFinite(focus.zoom)) {
+      wasFocused.current = true;
+      const labelJson = JSON.stringify(focus.label || "").replace(/</g, "\\u003c");
+      webview.current?.injectJavaScript(`window.focusMap && window.focusMap(${focus.lat},${focus.lng},${Math.max(1, Math.min(19, focus.zoom))},${labelJson}); true;`);
+    } else {
+      const refit = wasFocused.current && options.twoFingerPan;
+      wasFocused.current = false;
+      webview.current?.injectJavaScript(`window.clearFocusPin && window.clearFocusPin();${refit ? "window.fitPropertyBounds && window.fitPropertyBounds();" : ""} true;`);
     }
-  }, [focus, status]);
+  }, [focus, status, options.twoFingerPan]);
   const mode = parcelControls?.mode;
   const zoomRequest = parcelControls?.zoomRequest;
   const lastZoom = useRef<typeof zoomRequest>(undefined);
@@ -95,7 +113,18 @@ function NativeMapContent({ html, options, focus, selectedId, onSelect, onPoints
     return () => clearTimeout(timeout);
   }, []);
   return <View style={styles.container}>
-    <WebView<unknown> ref={webview} source={source} originWhitelist={["*"]} javaScriptEnabled scrollEnabled={false} nestedScrollEnabled={!options.twoFingerPan && !options.fixedPreview} pointerEvents={options.fixedPreview ? "none" : "auto"} style={styles.webview}
+    <WebView<unknown>
+      ref={webview}
+      source={source}
+      originWhitelist={["*"]}
+      javaScriptEnabled
+      scrollEnabled={false}
+      nestedScrollEnabled={!options.twoFingerPan && !options.fixedPreview}
+      overScrollMode="never"
+      showsHorizontalScrollIndicator={false}
+      showsVerticalScrollIndicator={false}
+      pointerEvents={options.fixedPreview ? "none" : "auto"}
+      style={styles.webview}
       onShouldStartLoadWithRequest={request => {
         if (request.url === "about:blank" || request.url === "https://malikse.local/") return true;
         if (request.url.startsWith("https://www.openstreetmap.org/") || request.url.startsWith("https://indianopenmaps.com/") || request.url === "https://maps.google.com/") Linking.openURL(request.url).catch(() => {});
@@ -110,6 +139,7 @@ function NativeMapContent({ html, options, focus, selectedId, onSelect, onPoints
           const message = JSON.parse(nativeEvent.data);
           if (message.type === "ready") setStatus("ready");
           else if (message.type === "error") setStatus("error");
+          else if (message.type === "gesture") gestureRef.current?.(Boolean(message.payload));
           else if (message.type === "boundaryError") setBoundaryError(true);
           else if (message.type === "parcelPin" && mode === "pin" && validMapPoint(message.payload)) parcelControls?.onPin(message.payload);
           else if (message.type === "placeResult" && options.marketplace && typeof message.payload?.id === "number") receivePlaceResult(message.payload.id, message.payload.result);

@@ -13,6 +13,7 @@ import { authService } from "../src/services/authService";
 
 import { marketplaceBackground } from "../constants/theme";
 import { hydrateResume } from "../src/store/resumeStore";
+import { hydrateLanguage } from "../src/store/languageStore";
 import { preloadStartupResources } from "../src/services/startupPreload";
 import { cachedMapAssets, preloadMapAssets } from "../src/services/mapAssets";
 import { refreshNotificationCount, scheduleNotificationCount } from "../src/store/notificationStore";
@@ -76,7 +77,9 @@ export default function RootLayout() {
   const router = useRouter();
   const navigationReady = Boolean(useRootNavigationState()?.key);
   const [resumeReady, setResumeReady] = useState(Platform.OS === "web");
-  useEffect(() => { hydrateResume().finally(() => setResumeReady(true)); }, []);
+  useEffect(() => {
+    Promise.all([hydrateResume(), hydrateLanguage()]).finally(() => setResumeReady(true));
+  }, []);
   useEffect(() => {
     if (!hydrated) return;
     void refreshNotificationCount();
@@ -158,6 +161,7 @@ export default function RootLayout() {
         <Stack.Screen name="verifier" options={{ headerShown: false }} />
         <Stack.Screen name="admin" options={{ headerShown: false }} />
         <Stack.Screen name="notifications" options={{ presentation: "card" }} />
+        <Stack.Screen name="about" options={{ headerShown: false }} />
         <Stack.Screen name="modal" options={{ presentation: "modal" }} />
       </Stack>
       <StatusBar style="dark" />

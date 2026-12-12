@@ -15,6 +15,7 @@ import { useAuthStore } from "../../store/authStore";
 import { chatApi } from "./chatApi";
 import { InboxFeed } from "./inboxFeed";
 import { chatRetryDelay } from "./chatWire";
+import { useL } from "../../i18n/localize";
 
 let inbox: { owner: string; feed: InboxFeed } | undefined;
 useAuthStore.subscribe((state, previous) => {
@@ -65,7 +66,7 @@ function formatThreadDate(dateString?: string): string {
 }
 
 export const ChatListScreen: React.FC<ChatListScreenProps> = ({ onSelectConversation, searchQuery, emptyArtwork }) => {
-
+  const { tx } = useL();
   const user = useAuthStore((s) => s.user);
   const currentUserId = user?.id || "";
 
@@ -136,7 +137,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({ onSelectConversa
           style={[styles.filterButton, !filterUnread && styles.filterButtonActive]}
         >
           <Text style={[styles.filterButtonText, !filterUnread && styles.filterButtonTextActive]}>
-            All
+            {tx("All", "सभी")}
           </Text>
         </Pressable>
 
@@ -146,7 +147,7 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({ onSelectConversa
           style={[styles.filterButton, filterUnread && styles.filterButtonActive]}
         >
           <Text style={[styles.filterButtonText, filterUnread && styles.filterButtonTextActive]}>
-            Unread
+            {tx("Unread", "अनपढ़ी")}
           </Text>
         </Pressable>
       </View>
@@ -169,15 +170,15 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({ onSelectConversa
             const other = isBuyer ? item.staffId : item.buyerId;
             const participantName =
               (typeof other === "object" && other?.name?.trim()) ||
-              (isBuyer ? "Property Advisor" : "Buyer");
+              (isBuyer ? tx("Property Advisor", "प्रॉपर्टी एडवाइज़र") : tx("Buyer", "खरीदार"));
             const role =
               !isBuyer
-                ? "Buyer"
+                ? tx("Buyer", "खरीदार")
                 : typeof other === "object" && other?.role === "advisor"
-                ? "Advisor"
+                ? tx("Advisor", "एडवाइज़र")
                 : typeof other === "object" && other?.role === "verifier"
-                ? "Verifier"
-                : "Property team";
+                ? tx("Verifier", "वेरिफायर")
+                : tx("Property team", "प्रॉपर्टी टीम");
 
             const lastMessage = item.messages?.at(-1);
             const previewText = lastMessage?.text || item.message;
@@ -260,16 +261,26 @@ export const ChatListScreen: React.FC<ChatListScreenProps> = ({ onSelectConversa
             <View style={[styles.emptyContainer, showEmptyArtwork && styles.illustratedEmpty]}>
               {showEmptyArtwork ? emptyArtwork : <MaterialIcons name="chat-bubble-outline" size={56} color="#B0BEC5" />}
               <Text style={styles.emptyTitle}>
-                {!rows ? "Reconnecting to your chats" : searchQuery ? "No matching conversations" : filterUnread ? "No unread conversations" : user?.role === "admin" ? "No conversations yet" : "Start a conversation"}
+                {!rows
+                  ? tx("Reconnecting to your chats", "चैट से फिर जुड़ रहे हैं")
+                  : searchQuery
+                    ? tx("No matching conversations", "कोई मिलती-जुलती चैट नहीं मिली")
+                    : filterUnread
+                      ? tx("No unread conversations", "कोई अनपढ़ी चैट नहीं है")
+                      : user?.role === "admin"
+                        ? tx("No conversations yet", "अभी कोई बातचीत नहीं है")
+                        : tx("Start a conversation", "बातचीत शुरू करें")}
               </Text>
               <Text style={styles.emptySubtitle}>
-                {!rows ? "Your inbox will refresh automatically." : searchQuery || filterUnread
-                  ? "Try another search or filter."
-                  : user?.role === "admin"
-                    ? "Property enquiries you can access will appear in this inbox."
-                    : "Open a verified property and contact its assigned team."}
+                {!rows
+                  ? tx("Your inbox will refresh automatically.", "आपका इनबॉक्स अपने आप ताज़ा होगा।")
+                  : searchQuery || filterUnread
+                    ? tx("Try another search or filter.", "दूसरा शब्द या फ़िल्टर आज़माएं।")
+                    : user?.role === "admin"
+                      ? tx("Property enquiries you can access will appear in this inbox.", "प्रॉपर्टी से जुड़ी पूछताछ यहाँ दिखाई देंगी।")
+                      : tx("Open a verified property and contact its assigned team.", "कोई सत्यापित प्रॉपर्टी खोलें और उसकी टीम से बात करें।")}
               </Text>
-              {!rows && <Pressable accessibilityRole="button" onPress={handleRefresh}><Text style={styles.emptySubtitle}>Retry now</Text></Pressable>}
+              {!rows && <Pressable accessibilityRole="button" onPress={handleRefresh}><Text style={styles.emptySubtitle}>{tx("Retry now", "अभी फिर कोशिश करें")}</Text></Pressable>}
             </View>
           }
         />

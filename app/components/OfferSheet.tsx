@@ -3,7 +3,7 @@ import TextInput from "./FormInput";
 import React, { useState } from "react";
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from "react-native";
 import { t } from "../src/i18n/translations";
-import { useLanguageStore } from "../src/store/languageStore";
+import { useL } from "../src/i18n/localize";
 
 interface OfferSheetProps {
   propertyId: string;
@@ -13,7 +13,7 @@ interface OfferSheetProps {
 }
 
 export default function OfferSheet({ askingPrice, onSubmit, onCancel }: OfferSheetProps) {
-  const { language } = useLanguageStore();
+  const { language, tx } = useL();
   const [offer, setOffer] = useState(askingPrice.toString());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -23,13 +23,13 @@ export default function OfferSheet({ askingPrice, onSubmit, onCancel }: OfferShe
 
   const handleSubmit = async () => {
     if (loading) return;
-    if (!Number.isFinite(parsedOffer) || parsedOffer <= 0) { setError("Enter a positive offer amount"); return; }
+    if (!Number.isFinite(parsedOffer) || parsedOffer <= 0) { setError(tx("Enter a positive offer amount", "सही ऑफ़र राशि दर्ज करें")); return; }
     setError("");
     setLoading(true);
     try {
       await onSubmit(parsedOffer);
     } catch (cause: any) {
-      setError(cause.response?.data?.error || cause.response?.data?.message || "Could not submit offer. Please try again.");
+      setError(cause.response?.data?.error || cause.response?.data?.message || tx("Could not submit offer. Please try again.", "ऑफ़र भेजा नहीं जा सका। फिर कोशिश करें।"));
     } finally {
       setLoading(false);
     }
@@ -47,13 +47,13 @@ export default function OfferSheet({ askingPrice, onSubmit, onCancel }: OfferShe
         value={offer}
         onChangeText={setOffer}
         keyboardType="numeric"
-        placeholder="Enter amount in ₹"
+        placeholder={tx("Enter amount in ₹", "राशि ₹ में दर्ज करें")}
       />
 
       <View style={styles.commissionBox}>
         <Text style={styles.commissionText}>{t(language, "deal_commission_note")}</Text>
         <Text style={styles.commissionAmount}>
-          Est. Commission: ₹{commission.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+          {tx("Est. Commission:", "अनुमानित कमीशन:")} ₹{commission.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
         </Text>
       </View>
 

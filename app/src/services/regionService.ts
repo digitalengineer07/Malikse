@@ -61,7 +61,7 @@ export async function fetchLocationSuggestions(
 
   // 3. Query Google Places API for real-world landmark & place predictions
   const googlePromise = (includeGooglePlaces ? fetchGooglePlaceSuggestions(q) : Promise.resolve([]))
-    .then((places) =>
+    .then((places): LocationSuggestion[] =>
       places.slice(0, 5).map((p) => ({
         kind: "address" as const,
         label: p.description,
@@ -75,15 +75,22 @@ export async function fetchLocationSuggestions(
 
   const [backendList, googleList] = await Promise.all([backendPromise, googlePromise]);
 
-  // Combine and deduplicate
   const seen = new Set<string>();
   const results: LocationSuggestion[] = [];
+  const norm = (v?: string) => String(v || "").replace(/\s*,\s*/g, ", ").replace(/\s+/g, " ").trim();
 
   for (const item of [...districtMatches, ...backendList, ...googleList]) {
-    const key = item.label.toLowerCase().trim();
+    const cleanLabel = norm(item.label);
+    const key = `${item.kind}:${cleanLabel.toLowerCase()}`;
     if (!seen.has(key)) {
       seen.add(key);
-      results.push(item);
+      results.push({
+        ...item,
+        label: cleanLabel,
+        state: norm(item.state),
+        district: item.district ? norm(item.district) : undefined,
+        pincode: item.pincode ? norm(item.pincode) : undefined,
+      });
     }
     if (results.length >= 8) break;
   }

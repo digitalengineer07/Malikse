@@ -3,6 +3,7 @@ import { BackHandler, Image, Platform, Pressable, ScrollView, StyleSheet, Text, 
 import { MaterialIcons } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useAuthStore } from "../../store/authStore";
+import { useL } from "../../i18n/localize";
 import { MarketplaceShell } from "../../../components/MalikseMarketplace";
 import { ChatConversationScreen } from "./ChatConversationScreen";
 import SupportScreen from "../../../components/SupportScreen";
@@ -15,6 +16,7 @@ const C = {
 };
 
 export const WhatsAppChatScreen: React.FC = () => {
+  const { tx } = useL();
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
   const [searchQuery, setSearchQuery] = useState("");
@@ -51,7 +53,7 @@ export const WhatsAppChatScreen: React.FC = () => {
     );
   }
 
-  const searchLabel = "Search chats, people or properties";
+  const searchLabel = tx("Search chats, people or properties", "चैट, व्यक्ति या प्रॉपर्टी खोजें");
   const searchIcon = <MaterialIcons name="search" size={22} color={C.ink} />;
   const emptyArtwork = (
     <Image source={require("../../../assets/images/messages-empty-artwork.png")}
@@ -59,8 +61,8 @@ export const WhatsAppChatScreen: React.FC = () => {
   );
   return (
       <MarketplaceShell
-        title="Messages"
-        subtitle="Follow your enquiries and replies."
+        title={tx("Messages", "संदेश")}
+        subtitle={tx("Follow your enquiries and replies.", "अपनी पूछताछ और जवाब यहाँ देखें।")}
         listBody
         dockArtwork
         heroIllustration={<View style={{ width: houseWidth * 0.7, height: houseHeight }} />}
@@ -80,13 +82,13 @@ export const WhatsAppChatScreen: React.FC = () => {
                 <TextInput accessibilityLabel={searchLabel} placeholder={searchLabel}
                   placeholderTextColor={C.muted} value={searchQuery} onChangeText={setSearchQuery} style={styles.searchText} />
                 {searchQuery !== "" && (
-                  <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearchQuery("")} hitSlop={8}>
+                  <Pressable accessibilityRole="button" accessibilityLabel={tx("Clear search", "खोज साफ करें")} onPress={() => setSearchQuery("")} hitSlop={8}>
                     <MaterialIcons name="close" size={18} color={C.muted} />
                   </Pressable>
             )}
           </View>
         ) : (
-          <Pressable accessibilityRole="button" accessibilityLabel="Sign in to search chats" style={styles.searchBar} onPress={signIn}>
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("Sign in to search chats", "चैट खोजने के लिए साइन इन करें")} style={styles.searchBar} onPress={signIn}>
             {searchIcon}
             <Text numberOfLines={1} style={styles.searchText}>{searchLabel}</Text>
           </Pressable>
@@ -95,7 +97,7 @@ export const WhatsAppChatScreen: React.FC = () => {
               <Pressable accessibilityRole="button" onPress={() => router.setParams({ staffChat: "1", ticketId: "" })}
                 style={({ pressed }) => [styles.adminChatLink, pressed && { opacity: 0.8 }]}>
                 <MaterialIcons name="support-agent" color={C.ink} size={21} />
-                <Text style={styles.adminChatLabel}>Message admin</Text>
+                <Text style={styles.adminChatLabel}>{tx("Message admin", "एडमिन को संदेश भेजें")}</Text>
                 <MaterialIcons name="chevron-right" color={C.ink} size={20} />
               </Pressable>
             )}
@@ -111,16 +113,16 @@ export const WhatsAppChatScreen: React.FC = () => {
               <View style={styles.guestIcon}>
                 <MaterialIcons name="chat-bubble-outline" size={24} color={C.ink} accessible={false} />
               </View>
-              <Text accessibilityRole="header" style={styles.guestTitle}>Sign in to your messages</Text>
+              <Text accessibilityRole="header" style={styles.guestTitle}>{tx("Sign in to your messages", "संदेश देखने के लिए साइन इन करें")}</Text>
               <Text style={styles.guestSubtitle}>
-                Read replies and follow up on your property enquiries.
+                {tx("Read replies and follow up on your property enquiries.", "जवाब पढ़ें और अपनी प्रॉपर्टी पूछताछ आगे बढ़ाएं।")}
               </Text>
               <Pressable
                 accessibilityRole="button"
                 onPress={signIn}
                 style={({ pressed }) => [styles.signInButton, pressed && { opacity: 0.85 }]}
               >
-                <Text style={styles.signInButtonText}>Sign in / Register</Text>
+                <Text style={styles.signInButtonText}>{tx("Sign in / Register", "साइन इन / नया खाता")}</Text>
               </Pressable>
             </View>
             <View pointerEvents="none" style={styles.guestArtwork}>{emptyArtwork}</View>

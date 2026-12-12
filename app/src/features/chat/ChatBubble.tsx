@@ -1,6 +1,7 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
+import { useL } from "../../i18n/localize";
 
 interface ChatBubbleProps {
   mine: boolean;
@@ -49,6 +50,7 @@ export const ChatBubble: React.FC<ChatBubbleProps> = React.memo(({
   sendError,
   recipientReadAt,
 }) => {
+  const { tx } = useL();
   const read = Boolean(
     mine &&
     createdAt &&
@@ -65,13 +67,13 @@ export const ChatBubble: React.FC<ChatBubbleProps> = React.memo(({
       </Text>
 
       {Boolean(offer) && (
-        <Text style={styles.cardTitle}>Offer: {formatMoney(offer!)}</Text>
+        <Text style={styles.cardTitle}>{tx("Offer:", "ऑफ़र:")} {formatMoney(offer!)}</Text>
       )}
 
       {(sending || createdAt) && (
         <View style={styles.chatMetadata}>
           <Text style={styles.chatTime}>
-            {sending ? "Sending…" : timeString}
+            {sending ? tx("Sending…", "भेज रहे हैं…") : timeString}
           </Text>
 
           {mine && (

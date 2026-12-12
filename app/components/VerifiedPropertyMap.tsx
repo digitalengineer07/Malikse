@@ -4,8 +4,10 @@ import { Platform, View, Text, StyleSheet } from "react-native";
 import type { Property } from "../src/types/property.types";
 import { addParcelBaseLayer, hasParcelBoundary, parcelStyle } from "../src/utils/parcelMap";
 import { propertyZoomStyles, validMapPoint, type MapFocus } from "../src/utils/nativeMapHtml";
+import { useL } from "../src/i18n/localize";
 
-export default function VerifiedPropertyMap({ properties, onSelect, focus, zoomControls = false, twoFingerPan = false }: { properties: Property[]; onSelect: (property: Property) => void; focus?: MapFocus; zoomControls?: boolean; twoFingerPan?: boolean; selectedId?: string | null }) {
+export default function VerifiedPropertyMap({ properties, onSelect, focus, zoomControls = false, twoFingerPan = false }: { properties: Property[]; onSelect: (property: Property) => void; focus?: MapFocus; zoomControls?: boolean; twoFingerPan?: boolean; selectedId?: string | null; onGestureChange?: (active: boolean) => void }) {
+  const { tx } = useL();
   const container = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -17,6 +19,11 @@ export default function VerifiedPropertyMap({ properties, onSelect, focus, zoomC
       if (!active || !container.current) return;
       const L = module.default || module;
       map = L.map(container.current, {
+        preferCanvas: true,
+        zoomSnap: 0,
+        zoomDelta: 0.5,
+        bounceAtZoomLimits: false,
+        fadeAnimation: false,
         scrollWheelZoom: !twoFingerPan && !zoomControls,
         zoomControl: zoomControls,
         ...(twoFingerPan && { dragging: false, touchZoom: true, doubleClickZoom: false, boxZoom: false }),
@@ -26,7 +33,7 @@ export default function VerifiedPropertyMap({ properties, onSelect, focus, zoomC
       if (properties.length === 1 && hasParcelBoundary(properties[0].parcelPoints)) {
         addParcelBaseLayer(L, map);
       } else {
-        L.tileLayer("https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", { subdomains: '0123', attribution: 'Map data &copy; <a href="https://maps.google.com">Google</a>', maxZoom: 19 }).addTo(map);
+        L.tileLayer("https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}", { subdomains: '0123', updateWhenIdle: true, updateWhenZooming: false, keepBuffer: 4, attribution: 'Map data &copy; <a href="https://maps.google.com">Google</a>', maxZoom: 19 }).addTo(map);
       }
       
       const points: [number, number][] = [];
@@ -49,7 +56,22 @@ export default function VerifiedPropertyMap({ properties, onSelect, focus, zoomC
           if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onSelect(property); }
         });
       });
-      if (focus && validMapPoint(focus) && Number.isFinite(focus.zoom)) map.setView([focus.lat, focus.lng], Math.max(1, Math.min(19, focus.zoom)));
+      if (focus && validMapPoint(focus) && Number.isFinite(focus.zoom)) {
+        if (focus.label) {
+          L.circle([focus.lat, focus.lng], { radius: 900, color: "#DC2626", weight: 1.2, opacity: 0.25, fillColor: "#FCC61C", fillOpacity: 0.1 }).addTo(map!);
+          const pin = document.createElement("div");
+          pin.style.cssText = "display:flex;flex-direction:column;align-items:center;width:168px;pointer-events:none;";
+          const badge = document.createElement("span");
+          badge.textContent = focus.label;
+          badge.style.cssText = "background:#DC2626;color:#fff;padding:4px 9px;border-radius:14px;border:2px solid #fff;font-size:11px;font-weight:700;white-space:nowrap;max-width:162px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 3px 8px rgba(0,0,0,0.28);";
+          const dot = document.createElement("span");
+          dot.style.cssText = "width:14px;height:14px;margin-top:3px;border-radius:7px;background:#DC2626;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.35);";
+          pin.appendChild(badge);
+          pin.appendChild(dot);
+          L.marker([focus.lat, focus.lng], { zIndexOffset: 900, icon: L.divIcon({ html: pin, className: "", iconSize: [168, 46], iconAnchor: [84, 46] }) }).addTo(map!);
+        }
+        map.flyTo([focus.lat, focus.lng], Math.max(1, Math.min(19, focus.zoom)), { animate: true, duration: 0.55 });
+      }
       else if (points.length) map.fitBounds(L.latLngBounds(points), { padding: [65, 65], maxZoom: properties.length === 1 ? 19 : 14 });
       resize = new ResizeObserver(() => map?.invalidateSize());
       resize.observe(container.current);
@@ -59,9 +81,9 @@ export default function VerifiedPropertyMap({ properties, onSelect, focus, zoomC
   return <View style={styles.map}>
     {Platform.OS === "web" && <>
       {zoomControls && <style>{propertyZoomStyles}</style>}
-      <div ref={container} className={zoomControls ? "property-zoom-map" : undefined} aria-label="Map of verified properties" style={{ width: "100%", height: "100%", touchAction: twoFingerPan ? "pan-y" : undefined }} />
+      <div ref={container} className={zoomControls ? "property-zoom-map" : undefined} aria-label="Map of verified properties" style={{ width: "100%", height: "100%", touchAction: twoFingerPan ? "pan-y pinch-zoom" : undefined }} />
     </>}
-    {(failed || Platform.OS !== "web") && <View style={styles.fallback}><Text style={styles.text}>{failed ? "Map unavailable. Explore the verified properties below." : "Explore verified properties below. Open a property for its map location."}</Text></View>}
+    {(failed || Platform.OS !== "web") && <View style={styles.fallback}><Text style={styles.text}>{failed ? tx("Map unavailable. Explore the verified properties below.", "नक्शा उपलब्ध नहीं है। नीचे सत्यापित प्रॉपर्टी देखें।") : tx("Explore verified properties below. Open a property for its map location.", "नीचे सत्यापित प्रॉपर्टी देखें। नक्शे पर लोकेशन देखने के लिए प्रॉपर्टी खोलें।")}</Text></View>}
   </View>;
 }
 const styles = StyleSheet.create({ map: { height: "100%", width: "100%", overflow: "hidden", backgroundColor: "#F7F4EC" }, fallback: { flex: 1, justifyContent: "center", padding: 30 }, text: { color: "#284B68", fontSize: 16 } });

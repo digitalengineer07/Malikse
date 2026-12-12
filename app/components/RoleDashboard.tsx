@@ -11,7 +11,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuthStore } from "../src/store/authStore";
 import type { UserRole } from "../src/types/auth.types";
 import { authService } from "../src/services/authService";
-import { useLanguageStore } from "../src/store/languageStore";
+import { localizeRole, useL } from "../src/i18n/localize";
 import BottomNav from "./BottomNav";
 
 type Section = { title: string; description: string; route?: Href };
@@ -27,7 +27,7 @@ export default function RoleDashboard({ role, title, subtitle, sections = [], wo
   const focused = useIsFocused();
   const insets = useSafeAreaInsets();
   const { user, authState } = useAuthStore();
-  const { language, toggleLanguage } = useLanguageStore();
+  const { language, toggleLanguage, tx } = useL();
   const { width } = useWindowDimensions();
   const compact = width < 680;
   const cardWidth = compact ? "100%" : width < 1000 || sections.length === 2 ? "48%" : "31.8%";
@@ -35,6 +35,7 @@ export default function RoleDashboard({ role, title, subtitle, sections = [], wo
   const fixedStatusInset = isAdvisor || role === "admin";
   const reviewRoute = isAdvisor ? sections[0]?.route : undefined;
   const hasAccess = authState === "AUTHENTICATED" && user?.role === role;
+  const localizedRole = localizeRole(role, language);
 
   React.useEffect(() => {
     if (hasAccess) {
@@ -51,11 +52,11 @@ export default function RoleDashboard({ role, title, subtitle, sections = [], wo
         <View style={styles.ray} pointerEvents="none" />
         <View style={[styles.headerInner, compact && styles.horizontalCompact]}>
           <View style={[styles.topline, hasAccess && styles.toplineWithContent]}>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" style={styles.back}
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={tx("Go back", "पीछे जाएं")} style={styles.back}
               onPress={() => router.canGoBack() ? router.back() : router.replace("/home")}>
               <MaterialIcons name="arrow-back" size={22} color="#fff" />
             </TouchableOpacity>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="MalikSe home" style={styles.brand}
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={tx("MalikSe home", "MalikSe होम")} style={styles.brand}
               onPress={() => router.replace("/home")}>
               <BrandLockup />
             </TouchableOpacity>
@@ -67,8 +68,8 @@ export default function RoleDashboard({ role, title, subtitle, sections = [], wo
           </View>
           {hasAccess && <>
             {!workspace && <View style={styles.workspace}>
-              <Text style={[styles.eyebrow, styles.onNavy]}>MALIKSE / YOUR WORKSPACE</Text>
-              <View style={styles.rolePill}><View style={styles.roleDot} /><Text style={styles.roleText}>{role}</Text></View>
+              <Text style={[styles.eyebrow, styles.onNavy]}>{tx("MALIKSE / YOUR WORKSPACE", "MALIKSE / आपका कार्यक्षेत्र")}</Text>
+              <View style={styles.rolePill}><View style={styles.roleDot} /><Text style={styles.roleText}>{localizedRole}</Text></View>
             </View>}
             <Text accessibilityRole="header" style={styles.title}>{title}</Text>
             <Text style={styles.subtitle}>{subtitle}</Text>
@@ -79,10 +80,10 @@ export default function RoleDashboard({ role, title, subtitle, sections = [], wo
       {!hasAccess ? (
         <View style={styles.accessPanel}>
           <View style={styles.iconBox}><MaterialIcons name="lock-outline" size={24} color={navy} /></View>
-          <Text accessibilityRole="header" style={styles.sectionTitle}>Sign in as {role}</Text>
-          <Text style={styles.cardDescription}>This dashboard is available to the {role} role.</Text>
+          <Text accessibilityRole="header" style={styles.sectionTitle}>{tx(`Sign in as ${localizedRole}`, `${localizedRole} खाते से साइन इन करें`)}</Text>
+          <Text style={styles.cardDescription}>{tx(`This dashboard is available to the ${localizedRole} role.`, `यह डैशबोर्ड केवल ${localizedRole} खाते के लिए उपलब्ध है।`)}</Text>
           <TouchableOpacity accessibilityRole="button" style={styles.primaryButton} onPress={() => router.replace("/login")}>
-            <Text style={styles.buttonLabel}>Go to sign in</Text><MaterialIcons name="arrow-forward" size={18} color={navy} />
+            <Text style={styles.buttonLabel}>{tx("Go to sign in", "साइन इन पर जाएं")}</Text><MaterialIcons name="arrow-forward" size={18} color={navy} />
           </TouchableOpacity>
         </View>
       ) : <>
@@ -90,26 +91,26 @@ export default function RoleDashboard({ role, title, subtitle, sections = [], wo
       <View style={styles.hero}>
         <Image source={require("../assets/saved_villa_house.jpg")} style={styles.heroBackground} resizeMode="cover" />
         <View style={styles.heroShade} />
-        <View style={[styles.heroCopy, isAdvisor && styles.advisorHeroCopy]}><View style={styles.welcomeRow}><View style={styles.avatar}><Text style={styles.avatarText}>{user.name?.charAt(0).toUpperCase()}</Text></View><Text style={styles.welcome}>Welcome, {user.name}</Text></View>
+        <View style={[styles.heroCopy, isAdvisor && styles.advisorHeroCopy]}><View style={styles.welcomeRow}><View style={styles.avatar}><Text style={styles.avatarText}>{user.name?.charAt(0).toUpperCase()}</Text></View><Text style={styles.welcome}>{tx(`Welcome, ${user.name}`, `स्वागत है, ${user.name}`)}</Text></View>
           {reviewRoute ? (
             <>
-              <Text accessibilityRole="header" style={[styles.heroTitle, styles.advisorHeroTitle]}>Property reviews</Text>
-              <Text style={styles.heroDescription}>Open assigned work or revisit past decisions.</Text>
+              <Text accessibilityRole="header" style={[styles.heroTitle, styles.advisorHeroTitle]}>{tx("Property reviews", "प्रॉपर्टी जांच")}</Text>
+              <Text style={styles.heroDescription}>{tx("Open assigned work or revisit past decisions.", "अपने काम खोलें या पिछले निर्णय देखें।")}</Text>
               <View style={styles.accountActions}>
                 <TouchableOpacity accessibilityRole="button" style={styles.primaryButton} onPress={() => router.push(reviewRoute)}>
-                  <Text style={styles.buttonLabel}>Open reviews</Text>
+                  <Text style={styles.buttonLabel}>{tx("Open reviews", "जांच खोलें")}</Text>
                   <MaterialIcons name="arrow-forward" size={18} color={navy} />
                 </TouchableOpacity>
                 <TouchableOpacity accessibilityRole="button" style={styles.advisorMarketplaceButton} onPress={() => router.replace("/home")}>
-                  <Text style={[styles.buttonLabel, styles.advisorMarketplaceLabel]}>Explore properties</Text>
+                  <Text style={[styles.buttonLabel, styles.advisorMarketplaceLabel]}>{tx("Explore properties", "प्रॉपर्टी देखें")}</Text>
                   <MaterialIcons name="north-east" size={17} color="#fff" />
                 </TouchableOpacity>
               </View>
             </>
           ) : <>
-            <Text style={styles.heroTitle}>A place for{ "\n" }your next chapter.</Text>
-            <Text style={styles.heroDescription}>Your properties, your people, and the tools you need to move forward.</Text>
-            <TouchableOpacity accessibilityRole="button" style={styles.primaryButton} onPress={() => router.replace("/home")}><Text style={styles.buttonLabel}>Explore verified properties</Text><MaterialIcons name="north-east" size={18} color={navy} /></TouchableOpacity>
+            <Text style={styles.heroTitle}>{tx("A place for\nyour next chapter.", "आपके अगले कदम\nका भरोसेमंद ठिकाना।")}</Text>
+            <Text style={styles.heroDescription}>{tx("Your properties, your people, and the tools you need to move forward.", "आपकी प्रॉपर्टी, आपकी टीम और आगे बढ़ने के ज़रूरी साधन।")}</Text>
+            <TouchableOpacity accessibilityRole="button" style={styles.primaryButton} onPress={() => router.replace("/home")}><Text style={styles.buttonLabel}>{tx("Explore verified properties", "सत्यापित प्रॉपर्टी देखें")}</Text><MaterialIcons name="north-east" size={18} color={navy} /></TouchableOpacity>
           </>}
         </View>
 
@@ -119,13 +120,13 @@ export default function RoleDashboard({ role, title, subtitle, sections = [], wo
           <View style={styles.advisorCardHeader}>
             <View style={styles.iconBox}><MaterialIcons name="badge" size={22} color={navy} /></View>
             <View style={styles.advisorCodePanel}>
-              <Text accessibilityRole="header" style={styles.advisorCodeLabel}>Advisor ID</Text>
-              <Text selectable={Boolean(user.advisorCode)} style={styles.advisorCodeText}>{user.advisorCode || "ID unavailable"}</Text>
+              <Text accessibilityRole="header" style={styles.advisorCodeLabel}>{tx("Advisor ID", "एडवाइज़र ID")}</Text>
+              <Text selectable={Boolean(user.advisorCode)} style={styles.advisorCodeText}>{user.advisorCode || tx("ID unavailable", "ID उपलब्ध नहीं")}</Text>
             </View>
           </View>
-          <Text style={styles.advisorCardDescription}>Share this code with sellers so they can assign their listing to you.</Text>
+          <Text style={styles.advisorCardDescription}>{tx("Share this code with sellers so they can assign their listing to you.", "यह कोड विक्रेताओं को दें ताकि वे अपनी लिस्टिंग आपसे जोड़ सकें।")}</Text>
           {Boolean(user.assignedDistricts?.length) && (
-            <Text style={styles.advisorCardDescription}>Assigned districts: {user.assignedDistricts?.join(", ")}</Text>
+            <Text style={styles.advisorCardDescription}>{tx("Assigned districts:", "सौंपे गए ज़िले:")} {user.assignedDistricts?.join(", ")}</Text>
           )}
           {Boolean(user.advisorCode) && (
             <View style={styles.accountActions}>
@@ -133,18 +134,18 @@ export default function RoleDashboard({ role, title, subtitle, sections = [], wo
                 accessibilityRole="button"
                 style={styles.primaryButton}
                 onPress={() => {
-                  Share.share({ message: `My MalikSe Advisor ID is ${user.advisorCode}. Enter it when posting your property on MalikSe.` }).catch(() => {});
+                  Share.share({ message: tx(`My MalikSe Advisor ID is ${user.advisorCode}. Enter it when posting your property on MalikSe.`, `मेरा MalikSe एडवाइज़र ID ${user.advisorCode} है। MalikSe पर प्रॉपर्टी जोड़ते समय इसे दर्ज करें।`) }).catch(() => {});
                 }}
               >
                 <MaterialIcons name="share" size={17} color={navy} />
-                <Text style={styles.buttonLabel}>Share ID</Text>
+                <Text style={styles.buttonLabel}>{tx("Share ID", "ID शेयर करें")}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 accessibilityRole="button"
-                accessibilityLabel="Share Advisor ID on WhatsApp"
+                accessibilityLabel={tx("Share Advisor ID on WhatsApp", "WhatsApp पर एडवाइज़र ID भेजें")}
                 style={styles.profileButton}
                 onPress={() => {
-                  const message = `Use my MalikSe Advisor ID *${user.advisorCode}* when posting your property on MalikSe.`;
+                  const message = tx(`Use my MalikSe Advisor ID *${user.advisorCode}* when posting your property on MalikSe.`, `MalikSe पर प्रॉपर्टी जोड़ते समय मेरा एडवाइज़र ID *${user.advisorCode}* उपयोग करें।`);
                   Linking.openURL("https://wa.me/?text=" + encodeURIComponent(message)).catch(() => {});
                 }}
               >
@@ -155,7 +156,7 @@ export default function RoleDashboard({ role, title, subtitle, sections = [], wo
           )}
         </View>
       )}
-      {isAdvisor ? <Text accessibilityRole="header" style={styles.sectionTitle}>Workspace tools</Text> : <View style={styles.sectionHeading}><View><Text style={styles.eyebrow}>YOUR TOOLS</Text><Text accessibilityRole="header" style={styles.sectionTitle}>Make your next move.</Text></View><Text style={styles.sectionNote}>Built around your role</Text></View>}
+      {isAdvisor ? <Text accessibilityRole="header" style={styles.sectionTitle}>{tx("Workspace tools", "काम के विकल्प")}</Text> : <View style={styles.sectionHeading}><View><Text style={styles.eyebrow}>{tx("YOUR TOOLS", "आपके विकल्प")}</Text><Text accessibilityRole="header" style={styles.sectionTitle}>{tx("Make your next move.", "आगे की शुरुआत करें।")}</Text></View><Text style={styles.sectionNote}>{tx("Built around your role", "आपकी भूमिका के अनुसार")}</Text></View>}
       {isAdvisor ? (
         <View style={styles.advisorTools}>
           {sections.map((section, index) => (
@@ -171,8 +172,8 @@ export default function RoleDashboard({ role, title, subtitle, sections = [], wo
                 <MaterialIcons name={index === 0 ? "fact-check" : "home-work"} size={24} color={navy} />
                 <MaterialIcons name={section.route ? "north-east" : "schedule"} size={17} color={muted} />
               </View>
-              <Text style={styles.cardTitle}>{index === 0 ? "Reviews" : "Marketplace"}</Text>
-              <Text style={styles.cardDescription}>{index === 0 ? "Assigned work and history" : "Browse verified properties"}</Text>
+              <Text style={styles.cardTitle}>{index === 0 ? tx("Reviews", "जांच काम") : tx("Marketplace", "प्रॉपर्टी बाज़ार")}</Text>
+              <Text style={styles.cardDescription}>{index === 0 ? tx("Assigned work and history", "सौंपा गया काम और इतिहास") : tx("Browse verified properties", "सत्यापित प्रॉपर्टी देखें")}</Text>
             </TouchableOpacity>
           ))}
         </View>
@@ -180,18 +181,29 @@ export default function RoleDashboard({ role, title, subtitle, sections = [], wo
       <View style={styles.grid}>{sections.map((section, index) => <TouchableOpacity key={section.title} accessibilityRole="button" accessibilityState={{ disabled: !section.route }} style={[styles.card, { width: cardWidth }, index === 0 && styles.primaryCard, !section.route && styles.disabledCard]} disabled={!section.route} onPress={() => section.route && router.push(section.route)}>
         <View style={styles.cardTop}><View style={[styles.iconBox, index === 0 && styles.primaryIcon]}><MaterialIcons name={icons[index % icons.length]} size={24} color={navy} /></View><Text style={styles.cardIndex}>{String(index + 1).padStart(2, "0")}</Text></View>
         <Text style={styles.cardTitle}>{section.title}</Text><Text style={styles.cardDescription}>{section.description}</Text>
-        <View style={styles.cardBottom}><Text style={styles.cardAction}>{section.route ? "Open workspace" : "Coming later"}</Text><View style={styles.arrowCircle}><MaterialIcons name={section.route ? "north-east" : "schedule"} size={18} color="#111827" /></View></View>
+        <View style={styles.cardBottom}><Text style={styles.cardAction}>{section.route ? tx("Open workspace", "कार्यक्षेत्र खोलें") : tx("Coming later", "जल्द उपलब्ध होगा")}</Text><View style={styles.arrowCircle}><MaterialIcons name={section.route ? "north-east" : "schedule"} size={18} color="#111827" /></View></View>
       </TouchableOpacity>)}</View>
       )}
       </>}
       {role === "admin" && focused && <NotificationFailures />}
       <View style={[styles.accountBar, compact && styles.accountCompact, (isAdvisor || workspace) && styles.advisorAccount]}>
-        <View style={styles.accountIdentity}>
-          <View style={styles.accountIcon}><MaterialIcons name="person-outline" size={24} color={isAdvisor ? navy : "#345A76"} /></View>
-          <View>
-            <Text accessibilityRole="header" style={styles.accountTitle}>Your account</Text>
-            {!(isAdvisor || workspace) && <Text style={styles.accountDescription}>Profile details and session settings</Text>}
+        <View style={styles.accountTop}>
+          <View style={styles.accountIdentity}>
+            <View style={styles.accountIcon}><MaterialIcons name="person-outline" size={24} color={isAdvisor ? navy : "#345A76"} /></View>
+            <View style={{ flexShrink: 1 }}>
+              <Text accessibilityRole="header" style={styles.accountTitle}>{tx("Your account", "आपका खाता")}</Text>
+              {!(isAdvisor || workspace) && <Text style={styles.accountDescription}>{tx("Profile details and session settings", "प्रोफ़ाइल जानकारी और खाता सेटिंग्स")}</Text>}
+            </View>
           </View>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={tx("About MalikSe", "MalikSe के बारे में")}
+            style={styles.aboutPill}
+            onPress={() => router.push("/about" as Href)}
+          >
+            <MaterialIcons name="info-outline" size={16} color={navy} />
+            <Text style={styles.aboutPillLabel}>{tx("About", "ऐप जानकारी")}</Text>
+          </TouchableOpacity>
         </View>
         <View style={[styles.accountActions, (isAdvisor || workspace) && styles.advisorAccountActions]}>
           <TouchableOpacity
@@ -199,7 +211,7 @@ export default function RoleDashboard({ role, title, subtitle, sections = [], wo
             style={[styles.profileButton, (isAdvisor || workspace) && [styles.advisorAccountAction, styles.advisorProfileAction]]}
             onPress={() => router.push("/profile")}
           >
-            <Text style={styles.buttonLabel}>My profile</Text>
+            <Text style={styles.buttonLabel}>{tx("My profile", "मेरी प्रोफ़ाइल")}</Text>
             <MaterialIcons name="north-east" size={15} color={navy} />
           </TouchableOpacity>
           <TouchableOpacity
@@ -208,7 +220,7 @@ export default function RoleDashboard({ role, title, subtitle, sections = [], wo
             onPress={() => { authService.logout().finally(() => router.replace("/login")); }}
           >
             {(isAdvisor || workspace) && <MaterialIcons name="logout" size={16} color={navy} />}
-            <Text style={styles.signOutLabel}>Sign out</Text>
+            <Text style={styles.signOutLabel}>{tx("Sign out", "लॉग आउट")}</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -281,7 +293,10 @@ const styles = StyleSheet.create({
   arrowCircle: { width: 36, height: 36, borderRadius: 18, backgroundColor: marketplaceBackground, alignItems: "center", justifyContent: "center" },
   accountBar: { ...surface, flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: 16, gap: 14 },
   accountCompact: { flexDirection: "column", alignItems: "stretch" },
+  accountTop: { flexShrink: 1, minWidth: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
   accountIdentity: { flexShrink: 1, flexWrap: "wrap", flexDirection: "row", alignItems: "center", gap: 10 },
+  aboutPill: { flexDirection: "row", alignItems: "center", gap: 5, minHeight: 38, paddingHorizontal: 11, borderRadius: 19, backgroundColor: "#FFF8DC", borderWidth: 1, borderColor: "#E8D389" },
+  aboutPillLabel: { color: navy, fontSize: 12.5, fontFamily: "ManropeBold" },
   accountIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: "#FFF1C0", alignItems: "center", justifyContent: "center" },
   accountTitle: { color: navy, fontFamily: "ManropeExtraBold", fontSize: 15 },
   accountDescription: { color: muted, fontFamily: "Manrope", fontSize: 12, marginTop: 4 },
