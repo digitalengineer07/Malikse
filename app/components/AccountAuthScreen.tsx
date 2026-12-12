@@ -1,15 +1,17 @@
 import { AccountHeaderBackdrop, accountHeaderStyle } from "./AccountHeaderBackdrop";
 import { BrandLockup, brandHeader } from "./BrandLockup";
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import { Redirect, useRouter, useLocalSearchParams, useIsFocused } from "expo-router";
 import AccountArtworkFooter from "./AccountArtworkFooter";
+import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import { StatusBar } from "expo-status-bar";
 import { MaterialIcons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { authService } from "../src/services/authService";
 import { useAuthStore } from "../src/store/authStore";
 import { useLanguageStore } from "../src/store/languageStore";
+import { websiteUrl } from "../src/utils/websiteUrl";
 
 export default function AccountAuthScreen({ mode }: { mode: "login" | "register" }) {
   const [register, setRegister] = useState(mode === "register");
@@ -19,6 +21,7 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
     setError("");
     setShowPassword(false);
     setRegister(registration);
+    setTermsAccepted(false);
     setChallenge(null);
     setOtp("");
   };
@@ -39,6 +42,7 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
   const [registerMethod, setRegisterMethod] = useState<"mobile" | "email">("mobile");
   const [loginMethod, setLoginMethod] = useState<"mobile" | "email">("mobile");
   const [showPassword, setShowPassword] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -59,7 +63,7 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
   const sendCode = async () => {
     const cleanMobile = mobile.trim();
     const cleanEmail = email.trim().toLowerCase();
-    const result = challenge ? await authService.resendRegistration(challenge.challengeId) : await authService.register({ name: name.trim(), password, method: registerMethod, mobile: cleanMobile || undefined, email: cleanEmail || undefined });
+    const result = challenge ? await authService.resendRegistration(challenge.challengeId) : await authService.register({ name: name.trim(), password, method: registerMethod, mobile: cleanMobile || undefined, email: cleanEmail || undefined, termsAccepted });
     const sentAt = Date.now();
     setNow(sentAt);
     if (result.testOnly) {
@@ -108,6 +112,10 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
     }
     if (password.length < 6) {
       setError(label("Password must be at least 6 characters.", "पासवर्ड कम से कम 6 अक्षरों का होना चाहिए।"));
+      return;
+    }
+    if (register && !challenge && !termsAccepted) {
+      setError(label("Please accept the Terms & Conditions and Privacy Policy to continue.", "आगे बढ़ने के लिए कृपया नियम एवं शर्तें और प्राइवेसी पॉलिसी स्वीकार करें।"));
       return;
     }
     submitting.current = true;
@@ -176,9 +184,8 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
             </View>
             <View style={[styles.titleGroup, !register && accountHeaderStyle.titleGroup]}>
               <Text accessibilityRole="header" style={[styles.heading, !register && accountHeaderStyle.heading]}>
-                {register ? label("Create your account", "अपना खाता बनाएं") : label("Sign in", "साइन इन करें")}
+                {register ? label("Create account", "खाता बनाएं") : label("Sign in", "साइन इन करें")}
               </Text>
-              {!register && <Text style={styles.heroHint}>{label("Use your registered mobile number or email.", "अपना पंजीकृत मोबाइल नंबर या ईमेल इस्तेमाल करें।")}</Text>}
             </View>
           </View>
         </View>
@@ -198,14 +205,14 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
             <TextInput accessibilityLabel={label("Full name", "पूरा नाम")} style={styles.input} value={name} onChangeText={setName} editable={!loading} autoComplete="name" autoCapitalize="words" placeholder={label("Enter your full name", "अपना पूरा नाम दर्ज करें")} placeholderTextColor="#536174" />
           </View>}
           {(register ? registerMethod === "email" : loginMethod === "email") && <View style={[styles.field, compactLogin && styles.compactField]}>
-            <Text style={styles.label}>{label("Email address", "ईमेल पता")}</Text>
-            <TextInput accessibilityLabel={label("Email address", "ईमेल पता")} style={styles.input} value={register ? email : loginEmail} onChangeText={register ? setEmail : setLoginEmail} editable={!loading} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" placeholder="name@example.com" placeholderTextColor="#536174" />
+            <Text style={styles.label}>{label("Email", "ईमेल")}</Text>
+            <TextInput accessibilityLabel={label("Email", "ईमेल")} style={styles.input} value={register ? email : loginEmail} onChangeText={register ? setEmail : setLoginEmail} editable={!loading} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" placeholder="name@example.com" placeholderTextColor="#536174" />
           </View>}
           {(register || loginMethod === "mobile") && <View style={[styles.field, compactLogin && styles.compactField]}>
-            <Text style={styles.label}>{register && registerMethod === "email" ? label("Mobile number (optional)", "मोबाइल नंबर (वैकल्पिक)") : label("Mobile number", "मोबाइल नंबर")}</Text>
+            <Text style={styles.label}>{register && registerMethod === "email" ? label("Mobile (optional)", "मोबाइल नंबर (वैकल्पिक)") : label("Mobile", "मोबाइल नंबर")}</Text>
             <View style={styles.phoneRow}>
               <Text style={styles.prefix}>+91</Text>
-              <TextInput accessibilityLabel={label("Mobile number", "मोबाइल नंबर")} style={styles.phoneInput} value={mobile} onChangeText={setMobile} editable={!loading} keyboardType="phone-pad" autoComplete="tel-national" maxLength={10} placeholder={label("10-digit mobile number", "10 अंकों का मोबाइल नंबर")} placeholderTextColor="#536174" />
+              <TextInput accessibilityLabel={label("Mobile", "मोबाइल नंबर")} style={styles.phoneInput} value={mobile} onChangeText={setMobile} editable={!loading} keyboardType="phone-pad" autoComplete="tel-national" maxLength={10} placeholder={label("10-digit mobile number", "10 अंकों का मोबाइल नंबर")} placeholderTextColor="#536174" />
             </View>
           </View>}
           <View style={[styles.field, compactLogin && styles.compactField]}>
@@ -223,7 +230,7 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
           </View>}
           </>}
           {register && challenge && <View style={styles.field}>
-            <Text accessibilityRole="header" style={styles.verificationHeading}>{label("Verify your contact", "अपना संपर्क सत्यापित करें")}</Text>
+            <Text accessibilityRole="header" style={styles.verificationHeading}>{label("Verify contact", "अपना संपर्क सत्यापित करें")}</Text>
             <Text style={styles.description}>
               {label("Enter the code sent to", "इस पते या नंबर पर भेजा गया कोड दर्ज करें")}{" "}
               <Text style={styles.destination}>{challenge.channel === "email" ? challenge.identifier : `+91 ${challenge.identifier}`}</Text>
@@ -246,11 +253,56 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
             {loading && <ActivityIndicator color={navy} />}
             <Text style={styles.buttonText}>{loading ? label("Please wait…", "कृपया प्रतीक्षा करें…") : register ? (challenge ? label("Verify & create account", "सत्यापित करें और खाता बनाएं") : registerMethod === "email" ? label("Send email OTP", "ईमेल OTP भेजें") : label("Send OTP", "OTP भेजें")) : label("Sign in", "साइन इन करें")}</Text>
           </TouchableOpacity>
+          <View style={styles.legalNotice}>
+            {register ? (
+              <TouchableOpacity
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: termsAccepted }}
+                disabled={loading || Boolean(challenge)}
+                onPress={() => setTermsAccepted(v => !v)}
+                style={styles.termsCheckRow}
+              >
+                <MaterialIcons
+                  name={termsAccepted ? "check-box" : "check-box-outline-blank"}
+                  size={20}
+                  color={termsAccepted ? navy : "#536174"}
+                />
+                <Text style={[styles.legalNoticeText, { textAlign: "left", flex: 1 }]}>
+                  {label("I accept the ", "मैं ")}
+                  <Text accessibilityRole="link" style={styles.legalLink} onPress={() => void Linking.openURL(websiteUrl("/terms-and-conditions")).catch(() => {})}>
+                    {label("Terms & Conditions", "नियम एवं शर्तें")}
+                  </Text>
+                  {label(" and ", " और ")}
+                  <Text accessibilityRole="link" style={styles.legalLink} onPress={() => void Linking.openURL(websiteUrl("/privacy-policy")).catch(() => {})}>
+                    {label("Privacy Policy", "प्राइवेसी पॉलिसी")}
+                  </Text>
+                  {label(".", " स्वीकार करता/करती हूँ।")}
+                </Text>
+              </TouchableOpacity>
+            ) : (
+              <Text style={styles.legalNoticeText}>
+                {label("Review our ", "हमारी ")}
+                <Text accessibilityRole="link" style={styles.legalLink} onPress={() => void Linking.openURL(websiteUrl("/terms-and-conditions")).catch(() => {})}>
+                  {label("Terms & Conditions", "नियम एवं शर्तें")}
+                </Text>
+                {label(" and ", " और ")}
+                <Text accessibilityRole="link" style={styles.legalLink} onPress={() => void Linking.openURL(websiteUrl("/privacy-policy")).catch(() => {})}>
+                  {label("Privacy Policy", "प्राइवेसी पॉलिसी")}
+                </Text>
+                {label(".", " पढ़ें।")}
+              </Text>
+            )}
+          </View>
           {!register && <TouchableOpacity accessibilityRole="button" style={styles.secondary} disabled={loading} onPress={() => router.push("/(auth)/forgot-password" as any)}><Text style={styles.link}>{label("Forgot password?", "पासवर्ड भूल गए?")}</Text></TouchableOpacity>}
           <TouchableOpacity accessibilityRole="button" style={[styles.secondary, styles.accountSwitch, compactLogin && styles.compactAccountSwitch]} disabled={loading} onPress={() => switchForm(!register)}>
             <Text style={styles.link}>{register ? label("Already have an account? Sign in", "पहले से खाता है? साइन इन करें") : label("New to MalikSe? Create an account", "MalikSe पर नए हैं? खाता बनाएं")}</Text>
           </TouchableOpacity>
         </View>
+        {!(register && challenge) && (
+          <View style={[styles.disclaimerWrap, compactLogin && styles.compactDisclaimerWrap]}>
+            <GovernmentDisclaimerCard variant="showcase" includeSurveySource />
+          </View>
+        )}
         <AccountArtworkFooter wavesOnly={register && !challenge} />
       </ScrollView>
     </KeyboardAvoidingView>
@@ -313,4 +365,10 @@ const styles = StyleSheet.create({
   compactField: { marginBottom: 10 },
   compactAccountSwitch: { marginTop: 0, paddingTop: 8 },
   link: { color: navy, fontFamily: "ManropeBold", lineHeight: 22, textAlign: "center" },
+  legalNotice: { marginTop: 10, paddingHorizontal: 4 },
+  termsCheckRow: { flexDirection: "row", alignItems: "flex-start", gap: 8, paddingVertical: 4 },
+  legalNoticeText: { color: "#536174", fontFamily: "Manrope", fontSize: 12, lineHeight: 18, textAlign: "center" },
+  legalLink: { color: navy, fontFamily: "ManropeBold", textDecorationLine: "underline" },
+  disclaimerWrap: { width: "90%", maxWidth: 440, alignSelf: "center", marginTop: 14 },
+  compactDisclaimerWrap: { marginTop: 10 },
 });

@@ -1,383 +1,254 @@
-import React from "react";
-import { View, Text, TouchableOpacity, StyleSheet, useWindowDimensions, Platform, Linking, Image } from "react-native";
-import { useRouter } from "@/web/navigation";
+import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { Link } from "react-router-dom";
 import { MaterialIcons } from "@/web/icons";
 import { useAuthStore } from "../src/store/authStore";
-import { FONT_BODY, FONT_DISPLAY, FONT_MONO } from "../constants/typography";
+import { useAppPromo } from "../src/hooks/useAppPromo";
+import AppBadges from "./app-promo/AppBadges";
 import malikseLogo from "../assets/images/malikse-logo.png";
+import "./WebFooter.css";
 
-const font = FONT_BODY;
-const fontDisplay = FONT_DISPLAY;
-const fontMono = FONT_MONO;
+const categories = [
+  ["Flats & Apartments", "flat"], ["Houses & Villas", "house"],
+  ["Plots & Land", "land"], ["Commercial & Offices", "shop"],
+];
 
-export default function WebFooter() {
-  const router = useRouter();
-  const { width } = useWindowDimensions();
-  const isDesktop = width >= 900;
-  const isTablet = width >= 600 && width < 900;
-  const authState = useAuthStore((s) => s.authState);
+const policies = [
+  ["Privacy Policy", "/privacy-policy"],
+  ["Terms & Conditions", "/terms-and-conditions"],
+  ["Listing Review Terms", "/listing-review-terms"],
+  ["Delete account", "/delete-account"],
+];
 
-  const openEmailSupport = () => {
-    Linking.openURL("mailto:support@malikse.com");
-  };
+const sources = [
+  ["Bihar Land Records", "https://land.bihar.gov.in/landbihar/Default.aspx"],
+  ["Registration & MVR", "https://bhumijankari.bihar.gov.in/BiharPortal/Home.aspx"],
+  ["Bihar RERA", "https://rera.bihar.gov.in/"],
+  ["Survey of India", "https://surveyofindia.gov.in/"],
+];
 
-  return (
-    <View style={styles.footerOuter}>
-      {/* Signature Bottom-Right Sun Orb Decoration */}
-      <View style={styles.sunOrb} pointerEvents="none" />
+const SCROLL_EDGE_TOLERANCE = 24;
 
-      <View style={styles.footerInner}>
-        {/* Main 4-Column Footer Grid */}
-        <View style={[styles.columnsGrid, { flexDirection: isDesktop ? "row" : "column" }]}>
-          {/* Col 1: Brand Info */}
-          <View style={[styles.brandCol, { width: isDesktop ? "32%" : "100%" }]}>
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() => router.push("/home")}
-              style={styles.brandLockup}
-            >
-              <View style={styles.logoIcon}>
-                <Image
-                  source={{ uri: malikseLogo }}
-                  style={{ width: "100%", height: "100%" }}
-                  resizeMode="cover"
-                  accessibilityLabel="MalikSe logo"
-                />
-              </View>
-              <Text style={styles.brandName}>
-                Malik<Text style={{ color: "#FCC61C" }}>Se</Text>
-              </Text>
-            </TouchableOpacity>
+export function resolveScrollArrowDirection(
+  top: number,
+  max: number,
+  previous: "down" | "up" | null
+): "down" | "up" | null {
+  if (max < SCROLL_EDGE_TOLERANCE) return null;
+  if (max - top <= SCROLL_EDGE_TOLERANCE) return "up";
+  if (top <= SCROLL_EDGE_TOLERANCE) return "down";
+  return previous ?? "down";
+}
 
-            <Text style={styles.brandDesc}>
-              India's verified owner-to-buyer property marketplace. Zero brokerage, legally checked listings, and an advisor on every deal across all 38 districts of Bihar.
-            </Text>
+function findScrollableAncestor(startNode: HTMLElement | null): HTMLElement | null {
+  let node = startNode?.parentElement ?? null;
+  while (node && node !== document.body && node !== document.documentElement) {
+    const overflowY = getComputedStyle(node).overflowY;
+    if (/(auto|scroll|overlay)/.test(overflowY) && node.scrollHeight > node.clientHeight + 2) {
+      return node;
+    }
+    node = node.parentElement;
+  }
+  return null;
+}
 
-            <View style={styles.badgesRow}>
-              <View style={styles.trustBadge}>
-                <MaterialIcons name="verified" size={13} color="#FCC61C" />
-                <Text style={styles.trustBadgeText}>100% Verified</Text>
-              </View>
-              <View style={styles.trustBadge}>
-                <MaterialIcons name="gavel" size={13} color="#FCC61C" />
-                <Text style={styles.trustBadgeText}>Title Checked</Text>
-              </View>
-              <View style={styles.trustBadge}>
-                <MaterialIcons name="place" size={13} color="#FCC61C" />
-                <Text style={styles.trustBadgeText}>GPS Boundary</Text>
-              </View>
-            </View>
-          </View>
+export function scrollTargetTo(container: HTMLElement | null, top: number, behavior: ScrollBehavior): void {
+  if (!container) {
+    window.scrollTo({ top, behavior });
+    return;
+  }
+  // react-native-web ScrollView overrides instance .scrollTo({ x, y }) with a wrapper that ignores { top }.
+  // Call native Element.prototype.scrollTo (or .scroll) so DOM { top, behavior } always works.
+  if (typeof Element !== "undefined" && typeof Element.prototype.scrollTo === "function") {
+    (Element.prototype.scrollTo as (options?: ScrollToOptions) => void).call(container, { top, behavior });
+    return;
+  }
+  if (typeof container.scroll === "function") {
+    container.scroll({ top, behavior });
+    return;
+  }
+  container.scrollTop = top;
+}
 
-          {/* Col 2: Explore */}
-          <View style={[styles.linkCol, { width: isDesktop ? "18%" : isTablet ? "48%" : "100%" }]}>
-            <Text style={styles.colHeader}>EXPLORE</Text>
-            <TouchableOpacity onPress={() => router.push({ pathname: "/search", params: { type: "flat" } } as any)}>
-              <Text style={styles.linkText}>Flats & Apartments</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.push({ pathname: "/search", params: { type: "house" } } as any)}>
-              <Text style={styles.linkText}>Houses & Villas</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.push({ pathname: "/search", params: { type: "land" } } as any)}>
-              <Text style={styles.linkText}>Plots & Land</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.push({ pathname: "/search", params: { type: "shop" } } as any)}>
-              <Text style={styles.linkText}>Commercial & Offices</Text>
-            </TouchableOpacity>
-          </View>
+function FooterShortcut({ footer }: { footer: React.RefObject<HTMLElement | null> }) {
+  const scroller = useRef<HTMLElement | null>(null);
+  const [direction, setDirection] = useState<"down" | "up" | null>(null);
 
-          {/* Col 3: Owners */}
-          <View style={[styles.linkCol, { width: isDesktop ? "18%" : isTablet ? "48%" : "100%" }]}>
-            <Text style={styles.colHeader}>OWNERS</Text>
-            <TouchableOpacity
-              onPress={() =>
-                router.push(
-                  authState === "AUTHENTICATED"
-                    ? "/post"
-                    : ({ pathname: "/login", params: { returnTo: "/post" } } as any)
-                )
-              }
-            >
-              <Text style={styles.linkText}>Post a property</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.push("/kyc")}>
-              <Text style={styles.linkText}>Verify with KYC</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.push("/saved")}>
-              <Text style={styles.linkText}>Saved properties</Text>
-            </TouchableOpacity>
-            <TouchableOpacity onPress={() => router.push("/messages")}>
-              <Text style={styles.linkText}>Property inquiries</Text>
-            </TouchableOpacity>
-          </View>
+  useEffect(() => {
+    const target = footer.current;
+    if (!target) return;
+    let frame = 0;
 
-          {/* Col 4: Corporate Office & Legal */}
-          <View style={[styles.linkCol, { width: isDesktop ? "24%" : "100%" }]}>
-            <Text style={styles.colHeader}>COMPANY</Text>
-            <Text style={styles.addressBold}>4th Floor, Om Ganga Complex</Text>
-            <Text style={styles.linkTextMuted}>Saguna Danapur Station Road, Patna 801503</Text>
+    function measure() {
+      frame = 0;
+      const el = footer.current;
+      if (!el || !el.getClientRects().length) {
+        setDirection(null);
+        return;
+      }
+      const container = scroller.current && scroller.current.scrollHeight > scroller.current.clientHeight + 2
+        ? scroller.current
+        : findScrollableAncestor(el);
+      scroller.current = container;
+      const scrollEl = container ?? (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
+      const top = container ? container.scrollTop : (window.scrollY ?? scrollEl.scrollTop);
+      const clientHeight = container ? container.clientHeight : window.innerHeight;
+      const max = Math.max(0, scrollEl.scrollHeight - clientHeight);
+      setDirection((prev) => resolveScrollArrowDirection(top, max, prev));
+    }
+    function schedule() {
+      if (!frame) frame = requestAnimationFrame(measure);
+    }
+    function locateScroller() {
+      scroller.current = findScrollableAncestor(footer.current);
+      schedule();
+    }
+    const resize = new ResizeObserver(locateScroller);
+    for (let node: HTMLElement | null = target; node; node = node.parentElement) resize.observe(node);
+    locateScroller();
+    document.addEventListener("scroll", schedule, { capture: true, passive: true });
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", locateScroller);
+    return () => {
+      resize.disconnect();
+      document.removeEventListener("scroll", schedule, true);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", locateScroller);
+      cancelAnimationFrame(frame);
+    };
+  }, [footer]);
 
-            <TouchableOpacity activeOpacity={0.75} style={styles.contactItem} onPress={openEmailSupport}>
-              <MaterialIcons name="email" size={14} color="#FCC61C" style={{ marginTop: 2 }} />
-              <Text style={styles.linkText}>support@malikse.com</Text>
-            </TouchableOpacity>
-
-            <View style={styles.contactItem}>
-              <MaterialIcons name="schedule" size={14} color="rgba(255,255,255,0.55)" style={{ marginTop: 2 }} />
-              <Text style={styles.linkTextMuted}>Mon – Sat, 9:00 AM – 7:00 PM IST</Text>
-            </View>
-
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel="Open Help and Support page"
-              activeOpacity={0.85}
-              style={styles.supportButton}
-              onPress={() => router.push("/support")}
-            >
-              <MaterialIcons name="support-agent" size={16} color="#14263E" />
-              <Text style={styles.supportButtonText}>Help &amp; Support Center</Text>
-              <MaterialIcons name="arrow-forward" size={14} color="#14263E" />
-            </TouchableOpacity>
-          </View>
-        </View>
-      </View>
-
-      {/* Bottom Legal & Legal Assurance Ribbon */}
-      <View style={styles.bottomBorder}>
-        <View style={styles.bottomInner}>
-          <View style={styles.legalRow}>
-            <Text style={styles.copyrightText}>
-              © {new Date().getFullYear()} MalikSe powered by AgHomesIndia. All rights reserved.
-            </Text>
-            <View style={styles.legalLinks}>
-              <TouchableOpacity accessibilityRole="link" onPress={() => router.push("/support")}>
-                <Text style={styles.legalLink}>Support</Text>
-              </TouchableOpacity>
-              <Text style={styles.legalDot}>•</Text>
-              <TouchableOpacity accessibilityRole="link" onPress={() => router.push("/privacy-policy")}>
-                <Text style={styles.legalLink}>Privacy Policy</Text>
-              </TouchableOpacity>
-              <Text style={styles.legalDot}>•</Text>
-              <TouchableOpacity accessibilityRole="link" onPress={() => router.push("/terms-and-conditions")}>
-                <Text style={styles.legalLink}>Terms &amp; Conditions</Text>
-              </TouchableOpacity>
-              <Text style={styles.legalDot}>•</Text>
-              <TouchableOpacity accessibilityRole="link" onPress={() => router.push("/delete-account")}>
-                <Text style={styles.legalLink}>Delete account</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          <View style={styles.legalAssurance}>
-            <MaterialIcons name="verified-user" size={16} color="#FCC61C" />
-            <Text style={styles.legalAssuranceText}>Every listing checked by the MalikSe legal team</Text>
-          </View>
-        </View>
-      </View>
-    </View>
+  const root = document.getElementById("root");
+  if (!direction || !root) return null;
+  const up = direction === "up";
+  const label = up ? "Scroll to top" : "Scroll to bottom";
+  function jump(event: React.MouseEvent<HTMLButtonElement>) {
+    const el = footer.current;
+    if (!el) return;
+    const container = scroller.current && scroller.current.scrollHeight > scroller.current.clientHeight + 2
+      ? scroller.current
+      : findScrollableAncestor(el);
+    scroller.current = container;
+    const scrollEl = container ?? (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
+    const clientHeight = container ? container.clientHeight : window.innerHeight;
+    const max = Math.max(0, scrollEl.scrollHeight - clientHeight);
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const top = up ? 0 : max;
+    scrollTargetTo(container, top, reduced ? "auto" : "smooth");
+    if (!reduced) {
+      event.currentTarget.animate(
+        [{ scale: "1" }, { scale: ".87", offset: .35 }, { scale: "1.06", offset: .75 }, { scale: "1" }],
+        { duration: 270, easing: "ease-out" }
+      );
+    }
+  }
+  return createPortal(
+    <button className="malik-footer-jump" type="button" aria-label={label} title={label} data-direction={direction} onClick={jump}>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 4v16m-7-7 7 7 7-7" />
+      </svg>
+    </button>, root
   );
 }
 
-const styles = StyleSheet.create({
-  footerOuter: {
-    width: "100%",
-    backgroundColor: "#14263E",
-    marginTop: 48,
-    position: "relative",
-    overflow: "hidden",
-  },
-  sunOrb: {
-    position: "absolute",
-    right: -110,
-    bottom: -150,
-    width: 320,
-    height: 320,
-    borderRadius: 160,
-    backgroundColor: "rgba(252, 198, 28, 0.92)",
-  },
-  footerInner: {
-    width: "100%",
-    maxWidth: 1180,
-    alignSelf: "center",
-    paddingHorizontal: 24,
-    paddingTop: 42,
-    paddingBottom: 34,
-    position: "relative",
-    zIndex: 2,
-  },
-  columnsGrid: {
-    justifyContent: "space-between",
-    gap: 28,
-  },
-  brandCol: {
-    gap: 12,
-  },
-  brandLockup: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    ...Platform.select({ web: { cursor: "pointer" } }),
-  },
-  logoIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
-    backgroundColor: "#FCC61C",
-    overflow: "hidden",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  brandName: {
-    fontFamily: fontDisplay,
-    fontSize: 24,
-    fontWeight: "600",
-    color: "#FFFFFF",
-    letterSpacing: -0.25,
-  },
-  brandDesc: {
-    fontFamily: font,
-    fontSize: 13.5,
-    lineHeight: 21,
-    color: "rgba(255, 255, 255, 0.72)",
-    maxWidth: 320,
-  },
-  badgesRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 7,
-  },
-  trustBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.14)",
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  trustBadgeText: {
-    fontFamily: fontMono,
-    fontSize: 11,
-    fontWeight: "700",
-    letterSpacing: 0.2,
-    color: "#FFFFFF",
-  },
-  linkCol: {
-    gap: 9,
-  },
-  colHeader: {
-    fontFamily: fontMono,
-    fontSize: 11.5,
-    fontWeight: "800",
-    color: "#FCC61C",
-    letterSpacing: 1.5,
-    marginBottom: 2,
-  },
-  linkText: {
-    fontFamily: font,
-    fontSize: 13.5,
-    fontWeight: "600",
-    color: "rgba(255, 255, 255, 0.78)",
-    ...Platform.select({ web: { cursor: "pointer" } }),
-  },
-  linkTextMuted: {
-    fontFamily: font,
-    fontSize: 13,
-    color: "rgba(255, 255, 255, 0.62)",
-    lineHeight: 19,
-  },
-  addressBold: {
-    fontFamily: font,
-    fontSize: 13.5,
-    fontWeight: "700",
-    color: "#FFFFFF",
-  },
-  contactItem: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 7,
-    marginTop: 2,
-  },
-  supportButton: {
-    marginTop: 8,
-    alignSelf: "flex-start",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-    backgroundColor: "#FCC61C",
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 999,
-    ...Platform.select({
-      web: {
-        cursor: "pointer",
-        boxShadow: "0 10px 20px -10px rgba(252, 198, 28, 0.75)",
-      },
-    }),
-  },
-  supportButtonText: {
-    fontFamily: font,
-    fontSize: 13,
-    fontWeight: "800",
-    color: "#14263E",
-  },
-  bottomBorder: {
-    borderTopWidth: 1,
-    borderTopColor: "rgba(255, 255, 255, 0.12)",
-    backgroundColor: "rgba(12, 26, 44, 0.45)",
-    position: "relative",
-    zIndex: 2,
-  },
-  bottomInner: {
-    width: "100%",
-    maxWidth: 1180,
-    alignSelf: "center",
-    paddingHorizontal: 24,
-    paddingVertical: 16,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  legalRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 14,
-  },
-  copyrightText: {
-    fontFamily: font,
-    fontSize: 12.5,
-    fontWeight: "500",
-    color: "rgba(255, 255, 255, 0.6)",
-  },
-  legalLinks: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 9,
-  },
-  legalLink: {
-    fontFamily: font,
-    fontSize: 12.5,
-    fontWeight: "600",
-    color: "rgba(255, 255, 255, 0.8)",
-    ...Platform.select({ web: { cursor: "pointer" } }),
-  },
-  legalDot: {
-    color: "rgba(255, 255, 255, 0.35)",
-  },
-  legalAssurance: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  legalAssuranceText: {
-    fontFamily: font,
-    fontSize: 12.5,
-    fontWeight: "600",
-    color: "rgba(255, 255, 255, 0.78)",
-  },
-});
+export default function WebFooter() {
+  const footer = useRef<HTMLElement>(null);
+  const signedIn = useAuthStore(state => state.authState === "AUTHENTICATED");
+  const { trackView } = useAppPromo();
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 767px)").matches) {
+      return;
+    }
+    trackView("footer");
+  }, [trackView]);
+
+  const supportLink = (
+    <Link to="/support" className="malik-footer-support">
+      <MaterialIcons name="support-agent" size={18} color="#14263E" />
+      Help &amp; Support
+      <span aria-hidden="true">→</span>
+    </Link>
+  );
+
+  return (
+    <footer className="malik-footer" ref={footer}>
+      <FooterShortcut footer={footer} />
+      <div className="malik-footer-inner">
+        <div className="malik-footer-grid">
+          <div className="malik-footer-brand">
+            <Link to="/home" className="malik-footer-wordmark">
+              <img src={malikseLogo} alt="" width="40" height="40" />
+              <span>Malik<span>Se</span></span>
+            </Link>
+            <p>Browse properties across Bihar, save your favourites, and connect with the MalikSe team assigned to a listing.</p>
+            <div className="malik-footer-brand-support">{supportLink}</div>
+          </div>
+
+          <nav className="malik-footer-explore" aria-label="Explore properties">
+            <h2>Explore</h2>
+            {categories.map(([label, type]) => <Link key={type} to={`/search?type=${type}`}>{label}</Link>)}
+          </nav>
+
+          <nav aria-label="Property tools">
+            <h2>Property tools</h2>
+            <Link className="malik-footer-post-link" to={signedIn ? "/post" : "/login?returnTo=%2Fpost"}>Post a property</Link>
+            <Link className="malik-footer-insights-link" to="/insights">Property insights</Link>
+            <Link to="/kyc">Verify your identity</Link>
+            <Link to="/saved">Saved properties</Link>
+            <Link to="/messages">Property inquiries</Link>
+          </nav>
+
+          <nav aria-label="Legal and account">
+            <h2>Legal &amp; account</h2>
+            {policies.map(([label, path]) => <Link key={path} to={path}>{label}</Link>)}
+          </nav>
+
+          <div className="malik-footer-contact">
+            <h2>Contact</h2>
+            <address className="malik-footer-contact-item">
+              <span aria-hidden="true"><MaterialIcons name="place" size={16} color="#fcc61c" /></span>
+              <span>4th Floor, Om Ganga Complex<br />Saguna Danapur Station Road<br />Patna, 801503</span>
+            </address>
+            <a className="malik-footer-contact-item" href="mailto:support@malikse.com">
+              <span aria-hidden="true"><MaterialIcons name="email" size={16} color="#fcc61c" /></span>
+              <span>support@malikse.com</span>
+            </a>
+            <p className="malik-footer-contact-item">
+              <span aria-hidden="true"><MaterialIcons name="schedule" size={16} color="#fcc61c" /></span>
+              <span>Mon–Sat, 9 AM–7 PM IST</span>
+            </p>
+            <div className="malik-footer-contact-support">{supportLink}</div>
+          </div>
+        </div>
+
+        <section className="ap-footer-bar" aria-label="Get the MalikSe app">
+          <div className="ap-footer-copy">
+            <h2>Get the MalikSe app</h2>
+            <p>Browse verified listings and receive instant alerts on Android.</p>
+          </div>
+          <AppBadges placement="footer" variant="dark" />
+        </section>
+
+        <section className="malik-footer-disclosure" aria-label="Government disclaimer and official sources">
+          <div>
+            <h2>Independent marketplace</h2>
+            <p>MalikSe, operated by AgHomesIndia, is a private real estate platform and does not represent a government entity. MalikSe has no affiliation with, authorization from, or endorsement by the Government of Bihar or the Government of India.</p>
+          </div>
+          <nav aria-label="Official government sources">
+            <h2>Official government sources</h2>
+            <div className="malik-footer-sources">
+              {sources.map(([label, url]) => (
+                <a key={url} href={url} target="_blank" rel="noopener noreferrer">
+                  {label} <span aria-hidden="true">↗</span>
+                </a>
+              ))}
+            </div>
+          </nav>
+        </section>
+
+        <p className="malik-footer-copyright">© {new Date().getFullYear()} MalikSe, operated by AgHomesIndia. All rights reserved.</p>
+      </div>
+    </footer>
+  );
+}

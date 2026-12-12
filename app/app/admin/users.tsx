@@ -377,23 +377,33 @@ export default function ManageUsersScreen() {
 
                   {!!usr.deletionRequestedAt && (
                     <Text style={styles.deletionNotice}>
-                      {tx("Deletion requested — access disabled pending deal resolution.", "खाता हटाने का अनुरोध लंबित है — डील पूरी होने तक एक्सेस बंद है।")}
+                      {tx("Deletion requested: access disabled pending deal resolution.", "खाता हटाने का अनुरोध लंबित है: डील पूरी होने तक एक्सेस बंद है।")}
                     </Text>
                   )}
 
                   <View style={styles.userFooter}>
                     <View style={styles.contactStrip}>
                       {!!usr.mobile && (
-                        <View style={styles.metaItem}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={tx(`Call ${usr.name}`, `${usr.name} को कॉल करें`)}
+                          style={styles.metaItem}
+                          onPress={() => void Linking.openURL(`tel:${usr.mobile}`).catch(() => {})}
+                        >
                           <MaterialIcons name="call" size={14} color={muted} />
-                          <Text style={styles.metaText}>{usr.mobile}</Text>
-                        </View>
+                          <Text selectable style={styles.metaText}>{usr.mobile}</Text>
+                        </Pressable>
                       )}
                       {!!usr.email && (
-                        <View style={styles.metaItem}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={tx(`Email ${usr.name}`, `${usr.name} को ईमेल करें`)}
+                          style={styles.metaItem}
+                          onPress={() => void Linking.openURL(`mailto:${usr.email}`).catch(() => {})}
+                        >
                           <MaterialIcons name="mail-outline" size={14} color={muted} />
-                          <Text style={styles.metaText}>{usr.email}</Text>
-                        </View>
+                          <Text selectable style={styles.metaText}>{usr.email}</Text>
+                        </Pressable>
                       )}
                     </View>
                     <View style={styles.expandCircle}>
@@ -577,7 +587,7 @@ export default function ManageUsersScreen() {
                           })}
                           {propertyCursor && (
                             <Pressable disabled={loadingProps} style={styles.morePillBtn} onPress={moreProperties}>
-                              <Text style={styles.morePillText}>{tx("Load more properties", "और संपत्तियां देखें")}</Text>
+                              <Text style={styles.morePillText}>{tx("Load more", "और संपत्तियां देखें")}</Text>
                             </Pressable>
                           )}
                         </View>

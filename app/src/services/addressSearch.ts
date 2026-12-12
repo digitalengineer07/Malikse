@@ -60,7 +60,110 @@ const KEYWORD_ALIASES = new Set([
 ]);
 
 const suggestionCache = new Map<string, { at: number; items: AddressCandidate[] }>();
+const serverPlacesCache = new Map<string, { at: number; items: AddressCandidate[] }>();
 let googlePlacesSessionToken: string | undefined;
+let serverPlacesSessionToken: string | undefined;
+
+function getServerSessionToken(): string {
+  serverPlacesSessionToken ??= randomUUID();
+  return serverPlacesSessionToken;
+}
+
+export async function fetchServerGoogleAutocomplete(
+  q: string,
+  signal?: AbortSignal
+): Promise<AddressCandidate[]> {
+  const clean = normalizePlaceText(q);
+  if (clean.length < 2) return [];
+
+  const cacheKey = clean.toLowerCase();
+  const cached = serverPlacesCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < QUERY_CACHE_TTL_MS) {
+    return cached.items;
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 2400);
+  const onParentAbort = () => controller.abort();
+  signal?.addEventListener("abort", onParentAbort, { once: true });
+
+  try {
+    const { data } = await api.post<
+      { placeId: string; label: string; mainText?: string; secondaryText?: string }[]
+    >(
+      "/parcel-places/autocomplete",
+      { input: clean, sessionToken: getServerSessionToken() },
+      { signal: controller.signal }
+    );
+    const list = Array.isArray(data) ? data : [];
+    const mapped: AddressCandidate[] = list.flatMap((row) => {
+      if (!row?.placeId || !row?.label) return [];
+      const full = normalizePlaceText(row.label);
+      const mainText = normalizePlaceText(row.mainText || full.split(",")[0] || full);
+      const secondaryText = normalizePlaceText(
+        row.secondaryText || full.slice(mainText.length).replace(/^,\s*/, "")
+      );
+      const district = extractDistrictFromAddressText(full);
+      const isBihar = /\bbihar\b/i.test(full) || Boolean(district);
+      const isDistrictMatch = Boolean(
+        district && normalizeLookupKey(mainText) === normalizeLookupKey(district)
+      );
+      return [
+        {
+          id: `google:${row.placeId}`,
+          kind: isDistrictMatch ? ("district" as const) : ("address" as const),
+          source: "google" as const,
+          mainText,
+          secondaryText: secondaryText || (isBihar ? "Bihar, India" : "India"),
+          fullLabel: full,
+          state: isBihar ? "Bihar" : "India",
+          district,
+          placeId: row.placeId,
+          lat: 0,
+          lng: 0,
+          zoom: isDistrictMatch ? 12.5 : 15.5,
+          availableCount: 0,
+          availabilityScope: "map" as const,
+        },
+      ];
+    });
+    if (mapped.length > 0 && !signal?.aborted) {
+      serverPlacesCache.delete(cacheKey);
+      serverPlacesCache.set(cacheKey, { at: Date.now(), items: mapped });
+      if (serverPlacesCache.size > MAX_CACHE_ENTRIES) {
+        const oldest = serverPlacesCache.keys().next().value;
+        if (oldest) serverPlacesCache.delete(oldest);
+      }
+    }
+    return mapped.slice(0, 8);
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", onParentAbort);
+  }
+}
+
+export async function resolveServerGooglePlace(
+  placeId: string,
+  signal?: AbortSignal
+): Promise<{ lat: number; lng: number; formattedAddress?: string } | null> {
+  if (!placeId) return null;
+  const token = serverPlacesSessionToken;
+  serverPlacesSessionToken = undefined;
+  try {
+    const { data } = await api.post<{ lat: number; lng: number; formattedAddress?: string }>(
+      "/parcel-places/resolve",
+      { placeId, ...(token ? { sessionToken: token } : {}) },
+      { signal }
+    );
+    return hasValidCoords(data)
+      ? { lat: data.lat, lng: data.lng, formattedAddress: data.formattedAddress }
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 function getGoogleMapsKey(): string {
   return (
@@ -481,7 +584,7 @@ async function fetchGooglePlacesV1Autocomplete(
           availabilityScope: "map" as const,
         },
       ];
-    }).slice(0, 6);
+    }).slice(0, 8);
   } catch {
     return [];
   } finally {
@@ -534,7 +637,8 @@ async function resolveGooglePlaceDetailsV1(
 
 async function geocodeGoogleAddressRest(
   address: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  forceBihar = true
 ): Promise<{ lat: number; lng: number; formattedAddress?: string } | null> {
   const key = getGoogleMapsKey();
   if (!key || !address.trim()) return null;
@@ -545,8 +649,10 @@ async function geocodeGoogleAddressRest(
   signal?.addEventListener("abort", onParentAbort, { once: true });
 
   try {
+    const clean = address.trim();
+    const formattedQuery = forceBihar && !/bihar/i.test(clean) ? `${clean}, Bihar, India` : clean;
     const params = new URLSearchParams({
-      address: `${address.trim()}, Bihar, India`,
+      address: formattedQuery,
       components: "country:IN",
       key,
     });
@@ -581,9 +687,14 @@ async function fetchGoogleAutocompleteSafe(
 ): Promise<AddressCandidate[]> {
   if (!includeGooglePlaces || q.trim().length < 2) return [];
 
-  // Prefer Google Places API (New) REST directly for instant native & web results.
-  const restRows = await fetchGooglePlacesV1Autocomplete(q, signal);
-  if (restRows.length > 0) return restRows;
+  if (getGoogleMapsKey()) {
+    const restRows = await fetchGooglePlacesV1Autocomplete(q, signal);
+    if (restRows.length > 0) return restRows;
+  }
+
+  // Server-backed Google Places search (uses GOOGLE_PLACES_SERVER_API_KEY across Android & Web).
+  const serverRows = await fetchServerGoogleAutocomplete(q, signal);
+  if (serverRows.length > 0) return serverRows;
 
   // Fallback to Web Maps JS SDK when key allows browser JS SDK directly.
   if (Platform.OS === "web" && getGoogleMapsKey()) {
@@ -863,10 +974,9 @@ export async function fetchAddressAvailability(
 
   const gazetteer = localDistrictCandidates(cleanQuery, districtCounts);
 
-  const [backendRows, googleRows, photonRows] = await Promise.all([
+  const [backendRows, googleRows] = await Promise.all([
     fetchBackendSuggestions(cleanQuery, type, signal),
     fetchGoogleAutocompleteSafe(cleanQuery, includeGooglePlaces, signal),
-    fetchPhotonSuggestions(cleanQuery, signal),
   ]);
 
   if (signal?.aborted) return [];
@@ -875,14 +985,19 @@ export async function fetchAddressAvailability(
     .map(row => normalizeBackendCandidate(row, districtCounts))
     .filter((item): item is AddressCandidate => Boolean(item));
 
-  let combined = [...gazetteer, ...backendCandidates, ...googleRows, ...photonRows];
+  let combined = [...gazetteer, ...backendCandidates, ...googleRows];
 
-  // Fallback to Nominatim if Photon + Google + MalikSe found fewer than 2 real-world hits.
-  const realWorldHits = combined.filter(item => item.source === "osm" || item.source === "google");
-  if (realWorldHits.length === 0 && cleanQuery.length >= 3) {
-    const nominatimRows = await fetchNominatimSuggestions(cleanQuery, signal);
+  // Only hit slower OSM Photon/Nominatim fallback if Google + MalikSe found nothing.
+  if (googleRows.length === 0 && backendCandidates.length === 0 && !signal?.aborted) {
+    const photonRows = await fetchPhotonSuggestions(cleanQuery, signal);
     if (signal?.aborted) return [];
-    combined = [...combined, ...nominatimRows];
+    combined = [...combined, ...photonRows];
+
+    if (photonRows.length === 0 && cleanQuery.length >= 3) {
+      const nominatimRows = await fetchNominatimSuggestions(cleanQuery, signal);
+      if (signal?.aborted) return [];
+      combined = [...combined, ...nominatimRows];
+    }
   }
 
   const enriched = combined.map(item => enrichAvailability(item, propertyPoints, districtCounts));
@@ -908,6 +1023,10 @@ export async function ensureCandidateCoordinates(
   if (hasValidCoords(candidate)) return candidate;
 
   if (candidate.placeId) {
+    const serverGeo = await resolveServerGooglePlace(candidate.placeId, signal);
+    if (serverGeo && hasValidCoords(serverGeo)) {
+      return { ...candidate, lat: serverGeo.lat, lng: serverGeo.lng };
+    }
     const v1Geo = await resolveGooglePlaceDetailsV1(candidate.placeId, signal);
     if (v1Geo && hasValidCoords(v1Geo)) {
       return { ...candidate, lat: v1Geo.lat, lng: v1Geo.lng };
@@ -1033,4 +1152,87 @@ export async function resolveSearchAddress(
     focus: { lat: resolved.lat, lng: resolved.lng, zoom: resolved.kind === "pincode" ? 13.5 : 14.5, label: resolved.mainText },
     candidate: resolved,
   };
+}
+
+/**
+ * Queries all available Google Maps / Places addresses across India for the
+ * property plot picker, falling back to Photon/Nominatim if Places REST or
+ * browser SDK is unavailable on the current build/key.
+ */
+export async function searchAllGoogleAddresses(
+  query: string,
+  signal?: AbortSignal,
+  includeOsmFallback = true
+): Promise<AddressCandidate[]> {
+  const clean = query.trim();
+  if (clean.length < 2) return [];
+
+  const googleRows = await fetchGoogleAutocompleteSafe(clean, true, signal);
+  if (googleRows.length > 0 || !includeOsmFallback) return googleRows.slice(0, 8);
+
+  const [photonRows, nomRows] = await Promise.all([
+    fetchPhotonSuggestions(clean, signal).catch(() => [] as AddressCandidate[]),
+    fetchNominatimSuggestions(clean, signal).catch(() => [] as AddressCandidate[]),
+  ]);
+
+  const seen = new Set<string>();
+  const combined: AddressCandidate[] = [];
+  for (const row of [...photonRows, ...nomRows]) {
+    const key = normalizeLookupKey(`${row.mainText}|${row.secondaryText}`);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    combined.push(row);
+    if (combined.length >= 8) break;
+  }
+  return combined;
+}
+
+/**
+ * Resolves a selected Google Place ID or free-text address into exact lat/lng
+ * coordinates using server Places, Places API v1, Web Maps JS SDK, Geocoding REST, or OSM.
+ */
+export async function resolveGoogleAddressPoint(
+  placeId: string | undefined,
+  label: string,
+  signal?: AbortSignal
+): Promise<{ lat: number; lng: number; formattedAddress?: string } | null> {
+  if (placeId) {
+    const serverDetails = await resolveServerGooglePlace(placeId, signal);
+    if (serverDetails) return serverDetails;
+    const details = await resolveGooglePlaceDetailsV1(placeId, signal);
+    if (details) return details;
+    if (Platform.OS === "web" && getGoogleMapsKey()) {
+      try {
+        const jsPoint = await geocodePlaceId(placeId);
+        if (jsPoint && hasValidCoords(jsPoint)) {
+          return { lat: jsPoint.lat, lng: jsPoint.lng, formattedAddress: label };
+        }
+      } catch {
+        // Fallback below.
+      }
+    }
+  }
+
+  const clean = label.trim();
+  if (!clean) return null;
+
+  const restPoint = await geocodeGoogleAddressRest(clean, signal, false);
+  if (restPoint) return restPoint;
+
+  if (Platform.OS === "web" && getGoogleMapsKey()) {
+    try {
+      const jsAddr = await geocodeAddress(clean);
+      if (jsAddr && hasValidCoords(jsAddr)) {
+        return { lat: jsAddr.lat, lng: jsAddr.lng, formattedAddress: clean };
+      }
+    } catch {
+      // Fallback below.
+    }
+  }
+
+  const nomRows = await fetchNominatimSuggestions(clean, signal).catch(() => [] as AddressCandidate[]);
+  const first = nomRows[0];
+  return first && hasValidCoords(first)
+    ? { lat: first.lat, lng: first.lng, formattedAddress: first.fullLabel }
+    : null;
 }

@@ -1,5 +1,5 @@
-import React, { useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import axios from "axios";
 import { randomUUID } from "@/web/crypto";
 import PrivacyLayout, { privacyContact } from "../components/PrivacyLayout";
@@ -32,16 +32,16 @@ const FAQ_ITEMS: FaqItem[] = [
   {
     id: "how-malikse-works",
     category: "Buying & Verification",
-    question: "How does MalikSe verify properties before they go live?",
+    question: "What does MalikSe check before publishing a listing, and what does Verified mean?",
     answer:
-      "Every submitted listing goes through ownership identity verification (KYC) and staff review of submitted land or property documents (such as Khata, Jamabandi, or sale deed) along with GPS parcel coordinates and site visits where applicable. Only approved listings are published as verified properties.",
+      "MalikSe staff conduct an internal review before publishing a listing: reviewers check the applicant's submitted KYC identity proof against account details, screen owner-submitted property documents (such as Khata, Jamabandi, LPC, or deed copies when provided) and disclosures, review map coordinates, and complete a site visit when applicable or scheduled by assigned staff. A Verified badge means MalikSe reviewed the listing under this internal process — it does not guarantee legal title, ownership, or absence of disputes, so buyers should verify official records independently.",
   },
   {
     id: "zero-brokerage",
     category: "Buying & Verification",
     question: "Is there any hidden broker commission for buyers on MalikSe?",
     answer:
-      "No. MalikSe connects buyers directly with property owners and assigns an official MalikSe Advisor or Verifier to guide inspection, document checks, and deal closure without third-party broker fees.",
+      "No. MalikSe connects buyers directly with property owners and assigns a MalikSe Advisor or Verifier to guide inspection, document checks, and deal closure without third-party broker fees.",
   },
   {
     id: "report-listing",
@@ -62,7 +62,7 @@ const FAQ_ITEMS: FaqItem[] = [
     category: "Posting & KYC",
     question: "Why is KYC verification required, and how are my documents protected?",
     answer:
-      "KYC confirms that only genuine owners, buyers, and authorized representatives submit listings or make offers, preventing real-estate impersonation and fraud. Uploaded ID proofs and title records are encrypted in transit over HTTPS/TLS, restricted strictly to authorized verification staff, and never sold or shared for advertising.",
+      "During KYC review, MalikSe staff compare your submitted government ID proof and declared details against your account profile to help reduce impersonation and spam on protected features like posting listings or making offers. Internal KYC checks do not confirm legal ownership or authority over land. Uploaded ID proofs and property records are encrypted in transit over HTTPS/TLS, restricted strictly to authorized verification staff, and never sold or shared for advertising.",
   },
   {
     id: "approval-time",
@@ -113,12 +113,71 @@ const TOPIC_MAP: Record<string, { label: string; apiCategory: string }> = {
 export default function SupportPage() {
   const user = useAuthStore((s) => s.user);
   const accessToken = useAuthStore((s) => s.accessToken);
+  const [searchParams] = useSearchParams();
+  const referenceKindParam = searchParams.get("referenceKind");
+  const referenceIdParam = searchParams.get("referenceId") || "";
+  const linkedReference =
+    (referenceKindParam === "property" || referenceKindParam === "conversation" || referenceKindParam === "user") && referenceIdParam
+      ? { kind: referenceKindParam, id: referenceIdParam }
+      : null;
+  const isAdmin = user?.role === "admin";
+  const [adminTickets, setAdminTickets] = useState<any[]>([]);
+  const [adminTicketsLoading, setAdminTicketsLoading] = useState(false);
+  const [adminReportsOnly, setAdminReportsOnly] = useState(() => searchParams.get("tickets") !== "all");
+  const [adminStatusFilter, setAdminStatusFilter] = useState<"all" | "open" | "awaiting_reply" | "resolved">("open");
+  const [activeAdminTicket, setActiveAdminTicket] = useState<any | null>(null);
+  const [adminReplyBody, setAdminReplyBody] = useState("");
+  const [adminQueueError, setAdminQueueError] = useState("");
+  const [adminQueueBusy, setAdminQueueBusy] = useState(false);
+
+  const loadAdminQueue = useCallback(async () => {
+    if (!isAdmin || !accessToken) return;
+    setAdminTicketsLoading(true);
+    setAdminQueueError("");
+    try {
+      const res = await api.get("/support", {
+        params: {
+          limit: 30,
+          status: adminStatusFilter === "all" ? undefined : adminStatusFilter,
+          ...(adminReportsOnly ? { reportsOnly: 1 } : {}),
+        },
+      });
+      setAdminTickets(Array.isArray(res.data) ? res.data : []);
+    } catch {
+      setAdminQueueError("Could not load moderation queue.");
+    } finally {
+      setAdminTicketsLoading(false);
+    }
+  }, [accessToken, adminReportsOnly, adminStatusFilter, isAdmin]);
+
+  useEffect(() => {
+    void loadAdminQueue();
+  }, [loadAdminQueue]);
+
+  const openAdminTicket = async (ticketId: string) => {
+    setAdminQueueBusy(true);
+    setAdminQueueError("");
+    try {
+      const res = await api.get(`/support/${ticketId}`);
+      setActiveAdminTicket(res.data);
+    } catch {
+      setAdminQueueError("Could not load report details.");
+    } finally {
+      setAdminQueueBusy(false);
+    }
+  };
   const [selectedCategory, setSelectedCategory] = useState<FaqCategory>("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [openFaqId, setOpenFaqId] = useState<string>(FAQ_ITEMS[0].id);
   const [copiedEmail, setCopiedEmail] = useState(false);
 
-  const [topic, setTopic] = useState<keyof typeof TOPIC_MAP>("account");
+  const [topic, setTopic] = useState<keyof typeof TOPIC_MAP>(
+    linkedReference?.kind === "conversation"
+      ? "conversation"
+      : linkedReference?.kind === "property"
+        ? "listing"
+        : "account",
+  );
   const [contactInfo, setContactInfo] = useState(user?.email || user?.mobile || "");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
@@ -154,6 +213,7 @@ export default function SupportPage() {
     const cleanSubject = subject.trim() || `MalikSe Support: ${TOPIC_MAP[topic].label}`;
     const bodyLines = [
       `Topic: ${TOPIC_MAP[topic].label}`,
+      ...(linkedReference ? [`Linked ${linkedReference.kind}: ${linkedReference.id}`] : []),
       `Contact / Registered Account: ${contactInfo.trim() || user?.email || user?.mobile || "Not provided"}`,
       "",
       message.trim() || "Please describe how our team can help you:",
@@ -182,6 +242,7 @@ export default function SupportPage() {
           category: TOPIC_MAP[topic].apiCategory,
           subject: trimmedSubject.slice(0, 100),
           body: trimmedMessage.slice(0, 2000),
+          ...(linkedReference ? { referenceKind: linkedReference.kind, referenceId: linkedReference.id } : {}),
         };
         const serialized = JSON.stringify(payload);
         if (requestKey.current?.payload !== serialized) {
@@ -220,11 +281,11 @@ export default function SupportPage() {
     <PrivacyLayout
       title="Help & Support Center"
       eyebrow="MALIKSE · HELP & SUPPORT"
-      lead="Official customer support for the MalikSe Android & iOS apps and web portal. Search frequently asked questions, manage your account, or contact our team directly."
+      lead="Customer support for the MalikSe Android & iOS apps and website (an independent private real estate platform, not a government entity). Search frequently asked questions, manage your account, or contact our team directly."
       meta="Support Hours: Mon – Sat, 9:00 AM – 7:00 PM IST · Target Response: Within 24–48 Hours"
     >
       {/* Top Direct Contact & Verification Channels Summary */}
-      <section className="policy-summary-card" aria-label="Official Support Channels">
+      <section className="policy-summary-card" aria-label="Direct Support Channels">
         <div className="policy-summary-top">
           <h2>Direct Support Channels</h2>
           <span className="policy-verified-pill">Active Help Desk · Bihar &amp; Pan-India Support</span>
@@ -232,27 +293,215 @@ export default function SupportPage() {
 
         <div className="policy-highlights-grid">
           <div className="policy-highlight-box">
-            <span>Email Support</span>
             <strong>{privacyContact}</strong>
             <p>Account recovery, listing verification, KYC checks, and app store compliance inquiries.</p>
           </div>
           <div className="policy-highlight-box">
-            <span>Working Hours</span>
             <strong>Mon – Sat · 9 AM – 7 PM IST</strong>
             <p>Requests are acknowledged within 24–48 business hours.</p>
           </div>
           <div className="policy-highlight-box">
-            <span>Corporate Office</span>
             <strong>Patna, Bihar 801503</strong>
             <p>AgHomesIndia, 4th Floor, Om Ganga Complex, Saguna Danapur Station Road.</p>
           </div>
           <div className="policy-highlight-box">
-            <span>Self-Service</span>
             <strong>Privacy &amp; Deletion</strong>
             <p>Instant access to <Link to="/delete-account">Account Deletion</Link> and our <Link to="/privacy-policy">Privacy Policy</Link>.</p>
           </div>
         </div>
       </section>
+
+      {/* Admin Moderation & Support Queue */}
+      {isAdmin && (
+        <section className="support-section-card" aria-label="Moderation and Support Queue" style={{ marginBottom: 20 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 14 }}>
+            <div>
+              <h2>Moderation &amp; Support Queue</h2>
+              <p className="support-subtext">
+                Review reported listings, conversations, user reports, and general customer support requests.
+              </p>
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              <button
+                type="button"
+                className={adminReportsOnly ? "support-btn-primary" : "support-btn-secondary"}
+                onClick={() => setAdminReportsOnly((v) => !v)}
+              >
+                {adminReportsOnly ? "✓ Showing Reports Only" : "Show All Tickets"}
+              </button>
+              {(["open", "awaiting_reply", "resolved", "all"] as const).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  className={adminStatusFilter === st ? "support-btn-primary" : "support-btn-secondary"}
+                  onClick={() => setAdminStatusFilter(st)}
+                >
+                  {st === "all" ? "All Statuses" : st.replace("_", " ")}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {adminQueueError && <p className="privacy-error" role="alert">{adminQueueError}</p>}
+
+          {activeAdminTicket ? (
+            <div style={{ border: "1px solid #E2E8F0", borderRadius: 14, padding: 16, display: "grid", gap: 12, background: "#F8FAFC" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                <strong>{activeAdminTicket.subject}</strong>
+                <button type="button" className="support-btn-secondary" onClick={() => setActiveAdminTicket(null)}>
+                  ← Back to Queue
+                </button>
+              </div>
+              <p className="support-subtext">
+                Category: <strong>{activeAdminTicket.category}</strong> · Status: <strong>{activeAdminTicket.status}</strong>
+                {activeAdminTicket.requester?.name ? ` · Reporter: ${activeAdminTicket.requester.name}` : ""}
+                {activeAdminTicket.referenceKind ? ` · Linked ${activeAdminTicket.referenceKind}: ${activeAdminTicket.referenceId}` : ""}
+              </p>
+              {activeAdminTicket.referenceSummary && (
+                <div style={{ padding: 12, borderRadius: 10, background: "#FFFFFF", border: "1px solid #CBD5E1", display: "grid", gap: 8 }}>
+                  <strong>Moderation Target Summary</strong>
+                  <p style={{ margin: 0, fontSize: 13 }}>
+                    {activeAdminTicket.referenceSummary.title && `Listing: ${activeAdminTicket.referenceSummary.title} (${activeAdminTicket.referenceSummary.status})`}
+                    {activeAdminTicket.referenceSummary.propertyTitle && `Chat Listing: ${activeAdminTicket.referenceSummary.propertyTitle} · Buyer: ${activeAdminTicket.referenceSummary.buyerName || "User"}`}
+                    {activeAdminTicket.referenceSummary.name && `User: ${activeAdminTicket.referenceSummary.name} (${activeAdminTicket.referenceSummary.role})`}
+                  </p>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                    {activeAdminTicket.referenceKind === "property" && activeAdminTicket.referenceSummary.status === "verified" && (
+                      <button
+                        type="button"
+                        className="support-btn-secondary"
+                        disabled={adminQueueBusy}
+                        onClick={async () => {
+                          setAdminQueueBusy(true);
+                          try {
+                            await api.put(`/admin/properties/${activeAdminTicket.referenceId}/moderate`, {
+                              action: "unpublish",
+                              reason: "Listing unpublished following moderation review of user report",
+                            });
+                            await openAdminTicket(activeAdminTicket._id);
+                          } finally {
+                            setAdminQueueBusy(false);
+                          }
+                        }}
+                      >
+                        Unpublish Reported Listing
+                      </button>
+                    )}
+                    {((activeAdminTicket.referenceKind === "conversation" && activeAdminTicket.referenceSummary.buyerId) || activeAdminTicket.referenceKind === "user") && (
+                      <button
+                        type="button"
+                        className="support-btn-secondary"
+                        disabled={adminQueueBusy}
+                        onClick={async () => {
+                          setAdminQueueBusy(true);
+                          try {
+                            const targetUserId =
+                              activeAdminTicket.referenceKind === "user"
+                                ? activeAdminTicket.referenceId
+                                : activeAdminTicket.referenceSummary.buyerId;
+                            await api.put(`/admin/users/${targetUserId}/suspend`, {
+                              isSuspended: true,
+                              reason: `Moderation review for ticket ${activeAdminTicket._id}`,
+                            });
+                            await openAdminTicket(activeAdminTicket._id);
+                          } finally {
+                            setAdminQueueBusy(false);
+                          }
+                        }}
+                      >
+                        Suspend Reported User
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+              <div style={{ display: "grid", gap: 8 }}>
+                {(activeAdminTicket.messages || []).map((msg: any) => (
+                  <div key={msg.requestId} style={{ padding: 10, borderRadius: 10, background: msg.side === "support" ? "#EFF6FF" : "#FFFFFF", border: "1px solid #E2E8F0" }}>
+                    <strong style={{ fontSize: 12 }}>{msg.side === "support" ? "Moderation / Support" : "Reporter"}</strong>
+                    <p style={{ margin: "4px 0 0", fontSize: 13 }}>{msg.body}</p>
+                  </div>
+                ))}
+              </div>
+              {activeAdminTicket.status !== "resolved" && (
+                <div style={{ display: "grid", gap: 8 }}>
+                  <textarea
+                    rows={3}
+                    placeholder="Write moderation note or response to reporter..."
+                    value={adminReplyBody}
+                    onChange={(e) => setAdminReplyBody(e.target.value)}
+                  />
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      className="support-btn-primary"
+                      disabled={adminQueueBusy || !adminReplyBody.trim()}
+                      onClick={async () => {
+                        setAdminQueueBusy(true);
+                        try {
+                          await api.post(`/support/${activeAdminTicket._id}/replies`, {
+                            body: adminReplyBody.trim(),
+                            requestId: randomUUID(),
+                          });
+                          setAdminReplyBody("");
+                          await openAdminTicket(activeAdminTicket._id);
+                          await loadAdminQueue();
+                        } finally {
+                          setAdminQueueBusy(false);
+                        }
+                      }}
+                    >
+                      Send Moderation Reply
+                    </button>
+                    <button
+                      type="button"
+                      className="support-btn-secondary"
+                      disabled={adminQueueBusy}
+                      onClick={async () => {
+                        setAdminQueueBusy(true);
+                        try {
+                          await api.post(`/support/${activeAdminTicket._id}/resolve`);
+                          await openAdminTicket(activeAdminTicket._id);
+                          await loadAdminQueue();
+                        } finally {
+                          setAdminQueueBusy(false);
+                        }
+                      }}
+                    >
+                      Mark Resolved
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : adminTicketsLoading ? (
+            <p className="support-subtext">Loading moderation queue…</p>
+          ) : adminTickets.length === 0 ? (
+            <p className="support-subtext">No items in this moderation filter.</p>
+          ) : (
+            <div style={{ display: "grid", gap: 8 }}>
+              {adminTickets.map((row: any) => (
+                <button
+                  key={row._id}
+                  type="button"
+                  onClick={() => void openAdminTicket(row._id)}
+                  style={{ textAlign: "left", padding: 12, borderRadius: 12, border: "1px solid #E2E8F0", background: "#FFFFFF", cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}
+                >
+                  <div>
+                    <strong>{row.subject}</strong>
+                    <div className="support-subtext">
+                      {row.category}
+                      {row.referenceKind ? ` · ${row.referenceKind.toUpperCase()} REPORT` : ""}
+                      {row.requester?.name ? ` · ${row.requester.name}` : ""}
+                    </div>
+                  </div>
+                  <span style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase" }}>{row.status}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Interactive Frequently Asked Questions Section */}
       <section className="support-section-card" id="faq" aria-label="Frequently Asked Questions">
@@ -309,7 +558,6 @@ export default function SupportPage() {
                     onClick={() => setOpenFaqId(isOpen ? "" : item.id)}
                   >
                     <span className="support-faq-qwrap">
-                      <span className="support-faq-badge">{item.category}</span>
                       <span className="support-faq-q">{item.question}</span>
                     </span>
                     <span className="support-faq-chevron" aria-hidden="true">⌄</span>

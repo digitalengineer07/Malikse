@@ -1,8 +1,9 @@
 name: Production checks
 on:
   push:
-    branches: [production]
+    branches: [production, temp_testing]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -34,7 +35,7 @@ jobs:
           node scripts/test-region-boundaries.cjs
           npx expo export --platform android --output-dir dist-ci
         env:
-          EXPO_PUBLIC_API_BASE_URL: https://malikseserver.devoxa.in
+          EXPO_PUBLIC_API_BASE_URL: https://server.malikse.com
       - if: matrix.project == 'website'
         run: |
           npm test

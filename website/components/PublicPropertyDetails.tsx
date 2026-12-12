@@ -18,12 +18,15 @@ import { getFallbackPropertyPhotoUrl, resolvePropertyPhotoUrl } from "../src/uti
 import { useRouter } from "@/web/navigation";
 import type { Listing } from "../src/services/workflowService";
 import AppHeader from "./AppHeader";
+import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import PropertyImage from "./PropertyImage";
 import VerifiedPropertyMap from "./VerifiedPropertyMap";
+import WebFooter from "./WebFooter";
 
 interface PublicPropertyDetailsProps {
   property: Listing;
   onOffer: () => void;
+  onBookVisit?: () => void;
   canOffer: boolean;
   isSaved?: boolean;
   onToggleSave?: () => void;
@@ -33,6 +36,7 @@ interface PublicPropertyDetailsProps {
 export default function PublicPropertyDetails({
   property: p,
   onOffer,
+  onBookVisit,
   canOffer,
   isSaved,
   onToggleSave,
@@ -103,7 +107,7 @@ export default function PublicPropertyDetails({
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: isDesktop ? 60 : 100 },
+          { flexGrow: 1, justifyContent: "space-between", paddingBottom: 0 },
         ]}
       >
         <View style={styles.mainContainer}>
@@ -172,6 +176,20 @@ export default function PublicPropertyDetails({
                   </Text>
                 </TouchableOpacity>
               )}
+
+              <TouchableOpacity
+                onPress={() =>
+                  router.push({
+                    pathname: "/support",
+                    params: { referenceKind: "property", referenceId: String(p._id) },
+                  } as any)
+                }
+                style={styles.actionIconButton}
+                accessibilityLabel="Report this listing"
+              >
+                <MaterialIcons name="flag" size={17} color="#B91C1C" />
+                <Text style={[styles.actionIconText, { color: "#B91C1C" }]}>Report</Text>
+              </TouchableOpacity>
             </View>
           </View>
 
@@ -185,7 +203,7 @@ export default function PublicPropertyDetails({
                   thumbnailWidth={1200}
                   isPublic
                   style={StyleSheet.absoluteFill}
-                  resizeMode="cover"
+                  resizeMode="contain"
                   accessibilityLabel={`Property photo ${activePhoto + 1}`}
                 />
               ) : (
@@ -290,8 +308,8 @@ export default function PublicPropertyDetails({
                 <View style={styles.titleTopRow}>
                   <View style={styles.statusPills}>
                     <View style={styles.legalCheckPill}>
-                      <MaterialIcons name="gavel" size={13} color="#03456C" />
-                      <Text style={styles.legalCheckText}>Title Inspected</Text>
+                      <MaterialIcons name="verified-user" size={13} color="#03456C" />
+                      <Text style={styles.legalCheckText}>MalikSe Reviewed</Text>
                     </View>
                     <View style={styles.directPill}>
                       <MaterialIcons name="person" size={13} color="#059669" />
@@ -396,7 +414,7 @@ export default function PublicPropertyDetails({
                 </View>
                 <Text style={styles.descriptionText}>
                   {p.description ||
-                    "This verified property is listed under MalikSe authenticated records with physical boundary checks and direct ownership details."}
+                    "This listing completed MalikSe's internal review of owner KYC, submitted documents, and map coordinates (with site visits where applicable). Verification does not guarantee legal title."}
                 </Text>
               </View>
 
@@ -480,7 +498,7 @@ export default function PublicPropertyDetails({
                       <Text style={styles.disclosureDesc}>
                         {p.disclosures?.hasDispute
                           ? "Disclosed dispute under legal review."
-                          : "100% dispute-free verified title and peaceful possession history."}
+                          : "No legal dispute reported by seller; independent due diligence advised."}
                       </Text>
                     </View>
                   </View>
@@ -498,17 +516,21 @@ export default function PublicPropertyDetails({
                   </View>
                 </View>
 
-                {/* Verification Shield Banner */}
+                {/* Platform Review Summary Banner */}
                 <View style={styles.trustShieldBanner}>
                   <MaterialIcons name="verified-user" size={26} color="#03456C" />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.trustShieldTitle}>
-                      Certified Ground & Legal Verification
+                      MalikSe Platform Review &amp; Location Check
                     </Text>
                     <Text style={styles.trustShieldDesc}>
-                      On-site GPS coordinates validated and chain-of-title reviewed by certified MalikSe Legal Advisors.
+                      MalikSe staff check owner KYC identity proof, screen submitted property documents and disclosures, check map coordinates, and conduct site visits when applicable or scheduled. A Verified badge means MalikSe reviewed the listing and does not guarantee legal title; buyers should perform independent legal verification.
                     </Text>
                   </View>
+                </View>
+
+                <View style={{ marginTop: 14 }}>
+                  <GovernmentDisclaimerCard compact />
                 </View>
               </View>
 
@@ -644,7 +666,25 @@ export default function PublicPropertyDetails({
                     </TouchableOpacity>
                   )}
 
-                  {/* Secondary CTA: Get Directions / Site Visit */}
+                  {/* Secondary CTA: Book Site Visit / Get Directions */}
+                  {onBookVisit ? (
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      accessibilityLabel="Book Property Site Visit"
+                      onPress={onBookVisit}
+                      style={[
+                        styles.secondaryCtaBtn,
+                        { backgroundColor: "#FCC61C", borderColor: "#FCC61C" },
+                      ]}
+                      activeOpacity={0.85}
+                    >
+                      <MaterialIcons name="pin-drop" size={18} color="#14263E" />
+                      <Text style={[styles.secondaryCtaText, { color: "#14263E" }]}>
+                        Book Property Site Visit
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
+
                   <TouchableOpacity
                     accessibilityRole="button"
                     accessibilityLabel="Get directions in Google Maps"
@@ -657,7 +697,7 @@ export default function PublicPropertyDetails({
                     activeOpacity={0.85}
                   >
                     <MaterialIcons name="directions" size={18} color="#03456C" />
-                    <Text style={styles.secondaryCtaText}>Directions & Site Visit</Text>
+                    <Text style={styles.secondaryCtaText}>Directions</Text>
                   </TouchableOpacity>
 
                   {/* Advisor Support Callout */}
@@ -668,12 +708,12 @@ export default function PublicPropertyDetails({
                     <View style={{ flex: 1 }}>
                       <Text style={styles.advisorTitle}>Dedicated Property Advisor</Text>
                       <Text style={styles.advisorDesc}>
-                        Need assistance or title deed review? Our Bihar land specialists provide 100% free guidance.
+                        Need assistance or document review? Your assigned property team helps coordinate questions and visits.
                       </Text>
                     </View>
                   </View>
 
-                  {/* Trust Guarantees */}
+                  {/* Trust Summary */}
                   <View style={styles.sidebarTrustRow}>
                     <View style={styles.sidebarTrustItem}>
                       <MaterialIcons name="check-circle" size={14} color="#059669" />
@@ -681,7 +721,7 @@ export default function PublicPropertyDetails({
                     </View>
                     <View style={styles.sidebarTrustItem}>
                       <MaterialIcons name="check-circle" size={14} color="#059669" />
-                      <Text style={styles.sidebarTrustText}>Verified Title</Text>
+                      <Text style={styles.sidebarTrustText}>Staff Reviewed</Text>
                     </View>
                     <View style={styles.sidebarTrustItem}>
                       <MaterialIcons name="check-circle" size={14} color="#059669" />
@@ -692,47 +732,79 @@ export default function PublicPropertyDetails({
               </View>
             )}
           </View>
+
+          {/* Inline Responsive CTA Card on Mobile Web (replaces mobile-app fixed bottom dock) */}
+          {!isDesktop && canOffer && (
+            <View style={[styles.stickyCard, { marginTop: 18 }]}>
+              <View style={styles.sidebarPriceSection}>
+                <Text style={styles.sidebarPriceLabel}>Asking Price</Text>
+                <Text style={styles.sidebarPriceValue}>
+                  ₹{p.price.toLocaleString("en-IN")}
+                </Text>
+                <View style={styles.sidebarPriceMetaRow}>
+                  {ratePerSqFt && (
+                    <View style={styles.sidebarRateBadge}>
+                      <Text style={styles.sidebarRateText}>
+                        ₹{ratePerSqFt.toLocaleString("en-IN")} / sq.ft
+                      </Text>
+                    </View>
+                  )}
+                  <Text style={styles.sidebarPriceTerms}>
+                    {p.negotiable ? "• Flexible Pricing" : "• Direct Fixed Price"}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Make an offer on this property"
+                  onPress={onOffer}
+                  style={[styles.primaryCtaBtn, { flex: 1, minWidth: 160 }]}
+                  activeOpacity={0.88}
+                >
+                  <MaterialIcons name="chat-bubble-outline" size={18} color="#FFFFFF" />
+                  <Text style={styles.primaryCtaText}>Make an Offer</Text>
+                </TouchableOpacity>
+
+                {onBookVisit ? (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel="Book Property Site Visit"
+                    onPress={onBookVisit}
+                    style={[
+                      styles.secondaryCtaBtn,
+                      { flex: 1, minWidth: 160, backgroundColor: "#FCC61C", borderColor: "#FCC61C" },
+                    ]}
+                    activeOpacity={0.85}
+                  >
+                    <MaterialIcons name="pin-drop" size={18} color="#14263E" />
+                    <Text style={[styles.secondaryCtaText, { color: "#14263E" }]}>
+                      Book Site Visit
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Get directions in Google Maps"
+                  onPress={() =>
+                    openLink(
+                      `https://www.google.com/maps/search/?api=1&query=${p.location.lat},${p.location.lng}`
+                    )
+                  }
+                  style={[styles.secondaryCtaBtn, { flex: 1, minWidth: 140 }]}
+                  activeOpacity={0.85}
+                >
+                  <MaterialIcons name="directions" size={18} color="#03456C" />
+                  <Text style={styles.secondaryCtaText}>Directions</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
         </View>
+        <WebFooter />
       </ScrollView>
-
-      {/* Mobile Floating Bottom Bar */}
-      {!isDesktop && canOffer && (
-        <View style={[styles.mobileBottomBar, { paddingBottom: Math.max(insets.bottom, 14) }]}>
-          <View style={styles.mobileBottomBarLeft}>
-            <Text style={styles.mobilePriceText}>
-              ₹{p.price.toLocaleString("en-IN")}
-            </Text>
-            {ratePerSqFt && (
-              <Text style={styles.mobileRateText}>
-                ₹{ratePerSqFt.toLocaleString("en-IN")}/sq.ft
-              </Text>
-            )}
-          </View>
-
-          <View style={styles.mobileBottomBarRight}>
-            <TouchableOpacity
-              onPress={() =>
-                openLink(
-                  `https://www.google.com/maps/search/?api=1&query=${p.location.lat},${p.location.lng}`
-                )
-              }
-              style={styles.mobileDirectionsBtn}
-              accessibilityLabel="Get directions"
-            >
-              <MaterialIcons name="directions" size={19} color="#03456C" />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={onOffer}
-              style={styles.mobileOfferBtn}
-              accessibilityLabel="Make an offer"
-            >
-              <MaterialIcons name="chat-bubble-outline" size={16} color="#FFFFFF" />
-              <Text style={styles.mobileOfferText}>Make Offer</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      )}
 
       {/* Fullscreen Map Modal */}
       <Modal

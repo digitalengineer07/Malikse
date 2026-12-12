@@ -39,7 +39,7 @@ export async function requestAccountDeletion(user: any) {
       _id: reference, receiptHash: hashDeletionReceipt(deletionReceipt(reference)),
       userId: user._id, email: user.email, mobile: user.mobile,
       status: "pending", requestedAt: new Date(), nextAttemptAt: new Date(Date.now() + 60_000),
-    } }, { upsert: true, new: true });
+    } }, { upsert: true, returnDocument: "after" });
   } catch (error: any) {
     if (error.code !== 11000) throw error;
     job = await AccountDeletion.findOne({ userId: user._id });
@@ -67,7 +67,7 @@ export async function processAccountDeletion(): Promise<boolean> {
   const now = new Date(), leaseToken = randomUUID();
   const job = await AccountDeletion.findOneAndUpdate({ status: { $ne: "completed" }, nextAttemptAt: { $lte: now },
     $or: [{ leaseUntil: { $exists: false } }, { leaseUntil: { $lte: now } }],
-  }, { $set: { status: "processing", leaseToken, leaseUntil: new Date(Date.now() + 300_000) }, $inc: { attempts: 1 } }, { new: true, sort: { nextAttemptAt: 1 } });
+  }, { $set: { status: "processing", leaseToken, leaseUntil: new Date(Date.now() + 300_000) }, $inc: { attempts: 1 } }, { returnDocument: "after", sort: { nextAttemptAt: 1 } });
   if (!job) return false;
   const ownsLease = { _id: job._id, leaseToken };
   const renew = async () => {
@@ -150,8 +150,9 @@ export async function processAccountDeletion(): Promise<boolean> {
       await PushDevice.deleteOne({ _id: device._id });
     }
     await DocumentDownload.deleteMany({ actorId: userId });
-    await PasswordReset.deleteMany({ userId });
+    await PasswordReset.deleteMany({ $or: [{ userId }, { _id: "del:" + String(userId) }] });
     await ContactChange.deleteOne({ _id: String(userId) });
+    await User.updateMany({ blockedUsers: userId }, { $pull: { blockedUsers: userId } });
     const contacts = [job.email, job.mobile].filter(Boolean);
     await Registration.deleteMany({ $or: [{ _id: { $in: contacts } }, ...(job.email ? [{ email: job.email }] : []), ...(job.mobile ? [{ mobile: job.mobile }] : [])] });
     await renew();

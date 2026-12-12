@@ -109,7 +109,7 @@ export default function PropertyCard({ property, onSave, isSaved }: PropertyCard
           </View>
         </View>
 
-        {/* 4-Pillar Verification Trust Signals */}
+        {/* Verification Review Signals */}
         <View style={styles.trustSignals}>
           <View style={[styles.trustPill, (property.badges?.identityVerified ?? true) ? styles.trustPillActive : styles.trustPillMuted]}>
             <MaterialIcons name="fingerprint" size={12} color={(property.badges?.identityVerified ?? true) ? AppTheme.colors.badgeIdentity : AppTheme.colors.textMuted} />
@@ -123,16 +123,16 @@ export default function PropertyCard({ property, onSave, isSaved }: PropertyCard
               {t(language, "badge_registry") || "Registry"}
             </Text>
           </View>
-          <View style={[styles.trustPill, (property.badges?.siteVisited ?? true) ? styles.trustPillActive : styles.trustPillMuted]}>
-            <MaterialIcons name="location-pin" size={12} color={(property.badges?.siteVisited ?? true) ? AppTheme.colors.badgeSite : AppTheme.colors.textMuted} />
-            <Text style={[styles.trustPillText, { color: (property.badges?.siteVisited ?? true) ? AppTheme.colors.badgeSite : AppTheme.colors.textMuted }]}>
+          <View style={[styles.trustPill, (property.badges?.siteVisited ?? isVerified) ? styles.trustPillActive : styles.trustPillMuted]}>
+            <MaterialIcons name="location-pin" size={12} color={(property.badges?.siteVisited ?? isVerified) ? AppTheme.colors.badgeSite : AppTheme.colors.textMuted} />
+            <Text style={[styles.trustPillText, { color: (property.badges?.siteVisited ?? isVerified) ? AppTheme.colors.badgeSite : AppTheme.colors.textMuted }]}>
               {t(language, "badge_gps_visit") || "GPS Visit"}
             </Text>
           </View>
-          <View style={[styles.trustPill, (property.badges?.lawyerReviewed ?? isVerified) ? styles.trustPillActive : styles.trustPillMuted]}>
-            <MaterialIcons name="gavel" size={12} color={(property.badges?.lawyerReviewed ?? isVerified) ? AppTheme.colors.badgeLawyer : AppTheme.colors.textMuted} />
-            <Text style={[styles.trustPillText, { color: (property.badges?.lawyerReviewed ?? isVerified) ? AppTheme.colors.badgeLawyer : AppTheme.colors.textMuted }]}>
-              {language === "hi" ? "कानूनी" : "Legal"}
+          <View style={[styles.trustPill, isVerified ? styles.trustPillActive : styles.trustPillMuted]}>
+            <MaterialIcons name="verified-user" size={12} color={isVerified ? AppTheme.colors.badgeLawyer : AppTheme.colors.textMuted} />
+            <Text style={[styles.trustPillText, { color: isVerified ? AppTheme.colors.badgeLawyer : AppTheme.colors.textMuted }]}>
+              {language === "hi" ? "समीक्षित" : "Screened"}
             </Text>
           </View>
         </View>

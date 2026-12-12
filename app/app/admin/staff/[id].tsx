@@ -301,7 +301,7 @@ export default function StaffDetailsScreen() {
               </View>
 
               <View style={styles.detailGrid}>
-                <DetailItem icon="call" label={tx("Mobile number", "मोबाइल नंबर")} value={current.mobile} compact />
+                <DetailItem icon="call" label={tx("Mobile", "मोबाइल नंबर")} value={current.mobile} compact />
                 <DetailItem icon="event" label={tx("Created", "खाता बना")} value={createdLabel} compact />
               </View>
               <DetailItem icon="mail-outline" label={tx("Email", "ईमेल")} value={current.email} />

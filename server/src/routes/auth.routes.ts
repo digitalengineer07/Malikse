@@ -11,7 +11,7 @@ import jwt from "jsonwebtoken";
 import { authGuard } from "../middleware/auth.middleware";
 import { User } from "../models/User.model";
 
-import { REFRESH_SECRET, accountEnabled, generateTokens, publicUser, tokenDigest, refreshExpiry } from "../services/security";
+import { REFRESH_SECRET, accountEnabled, generateTokens, kycDemoMode, publicUser, tokenDigest, refreshExpiry } from "../services/security";
 import { sendEmailOtp, sendPasswordChangeConfirmationEmail } from "../services/mailer";
 import { generateUniqueAdvisorCode } from "../services/advisorCodeService";
 
@@ -146,7 +146,10 @@ function isWeakPassword(password: string, context?: { name?: string; mobile?: st
 // POST /auth/register
 router.post("/register", rateLimit({ windowMs: 60000, limit: 15, standardHeaders: "draft-8", legacyHeaders: false, validate: { xForwardedForHeader: false, default: true } }), async (req, res) => {
   try {
-    const { name, fullName, mobile, email, password, method } = req.body;
+    const { name, fullName, mobile, email, password, method, termsAccepted } = req.body;
+    if (termsAccepted === false) {
+      return res.status(400).json({ message: "Accept the Terms & Conditions and Privacy Policy before registering." });
+    }
     const rawName = name || fullName;
     const cleanName = typeof rawName === "string" ? rawName.trim() : "";
     const cleanMobile = typeof mobile === "string" ? mobile.replace(/\D/g, "").slice(0, 10) : "";
@@ -205,7 +208,7 @@ router.post("/register", rateLimit({ windowMs: 60000, limit: 15, standardHeaders
       _id: challengeKey,
       $and: [{ $or: [{ resendAt: { $lte: now } }, { resendAt: { $exists: false } }] },
         { $or: [{ lockUntil: { $lte: now } }, { lockUntil: { $exists: false } }] }],
-    }, { $set: { challengeId, lockUntil: new Date(Date.now() + 30000), resendAt: new Date(Date.now() + 60000), expiresAt: now, attempts: 0 } }, { new: true });
+    }, { $set: { challengeId, lockUntil: new Date(Date.now() + 30000), resendAt: new Date(Date.now() + 60000), expiresAt: now, attempts: 0 } }, { returnDocument: "after" });
     if (!pending) {
       const existing = await Registration.findById(challengeKey).lean();
       const retryAfterSeconds = Math.max(1, Math.ceil(
@@ -297,11 +300,12 @@ router.post("/register", rateLimit({ windowMs: 60000, limit: 15, standardHeaders
         email: cleanEmail,
         passwordHash,
         otpHash: otpDigest(challengeId, code),
+        ...(termsAccepted === true ? { termsAcceptedAt: new Date() } : {}),
         expiresAt,
         resendAt,
         lockUntil: new Date(0),
         deleteAt: new Date(Date.now() + 86400000),
-      } });
+      }, ...(termsAccepted === true ? {} : { $unset: { termsAcceptedAt: 1 } }) });
 
       const showStubCode = process.env.NODE_ENV === "test" && Boolean(stubCode);
       return res.status(202).json({
@@ -338,7 +342,7 @@ router.post("/register/resend", rateLimit({ windowMs: 60000, limit: 5, standardH
   try {
     locked = await Registration.findOneAndUpdate({ challengeId, deleteAt: { $gt: now }, passwordHash: { $exists: true },
       resendAt: { $lte: now }, lockUntil: { $lte: now },
-    }, { $set: { lockUntil: new Date(Date.now() + 30000), resendAt: new Date(Date.now() + 60000), expiresAt: now } }, { new: true });
+    }, { $set: { lockUntil: new Date(Date.now() + 30000), resendAt: new Date(Date.now() + 60000), expiresAt: now } }, { returnDocument: "after" });
     if (!locked) return res.status(429).json({ message: "Registration expired or resend is not available yet. Please wait or start again.", retryAfterSeconds: 60 });
     const nextChallenge = randomUUID();
     const stub = process.env.NODE_ENV === "test" ? process.env.OTP_STUB_CODE?.trim() : undefined;
@@ -398,7 +402,7 @@ router.post("/register/verify", rateLimit({ windowMs: 60000, limit: 20, standard
     }, {
       $inc: { attempts: 1 },
       $set: { lockUntil: new Date(Date.now() + 5000) }
-    }, { new: true });
+    }, { returnDocument: "after" });
 
     if (!pending || !pending.otpHash) {
       return res.status(400).json({ message: "OTP expired, busy, or attempts exhausted. Please resend when available." });
@@ -441,6 +445,7 @@ router.post("/register/verify", rateLimit({ windowMs: 60000, limit: 20, standard
       role: "user",
       name: pending.name,
       passwordHash: pending.passwordHash,
+      ...(pending.termsAcceptedAt ? { termsAcceptedAt: pending.termsAcceptedAt } : {}),
     };
     if (userCleanMobile) {
       userPayload.mobile = userCleanMobile;
@@ -527,17 +532,45 @@ router.post("/login", async (req, res) => {
 });
 
 const googleVerifier = new OAuth2Client();
+
+function googleClientAudiences(): string[] {
+  const raw = [
+    process.env.GOOGLE_SIGN_IN_CLIENT_ID,
+    process.env.GOOGLE_CLIENT_ID,
+  ]
+    .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+    .join(",");
+  return Array.from(
+    new Set(
+      raw
+        .split(",")
+        .map((item) => item.trim())
+        .filter((item) => item.length > 5 && !item.includes("your-client-id"))
+    )
+  );
+}
+
+export function googleSignInConfig() {
+  const audiences = googleClientAudiences();
+  return { enabled: audiences.length > 0, clientId: audiences[0] || null };
+}
+
+router.get("/google/config", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(googleSignInConfig());
+});
+
 router.post("/google", async (req, res) => {
   const token = req.body?.credential ?? req.body?.idToken;
   if (typeof token !== "string" || !token || token.length > 8192) {
     return res.status(400).json({ message: "A Google ID token is required." });
   }
-  const audience = process.env.GOOGLE_SIGN_IN_CLIENT_ID?.trim();
-  if (!audience) return res.status(503).json({ message: "Google sign-in is not configured." });
+  const audiences = googleClientAudiences();
+  if (!audiences.length) return res.status(503).json({ message: "Google sign-in is not configured." });
 
   let profile;
   try {
-    profile = (await googleVerifier.verifyIdToken({ idToken: token, audience })).getPayload();
+    profile = (await googleVerifier.verifyIdToken({ idToken: token, audience: audiences })).getPayload();
   } catch {
     return res.status(401).json({ message: "Google sign-in could not be verified." });
   }
@@ -551,12 +584,16 @@ router.post("/google", async (req, res) => {
     if (user && (user.role !== "user" || !accountEnabled(user) || user.deletionRequestedAt)) {
       return res.status(403).json({ message: "This account cannot sign in with Google." });
     }
+    const acceptTerms = req.body?.termsAccepted === true;
     if (!user) {
       if (await User.exists({ email })) return res.status(409).json({ message: "Sign in with your existing MalikSe credentials." });
       user = new User({
         name: (profile.name?.trim() || email.split("@")[0]).slice(0, 120),
         email, googleId: profile.sub, role: "user", emailVerifiedAt: new Date(),
+        ...(acceptTerms ? { termsAcceptedAt: new Date() } : {}),
       });
+    } else if (acceptTerms && !user.termsAcceptedAt) {
+      user.termsAcceptedAt = new Date();
     }
 
     const { accessToken, refreshToken } = generateTokens(user);
@@ -570,9 +607,9 @@ router.post("/google", async (req, res) => {
   }
 });
 
-// POST /auth/kyc/demo — a UI prototype toggle, not identity verification.
+// POST /auth/kyc/demo — disabled unless KYC_DEMO_MODE=true is explicitly configured.
 router.post("/kyc/demo", authGuard, async (req: any, res) => {
-  if (process.env.NODE_ENV === "production") return res.status(403).json({ message: "Identity verification requires staff review" });
+  if (!kycDemoMode()) return res.status(403).json({ message: "Identity verification requires Verifier review" });
   try {
   if (req.user.role !== "user") return res.status(403).json({ message: "User role required" });
   const user = await User.findById(req.user.id);
@@ -814,7 +851,7 @@ router.post(
           },
           $unset: { resetGrantHash: "" },
         },
-        { new: true }
+        { returnDocument: "after" }
       );
 
       if (!pending) {
@@ -883,7 +920,7 @@ router.post(
       const claimed = await PasswordReset.findOneAndUpdate(
         { _id: existing._id, challengeId: existing.challengeId, resendAt: { $lte: now }, lockUntil: { $lte: now } },
         { $set: { challengeId: newChallengeId, expiresAt: now, lockUntil: new Date(Date.now() + 30000), resendAt: new Date(Date.now() + 60000) }, $unset: { resetGrantHash: "" } },
-        { new: true }
+        { returnDocument: "after" }
       );
       if (!claimed) return res.json(resetResponse());
       const delivery = await deliverResetOtp(user, existing.identifier.includes("@") ? "email" : "mobile", code);
@@ -931,7 +968,7 @@ router.post(
       const pending = await PasswordReset.findOneAndUpdate(
         { challengeId, expiresAt: { $gt: now }, lockUntil: { $lte: now }, attempts: { $lt: 5 }, resetGrantHash: { $exists: false } },
         { $inc: { attempts: 1 }, $set: { lockUntil } },
-        { new: true },
+        { returnDocument: "after" },
       );
       if (!pending) return res.status(400).json({ message: "Code expired or maximum attempts reached. Request a new code." });
       locked = true;
@@ -999,7 +1036,7 @@ router.post(
           ...(!usingGrant && { $inc: { attempts: 1 } }),
           $set: { lockUntil },
         },
-        { new: true }
+        { returnDocument: "after" }
       );
 
       if (!pending || !pending.otpHash) {

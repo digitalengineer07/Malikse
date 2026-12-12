@@ -8,6 +8,8 @@ export type StaffAccount = {
   mobile: string;
   email?: string;
   isActive: boolean;
+  assignments?: number;
+  reviewsDone?: number;
   createdAt: string;
 };
 
@@ -15,16 +17,16 @@ export const adminService = {
   async reviewIdentity(userId: string, approved: boolean, notes: string) {
     return (await api.put(`/admin/users/${userId}/identity`, { approved, notes })).data;
   },
-  async listStaff(cursor?: string): Promise<StaffAccount[]> {
-    const response = await api.get("/admin/staff", { params: { cursor } });
+  async listStaff(cursor?: string, signal?: AbortSignal): Promise<StaffAccount[] & { nextCursor?: string }> {
+    const response = await api.get("/admin/staff", { params: { cursor, workload: 1 }, signal });
     return response.data;
   },
   async createStaff(input: { role: StaffRole; name: string; mobile: string; email?: string; password: string }): Promise<StaffAccount> {
     const response = await api.post("/admin/staff", input);
     return response.data;
   },
-  async listUsers(cursor?: string): Promise<any[]> {
-    const response = await api.get("/admin/users", { params: { cursor } });
+  async listUsers(cursor?: string, pendingOnly = false): Promise<any[]> {
+    const response = await api.get("/admin/users", { params: { cursor, view: pendingOnly ? "pending_kyc" : undefined } });
     return response.data;
   },
   async getUserProperties(userId: string, cursor?: string): Promise<any[]> {
@@ -33,7 +35,7 @@ export const adminService = {
       ...p,
       media: p.media ? {
         ...p.media,
-        photos: p.media.photos?.map((photo: string) => photo.replace(/^https?:\/\/malikse\.onrender\.com/i, "https://malikseserver.devoxa.in"))
+        photos: p.media.photos?.map((photo: string) => photo.replace(/^https?:\/\/malikse\.onrender\.com/i, "https://server.malikse.com"))
       } : p.media
     })), { nextCursor: response.data.nextCursor });
   },

@@ -1,24 +1,26 @@
+import { onLiveEvent } from "../src/services/realtime";
 import { brandHeader } from "./BrandLockup";
 import { MaterialIcons } from "@expo/vector-icons";
 import { useIsFocused, useRouter, type Href } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppTheme, marketplaceBackground } from "../constants/theme";
 import api from "../src/services/authService";
 import { useAuthStore } from "../src/store/authStore";
-import { refreshNotificationCount, useNotificationStore } from "../src/store/notificationStore";
+import { readLiveNotification, refreshNotificationCount, useNotificationStore } from "../src/store/notificationStore";
 import { useL } from "../src/i18n/localize";
 
 type NotificationItem = {
   id: string;
   title: string;
   senderName?: string;
+  transient?: boolean;
   body: string;
   createdAt: string;
   readAt?: string;
-  target: { kind: "inquiry" | "deal" | "property" | "listings"; id: string } | null;
+  target: { kind: "inquiry" | "deal" | "property" | "listings" | "site_visit"; id: string } | null;
 };
 type NotificationPage = { items: NotificationItem[]; nextCursor: string | null };
 const navy = "#14263E";
@@ -46,6 +48,7 @@ const rowIcons = {
   deal: "handshake",
   property: "home-work",
   listings: "assignment",
+  site_visit: "event-available",
 } as const;
 
 function initials(name?: string) {
@@ -138,10 +141,13 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language }:
   const { tx } = useL();
   const router = useRouter();
   const unread = useNotificationStore(state => state.userId === userId ? state.unread : 0);
+  const transientItems = useNotificationStore(state => state.liveItems);
   const [page, setPage] = useState<NotificationPage>();
   const [loading, setLoading] = useState(false);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState("");
+  const [liveRevision, setLiveRevision] = useState(0);
+  const liveItems = useRef(new Map<string, NotificationItem>());
 
   useEffect(() => {
     void refreshNotificationCount();
@@ -149,17 +155,41 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language }:
 
   useEffect(() => {
     const controller = new AbortController();
+    liveItems.current.clear();
     void api.get<NotificationPage>("/push/notifications", {
       signal: controller.signal, params: { unread: unreadOnly ? "true" : undefined },
     })
       .then(({ data }) => {
         if (controller.signal.aborted) return;
-        setPage(data);
+        const merged = new Map(data.items.map(item => [item.id, item]));
+        for (const item of liveItems.current.values()) merged.set(item.id, item);
+        const items = [...merged.values()].sort((a, b) => b.id.localeCompare(a.id));
+        setPage({ ...data, items: items.slice(0, 100), nextCursor: items.length > 100 ? items[99].id : data.nextCursor });
         setError("");
       })
       .catch(() => { if (!controller.signal.aborted) setError(language === "hi" ? "सूचनाएं लोड नहीं हो सकीं।" : "Couldn’t load notifications."); });
     return () => controller.abort();
-  }, [language, unread, unreadOnly, revision]);
+  }, [language, unreadOnly, revision, liveRevision]);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const stop = onLiveEvent(event => {
+      if (event.type === "notification" && event.item && !event.item.transient) {
+        const item = event.item;
+        liveItems.current.set(item.id, item);
+        if (liveItems.current.size > 100) liveItems.current.delete(liveItems.current.keys().next().value!);
+        setPage(current => {
+          if (!current) return current;
+          const items = [item, ...current.items.filter(row => row.id !== item.id)].sort((a, b) => b.id.localeCompare(a.id));
+          return { ...current, items: items.slice(0, 100), nextCursor: items.length > 100 ? items[99].id : current.nextCursor };
+        });
+      } else if (event.type === "sync" || event.type === "inbox.changed") {
+        clearTimeout(timer);
+        timer = setTimeout(() => setLiveRevision(value => value + 1), 500);
+      }
+    });
+    return () => { stop(); clearTimeout(timer); };
+  }, []);
 
   async function loadOlder(before: string) {
     setLoading(true);
@@ -181,7 +211,9 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language }:
   async function open(item: NotificationItem) {
     setOpening(true);
     try {
-      if (!item.readAt) {
+      if (item.transient) {
+        readLiveNotification(item.id);
+      } else if (!item.readAt) {
         await api.patch(`/push/notifications/${item.id}/read`);
         const readAt = new Date().toISOString();
         setPage(current => current && { ...current, items: current.items.map(row => row.id === item.id ? { ...row, readAt } : row) });
@@ -196,6 +228,8 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language }:
         router.push(`/property/${item.target.id}` as Href);
       } else if (item.target?.kind === "listings") {
         router.push("/my-properties" as Href);
+      } else if (item.target?.kind === "site_visit") {
+        router.push(`/visits/${item.target.id}` as Href);
       }
     } catch {
       setError(tx("Couldn’t open this notification. Tap it to try again.", "यह सूचना खुल नहीं सकी। फिर से टैप करें।"));
@@ -204,7 +238,8 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language }:
     }
   }
 
-  const visibleItems = page?.items.filter(item => !unreadOnly || !item.readAt) ?? [];
+  const visibleItems: NotificationItem[] = [...transientItems, ...(page?.items ?? [])]
+    .filter(item => !unreadOnly || !item.readAt);
   const lastItem = visibleItems[visibleItems.length - 1];
   return <ScrollView style={{ backgroundColor: lastItem?.readAt ? cardSolid : marketplaceBackground }}
     contentContainerStyle={[styles.scroll, { paddingBottom: bottomInset + 12 }]}>

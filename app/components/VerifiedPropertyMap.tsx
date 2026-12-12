@@ -19,7 +19,9 @@ export default function VerifiedPropertyMap({ properties, onSelect, focus, zoomC
       if (!active || !container.current) return;
       const L = module.default || module;
       map = L.map(container.current, {
-        preferCanvas: true,
+        // SVG avoids queued canvas redraws accessing a disposed context when
+        // React replaces this map after filters, focus, or navigation change.
+        renderer: L.svg(),
         zoomSnap: 0,
         zoomDelta: 0.5,
         bounceAtZoomLimits: false,

@@ -2,6 +2,38 @@ import mongoose, { Schema, Document } from "mongoose";
 import { publicCacheHooks } from "../services/publicCacheHooks";
 import { regionCountHooks } from "../services/regionCountHooks";
 
+export type KycDocumentType = "aadhaar" | "pan" | "voter_id" | "passport" | "driving_license";
+
+export interface IKycDetails {
+  fullName: string;
+  documentType: KycDocumentType;
+  documentNumberMasked: string;
+  documentLast4: string;
+  dateOfBirth: string;
+  fatherOrSpouseName?: string;
+  address: string;
+  district: string;
+  pincode: string;
+  declarationAccepted: boolean;
+}
+
+export interface IKycDocumentMeta {
+  fileId: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  uploadedAt: Date;
+}
+
+export interface IKycHistoryEvent {
+  actorId: string;
+  actorRole: "user" | "verifier" | "admin";
+  action: "submitted" | "claimed" | "released" | "approved" | "correction_required" | "rejected";
+  notes?: string;
+  documentType?: string;
+  at: Date;
+}
+
 export interface IUser extends Document {
   role: "user" | "advisor" | "verifier" | "admin";
   name: string;
@@ -16,14 +48,34 @@ export interface IUser extends Document {
   mobileVerifiedAt?: Date;
   emailVerifiedAt?: Date;
   kycDocuments: string[];
+  kycDocumentMeta?: IKycDocumentMeta[];
   kycStatus?: "not_submitted" | "pending" | "approved" | "correction_required" | "rejected";
   kycSubmittedAt?: Date;
+  kycDetails?: IKycDetails;
+  kycAssignedVerifierId?: mongoose.Types.ObjectId | null;
+  kycAssignedAt?: Date | null;
+  kycRevision: number;
+  kycDecision?: "approved" | "correction_required" | "rejected";
+  kycHistory: IKycHistoryEvent[];
   isVerifiedIdentity: boolean;
-  identityReview?: { reviewerId: mongoose.Types.ObjectId; reviewedAt: Date; notes: string };
+  identityReview?: {
+    reviewerId: mongoose.Types.ObjectId;
+    reviewedAt: Date;
+    notes: string;
+    signature?: string;
+    checklist?: {
+      detailsMatch?: boolean;
+      documentLegible?: boolean;
+      photoVisible?: boolean;
+      addressConsistent?: boolean;
+    };
+  };
   demoKycComplete: boolean;
   refreshTokenHash?: string;
   refreshTokenExpiresAt?: Date;
   wishlist: mongoose.Types.ObjectId[];
+  blockedUsers: mongoose.Types.ObjectId[];
+  termsAcceptedAt?: Date;
   isSuspended: boolean;
   isActive: boolean;
   createdAt: Date;
@@ -51,13 +103,62 @@ const UserSchema = new Schema<IUser>(
     kycStatus: { type: String, enum: ["not_submitted", "pending", "approved", "correction_required", "rejected"], default: "not_submitted" },
     kycSubmittedAt: Date,
     kycDocuments: { type: [String], default: [] },
+    kycDocumentMeta: [
+      {
+        _id: false,
+        fileId: { type: String, required: true },
+        fileName: { type: String, trim: true, required: true },
+        mimeType: { type: String, trim: true, required: true },
+        fileSize: { type: Number, required: true },
+        uploadedAt: { type: Date, required: true },
+      },
+    ],
+    kycDetails: {
+      fullName: { type: String, trim: true },
+      documentType: { type: String, enum: ["aadhaar", "pan", "voter_id", "passport", "driving_license"] },
+      documentNumberMasked: { type: String, trim: true },
+      documentLast4: { type: String, trim: true },
+      dateOfBirth: { type: String, trim: true },
+      fatherOrSpouseName: { type: String, trim: true },
+      address: { type: String, trim: true },
+      district: { type: String, trim: true },
+      pincode: { type: String, trim: true },
+      declarationAccepted: { type: Boolean, default: false },
+    },
+    kycAssignedVerifierId: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    kycAssignedAt: { type: Date, default: null },
+    kycRevision: { type: Number, default: 0 },
+    kycDecision: { type: String, enum: ["approved", "correction_required", "rejected"] },
+    kycHistory: [
+      {
+        actorId: String,
+        actorRole: { type: String, enum: ["user", "verifier", "admin"] },
+        action: { type: String, enum: ["submitted", "claimed", "released", "approved", "correction_required", "rejected"] },
+        notes: String,
+        documentType: String,
+        at: Date,
+      },
+    ],
     isVerifiedIdentity: { type: Boolean, default: false },
-    identityReview: { reviewerId: { type: Schema.Types.ObjectId, ref: "User" }, reviewedAt: Date, notes: String },
+    identityReview: {
+      reviewerId: { type: Schema.Types.ObjectId, ref: "User" },
+      reviewedAt: Date,
+      notes: String,
+      signature: String,
+      checklist: {
+        detailsMatch: Boolean,
+        documentLegible: Boolean,
+        photoVisible: Boolean,
+        addressConsistent: Boolean,
+      },
+    },
     demoKycComplete: { type: Boolean, default: false },
     refreshTokenHash: { type: String },
     // Do not use a TTL index here: MongoDB TTL deletes the entire User document.
     refreshTokenExpiresAt: { type: Date },
     wishlist: { type: [Schema.Types.ObjectId], ref: "Property", default: [] },
+    blockedUsers: { type: [Schema.Types.ObjectId], ref: "User", default: [] },
+    termsAcceptedAt: { type: Date },
     isSuspended: { type: Boolean, default: false },
     isActive: { type: Boolean, default: true },
     deletionRequestedAt: Date,
@@ -71,7 +172,7 @@ UserSchema.index({ isSuspended: 1 }, { name: "user_suspension" });
 UserSchema.index({ isActive: 1 }, { name: "user_active" });
 UserSchema.index({ role: 1, createdAt: -1, _id: -1 }, { name: "user_role_cursor" });
 
-UserSchema.pre("save", function (this: any, next: (err?: any) => void) {
+UserSchema.pre("save", function (this: any) {
   if (this.mobile === "" || this.mobile === null) {
     this.mobile = undefined;
   }
@@ -81,7 +182,6 @@ UserSchema.pre("save", function (this: any, next: (err?: any) => void) {
   if (this.advisorCode === "" || this.advisorCode === null) {
     this.advisorCode = undefined;
   }
-  next();
 });
 
 UserSchema.plugin(publicCacheHooks, { account: true });

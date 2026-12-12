@@ -1,6 +1,11 @@
 import mongoose, { Schema } from "mongoose";
 const schema = new Schema(
   {
+    eventVersion: { type: Number, default: 1 },
+    realtimeAt: Date,
+    readRealtimeAt: Date,
+    realtimeFailedAt: Date,
+    messageCreatedAt: Date,
     recipient: { type: Schema.Types.ObjectId, ref: "User", required: true },
     title: String,
     body: String,
@@ -21,6 +26,9 @@ const schema = new Schema(
   { timestamps: true },
 );
 schema.index({ deliveredAt: 1, nextAttemptAt: 1, leaseUntil: 1 });
+schema.index({ eventVersion: 1, realtimeAt: 1, _id: 1 });
+schema.index({ eventVersion: 1, readRealtimeAt: 1, readAt: 1, _id: 1 });
+schema.index({ recipient: 1, readAt: 1, _id: -1 });
 schema.index({ recipient: 1, _id: -1 });
 schema.index({ recipient: 1, readAt: 1 });
 export const Notification = mongoose.model("Notification", schema);

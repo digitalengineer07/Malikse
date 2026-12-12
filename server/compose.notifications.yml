@@ -1,0 +1,14 @@
+services:
+  notification-queue:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    ports: ["127.0.0.1:6380:6379"]
+    volumes: ["notification-queue:/data"]
+    restart: unless-stopped
+  notification-live:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    ports: ["127.0.0.1:6381:6379"]
+    restart: unless-stopped
+volumes:
+  notification-queue:

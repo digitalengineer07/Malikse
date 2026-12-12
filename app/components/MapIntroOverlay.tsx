@@ -12,9 +12,11 @@ export default function MapIntroOverlay({
   activeStateName,
 }: MapIntroOverlayProps) {
   const displayCount =
-    totalCount && totalCount > 0
+    typeof totalCount === "number" && totalCount > 0
       ? `${totalCount.toLocaleString("en-IN")}+`
-      : "12,000+";
+      : typeof totalCount === "number"
+        ? "0"
+        : "Live";
 
   return (
     <View style={styles.card}>
@@ -62,10 +64,10 @@ export default function MapIntroOverlay({
         </View>
       </View>
 
-      {/* Trust Micro-Badge */}
+      {/* Map Coordinates Note */}
       <View style={styles.trustBadge}>
-        <MaterialIcons name="verified" size={14} color="#38BDF8" style={{ marginRight: 6 }} />
-        <Text style={styles.trustText}>Survey of India Verified Coordinates</Text>
+        <MaterialIcons name="place" size={14} color="#38BDF8" style={{ marginRight: 6 }} />
+        <Text style={styles.trustText}>Interactive Map Coordinates (Informational Only)</Text>
       </View>
     </View>
   );

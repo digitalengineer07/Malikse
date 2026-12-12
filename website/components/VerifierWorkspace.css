@@ -1,0 +1,88 @@
+.verifier-workspace {
+  --vw-navy: #14263e;
+  --vw-yellow: #fcc61c;
+  --vw-cream: #f7f4ec;
+  background: var(--vw-cream);
+  color: var(--vw-navy);
+  font-family: Manrope, system-ui, sans-serif;
+}
+.verifier-wrap { width: min(100%, 1152px); margin-inline: auto; padding-inline: clamp(16px, 4vw, 32px); }
+.verifier-hero { position: relative; isolation: isolate; overflow: hidden; padding: clamp(24px, 3.5vw, 44px) 0; background: var(--vw-navy); color: white; }
+.verifier-hero::after { content: ""; position: absolute; z-index: -1; right: -80px; top: -156px; width: 220px; height: 220px; border: 22px solid #fcc61c; border-radius: 50%; opacity: .45; pointer-events: none; }
+.verifier-hero h1, .verifier-tools h2 { font-family: Fraunces, Georgia, serif; font-weight: 600; line-height: 1.12; margin: 0; }
+.verifier-hero h1 { font-size: clamp(31px, 4.2vw, 49px); }
+.verifier-hero p { color: #d4deeb; margin: 8px 0 0; max-width: 44ch; font-size: 15px; line-height: 1.55; }
+.verifier-body { padding-block: clamp(16px, 2vw, 24px) 14px; }
+.verifier-grid { display: grid; grid-template-columns: minmax(0,.9fr) minmax(0,1.1fr); gap: 14px; }
+.verifier-feature, .verifier-tools { border-radius: 20px; padding: clamp(16px,2.4vw,24px); min-width: 0; }
+.verifier-feature {
+  position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column;
+  justify-content: space-between; align-items: flex-start; gap: 17px; background: #fff3cb; border: 1px solid #d6ad4b55;
+}
+.verifier-feature::after {
+  content: ""; position: absolute; z-index: -1; inset: -50px -50px auto auto;
+  width: 164px; height: 164px; border: 20px solid #f7d66c70; border-radius: 50%;
+}
+.verifier-feature h2, .verifier-tools h2 { margin: 0; font: 600 clamp(24px,3vw,32px)/1.15 Fraunces, Georgia, serif; }
+.verifier-feature p { color: #37465a; margin: 7px 0 0; max-width: 39ch; font-size: 14px; line-height: 1.55; }
+.verifier-primary {
+  display: inline-flex; align-items: center; gap: 14px; min-height: 44px; border-radius: 999px; padding: 0 17px;
+  color: white; background: var(--vw-navy); text-decoration: none; font-weight: 800; font-size: 14px;
+}
+.verifier-primary span { color: var(--vw-yellow); font-size: 18px; }
+.verifier-primary:hover { background: #263f5d; }
+.verifier-tools { background: white; border: 1px solid #14263e15; box-shadow: 0 15px 28px -26px #14263e66; }
+.verifier-tools h2 { margin-bottom: 7px; font-size: 24px; }
+.verifier-tool {
+  display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 12px;
+  padding: 9px 5px; color: var(--vw-navy); text-decoration: none;
+}
+.verifier-tool + .verifier-tool { border-top: 1px solid #14263e15; }
+.verifier-tool:hover { background: #faf8f1; }
+.verifier-icon, .verifier-arrow, .verifier-avatar { display: grid; place-items: center; }
+.verifier-icon { width: 43px; height: 43px; border-radius: 12px; background: var(--vw-cream); }
+.verifier-feature .verifier-icon { width: 47px; height: 47px; background: var(--vw-yellow); }
+.verifier-arrow { width: 30px; height: 30px; border-radius: 50%; background: var(--vw-cream); font-size: 18px; }
+.verifier-tool:hover .verifier-arrow { background: var(--vw-navy); color: var(--vw-yellow); }
+.verifier-tool h3 { margin: 0 0 3px; font-size: 15px; font-weight: 800; }
+.verifier-tool p { margin: 0; color: #526275; font-size: 13px; line-height: 1.45; }
+.verifier-account { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding: 11px 16px; border-radius: 20px; background: white; border: 1px solid #14263e12; }
+.verifier-person, .verifier-actions { display: flex; align-items: center; gap: 9px; }
+.verifier-person { min-width: 0; overflow-wrap: anywhere; }
+.verifier-person strong, .verifier-person small { display: block; }
+.verifier-person small { margin-top: 3px; color: #526275; }
+.verifier-avatar { width: 42px; height: 42px; flex: none; border-radius: 50%; color: var(--vw-yellow); background: var(--vw-navy); font-weight: 800; }
+.verifier-actions { flex-wrap: wrap; }
+.verifier-actions :is(a,button) { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border: 1px solid #14263e20; border-radius: 999px; background: var(--vw-cream); color: var(--vw-navy); text-decoration: none; font: 800 13px Manrope,system-ui,sans-serif; }
+.verifier-actions button { color: #a51935; background: white; cursor: pointer; }
+.verifier-actions :is(a,button):hover { border-color: currentColor; }
+.verifier-workspace main :focus-visible { outline: 3px solid #a46600; outline-offset: 3px; }
+@media (max-width: 720px) {
+  .verifier-grid { grid-template-columns: minmax(0,1fr); gap: 12px; }
+  .verifier-feature { gap: 15px; }
+  .verifier-tool { gap: 9px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .verifier-arrow { transition: background-color .16s ease, color .16s ease; }
+}
+
+.verifier-listings { margin-top: 14px; }
+.verifier-listings-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+.verifier-listings p { margin: 0; color: #526275; font-size: 14px; }
+.verifier-listings > p { padding: 14px 0 2px; }
+.verifier-listings .verifier-tool:first-of-type { margin-top: 10px; border-top: 1px solid #14263e15; }
+.verifier-listings .verifier-tool h3 { overflow-wrap: anywhere; }
+.verifier-listings .verifier-post { background: var(--vw-yellow); border-color: var(--vw-yellow); }
+
+.verifier-hero-details {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
+  margin-top: 14px; color: #dce5ef; font-size: 14px;
+}
+.verifier-hero-details > span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.verifier-hero-details .verifier-identity-status { padding: 4px 10px; border-radius: 999px; background: #fff0bd; color: #5a4109; font-weight: 800; }
+.verifier-hero-details .verifier-identity-status[data-approved="true"] { color: #14643b; background: #e0f5e8; }
+.verifier-dashboard-settings { margin-top: 14px; }
+.verifier-workspace :is(#workspace-tools, #posted-properties, #account-settings) { scroll-margin-top: 100px; }
+@media (max-width: 720px) {
+  .verifier-hero::after { width: 148px; height: 148px; top: -127px; right: -49px; border-width: 15px; }
+}

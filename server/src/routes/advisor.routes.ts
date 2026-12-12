@@ -1,12 +1,12 @@
+import { notifyAfterCommit, sendNotifications } from "../services/transientNotifications";
 import { enabledOwnerStages } from "../services/marketplace";
 import { readAggregatePage, listFields } from "../services/pagination";
 import { Router } from "express";
 import mongoose, { isValidObjectId, Types } from "mongoose";
-import { Notification } from "../models/Notification.model";
 import { Property } from "../models/Property.model";
 import { User } from "../models/User.model";
 import { authGuard, roleGuard } from "../middleware/auth.middleware";
-import { availableStaff, historyEvent, transition } from "../services/propertyWorkflow";
+import { availableStaff, historyEvent, maskPropertyLocationsForAdvisor, transition } from "../services/propertyWorkflow";
 
 const router = Router();
 router.use(authGuard, roleGuard("advisor", "verifier"));
@@ -35,7 +35,8 @@ router.get("/my-tasks", async (req: any, res) => {
     for (const row of rows) if (!row[field]) {
       for (const key of Object.keys(row)) if (!["_id", "title", "type", "location", "status", "totalArea", "price", "createdAt"].includes(key)) delete row[key];
     }
-    res.json(rows);
+    const result = advisor ? await maskPropertyLocationsForAdvisor(rows, req.user) : rows;
+    res.json(result);
   } catch (error: any) { res.status(500).json({ message: "An unexpected server error occurred" }); }
 });
 
@@ -44,7 +45,7 @@ router.post("/:propertyId/claim", async (req: any, res) => {
     const advisor = req.user.role === "advisor";
     const field = advisor ? "assignedAdvisorId" : "assignedVerifierId";
     const status = "pending";
-    const property = await Property.findOneAndUpdate({ _id: req.params.propertyId, status, assignedAdvisorId: null, assignedVerifierId: null, ...(advisor ? { requestedAdvisorId: req.user.id } : { requestedAdvisorId: { $in: [null, ""] } }) }, { $set: { [field]: req.user.id }, $inc: { __v: 1 }, $push: { verificationHistory: historyEvent(req.user, status, status, "claimed") } }, { new: true });
+    const property = await Property.findOneAndUpdate({ _id: req.params.propertyId, status, assignedAdvisorId: null, assignedVerifierId: null, ...(advisor ? { requestedAdvisorId: req.user.id } : { requestedAdvisorId: { $in: [null, ""] } }) }, { $set: { [field]: req.user.id }, $inc: { __v: 1 }, $push: { verificationHistory: historyEvent(req.user, status, status, "claimed") } }, { returnDocument: "after" });
     if (!property) return res.status(409).json({ message: "This property was assigned or has moved to another stage. Refresh the queue" });
 
     // Notify seller that their property has been assigned/claimed by staff
@@ -54,7 +55,7 @@ router.post("/:propertyId/claim", async (req: any, res) => {
       const staffLabel = advisorUser?.advisorCode
         ? `Advisor ${advisorUser.name || ""} (${advisorUser.advisorCode})`.trim()
         : (advisor ? "an Advisor" : "a Verifier");
-      void Notification.create([
+      void sendNotifications([
         {
           recipient: property.ownerId,
           title: "Advisor Assigned to Your Property",
@@ -95,19 +96,19 @@ router.post("/:propertyId/report", async (req: any, res) => {
     const session = await mongoose.startSession();
     let updated;
     try {
-      updated = await session.withTransaction(async () => {
+      updated = await notifyAfterCommit(action => session.withTransaction(action), async (_session, notify) => {
         const result = await transition(property, changes, historyEvent(req.user, property.status, status, decision, { report }), session);
         if (!result) return null;
         const name = Array.from(property.title || "Your property").slice(0, 140).join("");
         const title = status === "verified" ? "Property verified" : status === "rejected" ? "Property review declined" : "Updates needed on your property";
-        await Notification.create([{
+        notify([{
           recipient: property.ownerId, title,
           body: status === "verified" ? `${name} is verified and published.` : `Review the latest feedback for ${name} in My Properties.`,
           data: { kind: status === "verified" ? "property" : "listings", id },
         }, ...(status === "verified" && !property.firstPublishedAt ? [{
           recipient: property.ownerId, title: property.type === "land" ? "New plot listed" : "New property listed",
           body: name, data: { kind: "property", id }, listingBroadcast: true,
-        }] : [])], { session, ordered: true });
+        }] : [])]);
         return result;
       });
     } finally {

@@ -1,5 +1,6 @@
 import "dotenv/config";
 import mongoose from "mongoose";
+import { closeNotificationProducer } from "../services/transientNotifications";
 import { startSubmissionWorker } from "../services/submissionQueue";
 import { Property } from "../models/Property.model";
 
@@ -8,7 +9,7 @@ async function main() {
   await Property.createIndexes();
   const stop = startSubmissionWorker();
   console.log("Submission worker started");
-  const shutdown = async () => { await stop(); await mongoose.disconnect(); };
+  const shutdown = async () => { await stop(); await closeNotificationProducer(); await mongoose.disconnect(); };
   process.once("SIGTERM", shutdown);
   process.once("SIGINT", shutdown);
 }

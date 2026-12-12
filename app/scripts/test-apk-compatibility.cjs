@@ -50,8 +50,8 @@ async function main() {
   assert.equal(property.media.photos[2], 'http://malikse.onrender.com.evil/a.jpg');
   assert.equal(property.media.videos[0], 'https://malikse.onrender.com/a.mp4');
   for (const platform of ['android', 'web']) {
-    let body;
-    const api = { post: async (_url, value) => { body = value; return { data: {} }; } };
+    let body, requestUrl;
+    const api = { post: async (url, value) => { requestUrl = url; body = value; return { data: {} }; } };
     class FormData { parts = []; append(...args) { this.parts.push(args); } }
     const mocks = { './authService': { __esModule: true, default: api }, 'react-native': { Platform: { OS: platform } }, './searchCache': {}, FormData };
     const photo = { uri: 'file:///cache/photo.jpg', name: 'photo.jpg', type: 'image/jpeg' };
@@ -59,12 +59,14 @@ async function main() {
     assert.equal(body.parts[0][1], photo);
     assert.equal(body.parts[0].length, platform === 'android' ? 2 : 3);
     await load('src/services/documentService.ts', mocks).documentService.uploadDocument('p1', 'Registry', photo, 'photo.jpg');
+    assert.equal(requestUrl, '/documents?propertyId=p1');
+    assert.equal(body.parts.find(part => part[0] === 'propertyId')[1], 'p1');
     assert.equal(body.parts.find(part => part[0] === 'file').length, platform === 'android' ? 2 : 3);
   }
   // Execute the embedded map as a WebView would; focus must not clear a drawn parcel.
   const { nativeMapHtml } = load('src/utils/nativeMapHtml.ts');
   const messages = [], polygons = [], views = [], tileUrls = [];
-  const map = { setView(...args) { views.push(args); return this; }, fitBounds() {}, on() {}, invalidateSize() {} };
+  const map = { setView(...args) { views.push(args); return this; }, flyTo(...args) { views.push(args); return this; }, fitBounds() {}, on() {}, invalidateSize() {} };
   const element = () => ({ appendChild() {}, style: {} });
   const L = {
     map: () => map,
@@ -76,7 +78,7 @@ async function main() {
   };
   const window = { ReactNativeWebView: { postMessage: message => messages.push(JSON.parse(message)) }, addEventListener() {} };
   const html = nativeMapHtml({ satellite: true, parcels: [{ id: 'p1', points: [{ lat: 25, lng: 85 }, { lat: 26, lng: 85 }, { lat: 26, lng: 86 }] }] });
-  const context = vm.createContext({ L, window, document: { createElement: element } });
+  const context = vm.createContext({ L, window, document: { createElement: element, getElementById: element } });
   for (const match of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) vm.runInContext(match[1], context);
   assert.ok(messages.some(message => message.type === 'ready'));
   assert.ok(!messages.some(message => message.type === 'error'));
@@ -89,7 +91,7 @@ async function main() {
     './regionBoundaryScript': { regionBoundaryScript: 'function(L,map,regions) { window.regionUpdates.push(regions); return () => window.regionDisposals++; }' },
   }).nativeMapHtml({ regions: { level: 'state', groups: [] } });
   const regionWindow = { ...window, regionUpdates: [], regionDisposals: 0 };
-  const regionContext = vm.createContext({ L, window: regionWindow, document: { createElement: element } });
+  const regionContext = vm.createContext({ L, window: regionWindow, document: { createElement: element, getElementById: element } });
   for (const match of regionHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)) vm.runInContext(match[1], regionContext);
   const tileLayers = tileUrls.length;
   regionWindow.updateRegions({ level: 'state', groups: [{ key: 'Bihar' }] });

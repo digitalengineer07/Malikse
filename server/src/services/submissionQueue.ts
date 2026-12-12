@@ -1,8 +1,7 @@
+import { sendNotifications } from "./transientNotifications";
 import { createHash, randomUUID } from "crypto";
-import { Notification } from "../models/Notification.model";
 import { IProperty, Property } from "../models/Property.model";
 import { User } from "../models/User.model";
-import { deliverNotifications } from "./notificationQueue";
 import { historyEvent, listingFields, resolvePropertyStaff, transition, validateListing } from "./propertyWorkflow";
 import { identityApproved } from "./security";
 
@@ -12,10 +11,11 @@ const wakeWorkers = new Set<() => void>();
 
 // The job and immutable submitted details live in the same document. Accepting a
 // submission and persisting its job therefore cannot be separated by a crash.
-export async function enqueueSubmission(property: IProperty, actor: { id: string; role: string }) {
+export async function enqueueSubmission(property: IProperty, actor: { id: string; role: string }, referenceCode?: string) {
   const digest = createHash("sha256").update(JSON.stringify(listingFields(property.toObject()))).digest("hex");
   const result = await transition(property, {
     status: "queued",
+    ...(referenceCode && !property.referenceCode ? { referenceCode } : {}),
     submission: { id: randomUUID(), digest, attempts: 0, nextAttemptAt: new Date() },
   }, historyEvent(actor, property.status, "queued", "submission_queued", { consent: true, digest }));
   if (result) wakeWorkers.forEach(wake => wake());
@@ -31,9 +31,9 @@ export async function processNextSubmission(): Promise<boolean> {
   }, {
     $set: { "submission.leaseUntil": new Date(now.getTime() + leaseMs), "submission.leaseToken": leaseToken },
     $inc: { "submission.attempts": 1 },
-  }, { new: true, sort: { "submission.nextAttemptAt": 1, _id: 1 } });
+  }, { returnDocument: "after", sort: { "submission.nextAttemptAt": 1, _id: 1 } });
   if (!property) return false;
-  const filter = { _id: property._id, status: "queued", "submission.leaseToken": leaseToken };
+  const filter = { _id: property._id, status: "queued" as const, "submission.leaseToken": leaseToken };
   try {
     if (property.submission!.attempts > maxAttempts) throw new Error("Submission processing failed repeatedly. Please submit again.");
     const seller = await User.findById(property.ownerId);
@@ -75,7 +75,7 @@ export async function processNextSubmission(): Promise<boolean> {
         ? `A client entered your Advisor ID for listing "${propertyTitle}". Review and verify this property.`
         : `New listing "${propertyTitle}" (${property.location?.district || "Area"}) has been assigned to you for verification.`;
 
-      await Notification.create([
+      await sendNotifications([
         {
           recipient: property.ownerId,
           title: sellerTitle,
@@ -89,7 +89,6 @@ export async function processNextSubmission(): Promise<boolean> {
           data: { kind: "property", id: property._id.toString() },
         }] : []),
       ]);
-      void deliverNotifications().catch(() => { });
     } catch (notifErr: any) {
       console.warn("[submission-worker] Could not queue assignment notifications:", notifErr?.message || notifErr);
     }

@@ -1,9 +1,55 @@
 import RoleDashboard from "../../components/RoleDashboard";
+
 export default function AdminDashboard() {
- return <RoleDashboard role="admin" title="Admin dashboard" subtitle="Manage staff and track the complete property verification workflow." sections={[
- { title: "Advisors and Verifiers", description: "Register staff and view their accounts.", route: "/admin/staff" },
- { title: "User accounts", description: "View all registered users and their property listings.", route: "/admin/users" },
- { title: "Properties and verification history", description: "Track sellers, reviewers, reports, corrections and approvals. Assign pending reviews.", route: "/admin/properties" },
- { title: "Verified marketplace", description: "Browse published properties.", route: "/search" },
- ]} />;
+  return (
+    <RoleDashboard
+      role="admin"
+      title="Admin dashboard"
+      subtitle="Track verification, manage your team and review customer requests."
+      sections={[
+        {
+          title: "Staff directory",
+          description: "Register new staff members, inspect workloads, and manage active access.",
+          route: "/admin/staff",
+          icon: "badge",
+        },
+        {
+          title: "User accounts",
+          description: "Review registered users, KYC documents, property listings, and deals.",
+          route: "/admin/users",
+          icon: "group",
+        },
+        {
+          title: "Site visits",
+          description: "View requested visits, assign available advisors & track GPS checks.",
+          route: "/visits",
+          icon: "event-available",
+        },
+        {
+          title: "Property reviews",
+          description: "Track submissions, reviewer decisions, corrections, and pending assignments.",
+          route: "/admin/properties",
+          icon: "fact-check",
+        },
+        {
+          title: "Moderation and support",
+          description: "Review reported listings, conversations, user reports, and customer support tickets.",
+          route: "/support",
+          icon: "support-agent",
+        },
+        {
+          title: "Land and market insights",
+          description: "Edit the corridor cards and public land checks, or publish a dated market brief.",
+          route: "/admin/website-insights",
+          icon: "insights",
+        },
+        {
+          title: "Verified marketplace",
+          description: "Browse published owner-direct listings live on the marketplace.",
+          route: "/search",
+          icon: "storefront",
+        },
+      ]}
+    />
+  );
 }

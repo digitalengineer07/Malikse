@@ -30,25 +30,27 @@ test ! -e "$release/uploads" || { echo 'Do not commit server uploads'; exit 1; }
 cd "$release"
 npm ci --include=dev
 test -s dist/index.js
+test -s dist/scripts/notificationWorker.js
 mkdir -p "$shared/uploads"
 ln -s "$shared/.env" .env
 ln -s "$shared/uploads" uploads
 
-# Capture only the existing API, including its environment, for local rollback.
+# Capture the existing API and optional notification worker for local rollback.
 # This file may contain secrets and stays on the VPS with mode 600.
 pm2 jlist | node -e '
 const fs = require("fs");
 let input = "";
 process.stdin.on("data", chunk => input += chunk);
 process.stdin.on("end", () => {
-  const p = JSON.parse(input).find(p => p.name === "malikse-api");
-  if (!p) throw new Error("Existing malikse-api PM2 process is required");
-  const e = p.pm2_env;
-  fs.writeFileSync(process.argv[1], JSON.stringify({apps: [{
-    name: "malikse-api", script: e.pm_exec_path, cwd: e.pm_cwd,
-    interpreter: e.exec_interpreter, args: e.args,
-    env: e.env || {}, exec_mode: "fork", instances: 1
-  }]}), {mode: 0o600});
+  const processes = JSON.parse(input);
+  if (!processes.some(p => p.name === "malikse-api")) throw new Error("Existing malikse-api PM2 process is required");
+  const apps = processes.filter(p => ["malikse-api", "malikse-notifications"].includes(p.name)).map(p => {
+    const e = p.pm2_env;
+    return {name: p.name, script: e.pm_exec_path, cwd: e.pm_cwd,
+      interpreter: e.exec_interpreter, args: e.args,
+      env: e.env || {}, exec_mode: "fork", instances: 1};
+  });
+  fs.writeFileSync(process.argv[1], JSON.stringify({apps}), {mode: 0o600});
 });' "$release/rollback.json"
 
 ready() {
@@ -65,7 +67,8 @@ rollback() {
   trap - ERR
   echo 'Deployment failed; restoring the previous PM2 process.'
   pm2 delete malikse-api || true
-  if pm2 start "$release/rollback.json" --only malikse-api && ready; then
+  pm2 delete malikse-notifications || true
+  if pm2 start "$release/rollback.json" && ready; then
     pm2 save
     echo 'Previous API restored.'
   else
@@ -77,8 +80,19 @@ rollback() {
 # PM2 must switch script and cwd together; a normal restart keeps the old path.
 trap rollback ERR
 pm2 delete malikse-api
+pm2 delete malikse-notifications || true
 pm2 start "$release/dist/index.js" --name malikse-api --cwd "$release" --time
 ready
+pm2 start "$release/dist/scripts/notificationWorker.js" --name malikse-notifications --cwd "$release" --time
+sleep 2
+pm2 jlist | node -e '
+let input = "";
+process.stdin.on("data", chunk => input += chunk);
+process.stdin.on("end", () => {
+  const worker = JSON.parse(input).find(p => p.name === "malikse-notifications");
+  if (!worker || worker.pm2_env.status !== "online" || worker.pm2_env.restart_time > 0)
+    process.exit(1);
+});'
 pm2 save
 trap - ERR
 printf '%s\n' "$release" > "$base/current-release"

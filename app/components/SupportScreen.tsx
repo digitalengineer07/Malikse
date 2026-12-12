@@ -14,6 +14,7 @@ import { useAuthStore } from "../src/store/authStore";
 import { WorkflowScreen } from "./WorkflowUI";
 import { formatAppDate, localizeRole, tx as localizeTx, useL, type Language } from "../src/i18n/localize";
 import { useLanguageStore } from "../src/store/languageStore";
+import { UserProfileModal } from "./UserProfileModal";
 
 const categories = {
   account: ["Account access", "खाता लॉगिन / पहुंच"],
@@ -46,12 +47,44 @@ const inboxFilters = [
   { id: "resolved", icon: "check-circle-outline", hint: ["Closed requests", "बंद हो चुके अनुरोध"] },
 ] as const;
 
-type TicketSummary = { _id: string; subject: string; category: Category; status: Status; updatedAt: string; requester?: { name: string; role: string } };
-type Ticket = TicketSummary & {
-  referenceKind?: "property" | "conversation";
+type TicketSummary = {
+  _id: string;
+  subject: string;
+  category: Category;
+  status: Status;
+  referenceKind?: "property" | "conversation" | "user";
   referenceId?: string;
+  updatedAt: string;
+  requester?: { _id?: string; name: string; role: string };
+};
+type Ticket = TicketSummary & {
+  referenceSummary?: {
+    kind: "property" | "conversation" | "user";
+    title?: string;
+    status?: string;
+    district?: string;
+    ownerId?: string;
+    ownerName?: string;
+    ownerSuspended?: boolean;
+    propertyId?: string;
+    propertyTitle?: string;
+    buyerId?: string;
+    buyerName?: string;
+    buyerSuspended?: boolean;
+    staffId?: string;
+    staffName?: string;
+    name?: string;
+    role?: string;
+    isSuspended?: boolean;
+  };
   messages: { side: "support" | "requester"; body: string; sentAt: string; requestId: string }[];
 };
+const referenceKindLabel = (kind: "property" | "conversation" | "user", language: Language) =>
+  kind === "property"
+    ? localizeTx(language, "Listing report", "लिस्टिंग रिपोर्ट")
+    : kind === "conversation"
+      ? localizeTx(language, "Chat report", "चैट रिपोर्ट")
+      : localizeTx(language, "User report", "यूज़र रिपोर्ट");
 const categoryLabel = (category: Category, language: Language) => localizeTx(language, categories[category][0], categories[category][1]);
 const statusLabel = (status: Status, admin: boolean, language: Language) =>
   admin && status === "awaiting_reply"
@@ -190,10 +223,11 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
   const insets = useSafeAreaInsets();
   const { ticketId, referenceKind, referenceId } = useLocalSearchParams<{ ticketId?: string; referenceKind?: string; referenceId?: string }>();
   const channel = staffChat ? "verifier_chat" : undefined;
-  const linked = !staffChat && (referenceKind === "property" || referenceKind === "conversation") && typeof referenceId === "string";
+  const linked = !staffChat && (referenceKind === "property" || referenceKind === "conversation" || referenceKind === "user") && typeof referenceId === "string";
   const [creating, setCreating] = useState(Boolean(linked));
-  const [category, setCategory] = useState<Category>(referenceKind === "conversation" ? "conversation" : referenceKind === "property" ? "listing" : "account");
+  const [category, setCategory] = useState<Category>(referenceKind === "conversation" ? "conversation" : referenceKind === "property" ? "listing" : referenceKind === "user" ? "account" : "account");
   const [filter, setFilter] = useState<Filter>(admin && !staffChat ? "open" : "all");
+  const [reportsOnly, setReportsOnly] = useState(false);
   const [tickets, setTickets] = useState<TicketSummary[]>([]);
   const [ticket, setTicket] = useState<Ticket>();
   const [cursor, setCursor] = useState<string>();
@@ -203,6 +237,7 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
+  const [profileUser, setProfileUser] = useState<{ _id: string; name?: string; role?: string } | null>(null);
   const activeMutation = useRef(false);
   const requestKey = useRef<{ payload: string; id: string } | undefined>(undefined);
   const listRequest = useRef(0);
@@ -238,7 +273,7 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
       ? api.get<Ticket>(`/support/${ticketId}`, { signal: controller.signal, params: { channel } }).then(response => {
           if (!controller.signal.aborted) setTicket(response.data);
         })
-      : api.get<TicketSummary[]>("/support", { signal: controller.signal, params: { channel, limit: 20, status: filter === "all" ? undefined : filter } }).then(response => {
+      : api.get<TicketSummary[]>("/support", { signal: controller.signal, params: { channel, limit: 20, status: filter === "all" ? undefined : filter, ...(admin && !staffChat && reportsOnly ? { reportsOnly: 1 } : {}) } }).then(response => {
           if (!controller.signal.aborted) {
             setTickets(response.data);
             setCursor(response.headers["x-next-cursor"] || undefined);
@@ -247,7 +282,7 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
     void promise.catch(error => { if (!controller.signal.aborted) setError(errorMessage(error, useLanguageStore.getState().language)); })
       .finally(() => { if (!controller.signal.aborted && listRequest.current === request) setLoading(false); });
     return () => { controller.abort(); listRequest.current++; };
-  }, [channel, creating, filter, revision, ticketId]));
+  }, [admin, channel, creating, filter, reportsOnly, revision, staffChat, ticketId]));
 
   async function run(operation: () => Promise<void>) {
     if (activeMutation.current) return;
@@ -284,16 +319,7 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
         ? tx("New request", "नया अनुरोध")
         : admin
           ? tx("Support inbox", "सहायता इनबॉक्स")
-          : tx("Contact support", "सहायता से संपर्क करें");
-  const description = staffChat
-    ? (admin ? tx("Read and reply to messages from verifiers.", "वेरिफायर के संदेश पढ़ें और जवाब दें।") : tx("Discuss verification work with the admin team.", "जांच से जुड़े काम पर एडमिन टीम से बात करें।"))
-    : ticketId
-      ? tx("Read the conversation and follow up here.", "पूरी बातचीत पढ़ें और यहाँ आगे जवाब भेजें।")
-      : creating && !admin
-        ? tx("Tell us what you need help with.", "बताएं कि आपको किस विषय में मदद चाहिए।")
-        : admin
-          ? tx("Review requests, reply, and track what still needs attention.", "सभी अनुरोध देखें, जवाब दें और लंबित मामलों पर ध्यान दें।")
-          : tx("Get help with your account, listings, or property conversations.", "अपने खाते, लिस्टिंग या प्रॉपर्टी चैट से जुड़ी मदद पाएं।");
+          : tx("Support", "सहायता से संपर्क करें");
   const refresh = () => setRevision(value => value + 1);
   const canRetryList = !ticketId && !creating;
   const headerBadgeText = staffChat
@@ -336,7 +362,6 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
           <View style={styles.heroTitleRow}>
             <View style={styles.heroTitleCopy}>
               <Text accessibilityRole="header" style={styles.headerTitle}>{title}</Text>
-              <Text style={styles.headerDescription}>{description}</Text>
             </View>
             <View pointerEvents="none" style={styles.heroEmblem}>
               <MaterialIcons name={headerIcon} size={23} color="#FCC61C" />
@@ -380,11 +405,90 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
             <TicketStatus status={currentTicket.status} admin={admin} language={language} />
           </View>
           {currentTicket.requester && <Text style={styles.meta}>{tx("Requester:", "भेजने वाले:")} {currentTicket.requester.name} · {localizeRole(currentTicket.requester.role, language)}</Text>}
-          {currentTicket.referenceId && <Text selectable style={styles.meta}>{tx("Linked", "लिंक्ड")} {currentTicket.referenceKind === "conversation" ? tx("conversation", "बातचीत") : tx("property", "प्रॉपर्टी")} · {currentTicket.referenceId}</Text>}
-          {admin && currentTicket.referenceKind === "property" && currentTicket.referenceId && (
-            <SupportAction title={tx("Open linked property", "जुड़ी प्रॉपर्टी खोलें")} secondary onPress={() => router.push({
-              pathname: "/verification/[id]", params: { id: currentTicket.referenceId! },
-            })} />
+          {Boolean(admin && currentTicket.requester?._id) && (
+            <SupportAction
+              title={tx("Profile & contact", "प्रोफ़ाइल और संपर्क")}
+              icon="person-outline"
+              secondary
+              onPress={() =>
+                setProfileUser({
+                  _id: currentTicket.requester!._id!,
+                  name: currentTicket.requester!.name,
+                  role: currentTicket.requester!.role,
+                })
+              }
+            />
+          )}
+          {Boolean(currentTicket.referenceId && currentTicket.referenceKind) && (
+            <Text selectable style={styles.meta}>
+              {referenceKindLabel(currentTicket.referenceKind!, language)} · {currentTicket.referenceId}
+            </Text>
+          )}
+          {Boolean(admin && currentTicket.referenceSummary) && (
+            <View style={{ padding: 10, borderRadius: 12, backgroundColor: "#FAF8F2", borderWidth: 1, borderColor: "#E5E7EB", gap: 4 }}>
+              {currentTicket.referenceSummary?.title && (
+                <Text style={styles.label}>{currentTicket.referenceSummary.title} ({currentTicket.referenceSummary.status})</Text>
+              )}
+              {currentTicket.referenceSummary?.propertyTitle && (
+                <Text style={styles.label}>{currentTicket.referenceSummary.propertyTitle}</Text>
+              )}
+              {currentTicket.referenceSummary?.ownerName && (
+                <Text style={styles.meta}>{tx("Owner:", "मालिक:")} {currentTicket.referenceSummary.ownerName}</Text>
+              )}
+              {currentTicket.referenceSummary?.buyerName && (
+                <Text style={styles.meta}>
+                  {tx("Participants:", "प्रतिभागी:")} {currentTicket.referenceSummary.buyerName} ↔ {currentTicket.referenceSummary.staffName || tx("Staff", "स्टाफ")}
+                </Text>
+              )}
+              {currentTicket.referenceSummary?.name && (
+                <Text style={styles.meta}>
+                  {currentTicket.referenceSummary.name} · {localizeRole(currentTicket.referenceSummary.role || "user", language)}
+                  {currentTicket.referenceSummary.isSuspended ? ` · ${tx("Suspended", "निलंबित")}` : ""}
+                </Text>
+              )}
+            </View>
+          )}
+          {Boolean(admin && currentTicket.referenceKind === "property" && currentTicket.referenceId) && (
+            <View style={{ gap: 8 }}>
+              <SupportAction title={tx("View property", "प्रॉपर्टी देखें")} secondary onPress={() => router.push({
+                pathname: "/verification/[id]", params: { id: currentTicket.referenceId! },
+              })} />
+              {currentTicket.referenceSummary?.status === "verified" && (
+                <SupportAction
+                  title={tx("Unpublish listing", "लिस्टिंग हटाएं")}
+                  secondary
+                  disabled={busy}
+                  onPress={() => void run(async () => {
+                    await api.put(`/admin/properties/${currentTicket.referenceId}/moderate`, {
+                      action: "unpublish",
+                      reason: "Listing unpublished during moderation review of user report",
+                    });
+                    setRevision(v => v + 1);
+                  })}
+                />
+              )}
+            </View>
+          )}
+          {Boolean(admin && ((currentTicket.referenceKind === "conversation" && currentTicket.referenceSummary?.buyerId) || (currentTicket.referenceKind === "user" && currentTicket.referenceId))) && (
+            <SupportAction
+              title={
+                (currentTicket.referenceKind === "user" ? currentTicket.referenceSummary?.isSuspended : currentTicket.referenceSummary?.buyerSuspended)
+                  ? tx("User already suspended", "यूज़र पहले से निलंबित")
+                  : tx("Suspend reported user", "रिपोर्ट किए गए यूज़र को निलंबित करें")
+              }
+              secondary
+              disabled={busy || Boolean(currentTicket.referenceKind === "user" ? currentTicket.referenceSummary?.isSuspended : currentTicket.referenceSummary?.buyerSuspended)}
+              onPress={() => void run(async () => {
+                const targetId = currentTicket.referenceKind === "user"
+                  ? currentTicket.referenceId!
+                  : currentTicket.referenceSummary!.buyerId!;
+                await api.put(`/admin/users/${targetId}/suspend`, {
+                  isSuspended: true,
+                  reason: `Moderation action on report ${currentTicket._id}`,
+                });
+                setRevision(v => v + 1);
+              })}
+            />
           )}
         </View>
         {currentTicket.messages.map(message => (
@@ -404,7 +508,7 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
             maxLength={2000}
             editable={!busy}
           />
-          <SupportAction title={tx("Send reply", "जवाब भेजें")} icon="send" disabled={busy || loading || !body.trim()} onPress={submit} />
+          <SupportAction title={tx("Reply", "जवाब भेजें")} icon="send" disabled={busy || loading || !body.trim()} onPress={submit} />
           <SupportAction title={staffChat ? tx("Close conversation", "बातचीत बंद करें") : tx("Mark as resolved", "हल हो गया चिह्नित करें")} secondary disabled={busy || loading} onPress={() => void run(async () => {
             await api.post(`/support/${ticketId}/resolve`, undefined, { params: { channel } });
             setRevision(value => value + 1);
@@ -446,9 +550,12 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
           )}
           {linked && (
             <View style={styles.linkedBanner}>
-              <MaterialIcons name="link" size={18} color="#14263E" />
+              <MaterialIcons name="flag" size={18} color="#14263E" />
               <Text style={styles.linkedBannerText}>
-                {tx(`This ${referenceKind} will be linked to the request.`, `यह ${referenceKind === "conversation" ? "बातचीत" : "प्रॉपर्टी"} इस अनुरोध से जुड़ जाएगी।`)}
+                {tx(
+                  `This ${referenceKind} will be linked for MalikSe team review and moderation.`,
+                  `यह ${referenceKind === "conversation" ? "बातचीत" : "प्रॉपर्टी"} MalikSe टीम की समीक्षा और मॉडरेशन के लिए जुड़ जाएगी।`
+                )}
               </Text>
             </View>
           )}
@@ -490,7 +597,19 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
         {!admin && <SupportAction title={staffChat ? tx("New message to admin", "एडमिन को नया संदेश") : tx("New support request", "नया सहायता अनुरोध")} icon="add" onPress={() => setCreating(true)} />}
         {!staffChat && <View style={styles.filterPanel}>
           <Text accessibilityRole="header" style={styles.cardTitle}>{tx("Request status", "अनुरोध की स्थिति")}</Text>
-          <View style={styles.filterGrid}>{inboxFilters.map(({ id, icon, hint }) => {
+          {admin && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: reportsOnly }}
+              onPress={() => { setTickets([]); setCursor(undefined); setReportsOnly(v => !v); }}
+              style={[styles.filterTile, { flexBasis: "100%" }, reportsOnly && styles.selectedTile]}
+            >
+              <Text style={styles.label}>
+                {reportsOnly ? tx("✓ Showing listing & user reports only", "✓ केवल लिस्टिंग व यूज़र रिपोर्ट दिख रही हैं") : tx("Filter: Moderation reports (listings & users)", "फ़िल्टर: मॉडरेशन रिपोर्ट (लिस्टिंग व यूज़र)")}
+              </Text>
+            </Pressable>
+          )}
+          <View style={styles.filterGrid}>{inboxFilters.map(({ id, icon }) => {
             const selected = id === filter;
             return (
               <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected }}
@@ -501,7 +620,6 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
                   {selected && <MaterialIcons name="check" size={18} color="#14263E" />}
                 </View>
                 <Text style={styles.label}>{id === "all" ? tx("All requests", "सभी अनुरोध") : statusLabel(id, admin, language)}</Text>
-                <Text style={styles.tileHint}>{tx(hint[0], hint[1])}</Text>
               </Pressable>
             );
           })}</View>
@@ -513,7 +631,10 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
         </View>}
         {tickets.map(row => <Pressable key={row._id} accessibilityRole="button" style={styles.card} onPress={() => openTicket(row._id)}>
           <View style={styles.cardMeta}>
-            <Text style={styles.meta}>{staffChat ? (admin ? row.requester?.name || tx("Verifier", "वेरिफायर") : tx("MalikSe admin", "MalikSe एडमिन")) : categoryLabel(row.category, language)}</Text>
+            <Text style={styles.meta}>
+              {staffChat ? (admin ? row.requester?.name || tx("Verifier", "वेरिफायर") : tx("MalikSe admin", "MalikSe एडमिन")) : categoryLabel(row.category, language)}
+              {row.referenceKind ? ` · ${referenceKindLabel(row.referenceKind, language)}` : ""}
+            </Text>
             <TicketStatus status={row.status} admin={admin} language={language} />
           </View>
           <View style={styles.cardMeta}>
@@ -522,9 +643,9 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
           </View>
           {row.updatedAt && formatAppDate(row.updatedAt, language, true) !== "—" && <Text style={styles.meta}>{tx("Updated", "अपडेट:")} {formatAppDate(row.updatedAt, language, true)}</Text>}
         </Pressable>)}
-        {!!cursor && <SupportAction title={tx("Load more requests", "और अनुरोध देखें")} secondary disabled={busy || loading} onPress={() => void run(async () => {
+        {!!cursor && <SupportAction title={tx("Load more", "और देखें")} secondary disabled={busy || loading} onPress={() => void run(async () => {
           const request = listRequest.current;
-          const response = await api.get<TicketSummary[]>("/support", { params: { channel, limit: 20, cursor, status: filter === "all" ? undefined : filter } });
+          const response = await api.get<TicketSummary[]>("/support", { params: { channel, limit: 20, cursor, status: filter === "all" ? undefined : filter, ...(admin && !staffChat && reportsOnly ? { reportsOnly: 1 } : {}) } });
           if (request !== listRequest.current) return;
           setTickets(previous => {
             const seen = new Set(previous.map(row => row._id));
@@ -535,6 +656,18 @@ function SupportInbox({ admin, staffChat }: { admin: boolean; staffChat: boolean
       </>}
       </WorkflowScreen>
       <View pointerEvents="none"><AccountArtworkFooter wavesOnly hideWhileTyping={creating || Boolean(ticketId)} /></View>
+      {admin && (
+        <UserProfileModal
+          visible={Boolean(profileUser)}
+          userId={profileUser?._id || null}
+          initialUser={profileUser as any}
+          onClose={() => setProfileUser(null)}
+          onBrowseAll={() => {
+            setProfileUser(null);
+            router.push("/staff-users" as any);
+          }}
+        />
+      )}
     </View>
   );
 }
@@ -572,7 +705,7 @@ const styles = StyleSheet.create({
   heroTitleGroup: { paddingTop: 12, borderTopWidth: 1, borderTopColor: "rgba(255,255,255,0.16)", gap: 10 },
   heroTitleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
   heroTitleCopy: { flex: 1, minWidth: 0, gap: 4 },
-  headerTitle: { color: "#fff", fontFamily: "Fraunces", fontSize: 29, lineHeight: 35 },
+  headerTitle: { color: "#fff", fontFamily: "Fraunces", fontSize: 24, lineHeight: 30 },
   headerDescription: { color: "rgba(255,255,255,0.82)", fontFamily: "Manrope", fontSize: 13.5, lineHeight: 19 },
   heroEmblem: {
     width: 46,

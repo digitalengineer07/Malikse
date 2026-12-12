@@ -21,7 +21,9 @@ import { SearchCache } from "../models/SearchCache.model";
 import { SearchPreference } from "../models/SearchPreference.model";
 import { SupportTicket } from "../models/SupportTicket.model";
 import { User } from "../models/User.model";
-export const indexedModels: mongoose.Model<any>[] = [FileCleanup,ContactChange,AccountDeletion,AssignmentCursor,Deal,PropertyDocument,DocumentDownload,Engagement,Inquiry,Notification,PasswordReset,Property,PushDevice,PushReceipt,RegionCount,RegionCountState,Registration,SearchCache,SearchPreference,SupportTicket,User];
+import SiteVisit from "../models/SiteVisit.model";
+
+export const indexedModels: mongoose.Model<any>[] = [FileCleanup,ContactChange,AccountDeletion,AssignmentCursor,Deal,PropertyDocument,DocumentDownload,Engagement,Inquiry,Notification,PasswordReset,Property,PushDevice,PushReceipt,RegionCount,RegionCountState,Registration,SearchCache,SearchPreference,SiteVisit,SupportTicket,User];
 // Earlier releases used seller index names for staff keys. Accept those aliases
 // only when the complete key and constraint definitions match.
 function matchesIndex(model: mongoose.Model<any>, index: any, keys: any, options: any) {
@@ -43,6 +45,11 @@ function matchesIndex(model: mongoose.Model<any>, index: any, keys: any, options
     && index.expireAfterSeconds === options.expireAfterSeconds;
 }
 export async function ensureActivityIndexes() {
+  await Property.collection.createIndex(
+    { referenceCode: 1 },
+    { name: "property_reference_code", unique: true, sparse: true }
+  );
+  await Deal.collection.createIndex({ buyerId: 1, createdAt: -1, _id: -1 }, { name: "deal_buyer_cursor" });
   const existing = await Inquiry.collection.indexes();
   for (const [keys, options] of Inquiry.schema.indexes()) {
     if (!("updatedAt" in keys)) continue;

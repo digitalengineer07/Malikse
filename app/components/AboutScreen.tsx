@@ -1,18 +1,19 @@
-import React, { useState } from "react";
-import { Image, Linking, Platform, Pressable, Share, StyleSheet, Text, View } from "react-native";
+import { MaterialIcons } from "@expo/vector-icons";
 import Constants from "expo-constants";
 import { useIsFocused, useRouter, type Href } from "expo-router";
-import { MaterialIcons } from "@expo/vector-icons";
 import { StatusBar } from "expo-status-bar";
+import React, { useState } from "react";
+import { Image, Linking, Pressable, Share, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import AccountArtworkFooter from "./AccountArtworkFooter";
-import { BrandLockup } from "./BrandLockup";
-import NotificationBell from "./NotificationBell";
-import { WorkflowScreen } from "./WorkflowUI";
 import { localizeRole, useL } from "../src/i18n/localize";
 import { useAuthStore } from "../src/store/authStore";
 import { dashboardRoutes } from "../src/utils/accountRoutes";
 import { websiteUrl } from "../src/utils/websiteUrl";
+import AccountArtworkFooter from "./AccountArtworkFooter";
+import { BrandLockup } from "./BrandLockup";
+import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
+import NotificationBell from "./NotificationBell";
+import { WorkflowScreen } from "./WorkflowUI";
 
 type IconName = React.ComponentProps<typeof MaterialIcons>["name"];
 
@@ -24,19 +25,7 @@ export default function AboutScreen() {
   const user = useAuthStore(state => state.user);
   const [linkError, setLinkError] = useState("");
 
-  const appVersion = Constants.expoConfig?.version || "3.1.2";
-  const nativeBuild = Platform.OS === "web" ? null : Constants.nativeBuildVersion;
-  const packageId = Platform.OS === "ios"
-    ? Constants.expoConfig?.ios?.bundleIdentifier || "com.devoxa.malikse"
-    : Platform.OS === "android"
-      ? Constants.expoConfig?.android?.package || "com.devoxa.malikse"
-      : "malikse.com";
-  const platformLabel = Platform.OS === "android"
-    ? tx("Android app", "Android ऐप")
-    : Platform.OS === "ios"
-      ? tx("iOS app", "iOS ऐप")
-      : tx("Web app", "वेब ऐप");
-  const buildLabel = nativeBuild ? `${platformLabel} (${nativeBuild})` : platformLabel;
+  const appVersion = Constants.expoConfig?.version || "3.1.5";
   const roleLabel = user ? localizeRole(user.role, language) : null;
 
   const openExternal = (url: string, fallbackMessage: string) => {
@@ -51,36 +40,48 @@ export default function AboutScreen() {
         `Explore verified properties directly from owners on MalikSe (v${appVersion}): ${websiteUrl("/")}`,
         `MalikSe (v${appVersion}) पर सीधे मालिकों से सत्यापित प्रॉपर्टी देखें: ${websiteUrl("/")}`
       ),
-    }).catch(() => {});
+    }).catch(() => { });
   };
 
   const highlights: { icon: IconName; title: string; detail: string }[] = [
     {
       icon: "verified-user",
-      title: tx("Verified listings", "सत्यापित लिस्टिंग"),
-      detail: tx("Every property passes advisor and verifier checks before publishing.", "हर प्रॉपर्टी प्रकाशित होने से पहले एडवाइज़र और वेरिफायर जांच से गुजरती है।"),
+      title: tx("Reviewed listings", "समीक्षित लिस्टिंग"),
+      detail: tx(
+        "Staff check KYC IDs, submitted docs, map pins & site visits when applicable. Verified reflects review, not legal title.",
+        "टीम KYC पहचान, जमा कागज़ात, लोकेशन पिन व लागू होने पर साइट विज़िट जांचती है। सत्यापित बैज कानूनी हक़ की गारंटी नहीं है।"
+      ),
     },
     {
       icon: "handshake",
-      title: tx("Direct owner deals", "सीधे मालिक से सौदा"),
-      detail: tx("Message owners directly, schedule visits, and track offers transparently.", "सीधे मालिक से बात करें, विज़िट तय करें और ऑफ़र की स्थिति साफ देखें।"),
+      title: tx("Verified Real Estate", "सत्यापित रियल एस्टेट"),
+      detail: tx(
+        "Direct owner-to-buyer property discovery, revenue record verification, and advisor-guided chat.",
+        "सीधे मालिक-खरीदार प्रॉपर्टी खोज, राजस्व अभिलेख जांच और सलाहकार-सहायता प्राप्त चैट।"
+      ),
     },
     {
       icon: "language",
-      title: tx("Simple bilingual UI", "आसान द्विभाषी अनुभव"),
-      detail: tx("Switch seamlessly between English and simple Hindi across every page.", "ऐप के सभी पेजों पर कभी भी अंग्रेज़ी और सरल हिंदी के बीच स्विच करें।"),
+      title: tx("Simple bilingual UI", "सरल द्विभाषी ऐप"),
+      detail: tx(
+        "Switch seamlessly between English and simple Hindi across listings, insights, chat, and support.",
+        "लिस्टिंग, इनसाइट्स, चैट और सहायता सहित हर पेज पर अंग्रेज़ी व सरल हिंदी चुनें।"
+      ),
     },
     {
       icon: "support-agent",
-      title: tx("Dedicated team help", "समर्पित टीम सहायता"),
-      detail: tx("Reach MalikSe support for account, KYC, or listing assistance anytime.", "खाते, KYC या लिस्टिंग से जुड़ी किसी भी मदद के लिए सहायता टीम से जुड़ें।"),
+      title: tx("Dedicated support", "समर्पित सहायता"),
+      detail: tx(
+        "Reach the MalikSe team anytime for account help, KYC verification queries, site visits, or listing support.",
+        "खाते, KYC जांच, साइट विज़िट या लिस्टिंग से जुड़ी किसी भी मदद के लिए MalikSe टीम से जुड़ें।"
+      ),
     },
   ];
 
   const links: { icon: IconName; title: string; subtitle: string; onPress: () => void }[] = [
     {
       icon: "public",
-      title: tx("Official website", "आधिकारिक वेबसाइट"),
+      title: tx("MalikSe website", "MalikSe वेबसाइट"),
       subtitle: websiteUrl("/").replace(/^https?:\/\//, ""),
       onPress: () => openExternal(websiteUrl("/"), tx("Could not open the MalikSe website.", "MalikSe वेबसाइट खुल नहीं सकी।")),
     },
@@ -108,8 +109,24 @@ export default function AboutScreen() {
     {
       icon: "lock-outline",
       title: tx("Privacy policy", "प्राइवेसी पॉलिसी"),
-      subtitle: tx("Data protection & platform terms", "डेटा सुरक्षा और नियम"),
+      subtitle: tx("How MalikSe handles your data", "डेटा सुरक्षा और प्राइवेसी जानकारी"),
       onPress: () => openExternal(websiteUrl("/privacy-policy"), tx("Could not open the privacy policy.", "प्राइवेसी पॉलिसी खुल नहीं सकी।")),
+    },
+    {
+      icon: "gavel",
+      title: tx("Terms & conditions", "नियम एवं शर्तें"),
+      subtitle: tx("Platform usage & conduct rules", "प्लेटफ़ॉर्म उपयोग व आचरण नियम"),
+      onPress: () => openExternal(websiteUrl("/terms-and-conditions"), tx("Could not open terms & conditions.", "नियम एवं शर्तें खुल नहीं सकीं।")),
+    },
+    {
+      icon: "delete-outline",
+      title: tx("Account & data deletion", "खाता और डेटा हटाना"),
+      subtitle: tx("Request permanent account removal", "स्थायी खाता विलोपन का अनुरोध करें"),
+      onPress: () => {
+        setLinkError("");
+        if (user) router.push("/delete-account" as Href);
+        else openExternal(websiteUrl("/delete-account"), tx("Could not open account deletion page.", "खाता हटाने का पेज खुल नहीं सका।"));
+      },
     },
   ];
 
@@ -132,21 +149,15 @@ export default function AboutScreen() {
           <NotificationBell />
         </View>
         <View style={styles.heroTitleGroup}>
-          <View style={styles.heroTitleRow}>
-            <View style={styles.heroTitleCopy}>
+          <View style={styles.heroTitleCopy}>
+            <View style={styles.heroTitleRow}>
+              <View pointerEvents="none" style={styles.heroEmblem}>
+                <MaterialIcons name="info-outline" size={21} color="#FCC61C" />
+              </View>
               <Text accessibilityRole="header" style={styles.headerTitle}>{tx("About MalikSe", "MalikSe के बारे में")}</Text>
-              <Text style={styles.headerDescription}>
-                {tx("Version information, platform details, and helpful links.", "ऐप संस्करण, प्लेटफ़ॉर्म जानकारी और उपयोगी लिंक।")}
-              </Text>
             </View>
-            <View pointerEvents="none" style={styles.heroEmblem}>
-              <MaterialIcons name="info-outline" size={24} color="#FCC61C" />
-            </View>
-          </View>
-          <View style={styles.headerBanner}>
-            <MaterialIcons name="verified-user" size={15} color="#FCC61C" />
-            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.84} style={styles.headerBannerText}>
-              {tx(`Version ${appVersion} · ${buildLabel}`, `संस्करण ${appVersion} · ${buildLabel}`)}
+            <Text style={styles.headerDescription}>
+              {tx("Platform overview, key features, and helpful links.", "प्लेटफ़ॉर्म जानकारी, मुख्य विशेषताएं और उपयोगी लिंक।")}
             </Text>
           </View>
         </View>
@@ -176,12 +187,16 @@ export default function AboutScreen() {
               <Text style={styles.specValue}>v{appVersion}</Text>
             </View>
             <View style={styles.specTile}>
-              <Text style={styles.specLabel}>{tx("PLATFORM", "प्लेटफ़ॉर्म")}</Text>
-              <Text numberOfLines={1} style={styles.specValue}>{buildLabel}</Text>
+              <Text style={styles.specLabel}>{tx("OPERATED BY", "संचालित संस्था")}</Text>
+              <Text numberOfLines={1} style={styles.specValue}>AgHomesIndia</Text>
             </View>
             <View style={styles.specTile}>
-              <Text style={styles.specLabel}>{Platform.OS === "web" ? tx("DOMAIN", "डोमेन") : tx("PACKAGE ID", "पैकेज ID")}</Text>
-              <Text numberOfLines={1} selectable style={styles.specValue}>{packageId}</Text>
+              <Text style={styles.specLabel}>{tx("CATEGORY", "श्रेणी")}</Text>
+              <Text numberOfLines={1} style={styles.specValue}>{tx("Real Estate", "रियल एस्टेट")}</Text>
+            </View>
+            <View style={styles.specTile}>
+              <Text style={styles.specLabel}>{tx("LANGUAGES", "भाषाएं")}</Text>
+              <Text numberOfLines={1} style={styles.specValue}>{tx("English · हिंदी", "अंग्रेज़ी · हिंदी")}</Text>
             </View>
             {roleLabel && (
               <View style={[styles.specTile, styles.roleSpecTile]}>
@@ -236,6 +251,8 @@ export default function AboutScreen() {
           </View>
         </View>
 
+        <GovernmentDisclaimerCard includeSurveySource showEstimatesNote />
+
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeader}>
             <View style={styles.sectionIcon}>
@@ -243,7 +260,7 @@ export default function AboutScreen() {
             </View>
             <View style={styles.sectionCopy}>
               <Text style={styles.sectionTitle}>{tx("Resources & policies", "सहायता और नीतियां")}</Text>
-              <Text style={styles.sectionSub}>{tx("Official links and direct contact details", "आधिकारिक लिंक और संपर्क जानकारी")}</Text>
+              <Text style={styles.sectionSub}>{tx("Website, support & policy links", "वेबसाइट, सहायता और नीति लिंक")}</Text>
             </View>
           </View>
           {!!linkError && (
@@ -296,33 +313,21 @@ const styles = StyleSheet.create({
   toolbar: { flexDirection: "row", alignItems: "center", gap: 10 },
   brand: { flex: 1, minWidth: 0 },
   headerButton: { width: 44, height: 44, borderRadius: 22, backgroundColor: "rgba(255,255,255,0.14)", alignItems: "center", justifyContent: "center" },
-  heroTitleGroup: { paddingTop: 12, borderTopWidth: 1, borderTopColor: "rgba(255,255,255,0.16)", gap: 10 },
-  heroTitleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
-  heroTitleCopy: { flex: 1, minWidth: 0, gap: 4 },
-  headerTitle: { color: "#fff", fontFamily: "Fraunces", fontSize: 29, lineHeight: 35 },
+  heroTitleGroup: { paddingTop: 12, borderTopWidth: 1, borderTopColor: "rgba(255,255,255,0.16)" },
+  heroTitleRow: { flexDirection: "row", alignItems: "center", gap: 11 },
+  heroTitleCopy: { gap: 6 },
+  headerTitle: { flexShrink: 1, color: "#fff", fontFamily: "Fraunces", fontSize: 29, lineHeight: 35 },
   headerDescription: { color: "rgba(255,255,255,0.82)", fontFamily: "Manrope", fontSize: 13.5, lineHeight: 19 },
   heroEmblem: {
-    width: 46,
-    height: 46,
-    borderRadius: 15,
+    width: 38,
+    height: 38,
+    borderRadius: 12,
     backgroundColor: "rgba(255,255,255,0.11)",
     borderWidth: 1,
     borderColor: "rgba(252,198,28,0.34)",
     alignItems: "center",
     justifyContent: "center",
   },
-  headerBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 14,
-    backgroundColor: "rgba(255,255,255,0.1)",
-    borderWidth: 1,
-    borderColor: "rgba(252,198,28,0.22)",
-  },
-  headerBannerText: { flex: 1, minWidth: 0, color: "#FFF5CD", fontFamily: "ManropeBold", fontSize: 12.5, lineHeight: 17 },
   versionCard: {
     backgroundColor: navy,
     borderRadius: 22,
@@ -419,7 +424,8 @@ const styles = StyleSheet.create({
     flexBasis: "46%",
     flexGrow: 1,
     minWidth: 136,
-    padding: 12,
+    paddingHorizontal: 11,
+    paddingVertical: 13,
     gap: 6,
     borderRadius: 15,
     backgroundColor: "#FAF8F2",
@@ -427,8 +433,8 @@ const styles = StyleSheet.create({
     borderColor: border,
   },
   highlightIcon: { width: 32, height: 32, borderRadius: 10, backgroundColor: sunSoft, alignItems: "center", justifyContent: "center" },
-  highlightTitle: { color: navy, fontFamily: "ManropeExtraBold", fontSize: 13.5, lineHeight: 18 },
-  highlightDetail: { color: muted, fontFamily: "Manrope", fontSize: 12, lineHeight: 17 },
+  highlightTitle: { color: navy, fontFamily: "ManropeExtraBold", fontSize: 13, lineHeight: 17.5 },
+  highlightDetail: { color: muted, fontFamily: "Manrope", fontSize: 12, lineHeight: 17.5 },
   errorBanner: { padding: 10, borderRadius: 12, backgroundColor: "#FFF0F2", borderWidth: 1, borderColor: "#EAC3CA" },
   errorText: { color: "#A52239", fontFamily: "ManropeBold", fontSize: 12.5 },
   linkList: { borderRadius: 16, borderWidth: 1, borderColor: border, backgroundColor: "#FAF8F2", overflow: "hidden" },

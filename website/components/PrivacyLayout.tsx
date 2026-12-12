@@ -1,10 +1,16 @@
 import React, { useEffect, useRef } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import WebFooter from "./WebFooter";
-import malikseLogo from "../assets/images/malikse-logo.png";
+import AppHeader from "./AppHeader";
 import "../web/privacy.css";
 
-export const privacyContact = import.meta.env.VITE_PRIVACY_CONTACT_EMAIL || "support@malikse.com";
+const configuredPrivacyContact = (import.meta.env.VITE_PRIVACY_CONTACT_EMAIL || "").trim();
+export const privacyContact =
+  !configuredPrivacyContact ||
+  /\.example$/i.test(configuredPrivacyContact) ||
+  /^support@malikse\.in$/i.test(configuredPrivacyContact)
+    ? "support@malikse.com"
+    : configuredPrivacyContact;
 export const placeholderContact = privacyContact.endsWith(".example");
 
 export default function PrivacyLayout({
@@ -25,6 +31,7 @@ export default function PrivacyLayout({
 
   useEffect(() => {
     const pageTitle =
+      pathname === "/listing-review-terms" ? "Listing Review Terms" :
       pathname === "/privacy-policy"
         ? "Privacy Policy"
         : pathname === "/support"
@@ -40,58 +47,7 @@ export default function PrivacyLayout({
 
   return (
     <div className="privacy-shell" ref={shell}>
-      <header className="privacy-header-wrap">
-        <div className="privacy-header">
-          <Link to="/home" className="privacy-brand">
-            <span className="privacy-brand-mark" aria-hidden="true">
-              <img
-                src={malikseLogo}
-                alt="MalikSe logo"
-                style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
-              />
-            </span>
-            <span className="privacy-brand-text">
-              <strong>
-                Malik<span>Se</span>
-              </strong>
-              <small>VERIFIED DIRECT MARKETPLACE · AGHOMESINDIA</small>
-            </span>
-          </Link>
-
-          <nav aria-label="Privacy navigation" className="privacy-nav">
-            <Link to="/home" className="privacy-nav-link">
-              Home
-            </Link>
-            <Link
-              to="/support"
-              className={`privacy-nav-link ${pathname === "/support" ? "is-active" : ""}`}
-            >
-              Support
-            </Link>
-            <Link
-              to="/privacy-policy"
-              className={`privacy-nav-link ${pathname === "/privacy-policy" ? "is-active" : ""}`}
-            >
-              Privacy Policy
-            </Link>
-            <Link
-              to="/terms-and-conditions"
-              className={`privacy-nav-link ${pathname === "/terms-and-conditions" || pathname === "/terms" ? "is-active" : ""}`}
-            >
-              Terms
-            </Link>
-            <Link
-              to="/delete-account"
-              className={`privacy-nav-link ${pathname === "/delete-account" ? "is-active" : ""}`}
-            >
-              Delete Account
-            </Link>
-            <Link to="/search" className="privacy-nav-cta">
-              Explore Properties
-            </Link>
-          </nav>
-        </div>
-      </header>
+      <AppHeader showBack={false} />
 
       <section className="privacy-hero">
         <div className="privacy-hero-orb" aria-hidden="true" />

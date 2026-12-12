@@ -1,3 +1,5 @@
+import { deviceAlertContent } from "./notificationMessage";
+import { sendFirebasePush } from "./firebasePush";
 import { isObjectIdOrHexString } from "mongoose";
 import { Notification } from "../models/Notification.model";
 import { PushDevice } from "../models/PushDevice.model";
@@ -20,7 +22,20 @@ async function expoRequest(path: "send" | "getReceipts", payload: unknown) {
   return response.json() as Promise<{ data?: unknown }>;
 }
 
-export async function deliverDeviceAlert(job: InstanceType<typeof Notification>) {
+export type DeviceAlertJob = Pick<InstanceType<typeof Notification>,
+  "_id" | "recipient" | "data" | "title" | "body" | "messageId" | "readAt" | "createdAt" |
+  "acceptedTokens" | "permanentTokens" | "leaseUntil">;
+
+export async function deliverDeviceAlert(
+  job: DeviceAlertJob,
+  recordTransientDelivery?: (accepted: string[], permanent: string[]) => Promise<void>,
+) {
+  const recordDelivery = recordTransientDelivery ?? (async (accepted: string[], permanent: string[]) => {
+    await Notification.updateOne(
+      { _id: job._id, leaseUntil: job.leaseUntil },
+      { $addToSet: { acceptedTokens: { $each: accepted }, permanentTokens: { $each: permanent } } },
+    );
+  });
   const target = job.data;
   if (!target || !["inquiry", "deal", "listings", "property"].includes(target.kind)
     || typeof target.id !== "string" || !isObjectIdOrHexString(target.id)
@@ -29,17 +44,22 @@ export async function deliverDeviceAlert(job: InstanceType<typeof Notification>)
     deletionRequestedAt: { $exists: false } }).select("sessionVersion").lean();
   if (!user) return;
 
-  const devices = await PushDevice.find({
+  const allDevices = await PushDevice.find({
     userId: job.recipient, sessionVersion: user.sessionVersion ?? 0,
     token: { $nin: [...job.acceptedTokens, ...job.permanentTokens] },
   }).sort({ updatedAt: -1 }).limit(100).lean();
-  if (!devices.length) return;
+  if (!allDevices.length) return;
+  const content = await deviceAlertContent(job);
+  if (!content) return;
   const ttl = Math.max(0, lifetime - Math.floor((Date.now() - job.createdAt.getTime()) / 1000));
+  await sendFirebasePush(job, allDevices.filter(device => device.provider === "fcm"), ttl, content, recordDelivery);
+  const devices = allDevices.filter(device => device.provider !== "fcm");
+  if (!devices.length) return;
   const { data } = await expoRequest("send", devices.map(device => ({
     to: device.token,
-    title: target.kind === "inquiry" ? "New property conversation update" : "MalikSe property update",
-    body: "Open MalikSe to view the update.",
-    channelId: "updates", sound: "default", ttl,
+    title: content.title,
+    body: content.body,
+    channelId: job.messageId ? "chat" : "updates", sound: "default", ttl,
     data: { kind: target.kind, id: target.id },
   })));
   if (!Array.isArray(data) || data.length !== devices.length) throw new Error("Invalid Expo push tickets");
@@ -65,11 +85,8 @@ export async function deliverDeviceAlert(job: InstanceType<typeof Notification>)
       retry = true;
     }
   }
-  if (accepted.length || permanent.length) await Notification.updateOne(
-    { _id: job._id, leaseUntil: job.leaseUntil },
-    { $addToSet: { acceptedTokens: { $each: accepted }, permanentTokens: { $each: permanent } } },
-  );
-  if (receipts.length) await PushReceipt.insertMany(receipts, { ordered: false });
+  if (accepted.length || permanent.length) await recordDelivery(accepted, permanent);
+  if (!recordTransientDelivery && receipts.length) await PushReceipt.insertMany(receipts, { ordered: false });
   if (retry) throw new Error("Expo deferred one or more devices");
 }
 

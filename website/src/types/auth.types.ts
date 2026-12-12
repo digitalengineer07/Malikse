@@ -12,6 +12,7 @@ export interface UserProfile {
   role: UserRole;
   isVerifiedIdentity: boolean;
   demoKycComplete?: boolean;
+  kycStatus?: string;
   identityVerificationMode?: "staff" | "demo";
   kycDocuments?: string[];
   createdAt: string;
@@ -19,6 +20,8 @@ export interface UserProfile {
   isGoogleUser?: boolean;
   advisorCode?: string;
   assignedDistricts?: string[];
+  blockedUserIds?: string[];
+  termsAcceptedAt?: string | null;
 }
 
 export interface AuthTokens {

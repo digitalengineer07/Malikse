@@ -1,11 +1,24 @@
 import api from "./authService";
+import type { Deal } from "../types/deal.types";
+
+export interface InquiryParticipant {
+  _id: string;
+  name?: string;
+  role?: string;
+  mobile?: string;
+  email?: string;
+  isVerifiedIdentity?: boolean;
+  kycStatus?: string;
+  createdAt?: string;
+}
 
 export interface InquiryData {
   unread?: boolean;
   _id: string;
   propertyId: any;
-  buyerId: any;
-  staffId: any;
+  buyerId: InquiryParticipant | string | any;
+  staffId: InquiryParticipant | string | any;
+  dealId?: string | { _id: string; status?: string; offerAmount?: number; counterAmount?: number };
   message: string;
   offerAmount?: number;
   status: "pending" | "accepted" | "rejected" | "countered";
@@ -18,6 +31,7 @@ export interface InquiryData {
     createdAt: string;
   }[];
   createdAt: string;
+  updatedAt?: string;
 }
 
 export const inquiryService = {
@@ -25,7 +39,12 @@ export const inquiryService = {
     const res = await api.get("/inquiries", { params: { cursor } });
     return Object.assign(res.data as InquiryData[], { nextCursor: res.headers["x-next-cursor"] || undefined });
   },
-  async getMessages(id: string, before?: number): Promise<{ messages: NonNullable<InquiryData["messages"]>; nextBefore: number | null }> {
+  async getMessages(id: string, before?: number): Promise<{
+    messages: NonNullable<InquiryData["messages"]>;
+    nextBefore: number | null;
+    propertyStatus?: string;
+    inquiryStatus?: string;
+  }> {
     return (await api.get(`/inquiries/${id}/messages`, { params: { before } })).data;
   },
   async markRead(inquiryId: string, through: string): Promise<void> {
@@ -54,5 +73,14 @@ export const inquiryService = {
   async sendMessage(inquiryId: string, text: string): Promise<InquiryData> {
     const res = await api.post(`/inquiries/${inquiryId}/message`, { text });
     return res.data;
-  }
+  },
+
+  async closeDeal(inquiryId: string, amount?: number): Promise<{ deal: Deal; inquiry: InquiryData | null }> {
+    const res = await api.post(
+      `/inquiries/${inquiryId}/close-deal`,
+      amount !== undefined ? { amount } : {},
+      { timeout: 12000 },
+    );
+    return res.data;
+  },
 };

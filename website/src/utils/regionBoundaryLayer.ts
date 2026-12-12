@@ -89,7 +89,7 @@ export function addRegionBoundaries(L: any, map: any, options: RegionBoundaryOpt
   const grid = new BoundaryGrid(`https://indianopenmaps.com/${source.path}/{z}/{x}/{y}.pbf`, {
     vectorTileLayerStyles: { [source.layer]: style }, interactive: true,
     maxNativeZoom: 14, maxZoom: 19, bounds: [[6, 67], [38, 98]],
-    attribution: 'Boundaries: Survey of India',
+    attribution: 'Boundaries: <a href="https://surveyofindia.gov.in/" target="_blank" rel="noopener noreferrer">Survey of India</a> via <a href="https://indianopenmaps.com/" target="_blank" rel="noopener noreferrer">Indian Open Maps</a>',
   });
   const tooltip = L.tooltip({ sticky: true, direction: "top" });
   grid.on("mouseover", (event: any) => {

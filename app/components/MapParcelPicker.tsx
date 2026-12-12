@@ -1,13 +1,16 @@
 import { removeLeafletMap } from "../src/utils/removeLeafletMap";
-import type { MapFocus, MapPoint } from "../src/utils/nativeMapHtml";
+import { validParcelPoint, type MapFocus, type MapPoint, type SearchCircle } from "../src/utils/nativeMapHtml";
 import TextInput from "./FormInput";
 import { addParcelBaseLayer, parcelStyle } from "../src/utils/parcelMap";
+import { resolveGoogleAddressPoint, searchAllGoogleAddresses } from "../src/services/addressSearch";
+import api from "../src/services/authService";
 import React, { useEffect, useState, useRef } from "react";
 import {
   View,
   StyleSheet,
   Platform,
   ActivityIndicator,
+  ScrollView,
   Text,
   TouchableOpacity,
   } from "react-native";
@@ -19,6 +22,26 @@ export interface LatLngPoint {
   lat: number;
   lng: number;
 }
+
+type WebSearchOption = {
+  key: string;
+  placeId?: string;
+  mainText: string;
+  secondaryText?: string;
+  label: string;
+  lat?: number;
+  lng?: number;
+  zoom?: number;
+};
+
+const webAddressCache = new Map<string, { at: number; items: WebSearchOption[] }>();
+const readWebAddressCache = (key: string): WebSearchOption[] | null => {
+  const entry = webAddressCache.get(key);
+  return entry && Date.now() - entry.at < 300000 ? entry.items : null;
+};
+const writeWebAddressCache = (key: string, items: WebSearchOption[]) => {
+  webAddressCache.set(key, { at: Date.now(), items });
+};
 
 interface MapParcelPickerProps {
   initialPoints?: LatLngPoint[];
@@ -36,6 +59,9 @@ export default function MapParcelPicker({
   onParcelChange,
   areaSqFt = "2,400",
   locationFocus,
+  selectedLocation,
+  onLocationSet,
+  initialSearch = "",
 }: MapParcelPickerProps) {
   const { language } = useLanguageStore();
   const [workspaceWidth, setWorkspaceWidth] = useState(0);
@@ -43,11 +69,18 @@ export default function MapParcelPicker({
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<any>(null);
+  const baseLayerRef = useRef<any>(null);
+  const pinMarkerRef = useRef<any>(null);
+  const searchCircleLayerRef = useRef<any>(null);
   const locationFocusRef = useRef(locationFocus);
+  const selectedLocationRef = useRef(selectedLocation);
+  const onLocationSetRef = useRef(onLocationSet);
   useEffect(() => {
     locationFocusRef.current = locationFocus;
     if (locationFocus) mapInstanceRef.current?.setView([locationFocus.lat, locationFocus.lng], locationFocus.zoom);
   }, [locationFocus]);
+  useEffect(() => { selectedLocationRef.current = selectedLocation; }, [selectedLocation]);
+  useEffect(() => { onLocationSetRef.current = onLocationSet; }, [onLocationSet]);
 
   const polygonLayerRef = useRef<any>(null);
   const markerLayersRef = useRef<any[]>([]);
@@ -56,8 +89,26 @@ export default function MapParcelPicker({
   const centerBadgeMarkerRef = useRef<any>(null);
   const mouseGuideLineRef = useRef<any>(null);
 
-  // Search input state
-  const [searchLocation, setSearchLocation] = useState("");
+  // Map visual layer ("satellite" | "normal")
+  const [mapStyle, setMapStyle] = useState<"satellite" | "normal">("satellite");
+  const [searchCircle, setSearchCircle] = useState<SearchCircle | undefined>(undefined);
+  const mapStyleRef = useRef(mapStyle);
+  useEffect(() => { mapStyleRef.current = mapStyle; }, [mapStyle]);
+  // Search input & Google Maps autocomplete state
+  const [searchLocation, setSearchLocation] = useState(initialSearch);
+  const [searchResults, setSearchResults] = useState<WebSearchOption[]>([]);
+  const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
+  const [searchingAddress, setSearchingAddress] = useState(false);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoPinnedCentroidRef = useRef(false);
+  const placesSessionTokenRef = useRef<string>("");
+  const getPlacesSessionToken = () => {
+    if (!placesSessionTokenRef.current) {
+      placesSessionTokenRef.current = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+    }
+    return placesSessionTokenRef.current;
+  };
   // Current polygon points - default empty until user clicks/plots
   const [points, setPoints] = useState<LatLngPoint[]>(
     initialPoints && initialPoints.length > 0 ? initialPoints : []
@@ -77,9 +128,25 @@ export default function MapParcelPicker({
   const isClosedRef = useRef<boolean>(isDrawingClosed);
   useEffect(() => { pointsRef.current = points; isClosedRef.current = isDrawingClosed; }, [points, isDrawingClosed]);
 
+  // Compute centroid of the polygon for badge placement
+  const calculateCentroid = (pts: LatLngPoint[]) => {
+    if (pts.length === 0) return { lat: 25.6152, lng: 85.0485 };
+    let sumLat = 0;
+    let sumLng = 0;
+    pts.forEach((p) => {
+      sumLat += p.lat;
+      sumLng += p.lng;
+    });
+    return { lat: sumLat / pts.length, lng: sumLng / pts.length };
+  };
+
   // Notify the parent after this component commits its own point update.
   useEffect(() => {
     onParcelChange(points);
+    if (points.length >= 3 && (!validParcelPoint(selectedLocationRef.current) || autoPinnedCentroidRef.current)) {
+      autoPinnedCentroidRef.current = true;
+      onLocationSetRef.current?.(calculateCentroid(points));
+    }
   }, [points, onParcelChange]);
 
   // Inject CSS animations for smooth vertex hover and first-point pulse ring
@@ -139,18 +206,6 @@ export default function MapParcelPicker({
       document.head.appendChild(styleEl);
     }
   }, []);
-
-  // Compute centroid of the polygon for badge placement
-  const calculateCentroid = (pts: LatLngPoint[]) => {
-    if (pts.length === 0) return { lat: 25.6152, lng: 85.0485 };
-    let sumLat = 0;
-    let sumLng = 0;
-    pts.forEach((p) => {
-      sumLat += p.lat;
-      sumLng += p.lng;
-    });
-    return { lat: sumLat / pts.length, lng: sumLng / pts.length };
-  };
 
   // Distance between 2 coordinates in feet & meters
   const getEdgeDistance = (p1: LatLngPoint, p2: LatLngPoint) => {
@@ -516,46 +571,195 @@ export default function MapParcelPicker({
     setCursorDistanceFt(null);
   };
 
-  // Crosshair - Center to plot
+  // Crosshair - Center to plot or property pin
   const handleCenterToPlot = () => {
-    if (mapInstanceRef.current && points.length > 0) {
+    if (!mapInstanceRef.current) return;
+    if (points.length > 0) {
       const centroid = calculateCentroid(pointsRef.current);
       mapInstanceRef.current.flyTo([centroid.lat, centroid.lng], 17, { duration: 1 });
+      return;
+    }
+    if (validParcelPoint(selectedLocationRef.current)) {
+      mapInstanceRef.current.flyTo([selectedLocationRef.current.lat, selectedLocationRef.current.lng], 17, { duration: 1 });
     }
   };
 
-  // Search Location Dispatcher (Patna, Danapur, Bihta, Bailey Road etc.)
-  const handleSearchSubmit = () => {
-    if (!mapInstanceRef.current || !searchLocation.trim()) return;
-    const query = searchLocation.toLowerCase().trim();
+  const runWebAddressSearch = async (rawQuery: string) => {
+    const clean = rawQuery.trim();
+    searchAbortRef.current?.abort();
+    if (clean.length < 2) {
+      setSearchResults([]);
+      setSearchDropdownOpen(false);
+      setSearchingAddress(false);
+      return;
+    }
+    const cacheKey = clean.toLowerCase();
+    const cached = readWebAddressCache(cacheKey);
+    if (cached) {
+      setSearchResults(cached);
+      setSearchDropdownOpen(true);
+      setSearchingAddress(false);
+      return cached;
+    }
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+    setSearchingAddress(true);
+    try {
+      const [serverRows, clientRows] = await Promise.all([
+        api
+          .post<{ placeId: string; label: string; mainText?: string; secondaryText?: string }[]>(
+            "/parcel-places/autocomplete",
+            { input: clean, sessionToken: getPlacesSessionToken() },
+            { signal: controller.signal, timeout: 2400 }
+          )
+          .then(({ data }) => (Array.isArray(data) ? data : []))
+          .catch(() => []),
+        searchAllGoogleAddresses(clean, controller.signal, false).catch(() => []),
+      ]);
+      if (controller.signal.aborted) return;
 
-    const KNOWN_PLACES: Record<string, [number, number]> = {
-      patna: [25.5941, 85.1376],
-      danapur: [25.6152, 85.0485],
-      bihta: [25.5684, 84.8582],
-      "bailey road": [25.6127, 85.0456],
-      kankarbagh: [25.5941, 85.155],
-      hajipur: [25.6858, 85.214],
-      naubatpur: [25.5342, 84.9741],
-    };
+      const buildList = (extraRows: typeof clientRows = []) => {
+        const mergedMap = new Map<string, { key: string; placeId?: string; mainText: string; secondaryText?: string; label: string; lat?: number; lng?: number; zoom?: number }>();
+        for (const row of serverRows) {
+          if (!row?.label) continue;
+          const mainText = row.mainText || row.label.split(",")[0] || row.label;
+          const secondaryText =
+            row.secondaryText || row.label.slice(mainText.length).replace(/^,\s*/, "");
+          const key = row.placeId ? `pid:${row.placeId}` : `lbl:${row.label.toLowerCase()}`;
+          if (!mergedMap.has(key)) {
+            mergedMap.set(key, { key, placeId: row.placeId, mainText, secondaryText, label: row.label, zoom: 15.6 });
+          }
+        }
+        for (const row of [...clientRows, ...extraRows]) {
+          const key = row.placeId ? `pid:${row.placeId}` : `lbl:${row.fullLabel.toLowerCase()}`;
+          if (!mergedMap.has(key)) {
+            mergedMap.set(key, {
+              key,
+              placeId: row.placeId,
+              mainText: row.mainText,
+              secondaryText: row.secondaryText,
+              label: row.fullLabel,
+              lat: validParcelPoint(row) ? row.lat : undefined,
+              lng: validParcelPoint(row) ? row.lng : undefined,
+              zoom: row.kind === "district" ? 12.8 : row.kind === "pincode" ? 14.2 : 15.6,
+            });
+          }
+        }
+        return Array.from(mergedMap.values()).slice(0, 8);
+      };
 
-    let targetCoord: [number, number] | null = null;
-    for (const key of Object.keys(KNOWN_PLACES)) {
-      if (query.includes(key)) {
-        targetCoord = KNOWN_PLACES[key];
-        break;
+      let list = buildList();
+      if (list.length > 0) {
+        setSearchResults(list);
+        setSearchDropdownOpen(true);
+        setSearchingAddress(false);
+        writeWebAddressCache(cacheKey, list);
+        return list;
+      }
+
+      const osmRows = await searchAllGoogleAddresses(clean, controller.signal, true).catch(() => []);
+      if (controller.signal.aborted) return;
+      list = buildList(osmRows);
+      setSearchResults(list);
+      setSearchDropdownOpen(true);
+      if (list.length > 0) writeWebAddressCache(cacheKey, list);
+      return list;
+    } finally {
+      if (!controller.signal.aborted) setSearchingAddress(false);
+    }
+  };
+
+  const handleWebSearchInput = (text: string) => {
+    setSearchLocation(text);
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    if (text.trim().length < 2) {
+      searchAbortRef.current?.abort();
+      setSearchResults([]);
+      setSearchDropdownOpen(false);
+      setSearchingAddress(false);
+      return;
+    }
+    searchDebounceRef.current = setTimeout(() => {
+      void runWebAddressSearch(text);
+    }, 110);
+  };
+
+  const applyWebSearchCircle = (point: MapPoint, label: string, hintZoom?: number) => {
+    const z = hintZoom ?? 15.6;
+    const radiusMeters = z <= 13.2 ? 1800 : z <= 14.5 ? 800 : 350;
+    const displayZoom = z <= 13.2 ? 12.8 : z <= 14.5 ? 14.2 : 15.6;
+    setSearchCircle({ lat: point.lat, lng: point.lng, radiusMeters, label });
+    mapInstanceRef.current?.flyTo([point.lat, point.lng], displayZoom, { duration: 0.9 });
+  };
+
+  const handleSelectWebAddress = async (option: {
+    placeId?: string;
+    mainText?: string;
+    label: string;
+    lat?: number;
+    lng?: number;
+    zoom?: number;
+  }) => {
+    setSearchDropdownOpen(false);
+    setSearchLocation(option.label);
+
+    let target: MapPoint | null =
+      option.lat != null && option.lng != null && validParcelPoint({ lat: option.lat, lng: option.lng })
+        ? { lat: option.lat, lng: option.lng }
+        : null;
+
+    if (!target) {
+      setSearchingAddress(true);
+      try {
+        if (option.placeId) {
+          try {
+            const token = getPlacesSessionToken();
+            placesSessionTokenRef.current = "";
+            const { data } = await api.post<MapPoint>("/parcel-places/resolve", {
+              placeId: option.placeId,
+              sessionToken: token,
+            });
+            if (validParcelPoint(data)) target = { lat: data.lat, lng: data.lng };
+          } catch {
+            // Fall back to direct REST/Geocoding resolver.
+          }
+        }
+        if (!target) {
+          const direct = await resolveGoogleAddressPoint(option.placeId, option.label);
+          if (direct && validParcelPoint(direct)) target = { lat: direct.lat, lng: direct.lng };
+        }
+      } finally {
+        setSearchingAddress(false);
       }
     }
 
-    if (!targetCoord) {
-      targetCoord = [25.6152, 85.0485]; // Default prime Danapur plot
+    if (target) {
+      applyWebSearchCircle(target, option.mainText || option.label, option.zoom);
     }
+  };
 
-    mapInstanceRef.current.flyTo(targetCoord, 17, { duration: 1.2 });
+  // Search Location Dispatcher (Google Places + regional search)
+  const handleSearchSubmit = async () => {
+    const clean = searchLocation.trim();
+    if (!clean) return;
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    const list = await runWebAddressSearch(clean);
+    if (list && list.length === 0) {
+      const direct = await resolveGoogleAddressPoint(undefined, clean);
+      if (direct && validParcelPoint(direct)) {
+        setSearchDropdownOpen(false);
+        applyWebSearchCircle({ lat: direct.lat, lng: direct.lng }, clean, 15.6);
+      }
+    }
   };
 
   // Get current guidance message for status pill
   const getGuidanceText = () => {
+    if (points.length === 0 && searchCircle) {
+      return language === "hi"
+        ? `इलाका: ${searchCircle.label || "चुना हुआ"} · घेरे के अंदर अपनी सटीक ज़मीन चुनें`
+        : `Search area: ${searchCircle.label || "selected"} · Mark your exact plot inside circle`;
+    }
     if (points.length === 0) {
       return t(language, "plot_hint_0") || "Tap anywhere on map to place 1st boundary corner";
     }
@@ -608,7 +812,7 @@ export default function MapParcelPicker({
       }
 
       // Initial center
-      const focus = locationFocusRef.current;
+      const focus = locationFocusRef.current ?? (validParcelPoint(selectedLocationRef.current) ? { ...selectedLocationRef.current, zoom: 17 } : undefined);
       const centroid = focus ?? calculateCentroid(pointsRef.current);
       const map = L.map(mapContainerRef.current, {
         center: [centroid.lat, centroid.lng],
@@ -619,7 +823,7 @@ export default function MapParcelPicker({
       });
       mapInstanceRef.current = map;
 
-      addParcelBaseLayer(L, map);
+      baseLayerRef.current = addParcelBaseLayer(L, map, mapStyleRef.current === "satellite");
 
       // Map Click to Add New Boundary Point
       map.on("click", (e: any) => {
@@ -719,6 +923,72 @@ export default function MapParcelPicker({
     };
   }, []);
 
+  // Swap Leaflet tile layer smoothly when switching between Normal and Satellite views
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    import("leaflet").then((leafletModule) => {
+      const L = (leafletModule as any).default || leafletModule;
+      if (baseLayerRef.current && map.hasLayer(baseLayerRef.current)) {
+        map.removeLayer(baseLayerRef.current);
+      }
+      baseLayerRef.current = addParcelBaseLayer(L, map, mapStyleRef.current === "satellite");
+    });
+  }, [mapStyle]);
+
+  // Keep draggable property pin synced on the web map
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    import("leaflet").then((leafletModule) => {
+      const L = (leafletModule as any).default || leafletModule;
+      if (pinMarkerRef.current && map.hasLayer(pinMarkerRef.current)) {
+        map.removeLayer(pinMarkerRef.current);
+        pinMarkerRef.current = null;
+      }
+      if (!validParcelPoint(selectedLocation)) return;
+      const pinIcon = L.divIcon({
+        className: "",
+        html: '<div style="width:18px;height:18px;border-radius:50%;background:#14263E;border:3px solid #FCC61C;box-shadow:0 2px 6px rgba(0,0,0,0.4);"></div>',
+        iconSize: [18, 18],
+        iconAnchor: [9, 9],
+      });
+      const marker = L.marker([selectedLocation.lat, selectedLocation.lng], {
+        icon: pinIcon,
+        draggable: true,
+      }).addTo(map);
+      marker.on("dragend", (event: any) => {
+        const ll = event.target.getLatLng();
+        autoPinnedCentroidRef.current = false;
+        onLocationSetRef.current?.({ lat: ll.lat, lng: ll.lng });
+      });
+      pinMarkerRef.current = marker;
+    });
+  }, [selectedLocation]);
+
+  // Draw approximate search circle around searched locality on web map
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    import("leaflet").then((leafletModule) => {
+      const L = (leafletModule as any).default || leafletModule;
+      if (searchCircleLayerRef.current && map.hasLayer(searchCircleLayerRef.current)) {
+        map.removeLayer(searchCircleLayerRef.current);
+        searchCircleLayerRef.current = null;
+      }
+      if (!searchCircle || !validParcelPoint(searchCircle)) return;
+      searchCircleLayerRef.current = L.circle([searchCircle.lat, searchCircle.lng], {
+        radius: searchCircle.radiusMeters,
+        color: "#FCC61C",
+        weight: 2.5,
+        dashArray: "6, 4",
+        fillColor: "#FCC61C",
+        fillOpacity: 0.16,
+        interactive: false,
+      }).addTo(map);
+    });
+  }, [searchCircle]);
+
   // Re-render polygon & vertex markers when points or closed status changes
   useEffect(() => {
     if (!mapInstanceRef.current) return;
@@ -757,22 +1027,77 @@ export default function MapParcelPicker({
           </View>
         )}
 
-        {/* OVERLAY: Top-Left Search Location Bar */}
-        <View style={[styles.mapSearchBox, !wideLayout && styles.compactSearch]}>
-          <MaterialIcons name="search" size={18} color="#065F46" style={{ marginRight: 6 }} />
-          <TextInput
-            style={styles.mapSearchInput}
-            placeholder={
-              t(language, "search_map_location") || "Search location (village, landmark, or area)"
-            }
-            placeholderTextColor="#94A3B8"
-            value={searchLocation}
-            onChangeText={setSearchLocation}
-            onSubmitEditing={handleSearchSubmit}
-          />
-          <TouchableOpacity onPress={handleSearchSubmit} activeOpacity={0.7} style={{ padding: 4 }}>
-            <MaterialIcons name="place" size={18} color="#059669" />
-          </TouchableOpacity>
+        {/* OVERLAY: Top-Left Search Location Bar + Autocomplete */}
+        <View style={[styles.searchOverlayWrap, !wideLayout && styles.compactSearchWrap]}>
+          <View style={styles.mapSearchBox}>
+            <MaterialIcons name="search" size={18} color="#14263E" style={{ marginRight: 6 }} />
+            <TextInput
+              style={styles.mapSearchInput}
+              placeholder={
+                t(language, "search_map_location") || "Search Google Maps address, area or pincode"
+              }
+              placeholderTextColor="#94A3B8"
+              value={searchLocation}
+              onChangeText={handleWebSearchInput}
+              onSubmitEditing={() => void handleSearchSubmit()}
+              onFocus={() => {
+                if (searchResults.length > 0) setSearchDropdownOpen(true);
+              }}
+            />
+            {searchLocation.length > 0 && !searchingAddress && (
+              <TouchableOpacity
+                onPress={() => {
+                  searchAbortRef.current?.abort();
+                  setSearchLocation("");
+                  setSearchResults([]);
+                  setSearchDropdownOpen(false);
+                }}
+                activeOpacity={0.7}
+                style={{ padding: 4 }}
+              >
+                <MaterialIcons name="close" size={16} color="#64748B" />
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity onPress={() => void handleSearchSubmit()} activeOpacity={0.7} style={{ padding: 4 }}>
+              {searchingAddress ? (
+                <ActivityIndicator size="small" color="#14263E" />
+              ) : (
+                <MaterialIcons name="place" size={18} color="#059669" />
+              )}
+            </TouchableOpacity>
+          </View>
+          {searchDropdownOpen && (
+            <View style={styles.webSearchDropdown}>
+              <ScrollView style={{ maxHeight: 210 }} keyboardShouldPersistTaps="handled">
+                {searchResults.length === 0 ? (
+                  <Text style={styles.webDropdownEmpty}>
+                    {language === "hi" ? "कोई स्थान नहीं मिला" : "No matching Google Maps address found"}
+                  </Text>
+                ) : (
+                  searchResults.map((item) => (
+                    <TouchableOpacity
+                      key={item.key}
+                      style={styles.webDropdownRow}
+                      onPress={() => void handleSelectWebAddress(item)}
+                      activeOpacity={0.75}
+                    >
+                      <MaterialIcons name="place" size={16} color="#14263E" />
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={styles.webDropdownMain} numberOfLines={1}>
+                          {item.mainText}
+                        </Text>
+                        {Boolean(item.secondaryText) && (
+                          <Text style={styles.webDropdownSub} numberOfLines={1}>
+                            {item.secondaryText}
+                          </Text>
+                        )}
+                      </View>
+                    </TouchableOpacity>
+                  ))
+                )}
+              </ScrollView>
+            </View>
+          )}
         </View>
 
         {/* OVERLAY: Top-Right Toolbar (Quick Template, Finish, Undo, Redo, Delete) */}
@@ -860,8 +1185,33 @@ export default function MapParcelPicker({
             style={styles.standaloneIconBtn}
             onPress={handleCenterToPlot}
             activeOpacity={0.7}
+            accessibilityLabel={language === "hi" ? "प्लॉट पर केंद्रित करें" : "Center on plot"}
           >
             <MaterialIcons name="my-location" size={17} color="#065F46" />
+          </TouchableOpacity>
+        </View>
+
+        {/* OVERLAY: Bottom-Left Normal / Satellite Switcher */}
+        <View style={styles.satelliteModePill}>
+          <TouchableOpacity
+            style={[styles.layerTab, mapStyle === "normal" && styles.layerTabActive]}
+            onPress={() => setMapStyle("normal")}
+            activeOpacity={0.85}
+          >
+            <MaterialIcons name="map" size={14} color={mapStyle === "normal" ? "#FCC61C" : "#14263E"} />
+            <Text style={[styles.layerTabText, mapStyle === "normal" && styles.layerTabTextActive]}>
+              {language === "hi" ? "नॉर्मल" : "Normal"}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.layerTab, mapStyle === "satellite" && styles.layerTabActive]}
+            onPress={() => setMapStyle("satellite")}
+            activeOpacity={0.85}
+          >
+            <MaterialIcons name="satellite" size={14} color={mapStyle === "satellite" ? "#FCC61C" : "#14263E"} />
+            <Text style={[styles.layerTabText, mapStyle === "satellite" && styles.layerTabTextActive]}>
+              {language === "hi" ? "सैटेलाइट" : "Satellite"}
+            </Text>
           </TouchableOpacity>
         </View>
 
@@ -982,26 +1332,29 @@ const styles = StyleSheet.create({
     backgroundColor: "transparent",
   },
 
-  /* Overlay: Top-Left Location Search Bar */
-  mapSearchBox: {
+  /* Overlay: Top-Left Location Search Bar + Dropdown */
+  searchOverlayWrap: {
     position: "absolute",
     top: 14,
     left: 14,
+    width: 330,
+    maxWidth: "70%",
+    zIndex: 1001,
+  },
+  compactSearchWrap: { left: 8, right: 8, width: undefined, maxWidth: undefined },
+  mapSearchBox: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "transparent",
-    borderRadius: 10,
+    backgroundColor: "rgba(255, 255, 255, 0.96)",
+    borderRadius: 12,
     paddingHorizontal: 12,
-    height: 40,
-    width: 310,
-    maxWidth: "70%",
+    height: 42,
     borderWidth: 1,
     borderColor: "#E2E8F0",
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 5,
-    zIndex: 1000,
+    shadowOpacity: 0.14,
+    shadowRadius: 6,
   },
   mapSearchInput: {
     flex: 1,
@@ -1010,7 +1363,30 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     outlineStyle: "none" as any,
   },
-  compactSearch: { left: 8, right: 8, width: undefined, maxWidth: undefined, backgroundColor: "#FFFFFF" },
+  webSearchDropdown: {
+    marginTop: 4,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#D8DBDF",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.14,
+    shadowRadius: 10,
+    overflow: "hidden",
+  },
+  webDropdownRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: "#EAECEF",
+  },
+  webDropdownMain: { fontSize: 13, fontWeight: "700", color: "#14263E" },
+  webDropdownSub: { fontSize: 11.5, color: "#64748B", marginTop: 1 },
+  webDropdownEmpty: { padding: 12, fontSize: 12, color: "#64748B" },
 
   /* Overlay: Top-Right Drawing Tools Bar */
   mapDrawingToolbar: {
@@ -1019,15 +1395,15 @@ const styles = StyleSheet.create({
     right: 14,
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "transparent",
+    backgroundColor: "rgba(255, 255, 255, 0.96)",
     borderRadius: 10,
     padding: 3,
     borderWidth: 1,
     borderColor: "#E2E8F0",
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 5,
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
     zIndex: 1000,
     gap: 2,
   },
@@ -1092,37 +1468,47 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 8,
-    backgroundColor: "transparent",
+    backgroundColor: "rgba(255, 255, 255, 0.96)",
     justifyContent: "center",
     alignItems: "center",
     borderWidth: 1,
     borderColor: "#E2E8F0",
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
+    shadowOpacity: 0.12,
     shadowRadius: 5,
   },
 
-  /* Overlay: Bottom-Left Mode Switcher Pill (Map / Satellite ⌵) */
+  /* Overlay: Bottom-Left Mode Switcher Pill (Normal / Satellite) */
   satelliteModePill: {
     position: "absolute",
     bottom: 14,
     left: 14,
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "transparent",
-    paddingVertical: 5,
-    paddingHorizontal: 10,
+    backgroundColor: "rgba(255, 255, 255, 0.96)",
+    padding: 3,
     borderRadius: 9999,
     borderWidth: 1,
     borderColor: "#E2E8F0",
-    gap: 6,
+    gap: 2,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.12,
+    shadowOpacity: 0.14,
     shadowRadius: 6,
     zIndex: 1000,
   },
+  layerTab: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 9999,
+  },
+  layerTabActive: { backgroundColor: "#14263E" },
+  layerTabText: { fontSize: 11.5, fontWeight: "700", color: "#14263E" },
+  layerTabTextActive: { color: "#FFFFFF" },
   satelliteThumbBox: {
     width: 20,
     height: 20,

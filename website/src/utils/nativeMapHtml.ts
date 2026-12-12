@@ -1,7 +1,7 @@
 import { addRegionBoundaries, type RegionBoundaryOptions } from "./regionBoundaryLayer";
 export type MapPoint = { lat: number; lng: number };
 export type MapPin = MapPoint & { id: string; label: string; title: string };
-export type MapFocus = MapPoint & { zoom: number };
+export type MapFocus = MapPoint & { zoom: number; label?: string };
 export type NativeMapOptions = { pins?: MapPin[]; points?: MapPoint[]; editable?: boolean; focus?: MapFocus; regions?: RegionBoundaryOptions };
 
 export function validMapPoint(point: MapPoint): boolean {

@@ -10,7 +10,6 @@ interface ChatBubbleProps {
   offer?: number;
   sending?: boolean;
   sendError?: boolean;
-  recipientReadAt?: string | null;
 }
 
 const C = {
@@ -19,7 +18,6 @@ const C = {
   blue: "#0A45B5",
   line: "#E2ECF8",
   muted: "#5D7089",
-  readBlue: "#1766C2",
 };
 
 function formatChatTime(dateString?: string): string {
@@ -48,16 +46,8 @@ export const ChatBubble: React.FC<ChatBubbleProps> = React.memo(({
   offer,
   sending,
   sendError,
-  recipientReadAt,
 }) => {
   const { tx } = useL();
-  const read = Boolean(
-    mine &&
-    createdAt &&
-    recipientReadAt &&
-    Date.parse(recipientReadAt) >= Date.parse(createdAt)
-  );
-
   const timeString = formatChatTime(createdAt);
 
   return (
@@ -76,15 +66,13 @@ export const ChatBubble: React.FC<ChatBubbleProps> = React.memo(({
             {sending ? tx("Sending…", "भेज रहे हैं…") : timeString}
           </Text>
 
-          {mine && (
+          {mine && (sending || sendError) && (
             <View style={styles.receiptContainer}>
               {sending ? (
                 <MaterialIcons name="access-time" size={13} color={C.muted} />
               ) : sendError ? (
                 <MaterialIcons name="error-outline" size={14} color="#D32F2F" />
-              ) : (
-                <MaterialIcons name={read ? "done-all" : "done"} size={15} color={read ? C.readBlue : C.muted} />
-              )}
+              ) : null}
             </View>
           )}
         </View>

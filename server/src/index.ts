@@ -1,20 +1,25 @@
-import "./config/loadEnv";
 import mongoose from "mongoose";
+import "./config/loadEnv";
 import { createFastifyApp } from "./fastifyApp";
 import { positiveInteger } from "./middleware/runtime.middleware";
 import { User } from "./models/User.model";
+import { migrateAdvisorCodes } from "./scripts/migrateAdvisorCodes";
+import { backfillVerifiedPropertyStaff, consolidateDuplicateOpenInquiries } from "./services/marketplace";
+import { migrateLegacyKycDobFormat } from "./services/kycWorkflow";
+import { migratePropertyReferenceCodes } from "./services/propertyReferenceService";
 import { startAccountDeletionWorker } from "./services/accountDeletion";
+import { checkDeviceAlertReceipts } from "./services/deviceAlerts";
 import { processFileCleanup } from "./services/fileCleanup";
 import { freePort } from "./services/freePort";
 import { mongoPoolOptions } from "./services/mongoPool";
-import { deliverNotifications } from "./services/notificationQueue";
-import { checkDeviceAlertReceipts } from "./services/deviceAlerts";
 import { monitorPool } from "./services/performanceMetrics";
+import { closeNotificationProducer } from "./services/transientNotifications";
+import { closeLiveRedis } from "./services/realtime";
+import { startRealtimeSocket } from "./services/realtimeSocket";
 import { closeRedis } from "./services/redis";
 import { startRegionCounts, stopRegionCounts } from "./services/regionCountStore";
 import { createRequiredIndexes, ensureActivityIndexes, verifyRequiredIndexes } from "./services/requiredIndexes";
 import { startSubmissionWorker } from "./services/submissionQueue";
-import { migrateAdvisorCodes } from "./scripts/migrateAdvisorCodes";
 
 let stopping = false;
 let initialized = false;
@@ -69,10 +74,14 @@ startListening(PORT).then(() => {
   }
   await verifyRequiredIndexes();
   await migrateAdvisorCodes().catch(err => console.warn("[MalikSe] Advisor code migration warning:", err?.message));
+  await migratePropertyReferenceCodes().catch(err => console.warn("[MalikSe] Property reference code migration warning:", err?.message));
+  await migrateLegacyKycDobFormat().catch(err => console.warn("[MalikSe] KYC DOB migration warning:", err?.message));
+  await backfillVerifiedPropertyStaff().catch(err => console.warn("[MalikSe] Property staff backfill warning:", err?.message));
+  await consolidateDuplicateOpenInquiries().catch(err => console.warn("[MalikSe] Inquiry consolidation warning:", err?.message));
   initialized = true;
   clearTimeout(startupDeadline);
   finishStartup();
-  const stopWorker = process.env.SUBMISSION_WORKER_ENABLED === "false" ? async () => {} : startSubmissionWorker();
+  const stopWorker = process.env.SUBMISSION_WORKER_ENABLED === "false" ? async () => { } : startSubmissionWorker();
   const stopDeletionWorker = startAccountDeletionWorker();
   let regionStartup: Promise<void> | undefined;
   let regionRetry: NodeJS.Timeout | undefined;
@@ -92,9 +101,10 @@ startListening(PORT).then(() => {
     return async () => { clearInterval(timer); await pending; };
   };
   const stopFileCleanup = startTask(processFileCleanup, 30000);
-  const stopNotifications = startTask(deliverNotifications, 10000);
+  const stopNotifications = process.env.REALTIME_ENABLED === "true"
+    ? await startRealtimeSocket(app.server) : async () => { };
   const stopAlertReceipts = process.env.DEVICE_ALERTS_ENABLED === "true"
-    ? startTask(checkDeviceAlertReceipts, 60000) : async () => {};
+    ? startTask(checkDeviceAlertReceipts, 60000) : async () => { };
   console.log("[MalikSe] API ready");
   initializeRegions();
   const server = app.server;
@@ -105,7 +115,10 @@ startListening(PORT).then(() => {
 
     const deadline = setTimeout(() => { (server as any).closeAllConnections?.(); process.exit(1); }, 15_000);
     deadline.unref();
-    await Promise.all([app.close(), stopWorker(), stopDeletionWorker(), stopNotifications(), stopAlertReceipts(), stopFileCleanup()]);
+    await stopNotifications();
+    closeLiveRedis();
+    await Promise.all([app.close(), stopWorker(), stopDeletionWorker(), stopAlertReceipts(), stopFileCleanup()]);
+    await closeNotificationProducer();
     await regionStartup;
     await stopRegionCounts();
     await mongoose.disconnect();

@@ -77,7 +77,7 @@ export default function BiharLandIntelligenceCard({
             <Text style={styles.statsUnit}>Live Listings</Text>
           </View>
           <Text style={styles.statsLabel}>
-            {activeDistrictName ? `Verified in ${activeDistrictName}` : "100% On-Ground Verified Listings"}
+            {activeDistrictName ? `Reviewed in ${activeDistrictName}` : "Platform-Reviewed Listings"}
           </Text>
         </View>
       </View>
@@ -125,10 +125,10 @@ export default function BiharLandIntelligenceCard({
         </TouchableOpacity>
       )}
 
-      {/* Trust & Boundary Demarcation Footer */}
+      {/* Interactive Map Footer */}
       <View style={styles.trustBadge}>
         <MaterialIcons name="shield" size={13} color="#059669" style={{ marginRight: 6 }} />
-        <Text style={styles.trustText}>Bhu-Naksha & Revenue Survey GIS Demarcated</Text>
+        <Text style={styles.trustText}>Interactive Map & Owner-Submitted Boundary Pinning</Text>
       </View>
     </View>
   );

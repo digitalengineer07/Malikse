@@ -11,6 +11,7 @@ import { BrandLockup } from "./BrandLockup";
 import { FeedbackBanner } from "./FeedbackBanner";
 import MiniMapPreview from "./MiniMapPreview";
 import OfferSheet from "./OfferSheet";
+import SiteVisitBookingModal from "./SiteVisitBookingModal";
 import PropertyImage from "./PropertyImage";
 import PublicPropertyDetails from "./PublicPropertyDetails";
 import { Action, Field, ui, WorkflowScreen } from "./WorkflowUI";
@@ -256,6 +257,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
   const [revision, setRevision] = useState(0);
   const [expandedEvent, setExpandedEvent] = useState<string>();
   const [showOffer, setShowOffer] = useState(false);
+  const [showVisit, setShowVisit] = useState(false);
   const [offerResult, setOfferResult] = useState("");
   const [isSaved, setIsSaved] = useState(false);
 
@@ -359,9 +361,10 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
           }
         }}
         canOffer={!user || user.role === "user"}
+        onBookVisit={() => setShowVisit(true)}
         onOffer={() => {
           if (!user || authState !== "AUTHENTICATED") router.push("/login");
-          else if (!(user.isVerifiedIdentity || user.demoKycComplete)) router.push("/kyc");
+          else if (!user.isVerifiedIdentity) router.push("/kyc");
           else setShowOffer(true);
         }}
       >
@@ -391,6 +394,13 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
           </Modal>
         )}
         {!!offerResult && <Text style={ui.text}>{offerResult}</Text>}
+        <SiteVisitBookingModal
+          visible={showVisit}
+          propertyId={id}
+          propertyTitle={property.title}
+          propertyLocation={`${property.location?.district || ""}, ${property.location?.state || ""}`}
+          onClose={() => setShowVisit(false)}
+        />
       </PublicPropertyDetails>
     );
   }
@@ -658,7 +668,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
                 {publicView && (
                   <View style={styles.card}>
                     <Text style={styles.helperText}>
-                      {tx("Approved by the assigned Advisor or Verifier. This is not a guarantee of legal title.", "नियुक्त एडवाइज़र या वेरिफायर द्वारा जांची गई। यह कानूनी मालिकाना हक़ की गारंटी नहीं है।")}
+                      {tx("Reviewed by the assigned Advisor or Verifier. MalikSe is a private platform and does not represent a government entity; this review is not a guarantee of legal title.", "नियुक्त एडवाइज़र या वेरिफायर द्वारा समीक्षा की गई। MalikSe एक निजी प्लेटफ़ॉर्म है और किसी सरकारी संस्था का प्रतिनिधित्व नहीं करता; यह कानूनी मालिकाना हक़ की गारंटी नहीं है।")}
                     </Text>
                     {(!user || user.role === "user") && (
                       <Pressable
@@ -666,7 +676,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
                         style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
                         onPress={() => {
                           if (!user || authState !== "AUTHENTICATED") router.push("/login");
-                          else if (!(user.isVerifiedIdentity || user.demoKycComplete)) router.push("/kyc");
+                          else if (!user.isVerifiedIdentity) router.push("/kyc");
                           else setShowOffer(true);
                         }}
                       >
@@ -846,7 +856,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
                         <Text style={styles.helperText}>
                           {missing.length > 0
                             ? `${tx("To approve:", "मंज़ूर करने के लिए:")} ${missing.join(" · ")}.`
-                            : tx("All set — pick an action below.", "सब तैयार है — नीचे से एक विकल्प चुनें।")}
+                            : tx("All set: pick an action below.", "सब तैयार है: नीचे से एक विकल्प चुनें।")}
                         </Text>
                       );
                     })()}

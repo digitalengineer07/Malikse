@@ -1,3 +1,4 @@
+import "./AccountAuthCard.css";
 import React, { useState, useRef, useEffect } from "react";
 import {
   View,
@@ -15,9 +16,15 @@ import {
 import { Redirect, useRouter, useLocalSearchParams } from "@/web/navigation";
 import { MaterialIcons } from "@/web/icons";
 import { authService, type RegisterResponse } from "../src/services/authService";
+import {
+  ensureGoogleIdentityScript,
+  getEnvGoogleClientId,
+  normalizeGoogleClientId,
+} from "../src/services/googleIdentity";
 import { useAuthStore } from "../src/store/authStore";
 import { useLanguageStore } from "../src/store/languageStore";
 import AppHeader from "./AppHeader";
+import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import WebFooter from "./WebFooter";
 import PasswordStrengthIndicator, { evaluatePasswordStrength } from "./PasswordStrengthIndicator";
 import { FONT_BODY, FONT_DISPLAY } from "../constants/typography";
@@ -50,6 +57,26 @@ function GoogleLogo({ size = 18 }: { size?: number }) {
     );
   }
   return null;
+}
+
+function PropertyShortlistTimeline({ label }: { label: (en: string, hi: string) => string }) {
+  return (
+    <section className="auth-shortlist" aria-labelledby="auth-shortlist-title">
+      <h2 id="auth-shortlist-title">{label("From shortlist to inquiry", "पसंद से पूछताछ तक")}</h2>
+      <ol>
+        {[
+          ["favorite-border", label("Save favourites", "पसंदीदा सहेजें")],
+          ["compare-arrows", label("Compare properties", "प्रॉपर्टी की तुलना करें")],
+          ["chat-bubble-outline", label("Ask about a listing", "लिस्टिंग के बारे में पूछें")],
+        ].map(([icon, title]) => (
+          <li key={icon}>
+            <span aria-hidden="true"><MaterialIcons name={icon} size={18} color="#FCC61C" /></span>
+            {title}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
 }
 
 export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
@@ -93,6 +120,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
     stubCode?: string;
   } | null>(null);
   const [otp, setOtp] = useState("");
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   // Forgot Password Flow
@@ -130,6 +158,95 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
   const [keepMeSignedIn, setKeepMeSignedIn] = useState(true);
   const [showGoogleSetupModal, setShowGoogleSetupModal] = useState(false);
+  const [googleClientId, setGoogleClientId] = useState<string>(() => getEnvGoogleClientId() || "");
+  const [googleReady, setGoogleReady] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const googleBtnRef = useRef<HTMLDivElement | null>(null);
+  const credentialHandlerRef = useRef<(response: any) => Promise<void>>(async () => {});
+
+  useEffect(() => {
+    credentialHandlerRef.current = async (response: any) => {
+      if (!response?.credential) return;
+      setError("");
+      setLoading(true);
+      try {
+        await authService.loginWithGoogle(response.credential, isRegister ? termsAccepted : undefined);
+        router.replace(destination as any);
+      } catch (err: any) {
+        setError(
+          err?.response?.data?.message ||
+            err?.message ||
+            label("Google sign in failed.", "गूगल साइन इन विफल रहा।")
+        );
+      } finally {
+        setLoading(false);
+      }
+    };
+  });
+
+  useEffect(() => {
+    if (Platform.OS !== "web" || googleClientId) return;
+    let cancelled = false;
+    authService
+      .getGoogleConfig()
+      .then((cfg) => {
+        if (cancelled) return;
+        const resolved = normalizeGoogleClientId(cfg?.clientId);
+        if (resolved) setGoogleClientId(resolved);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [googleClientId]);
+
+  useEffect(() => {
+    if (Platform.OS !== "web" || isForgot) {
+      setGoogleReady(false);
+      return;
+    }
+    const cleanId = normalizeGoogleClientId(googleClientId);
+    const host = googleBtnRef.current;
+    if (!cleanId || !host) {
+      setGoogleReady(false);
+      return;
+    }
+
+    let cancelled = false;
+    ensureGoogleIdentityScript()
+      .then((accountsId) => {
+        if (cancelled || !googleBtnRef.current) return;
+        accountsId.initialize({
+          client_id: cleanId,
+          callback: (response: any) => {
+            void credentialHandlerRef.current(response);
+          },
+          use_fedcm_for_prompt: true,
+        });
+        const containerWidth = googleBtnRef.current.parentElement?.clientWidth || 320;
+        const buttonWidth = Math.max(220, Math.min(360, Math.floor(containerWidth)));
+        googleBtnRef.current.innerHTML = "";
+        accountsId.renderButton(googleBtnRef.current, {
+          type: "standard",
+          theme: "outline",
+          size: "large",
+          text: isRegister ? "signup_with" : "continue_with",
+          shape: "pill",
+          logo_alignment: "center",
+          width: buttonWidth,
+        });
+        if (googleBtnRef.current.childElementCount > 0) {
+          setGoogleReady(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setGoogleReady(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [googleClientId, isForgot, isRegister, width]);
 
   const handleGoogleSignIn = async () => {
     setError("");
@@ -140,47 +257,68 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
       return;
     }
 
-    const clientId =
-      (typeof process !== "undefined" && process.env?.EXPO_PUBLIC_GOOGLE_CLIENT_ID) ||
-      (typeof import.meta !== "undefined" && (import.meta as any).env?.VITE_GOOGLE_CLIENT_ID) ||
-      (typeof import.meta !== "undefined" && (import.meta as any).env?.EXPO_PUBLIC_GOOGLE_CLIENT_ID);
-
-    if (
-      typeof window !== "undefined" &&
-      (window as any).google?.accounts?.id &&
-      clientId &&
-      typeof clientId === "string" &&
-      clientId.trim().length > 5
-    ) {
-      try {
-        (window as any).google.accounts.id.initialize({
-          client_id: clientId.trim(),
-          callback: async (response: any) => {
-            if (response?.credential) {
-              setLoading(true);
-              try {
-                await authService.loginWithGoogle(response.credential);
-                router.replace(destination as any);
-              } catch (err: any) {
-                setError(
-                  err?.response?.data?.message ||
-                    err?.message ||
-                    label("Google sign in failed.", "गूगल साइन इन विफल रहा।")
-                );
-              } finally {
-                setLoading(false);
-              }
-            }
-          },
-        });
-        (window as any).google.accounts.id.prompt();
-        return;
-      } catch (e) {
-        console.warn("Google One Tap error:", e);
+    setGoogleBusy(true);
+    try {
+      let resolvedId = normalizeGoogleClientId(googleClientId) || getEnvGoogleClientId();
+      if (!resolvedId) {
+        const cfg = await authService.getGoogleConfig().catch(() => null);
+        resolvedId = normalizeGoogleClientId(cfg?.clientId);
+        if (resolvedId) setGoogleClientId(resolvedId);
       }
-    }
 
-    setShowGoogleSetupModal(true);
+      if (!resolvedId) {
+        setShowGoogleSetupModal(true);
+        return;
+      }
+
+      const accountsId = await ensureGoogleIdentityScript();
+      accountsId.initialize({
+        client_id: resolvedId,
+        callback: (response: any) => {
+          void credentialHandlerRef.current(response);
+        },
+        use_fedcm_for_prompt: true,
+      });
+
+      if (googleBtnRef.current) {
+        const containerWidth = googleBtnRef.current.parentElement?.clientWidth || 320;
+        const buttonWidth = Math.max(220, Math.min(360, Math.floor(containerWidth)));
+        googleBtnRef.current.innerHTML = "";
+        accountsId.renderButton(googleBtnRef.current, {
+          type: "standard",
+          theme: "outline",
+          size: "large",
+          text: isRegister ? "signup_with" : "continue_with",
+          shape: "pill",
+          logo_alignment: "center",
+          width: buttonWidth,
+        });
+        if (googleBtnRef.current.childElementCount > 0) {
+          setGoogleReady(true);
+        }
+      }
+
+      accountsId.prompt((moment: any) => {
+        if (moment?.isNotDisplayed?.() || moment?.isSkippedMoment?.()) {
+          setError(
+            label(
+              "Use the 'Continue with Google' button below to pick your Google account.",
+              "अपना Google खाता चुनने के लिए नीचे 'Continue with Google' बटन दबाएं।"
+            )
+          );
+        }
+      });
+    } catch (e: any) {
+      setError(
+        e?.message ||
+          label(
+            "Google Sign-In could not load in this browser. Allow accounts.google.com or disable ad-blockers and refresh.",
+            "ब्राउज़र में Google साइन-इन लोड नहीं हो सका। accounts.google.com को अनुमति दें और पेज रीफ़्रेश करें।"
+          )
+      );
+    } finally {
+      setGoogleBusy(false);
+    }
   };
 
   const handleTabSwitch = (tab: "login" | "register" | "forgot") => {
@@ -192,6 +330,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
     setShowConfirmPassword(false);
     setRegistrationStep("details");
     setChallenge(null);
+    setTermsAccepted(false);
     setOtp("");
 
     if (tab === "register" && loginMethod === "email" && loginEmail.trim() && !email.trim()) {
@@ -503,6 +642,16 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
           return;
         }
 
+        if (!termsAccepted) {
+          setError(
+            label(
+              "Please accept MalikSe's Terms & Conditions and Privacy Policy to continue.",
+              "आगे बढ़ने के लिए कृपया नियम एवं शर्तें और प्राइवेसी पॉलिसी स्वीकार करें।"
+            )
+          );
+          return;
+        }
+
         submitting.current = true;
         setLoading(true);
 
@@ -513,6 +662,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
             email: cleanEmail || undefined,
             password,
             method: registerMethod,
+            termsAccepted,
           });
           if (res.testOnly || !res.challengeId) {
             setError(
@@ -686,6 +836,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView
+          testID="marketplace-page-scroll"
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={true}
@@ -716,10 +867,15 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
           </View>
 
           {/* Main Website Container floating over Navy Hero Band */}
-          <View style={[styles.content, isDesktop ? styles.contentDesktopOverlap : styles.contentMobileOverlap]}>
+          <View
+            style={[
+              styles.content,
+              isDesktop ? styles.contentDesktopOverlap : [styles.contentMobileOverlap, styles.contentMobile],
+            ]}
+          >
             {/* Main Dual-Pane Auth Card */}
-            <View style={styles.authCardWrapper}>
-              <View style={[styles.authCard, { flexDirection: isDesktop ? "row" : "column" }]}>
+            <View style={[styles.authCardWrapper, !isDesktop && { marginBottom: 14 }]}>
+              <View style={[styles.authCard, isDesktop ? styles.authCardDesktop : styles.authCardMobile]}>
                 {/* Left Showcase & Trust Pane (Desktop Only) */}
                 {isDesktop && (
                   <View style={styles.leftPane}>
@@ -820,7 +976,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                           <View style={styles.compactTrustRow}>
                             <MaterialIcons name="verified" size={16} color="#FCC61C" />
                             <Text style={styles.compactTrustText}>
-                              {label("Bihar's #1 Verified Property Network · 256-Bit SSL", "बिहार का #1 सत्यापित नेटवर्क · 256-बिट SSL")}
+                              {label("Bihar Verified Property Platform · Encrypted HTTPS", "बिहार सत्यापित प्रॉपर्टी प्लेटफ़ॉर्म · सुरक्षित HTTPS")}
                             </Text>
                           </View>
                         </View>
@@ -876,9 +1032,9 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                             <View style={styles.loginMetricDivider} />
 
                             <View style={styles.loginMetricItem}>
-                              <Text style={styles.loginMetricValue}>100%</Text>
+                              <Text style={styles.loginMetricValue}>Reviewed</Text>
                               <Text style={styles.loginMetricLabel}>
-                                {label("On-Ground Audit", "मौके पर जांच")}
+                                {label("Platform Listings", "समीक्षित लिस्टिंग")}
                               </Text>
                             </View>
                           </View>
@@ -891,10 +1047,10 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                               </View>
                               <View style={styles.pillarTextBox}>
                                 <Text style={styles.pillarTitle}>
-                                  {label("Circle Office Jamabandi Records", "अंचल कार्यालय जमाबंदी रिकॉर्ड")}
+                                  {label("Document Review Reports", "दस्तावेज़ जांच रिपोर्ट")}
                                 </Text>
                                 <Text style={styles.pillarDesc}>
-                                  {label("Access Khatiyan & LPC legal reports instantly", "खतियान व एलपीसी की कानूनी जांच रिपोर्ट देखें")}
+                                  {label("Review owner-submitted Khatiyan & LPC records", "मालिक द्वारा जमा खतियान व एलपीसी दस्तावेज़ देखें")}
                                 </Text>
                               </View>
                             </View>
@@ -915,14 +1071,16 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                           </View>
                         </View>
 
+                        <PropertyShortlistTimeline label={label} />
+
                         {/* Bottom Security Assurance Strip */}
                         <View style={styles.leftTrustFooter}>
                           <View style={styles.compactTrustRow}>
                             <MaterialIcons name="lock" size={15} color="#FCC61C" />
                             <Text style={styles.compactTrustText}>
                               {label(
-                                "Bank-grade 256-bit encrypted access · Private member session",
-                                "सुरक्षित 256-बिट एन्क्रिप्शन · निजी सदस्य सत्र"
+                                "Encrypted HTTPS session · Private member access",
+                                "सुरक्षित HTTPS सत्र · निजी सदस्य पहुंच"
                               )}
                             </Text>
                           </View>
@@ -939,7 +1097,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                             <View style={styles.livePulseDot} />
                             <MaterialIcons name="verified-user" size={13} color="#FCC61C" />
                             <Text style={styles.leftBadgeText}>
-                              {label("NEW MEMBER PRIVILEGES · 100% FREE", "नए सदस्य विशेषाधिकार · 100% निःशुल्क")}
+                              {label("DIRECT OWNER PLATFORM · FREE BROWSING", "सीधे मालिक से सौदा · मुफ़्त ब्राउज़िंग")}
                             </Text>
                           </View>
 
@@ -953,8 +1111,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
                           <Text style={styles.leftSubtext}>
                             {label(
-                              "Join 12,000+ buyers and owners closing dispute-free real estate deals across all 38 districts of Bihar with certified land records.",
-                              "12,000+ खरीदारों व मालिकों से जुड़ें और बिहार के सभी 38 जिलों में प्रमाणित रिकॉर्ड के साथ सीधे सौदे करें।"
+                              "Connect directly with property owners and assigned advisors across Bihar with zero third-party brokerage.",
+                              "बिहार में सीधे प्रॉपर्टी मालिकों और नियुक्त सलाहकारों से जुड़ें — बिना किसी ब्रोकरेज शुल्क के।"
                             )}
                           </Text>
 
@@ -981,7 +1139,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                   <MaterialIcons name="done" size={12} color="#6EE7B7" />
                                 </View>
                                 <Text style={styles.auditCheckText}>
-                                  {label("Circle Office Jamabandi & Khatiyan cross-audited", "अंचल कार्यालय से जमाबंदी व खतियान मिलान पूर्ण")}
+                                  {label("Submitted Jamabandi & Khatiyan documents reviewed", "जमा किए गए जमाबंदी व खतियान दस्तावेज़ों की समीक्षा")}
                                 </Text>
                               </View>
 
@@ -990,7 +1148,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                   <MaterialIcons name="done" size={12} color="#6EE7B7" />
                                 </View>
                                 <Text style={styles.auditCheckText}>
-                                  {label("On-ground GPS boundary demarcation with pegs", "अमीन द्वारा मौके पर पैमाइश व जीपीएस सीमांकन")}
+                                  {label("Map location & boundary coordinates checked", "मैप लोकेशन और सीमा कोऑर्डिनेट जांचे गए")}
                                 </Text>
                               </View>
 
@@ -1025,10 +1183,10 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                               </View>
                               <View style={styles.pillarTextBox}>
                                 <Text style={styles.pillarTitle}>
-                                  {label("Circle Office Revenue Audit", "अंचल कार्यालय राजस्व जांच")}
+                                  {label("Document Screening", "दस्तावेज़ जांच")}
                                 </Text>
                                 <Text style={styles.pillarDesc}>
-                                  {label("Jamabandi, Khatiyan & LPC legal verification", "जमाबंदी, खतियान व एलपीसी का कानूनी सत्यापन")}
+                                  {label("Submitted Jamabandi, Khatiyan & LPC review", "जमाबंदी, खतियान व एलपीसी दस्तावेज़ों की समीक्षा")}
                                 </Text>
                               </View>
                             </View>
@@ -1063,6 +1221,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                           </View>
                         </View>
 
+                        <PropertyShortlistTimeline label={label} />
+
                         {/* Bottom Social Proof & Trust Strip */}
                         <View style={styles.leftTrustFooter}>
                           <View style={styles.socialProofRow}>
@@ -1079,10 +1239,10 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                             </View>
                             <View style={styles.socialProofTextBox}>
                               <Text style={styles.socialProofTitle}>
-                                {label("Trusted by 12,000+ property seekers in Bihar", "बिहार में 12,000+ संतुष्ट उपयोगकर्ता")}
+                                {label("Built for Bihar Property Seekers", "बिहार में प्रॉपर्टी खोजने वालों के लिए")}
                               </Text>
                               <Text style={styles.socialProofSub}>
-                                {label("100% staff reviewed · Zero hidden fees", "100% स्टाफ द्वारा सत्यापित · शून्य छुपा ब्रोकरेज")}
+                                {label("Staff reviewed listings · Zero brokerage", "स्टाफ द्वारा समीक्षित लिस्टिंग · शून्य ब्रोकरेज")}
                               </Text>
                             </View>
                           </View>
@@ -1093,12 +1253,19 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                 )}
 
                 {/* Right Form Pane */}
-                <View style={[styles.rightPane, { width: isDesktop ? "54%" : "100%" }]}>
+                <View
+                  nativeID="malikse-auth-form"
+                  style={[styles.rightPane, isDesktop ? styles.rightPaneDesktop : styles.rightPaneMobile]}
+                >
+                  <View pointerEvents="none" accessible={false} style={styles.formAccentTop} />
+                  <View pointerEvents="none" accessible={false} style={styles.formAccentBottom} />
                   {/* Segmented Tab Pill Selector OR Forgot Password Header */}
                   {isForgot ? (
                     <View style={styles.forgotHeaderRow}>
                       <TouchableOpacity
                         style={styles.backToSignInBtn}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: !isRegister }}
                         onPress={() => handleTabSwitch("login")}
                         activeOpacity={0.75}
                       >
@@ -1128,6 +1295,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
                       <TouchableOpacity
                         style={[styles.tabButton, isRegister && styles.tabButtonActive]}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isRegister }}
                         onPress={() => handleTabSwitch("register")}
                         activeOpacity={0.8}
                       >
@@ -1216,6 +1385,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                           <View style={styles.methodToggleRow}>
                             <TouchableOpacity
                               style={[styles.methodPill, forgotMethod === "mobile" && styles.methodPillActive]}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: forgotMethod === "mobile" }}
                               onPress={() => {
                                 setForgotMethod("mobile");
                                 setError("");
@@ -1234,6 +1405,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
                             <TouchableOpacity
                               style={[styles.methodPill, forgotMethod === "email" && styles.methodPillActive]}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: forgotMethod === "email" }}
                               onPress={() => {
                                 setForgotMethod("email");
                                 setError("");
@@ -1268,7 +1441,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                   onChangeText={(t) => setForgotMobile(t.replace(/\D/g, "").slice(0, 10))}
                                   editable={!loading}
                                   placeholder={label("10-digit mobile number", "10 अंकों का मोबाइल नंबर")}
-                                  placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                                  placeholderTextColor="#65748A"
                                   keyboardType="phone-pad"
                                   maxLength={10}
                                   autoComplete="tel"
@@ -1295,7 +1468,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                   onChangeText={setForgotEmail}
                                   editable={!loading}
                                   placeholder={label("e.g. name@example.com", "उदा. name@example.com")}
-                                  placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                                  placeholderTextColor="#65748A"
                                   keyboardType="email-address"
                                   autoCapitalize="none"
                                   autoCorrect={false}
@@ -1325,7 +1498,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                 onChangeText={(t) => setForgotOtp(t.replace(/\D/g, "").slice(0, 6))}
                                 editable={!loading && forgotExpireSecondsLeft > 0}
                                 placeholder="0 0 0 0 0 0"
-                                placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                                placeholderTextColor="#65748A"
                                 keyboardType="number-pad"
                                 maxLength={6}
                                 autoFocus
@@ -1377,7 +1550,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                 editable={!loading}
                                 secureTextEntry={!showNewPassword}
                                 placeholder={label("Minimum 6 characters", "कम से कम 6 अक्षर")}
-                                placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                                placeholderTextColor="#65748A"
                                 autoCapitalize="none"
                                 autoCorrect={false}
                               />
@@ -1417,7 +1590,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                 editable={!loading}
                                 secureTextEntry={!showConfirmPassword}
                                 placeholder={label("Re-enter new password", "नया पासवर्ड पुनः दर्ज करें")}
-                                placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                                placeholderTextColor="#65748A"
                                 autoCapitalize="none"
                                 autoCorrect={false}
                                 onSubmitEditing={handleSubmit}
@@ -1470,7 +1643,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                               onChangeText={(t) => setOtp(t.replace(/\D/g, "").slice(0, 6))}
                               editable={!loading && expireSecondsLeft > 0}
                               placeholder="0 0 0 0 0 0"
-                              placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                              placeholderTextColor="#65748A"
                               keyboardType="number-pad"
                               maxLength={6}
                               autoFocus
@@ -1532,6 +1705,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                           <View style={styles.methodToggleRow}>
                             <TouchableOpacity
                               style={[styles.methodPill, registerMethod === "mobile" && styles.methodPillActive]}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: registerMethod === "mobile" }}
                               onPress={() => {
                                 setRegisterMethod("mobile");
                                 setError("");
@@ -1550,6 +1725,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
                             <TouchableOpacity
                               style={[styles.methodPill, registerMethod === "email" && styles.methodPillActive]}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: registerMethod === "email" }}
                               onPress={() => {
                                 setRegisterMethod("email");
                                 setError("");
@@ -1573,6 +1750,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                           <View style={styles.methodToggleRow}>
                             <TouchableOpacity
                               style={[styles.methodPill, loginMethod === "mobile" && styles.methodPillActive]}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: loginMethod === "mobile" }}
                               onPress={() => {
                                 setLoginMethod("mobile");
                                 setError("");
@@ -1591,6 +1770,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
                             <TouchableOpacity
                               style={[styles.methodPill, loginMethod === "email" && styles.methodPillActive]}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: loginMethod === "email" }}
                               onPress={() => {
                                 setLoginMethod("email");
                                 setError("");
@@ -1623,7 +1804,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                 onChangeText={setName}
                                 editable={!loading}
                                 placeholder={label("e.g. Ramesh Kumar", "उदा. रमेश कुमार")}
-                                placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                                placeholderTextColor="#65748A"
                                 autoCapitalize="words"
                                 autoComplete="name"
                               />
@@ -1645,7 +1826,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                 onChangeText={setEmail}
                                 editable={!loading}
                                 placeholder={label("e.g. name@example.com", "उदा. name@example.com")}
-                                placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                                placeholderTextColor="#65748A"
                                 keyboardType="email-address"
                                 autoCapitalize="none"
                                 autoCorrect={false}
@@ -1677,7 +1858,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                 onChangeText={(t) => setMobile(t.replace(/\D/g, "").slice(0, 10))}
                                 editable={!loading}
                                 placeholder={label("10-digit mobile number", "10 अंकों का मोबाइल नंबर")}
-                                placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                                placeholderTextColor="#65748A"
                                 keyboardType="phone-pad"
                                 maxLength={10}
                                 autoComplete="tel"
@@ -1700,7 +1881,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                 onChangeText={setLoginEmail}
                                 editable={!loading}
                                 placeholder={label("e.g. name@example.com", "उदा. name@example.com")}
-                                placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                                placeholderTextColor="#65748A"
                                 keyboardType="email-address"
                                 autoCapitalize="none"
                                 autoCorrect={false}
@@ -1744,7 +1925,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                   ? label("Minimum 6 characters", "कम से कम 6 अक्षर")
                                   : label("Enter your password", "अपना पासवर्ड दर्ज करें")
                               }
-                              placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                              placeholderTextColor="#65748A"
                               autoCapitalize="none"
                               autoCorrect={false}
                               onSubmitEditing={handleSubmit}
@@ -1784,7 +1965,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                 onChangeText={setEmail}
                                 editable={!loading}
                                 placeholder="name@example.com"
-                                placeholderTextColor="rgba(20, 38, 62, 0.42)"
+                                placeholderTextColor="#65748A"
                                 keyboardType="email-address"
                                 autoCapitalize="none"
                                 autoCorrect={false}
@@ -1870,42 +2051,103 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                     )}
                   </TouchableOpacity>
 
+                  <View style={styles.legalNoticeRow}>
+                    {isRegister ? (
+                      <TouchableOpacity
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: termsAccepted }}
+                        disabled={loading || registrationStep === "otp"}
+                        onPress={() => setTermsAccepted((v) => !v)}
+                        style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}
+                        activeOpacity={0.8}
+                      >
+                        <View style={[styles.checkboxBox, termsAccepted && styles.checkboxBoxActive, { marginTop: 2 }]}>
+                          {termsAccepted && <MaterialIcons name="check" size={12} color="#FCC61C" />}
+                        </View>
+                        <Text style={[styles.legalNoticeText, { textAlign: "left", flex: 1 }]}>
+                          {label("I accept MalikSe's ", "मैं MalikSe की ")}
+                          <Text
+                            accessibilityRole="link"
+                            style={styles.legalNoticeLink}
+                            onPress={() => router.push("/terms-and-conditions" as any)}
+                          >
+                            {label("Terms & Conditions", "नियम एवं शर्तें")}
+                          </Text>
+                          {label(" and ", " और ")}
+                          <Text
+                            accessibilityRole="link"
+                            style={styles.legalNoticeLink}
+                            onPress={() => router.push("/privacy-policy" as any)}
+                          >
+                            {label("Privacy Policy", "प्राइवेसी पॉलिसी")}
+                          </Text>
+                          {label(".", " स्वीकार करता/करती हूँ।")}
+                        </Text>
+                      </TouchableOpacity>
+                    ) : (
+                      <Text style={styles.legalNoticeText}>
+                        {label("Review our ", "हमारी ")}
+                        <Text
+                          accessibilityRole="link"
+                          style={styles.legalNoticeLink}
+                          onPress={() => router.push("/terms-and-conditions" as any)}
+                        >
+                          {label("Terms & Conditions", "नियम एवं शर्तें")}
+                        </Text>
+                        {label(" and ", " और ")}
+                        <Text
+                          accessibilityRole="link"
+                          style={styles.legalNoticeLink}
+                          onPress={() => router.push("/privacy-policy" as any)}
+                        >
+                          {label("Privacy Policy", "प्राइवेसी पॉलिसी")}
+                        </Text>
+                        {label(".", " पढ़ें।")}
+                      </Text>
+                    )}
+                  </View>
+
                   {/* OR FAST CONNECT Divider and Social Buttons */}
                   {!isForgot && (
                     <>
                       <View style={styles.fastConnectDivider}>
                         <View style={styles.fastConnectLine} />
                         <Text style={styles.fastConnectText}>
-                          {label("OR FAST CONNECT", "या सीधे जुड़ें")}
+                          {label("Or continue with", "या इससे जारी रखें")}
                         </Text>
                         <View style={styles.fastConnectLine} />
                       </View>
 
                       <View style={styles.fastConnectRow}>
-                        <TouchableOpacity
-                          style={styles.googleBtn}
-                          onPress={handleGoogleSignIn}
-                          activeOpacity={0.85}
-                        >
-                          <GoogleLogo size={18} />
-                          <Text style={styles.googleBtnText}>Google</Text>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                          style={styles.digiLockerBtn}
-                          onPress={() => {
-                            setSuccessMessage(
-                              label(
-                                "DigiLocker KYC is supported for all verified accounts.",
-                                "डिजीलॉकर केवाईसी सभी सत्यापित खातों के लिए समर्थित है।"
-                              )
-                            );
-                          }}
-                          activeOpacity={0.85}
-                        >
-                          <MaterialIcons name="check-circle" size={16} color="#0B8A3E" />
-                          <Text style={styles.digiLockerBtnText}>DigiLocker KYC</Text>
-                        </TouchableOpacity>
+                        {Platform.OS === "web" && (
+                          <div
+                            ref={googleBtnRef}
+                            style={{
+                              width: "100%",
+                              display: googleReady ? "flex" : "none",
+                              justifyContent: "center",
+                              alignItems: "center",
+                              minHeight: 44,
+                            }}
+                          />
+                        )}
+                        {!googleReady && (
+                          <TouchableOpacity
+                            style={styles.googleBtn}
+                            onPress={handleGoogleSignIn}
+                            disabled={googleBusy}
+                            activeOpacity={0.85}
+                          >
+                            {googleBusy ? (
+                              <ActivityIndicator size="small" color="#14263E" />
+                            ) : (
+                              <GoogleLogo size={18} />
+                            )}
+                            <Text style={styles.googleBtnText}>
+                              {googleBusy ? label("Loading Google…", "लोड हो रहा है…") : label("Continue with Google", "Google से जारी रखें")}
+                            </Text>
+                          </TouchableOpacity>
+                        )}
                       </View>
                     </>
                   )}
@@ -1939,12 +2181,12 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                   </View>
 
                   {/* Security Footnote */}
-                  <View style={styles.securityFootnote}>
+                  <View style={[styles.securityFootnote, !isDesktop && styles.securityFootnoteMobile]}>
                     <MaterialIcons name="verified-user" size={15} color="#0B8A3E" />
-                    <Text style={styles.securityText}>
+                    <Text style={[styles.securityText, !isDesktop && { flexShrink: 1, fontSize: 11.5 }]}>
                       {label(
-                        "Staff-reviewed listings · 100% Direct Owner Transparency",
-                        "टीम द्वारा सत्यापित संपत्तियां · 100% प्रत्यक्ष मालिक पारदर्शिता"
+                        "Staff-reviewed listings · Direct Owner Transparency",
+                        "टीम द्वारा समीक्षित संपत्तियां · प्रत्यक्ष मालिक पारदर्शिता"
                       )}
                     </Text>
                   </View>
@@ -1952,27 +2194,27 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
               </View>
             </View>
 
-            {/* Under-Card Trust Assurance Bar (Home Floating Stats Ribbon Pattern) */}
-            <View style={styles.authTrustBar}>
-              <View style={styles.authTrustItem}>
+            {/* Under-Card Trust Assurance Cards (3-Col Ribbon on Desktop, 3 Elevated Cards on Mobile) */}
+            <View style={[styles.authTrustBar, isDesktop ? styles.authTrustBarDesktop : styles.authTrustBarMobile]}>
+              <View style={[styles.authTrustItem, isDesktop ? styles.authTrustItemDesktop : styles.authTrustItemMobile]}>
                 <View style={styles.authTrustIconWrap}>
                   <MaterialIcons name="gavel" size={19} color="#14263E" />
                 </View>
                 <View style={styles.authTrustTextBox}>
-                  <Text style={styles.authTrustTitle}>
-                    {label("Revenue Record Verification", "राजस्व रिकॉर्ड सत्यापन")}
-                  </Text>
-                  <Text style={styles.authTrustSub}>
-                    {label("Jamabandi, Khatiyan & Circle Office LPC audit", "जमाबंदी, खतियान व अंचल कार्यालय एलपीसी जांच")}
-                  </Text>
+                    <Text style={styles.authTrustTitle}>
+                      {label("Submitted Document Review", "दस्तावेज़ समीक्षा")}
+                    </Text>
+                    <Text style={styles.authTrustSub}>
+                      {label("Owner-submitted Jamabandi, Khatiyan & LPC checks", "मालिक द्वारा जमा जमाबंदी, खतियान व एलपीसी जांच")}
+                    </Text>
                 </View>
               </View>
 
               {isDesktop && <View style={styles.authTrustDivider} />}
 
-              <View style={styles.authTrustItem}>
-                <View style={styles.authTrustIconWrap}>
-                  <MaterialIcons name="gps-fixed" size={19} color="#14263E" />
+              <View style={[styles.authTrustItem, isDesktop ? styles.authTrustItemDesktop : styles.authTrustItemMobile]}>
+                <View style={[styles.authTrustIconWrap, !isDesktop && { backgroundColor: "#ECFDF5" }]}>
+                  <MaterialIcons name="gps-fixed" size={19} color={!isDesktop ? "#0B8A3E" : "#14263E"} />
                 </View>
                 <View style={styles.authTrustTextBox}>
                   <Text style={styles.authTrustTitle}>
@@ -1986,9 +2228,9 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
               {isDesktop && <View style={styles.authTrustDivider} />}
 
-              <View style={styles.authTrustItem}>
-                <View style={styles.authTrustIconWrap}>
-                  <MaterialIcons name="handshake" size={19} color="#14263E" />
+              <View style={[styles.authTrustItem, isDesktop ? styles.authTrustItemDesktop : styles.authTrustItemMobile]}>
+                <View style={[styles.authTrustIconWrap, !isDesktop && { backgroundColor: "#EFF6FF" }]}>
+                  <MaterialIcons name="handshake" size={19} color={!isDesktop ? "#0A45B5" : "#14263E"} />
                 </View>
                 <View style={styles.authTrustTextBox}>
                   <Text style={styles.authTrustTitle}>
@@ -1999,6 +2241,10 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                   </Text>
                 </View>
               </View>
+            </View>
+
+            <View style={styles.authDisclaimerWrap}>
+              <GovernmentDisclaimerCard variant="showcase" includeSurveySource includeReraSource />
             </View>
           </View>
 
@@ -2038,12 +2284,16 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
                   <View style={styles.setupStepBox}>
                     <Text style={styles.setupStepTitle}>3. Create Web OAuth Client ID</Text>
-                    <Text style={styles.setupStepText}>Authorized JavaScript Origins: http://localhost:5173, https://malikse.com</Text>
+                    <Text style={styles.setupStepText}>
+                      Authorized JavaScript Origins: http://localhost:8082, http://localhost, https://malikse.com
+                    </Text>
                   </View>
 
                   <View style={styles.setupStepBox}>
-                    <Text style={styles.setupStepTitle}>4. Add to .env</Text>
-                    <Text style={styles.setupStepText}>Add VITE_GOOGLE_CLIENT_ID=your-client-id to website/.env</Text>
+                    <Text style={styles.setupStepTitle}>4. Add to .env & Rebuild</Text>
+                    <Text style={styles.setupStepText}>
+                      Add VITE_GOOGLE_CLIENT_ID=your-client-id in website/.env and GOOGLE_SIGN_IN_CLIENT_ID (or GOOGLE_CLIENT_ID) in server/.env, then restart backend and run npm run build in website/.
+                    </Text>
                   </View>
 
                   <View style={{ flexDirection: "row", gap: 10, marginTop: 8 }}>
@@ -2161,9 +2411,13 @@ const styles = StyleSheet.create({
     maxWidth: 1180,
     alignSelf: "center",
     paddingHorizontal: 20,
-    paddingBottom: 28,
+    paddingBottom: 12,
     position: "relative",
     zIndex: 10,
+  },
+  contentMobile: {
+    paddingHorizontal: 14,
+    paddingBottom: 0,
   },
   contentDesktopOverlap: {
     marginTop: -66,
@@ -2182,13 +2436,13 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 1060,
     backgroundColor: "#FFFFFF",
-    borderRadius: 24,
+    borderRadius: 32,
     overflow: "hidden",
     borderWidth: 1,
     borderColor: "rgba(20, 38, 62, 0.08)",
     ...Platform.select({
       web: {
-        boxShadow: "0 1px 0 rgba(20, 38, 62, 0.05), 0 24px 48px -20px rgba(12, 26, 44, 0.36)",
+        boxShadow: "0 1px 0 rgba(20, 38, 62, 0.05), 0 24px 56px -24px rgba(12, 26, 44, 0.36)",
       },
       default: {
         shadowColor: "#14263E",
@@ -2199,6 +2453,9 @@ const styles = StyleSheet.create({
       },
     }),
   },
+
+  authCardDesktop: { flexDirection: "row", backgroundColor: "#14263E" },
+  authCardMobile: { flexDirection: "column", borderRadius: 22 },
 
   /* Left Showcase Pane (Home Navy + Sun Gold Aesthetic, Desktop Only) */
   leftPane: {
@@ -2563,23 +2820,56 @@ const styles = StyleSheet.create({
 
   /* Right Form Pane (White Home Search-Console Surface) */
   rightPane: {
+    position: "relative",
+    overflow: "hidden",
+    justifyContent: "center",
+    backgroundColor: "#FFFEFB",
+  },
+  rightPaneDesktop: {
+    width: "54%",
     paddingHorizontal: 36,
     paddingVertical: 32,
-    justifyContent: "center",
-    backgroundColor: "#FFFFFF",
+    borderTopLeftRadius: 32,
+    borderBottomLeftRadius: 32,
+  },
+  rightPaneMobile: { width: "100%", paddingHorizontal: 17, paddingVertical: 22 },
+  formAccentTop: {
+    position: "absolute",
+    top: -89,
+    right: -74,
+    width: 198,
+    height: 168,
+    borderRadius: 999,
+    borderWidth: 20,
+    borderColor: "rgba(252, 198, 28, 0.12)",
+    transform: [{ rotate: "-22deg" }],
+  },
+  formAccentBottom: {
+    position: "absolute",
+    bottom: -118,
+    left: -72,
+    width: 220,
+    height: 160,
+    borderRadius: 999,
+    backgroundColor: "rgba(252, 198, 28, 0.08)",
+    transform: [{ rotate: "-18deg" }],
   },
   tabSelector: {
     flexDirection: "row",
-    backgroundColor: "#F7F4EC",
-    borderRadius: 14,
+    backgroundColor: "#F0EEE7",
+    borderRadius: 999,
     padding: 4,
-    marginBottom: 22,
+    marginBottom: 18,
+    gap: 4,
   },
   tabButton: {
     flex: 1,
-    paddingVertical: 9.5,
+    minHeight: 44,
+    justifyContent: "center",
+    paddingHorizontal: 7,
+    paddingVertical: 7,
     alignItems: "center",
-    borderRadius: 10,
+    borderRadius: 999,
   },
   tabButtonActive: {
     backgroundColor: "#14263E",
@@ -2595,8 +2885,9 @@ const styles = StyleSheet.create({
   tabButtonText: {
     fontFamily: font,
     fontSize: 13.5,
+    textAlign: "center",
     fontWeight: "700",
-    color: "rgba(20, 38, 62, 0.58)",
+    color: "#526174",
   },
   tabButtonTextActive: {
     fontFamily: font,
@@ -2652,7 +2943,8 @@ const styles = StyleSheet.create({
   },
   formTitle: {
     fontFamily: fontDisplay,
-    fontSize: 28,
+    fontSize: 32,
+    lineHeight: 38,
     fontWeight: "600",
     color: "#14263E",
     letterSpacing: -0.5,
@@ -2662,7 +2954,7 @@ const styles = StyleSheet.create({
     fontFamily: font,
     fontSize: 13.5,
     fontWeight: "500",
-    color: "rgba(20, 38, 62, 0.62)",
+    color: "#526174",
     lineHeight: 20,
   },
 
@@ -2737,10 +3029,11 @@ const styles = StyleSheet.create({
   inputWrap: {
     flexDirection: "row",
     alignItems: "center",
-    borderWidth: 1.5,
-    borderColor: "rgba(20, 38, 62, 0.12)",
-    borderRadius: 14,
-    backgroundColor: "#FAF8F2",
+    borderWidth: 1,
+    borderColor: "#D6DEE8",
+    borderRadius: 13,
+    backgroundColor: "#FFFFFF",
+    minHeight: 48,
     position: "relative",
     overflow: "hidden",
   },
@@ -2749,7 +3042,7 @@ const styles = StyleSheet.create({
     paddingRight: 6,
   },
   countryCodeBadge: {
-    backgroundColor: "#FFF1C0",
+    backgroundColor: "#F7F4EC",
     paddingHorizontal: 13,
     paddingVertical: 12.5,
     borderRightWidth: 1,
@@ -2764,12 +3057,12 @@ const styles = StyleSheet.create({
   textInput: {
     fontFamily: font,
     flex: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 12.5,
+    minWidth: 0,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
     fontSize: 14,
     fontWeight: "600",
     color: "#14263E",
-    outlineStyle: "none" as any,
   },
   phoneInput: {
     paddingLeft: 12,
@@ -2784,7 +3077,7 @@ const styles = StyleSheet.create({
   methodToggleRow: {
     flexDirection: "row",
     backgroundColor: "#F7F4EC",
-    borderRadius: 12,
+    borderRadius: 999,
     padding: 3.5,
     marginBottom: 4,
     gap: 4,
@@ -2796,15 +3089,16 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 9,
+    minHeight: 40,
+    paddingVertical: 6,
+    paddingHorizontal: 6,
+    borderRadius: 999,
     gap: 6,
   },
   methodPillActive: {
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "#FFF2C4",
     borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.08)",
+    borderColor: "#E8CE83",
     ...Platform.select({
       web: {
         boxShadow: "0 2px 8px rgba(20, 38, 62, 0.08)",
@@ -2818,7 +3112,7 @@ const styles = StyleSheet.create({
     fontFamily: font,
     fontSize: 12.5,
     fontWeight: "600",
-    color: "rgba(20, 38, 62, 0.58)",
+    color: "#526174",
   },
   methodPillTextActive: {
     fontFamily: font,
@@ -2900,11 +3194,11 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: "#FCC61C",
     borderRadius: 999,
-    minHeight: 50,
+    minHeight: 52,
     paddingVertical: 13,
     paddingHorizontal: 22,
     marginTop: 4,
-    marginBottom: 6,
+    marginBottom: 8,
     ...Platform.select({
       web: {
         boxShadow: "0 14px 24px -12px rgba(232, 174, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.5)",
@@ -2943,10 +3237,10 @@ const styles = StyleSheet.create({
   checkboxBox: {
     width: 18,
     height: 18,
-    borderRadius: 5,
+    borderRadius: 6,
     borderWidth: 1.5,
     borderColor: "rgba(20, 38, 62, 0.25)",
-    backgroundColor: "#FAF8F2",
+    backgroundColor: "#FFFFFF",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -2984,8 +3278,8 @@ const styles = StyleSheet.create({
     fontFamily: font,
     fontSize: 10.5,
     fontWeight: "800",
-    color: "rgba(20, 38, 62, 0.45)",
-    letterSpacing: 1.2,
+    color: "#526174",
+    letterSpacing: 0.1,
   },
 
   /* Fast Connect Buttons */
@@ -2997,8 +3291,8 @@ const styles = StyleSheet.create({
   },
   googleBtn: {
     flex: 1,
-    height: 44,
-    borderRadius: 14,
+    height: 46,
+    borderRadius: 999,
     borderWidth: 1,
     borderColor: "rgba(20, 38, 62, 0.12)",
     backgroundColor: "#FFFFFF",
@@ -3018,29 +3312,6 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: "700",
     color: "#14263E",
-  },
-  digiLockerBtn: {
-    flex: 1,
-    height: 44,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: "#A7F3D0",
-    backgroundColor: "#ECFDF5",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    ...Platform.select({
-      web: {
-        cursor: "pointer",
-      },
-    }),
-  },
-  digiLockerBtnText: {
-    fontFamily: font,
-    fontSize: 13.5,
-    fontWeight: "800",
-    color: "#0B8A3E",
   },
 
   /* Switch Row */
@@ -3072,6 +3343,26 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
 
+  /* Legal Notice Row */
+  legalNoticeRow: {
+    marginTop: 12,
+    marginBottom: 4,
+    paddingHorizontal: 6,
+  },
+  legalNoticeText: {
+    fontFamily: font,
+    fontSize: 12,
+    lineHeight: 18,
+    color: "rgba(20, 38, 62, 0.68)",
+    textAlign: "center",
+  },
+  legalNoticeLink: {
+    fontFamily: font,
+    fontWeight: "700",
+    color: "#14263E",
+    textDecorationLine: "underline",
+  },
+
   /* Security Footnote */
   securityFootnote: {
     flexDirection: "row",
@@ -3085,6 +3376,12 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 16,
     marginTop: 4,
+  },
+  securityFootnoteMobile: {
+    borderRadius: 14,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    width: "100%",
   },
   securityText: {
     fontFamily: font,
@@ -3168,11 +3465,14 @@ const styles = StyleSheet.create({
     fontFamily: font,
   },
 
-  /* Under-Card Trust Assurance Bar (Home Floating Stats Ribbon Look) */
+  /* Under-Card Trust Assurance Cards */
   authTrustBar: {
     width: "100%",
     maxWidth: 1060,
     alignSelf: "center",
+    marginBottom: 0,
+  },
+  authTrustBarDesktop: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -3182,7 +3482,6 @@ const styles = StyleSheet.create({
     borderColor: "rgba(20, 38, 62, 0.06)",
     paddingVertical: 18,
     paddingHorizontal: 24,
-    marginBottom: 24,
     flexWrap: "wrap",
     gap: 16,
     ...Platform.select({
@@ -3198,12 +3497,37 @@ const styles = StyleSheet.create({
       },
     }),
   },
+  authTrustBarMobile: {
+    flexDirection: "column",
+    alignItems: "stretch",
+    gap: 10,
+  },
   authTrustItem: {
-    flex: 1,
-    minWidth: 220,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
+  },
+  authTrustItemDesktop: {
+    flex: 1,
+    minWidth: 220,
+  },
+  authTrustItemMobile: {
+    width: "100%",
+    minWidth: 0,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "rgba(20, 38, 62, 0.08)",
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    ...Platform.select({
+      web: {
+        boxShadow: "0 1px 0 rgba(20, 38, 62, 0.04), 0 10px 24px -14px rgba(20, 38, 62, 0.24)",
+      },
+      default: {
+        elevation: 2,
+      },
+    }),
   },
   authTrustIconWrap: {
     width: 42,
@@ -3212,9 +3536,11 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFF1C0",
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
   },
   authTrustTextBox: {
     flex: 1,
+    minWidth: 0,
   },
   authTrustTitle: {
     fontFamily: font,
@@ -3234,5 +3560,11 @@ const styles = StyleSheet.create({
     width: 1,
     height: 36,
     backgroundColor: "rgba(20, 38, 62, 0.08)",
+  },
+  authDisclaimerWrap: {
+    width: "100%",
+    maxWidth: 1060,
+    alignSelf: "center",
+    marginTop: 16,
   },
 });

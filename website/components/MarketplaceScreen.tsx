@@ -21,6 +21,7 @@ import LocationSearchBar from "./LocationSearchBar";
 import PremiumIndiaMap from "./PremiumIndiaMap";
 import BiharLandIntelligenceCard from "./BiharLandIntelligenceCard";
 import BiharDistrictExplorerPanel from "./BiharDistrictExplorerPanel";
+import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import WebFooter from "./WebFooter";
 import PropertyCard from "./PropertyCard";
 import { BIHAR_DISTRICTS_DATA, type BiharDistrictInfo } from "../src/data/biharDistrictsData";
@@ -45,8 +46,6 @@ export interface GrowthCorridor {
   district: string;
   subDistrict: string;
   description: string;
-  priceRange: string;
-  growth: string;
   lat: number;
   lng: number;
   zoom: number;
@@ -57,12 +56,10 @@ export const BIHAR_CORRIDORS: GrowthCorridor[] = [
   {
     id: "patna_bihta",
     name: "Patna – Bihta Airport Corridor",
-    tag: "HIGH APPRECIATION",
+    tag: "INFRASTRUCTURE CORRIDOR",
     district: "Patna",
     subDistrict: "Bihta / Danapur",
-    description: "Mega civil airport expansion, IIT Patna campus, IT SEZ, and direct elevated 4-lane expressway connecting AIIMS.",
-    priceRange: "₹2,400 - ₹5,800 / sq.ft",
-    growth: "+34% Annual",
+    description: "Civil airport expansion, IIT Patna campus, IT SEZ, and elevated expressway connecting AIIMS.",
     lat: 25.5688,
     lng: 84.8694,
     zoom: 12,
@@ -71,12 +68,10 @@ export const BIHAR_CORRIDORS: GrowthCorridor[] = [
   {
     id: "patna_kanhauli",
     name: "Greater Patna – Kanhauli & AIIMS Hub",
-    tag: "RESIDENTIAL PLOTTING",
+    tag: "RESIDENTIAL CORRIDOR",
     district: "Patna",
     subDistrict: "Kanhauli / Naubatpur",
-    description: "Interstate Ring Road junction, ISBT connector, and high-demand master-planned gated residential townships.",
-    priceRange: "₹1,800 - ₹3,600 / sq.ft",
-    growth: "+28% Annual",
+    description: "Ring Road junction, ISBT connector, and developing residential sectors around AIIMS Patna.",
     lat: 25.52,
     lng: 85.04,
     zoom: 12,
@@ -88,9 +83,7 @@ export const BIHAR_CORRIDORS: GrowthCorridor[] = [
     tag: "COMMERCIAL & LOGISTICS",
     district: "Muzaffarpur",
     subDistrict: "Motipur / Bairia NH-28",
-    description: "North Bihar commercial capital, Mega Food Park, East-West corridor logistics belt, and smart city infrastructure.",
-    priceRange: "₹1,400 - ₹3,200 / sq.ft",
-    growth: "+22% Annual",
+    description: "North Bihar commercial hub, Mega Food Park, and East-West logistics corridor access.",
     lat: 26.1209,
     lng: 85.3647,
     zoom: 12,
@@ -102,9 +95,7 @@ export const BIHAR_CORRIDORS: GrowthCorridor[] = [
     tag: "HERITAGE & AKIC NODE",
     district: "Gaya",
     subDistrict: "Bodh Gaya / Dobhi",
-    description: "Amritsar-Kolkata Industrial Corridor (AKIC Node), international spiritual tourism hotspot, and GT Road corridor.",
-    priceRange: "₹1,200 - ₹2,900 / sq.ft",
-    growth: "+26% Annual",
+    description: "Amritsar-Kolkata Industrial Corridor (AKIC) node, tourism belt, and GT Road access.",
     lat: 24.6961,
     lng: 84.9869,
     zoom: 12,
@@ -113,12 +104,10 @@ export const BIHAR_CORRIDORS: GrowthCorridor[] = [
   {
     id: "darbhanga_airport",
     name: "Darbhanga – Airport & AIIMS Healthcare Node",
-    tag: "AIRPORT EXPANSION",
+    tag: "AIRPORT HUB",
     district: "Darbhanga",
     subDistrict: "Mabbi / NH-57 Bypass",
-    description: "Mithila region aviation gateway with highest regional passenger traffic, 2nd AIIMS of Bihar, and medical estates.",
-    priceRange: "₹1,600 - ₹3,500 / sq.ft",
-    growth: "+25% Annual",
+    description: "Mithila aviation gateway, AIIMS Darbhanga node, and NH-57 connectivity.",
     lat: 26.1542,
     lng: 85.8918,
     zoom: 12,
@@ -130,9 +119,7 @@ export const BIHAR_CORRIDORS: GrowthCorridor[] = [
     tag: "TWIN-CITY EXPRESSWAY",
     district: "Vaishali",
     subDistrict: "Hajipur / Bidupur",
-    description: "Direct 6-lane JP Setu & Kacchi Dargah bridge access to Patna. Industrial warehousing and prime residential plotting.",
-    priceRange: "₹1,500 - ₹3,400 / sq.ft",
-    growth: "+24% Annual",
+    description: "Direct bridge connectivity to Patna across the Ganga with industrial & residential hubs.",
     lat: 25.6858,
     lng: 85.2146,
     zoom: 12,
@@ -580,7 +567,7 @@ export default function MarketplaceScreen() {
           ? `₹${Math.min(...rates).toLocaleString("en-IN")} - ₹${Math.max(...rates).toLocaleString("en-IN")} / sq.ft`
           : rates.length === 1
           ? `₹${rates[0].toLocaleString("en-IN")} / sq.ft`
-          : c.priceRange;
+          : "Explore corridor listings";
 
       return {
         ...c,
@@ -912,7 +899,7 @@ export default function MarketplaceScreen() {
 
                     <View style={styles.corridorFooter}>
                       <View>
-                        <Text style={styles.corridorPriceLabel}>Est. Land Benchmark</Text>
+                        <Text style={styles.corridorPriceLabel}>Listed Asking Range</Text>
                         <Text style={styles.corridorPriceVal}>{corridor.priceRange}</Text>
                       </View>
                       <View style={[styles.corridorActionBtn, isSelected && styles.corridorActionBtnActive]}>
@@ -1017,7 +1004,7 @@ export default function MarketplaceScreen() {
                 Institutional Land Verification Standard in Bihar
               </Text>
               <Text style={styles.sectionSubtitle}>
-                Purchasing land without institutional title checks leads to boundary disputes. Here is how MalikSe protects every transaction.
+                Always perform independent legal and government-portal due diligence before transacting. Here is what MalikSe staff screen before publishing listings.
               </Text>
             </View>
 
@@ -1033,20 +1020,20 @@ export default function MarketplaceScreen() {
                   <MaterialIcons name="account-balance" size={24} color="#03456C" />
                 </View>
                 <View style={styles.knowledgeTagBadge}>
-                  <Text style={styles.knowledgeTagText}>GOVERNMENT BENCHMARK</Text>
+                  <Text style={styles.knowledgeTagText}>OFFICIAL PORTAL</Text>
                 </View>
                 <Text style={styles.knowledgeCardTitle}>Minimum Value Register (MVR)</Text>
                 <Text style={styles.knowledgeCardDesc}>
-                  Bihar government official Circle Rates dictate minimum registry valuation and stamp duty. MalikSe lists official MVR benchmarks alongside asking rates to protect you against arbitrary market pricing.
+                  Official Circle Rates published by the Bihar Registration Department determine statutory minimum valuation. Always verify current MVR rates and stamp duty calculators directly at bhumijankari.bihar.gov.in/BiharPortal/Home.aspx.
                 </Text>
                 <View style={styles.knowledgeDivider} />
                 <View style={styles.knowledgeFeatureRow}>
                   <MaterialIcons name="check-circle" size={15} color="#059669" />
-                  <Text style={styles.knowledgeFeatureText}>Circle Rates for all 38 Bihar Districts</Text>
+                  <Text style={styles.knowledgeFeatureText}>Direct BhumiJankari Verification</Text>
                 </View>
                 <View style={styles.knowledgeFeatureRow}>
                   <MaterialIcons name="check-circle" size={15} color="#059669" />
-                  <Text style={styles.knowledgeFeatureText}>Accurate Stamp Duty & Registry Estimates</Text>
+                  <Text style={styles.knowledgeFeatureText}>Official Stamp Duty &amp; Registry Calculator</Text>
                 </View>
               </View>
 
@@ -1061,24 +1048,24 @@ export default function MarketplaceScreen() {
                   <MaterialIcons name="verified-user" size={24} color="#0284C7" />
                 </View>
                 <View style={[styles.knowledgeTagBadge, { backgroundColor: "#E0F2FE" }]}>
-                  <Text style={[styles.knowledgeTagText, { color: "#03456C" }]}>PEDIGREE & CLEARANCE</Text>
+                  <Text style={[styles.knowledgeTagText, { color: "#03456C" }]}>INTERNAL REVIEW</Text>
                 </View>
-                <Text style={styles.knowledgeCardTitle}>Jamabandi & Dakhil-Kharij Audit</Text>
+                <Text style={styles.knowledgeCardTitle}>Jamabandi &amp; Document Screening</Text>
                 <Text style={styles.knowledgeCardDesc}>
-                  Every parcel is cross-verified on the Bihar Bhumi Revenue Portal. We audit Khatiyan chain-of-title, active mutation (Dakhil-Kharij) clearance, and up-to-date Land Possession Certificate (LPC) receipts.
+                  Owners submit Khatiyan, Jamabandi, mutation, or LPC copies for internal MalikSe staff screening (site visits apply when scheduled). A Verified badge does not guarantee legal title; always check land.bihar.gov.in/landbihar/Default.aspx.
                 </Text>
                 <View style={styles.knowledgeDivider} />
                 <View style={styles.knowledgeFeatureRow}>
                   <MaterialIcons name="check-circle" size={15} color="#059669" />
-                  <Text style={styles.knowledgeFeatureText}>100% Chain-of-Title Pedigree Check</Text>
+                  <Text style={styles.knowledgeFeatureText}>Owner-Submitted Document Screening</Text>
                 </View>
                 <View style={styles.knowledgeFeatureRow}>
                   <MaterialIcons name="check-circle" size={15} color="#059669" />
-                  <Text style={styles.knowledgeFeatureText}>Dispute-Free Revenue Portal Verification</Text>
+                  <Text style={styles.knowledgeFeatureText}>Independent Portal Check Recommended</Text>
                 </View>
               </View>
 
-              {/* Card 3: DGPS Demarcation */}
+              {/* Card 3: Map Boundary Pinning */}
               <View
                 style={[
                   styles.knowledgeCard,
@@ -1089,22 +1076,25 @@ export default function MarketplaceScreen() {
                   <MaterialIcons name="satellite-alt" size={24} color="#059669" />
                 </View>
                 <View style={[styles.knowledgeTagBadge, { backgroundColor: "#D1FAE5" }]}>
-                  <Text style={[styles.knowledgeTagText, { color: "#065F46" }]}>PHYSICAL ACCURACY</Text>
+                  <Text style={[styles.knowledgeTagText, { color: "#065F46" }]}>MAP PINNING</Text>
                 </View>
-                <Text style={styles.knowledgeCardTitle}>DGPS & Bhu-Naksha Demarcation</Text>
+                <Text style={styles.knowledgeCardTitle}>Plot Location & Boundary Pinning</Text>
                 <Text style={styles.knowledgeCardDesc}>
-                  Physical plot corners are mapped by certified surveyors using Electronic Total Stations (ETS) and Bhu-Naksha revenue maps. Corner pillars are geo-tagged with exact GPS latitude and longitude coordinates.
+                  Plot locations and approximate boundary polygons are pinned by owners and field reviewers using interactive map coordinates to help buyers locate sites prior to in-person inspection.
                 </Text>
                 <View style={styles.knowledgeDivider} />
                 <View style={styles.knowledgeFeatureRow}>
                   <MaterialIcons name="check-circle" size={15} color="#059669" />
-                  <Text style={styles.knowledgeFeatureText}>Sub-Centimeter Corner Pillar Demarcation</Text>
+                  <Text style={styles.knowledgeFeatureText}>Interactive Plot Location Markers</Text>
                 </View>
                 <View style={styles.knowledgeFeatureRow}>
                   <MaterialIcons name="check-circle" size={15} color="#059669" />
-                  <Text style={styles.knowledgeFeatureText}>Geo-Tagged High-Resolution Satellite Map</Text>
+                  <Text style={styles.knowledgeFeatureText}>Geo-Tagged Satellite Map Preview</Text>
                 </View>
               </View>
+            </View>
+            <View style={{ marginTop: 16 }}>
+              <GovernmentDisclaimerCard includeSurveySource showEstimatesNote />
             </View>
           </View>
 

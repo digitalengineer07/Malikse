@@ -46,8 +46,8 @@ const { stopRegionCounts } = require('../dist/services/regionCountStore');
   await createRequiredIndexes(); await verifyRequiredIndexes();
   console.log('PASS: legacy seller indexes coexist with new staff indexes; existing staff aliases are reused; migration is repeatable');
   const password = 'Forest!Strong83';
-  const owner = await User.create({ role: 'user', name: 'Audit fixture', email: 'owner@example.test', emailVerifiedAt: new Date(), passwordHash: await passwords.hash(password, 4), isVerifiedIdentity: true });
-  const unverified = await User.create({ role: 'user', name: 'Unverified', email: 'unverified@example.test', passwordHash: owner.passwordHash });
+  const owner = await User.create({ role: 'user', name: 'Audit fixture', email: 'owner@example.test', emailVerifiedAt: new Date(), passwordHash: await passwords.hash(password, 4), isVerifiedIdentity: true, termsAcceptedAt: new Date() });
+  const unverified = await User.create({ role: 'user', name: 'Unverified', email: 'unverified@example.test', passwordHash: owner.passwordHash, termsAcceptedAt: new Date() });
   server = createApp().listen(0, '127.0.0.1'); await new Promise(r => server.once('listening', r));
   const base = 'http://127.0.0.1:' + server.address().port;
   const token = generateTokens(owner).accessToken;
@@ -104,9 +104,14 @@ const { stopRegionCounts } = require('../dist/services/regionCountStore');
    recipient: owner._id, title: 'New message', body: 'You have a new property message.',
    messageId: inquiry.messages[0]._id, data: { kind: 'inquiry', id: String(inquiry._id) },
   });
+  const { genericChatTitle, deviceAlertContent } = require('../dist/services/notificationMessage');
   const notifications = await req('/push/notifications', undefined, freshToken, 'GET');
   assert.equal(notifications.status, 200);
-  assert.equal(notifications.data.items.find(item => item.target?.id === String(inquiry._id))?.body, chatText);
+  const chatInboxItem = notifications.data.items.find(item => item.target?.id === String(inquiry._id));
+  assert.equal(chatInboxItem?.title, genericChatTitle);
+  assert.equal(chatInboxItem?.body, 'You have a new property message.');
+  const savedNotification = await Notification.findOne({ recipient: owner._id, messageId: inquiry.messages[0]._id });
+  assert.equal((await deviceAlertContent(savedNotification))?.body, chatText);
   const { scanDocumentBytes } = require('../dist/services/documentScanner');
   const previousScanner = process.env.DOCUMENT_SCAN_URL;
   try {

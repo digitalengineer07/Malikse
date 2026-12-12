@@ -3,50 +3,9 @@ import { useAuthStore } from "../store/authStore";
 import type { UserProfile } from "../types/auth.types";
 import { invalidatePropertySearch } from "./searchCache";
 
-const configuredApiUrl =
-  import.meta.env.VITE_API_BASE_URL ||
-  import.meta.env.VITE_API_URL ||
-  import.meta.env.EXPO_PUBLIC_API_BASE_URL ||
-  import.meta.env.EXPO_PUBLIC_API_URL;
+import { apiBaseUrl } from "./apiEnvironment";
 
-const PRODUCTION_API = "https://malikseserver.devoxa.in";
-
-function resolveApiUrl(): string {
-  let cleanUrl = (configuredApiUrl || "").trim().replace(/^["']|["']$/g, "").replace(/\/+$/, "");
-
-  // Upgrade http:// to https:// for production API to prevent browser mixed-content errors
-  if (/^http:\/\/malikseserver\.devoxa\.in$/i.test(cleanUrl)) {
-    cleanUrl = PRODUCTION_API;
-  }
-
-  // If explicitly configured with a non-localhost remote URL (and not accidentally pointed at the website frontend itself)
-  if (cleanUrl && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(?:\/|$)/i.test(cleanUrl) && !/^(https?:\/\/)?(www\.)?(malikse\.com|malikse\.devoxa\.in)$/i.test(cleanUrl)) {
-    return cleanUrl;
-  }
-
-  // If running in browser and NOT on localhost (e.g. deployed on production domain or preview)
-  if (typeof window !== "undefined" && window.location.hostname !== "localhost" && window.location.hostname !== "127.0.0.1") {
-    return PRODUCTION_API;
-  }
-
-  // If built for production
-  if (import.meta.env.PROD) {
-    return PRODUCTION_API;
-  }
-
-  // Local development: if cleanUrl is explicitly set to a local URL by developer, use it.
-  // Otherwise, default to the cloud backend (Bluehost/Hostinger) so local testing works out of the box
-  // without failing with ERR_CONNECTION_REFUSED on localhost:5000.
-  if (cleanUrl && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(?:\/|$)/i.test(cleanUrl)) {
-    return cleanUrl;
-  }
-
-  return cleanUrl || PRODUCTION_API;
-}
-
-const API_URL = resolveApiUrl();
-
-const api = axios.create({ baseURL: API_URL, timeout: 15000, withCredentials: true, headers: { "X-Session-Mode": "cookie" } });
+const api = axios.create({ baseURL: apiBaseUrl, timeout: 15000, withCredentials: true, headers: { "X-Session-Mode": "cookie" } });
 
 let isRefreshing = false;
 let failedQueue: any[] = [];
@@ -81,6 +40,10 @@ api.interceptors.response.use(
 
     if (error.response?.status === 401 && originalRequest && !originalRequest._retry && !["/auth/login", "/auth/register", "/auth/register/verify", "/auth/refresh", "/auth/forgot-password", "/auth/forgot-password/resend", "/auth/reset-password"].includes(originalRequest.url)) {
 
+      const requestAuthorization = originalRequest.headers?.Authorization;
+      const activeToken = useAuthStore.getState().accessToken;
+      if (!activeToken || requestAuthorization !== `Bearer ${activeToken}`) return Promise.reject(error);
+
       originalRequest._retry = true;
       if (isRefreshing) {
         if (failedQueue.length >= 100) return Promise.reject(error);
@@ -107,7 +70,7 @@ api.interceptors.response.use(
       }
 
       try {
-        const { data } = await axios.post(`${API_URL}/auth/refresh`, {}, { timeout: 10000, withCredentials: true, headers: { "X-Session-Mode": "cookie" } });
+        const { data } = await axios.post(`${apiBaseUrl}/auth/refresh`, {}, { timeout: 10000, withCredentials: true, headers: { "X-Session-Mode": "cookie" } });
         if (useAuthStore.getState().refreshToken !== refreshToken || useAuthStore.getState().accessToken !== previousAccess) throw new Error("Session changed during refresh");
 
         useAuthStore.getState().setTokens({
@@ -122,7 +85,7 @@ api.interceptors.response.use(
         return api(originalRequest);
       } catch (err) {
         processQueue(err, null);
-        if (axios.isAxiosError(err) && [401, 403].includes(err.response?.status || 0) && useAuthStore.getState().refreshToken === refreshToken) useAuthStore.getState().clearSession();
+        if (axios.isAxiosError(err) && [401, 403].includes(err.response?.status || 0) && useAuthStore.getState().refreshToken === refreshToken && useAuthStore.getState().accessToken === previousAccess) useAuthStore.getState().clearSession();
         return Promise.reject(err);
       } finally {
         isRefreshing = false;
@@ -149,6 +112,7 @@ export interface RegisterPayload {
   method?: "mobile" | "email";
   mobile?: string;
   email?: string;
+  termsAccepted?: boolean;
 }
 
 export interface PasswordResetChallengeResponse {
@@ -246,8 +210,13 @@ export const authService = {
     return user;
   },
 
-  async loginWithGoogle(credential: string): Promise<UserProfile> {
-    const res = await api.post("/auth/google", { credential });
+  async getGoogleConfig(): Promise<{ enabled: boolean; clientId: string | null }> {
+    const res = await api.get("/auth/google/config");
+    return res.data;
+  },
+
+  async loginWithGoogle(credential: string, termsAccepted?: boolean): Promise<UserProfile> {
+    const res = await api.post("/auth/google", { credential, ...(termsAccepted !== undefined ? { termsAccepted } : {}) });
     const { accessToken, refreshToken, user } = res.data;
     if (accessToken && refreshToken) {
       useAuthStore.getState().setTokens({ accessToken, refreshToken });
@@ -269,9 +238,15 @@ export const authService = {
   async getMe() {
     try {
       const res = await api.get("/auth/me");
-      useAuthStore.getState().setUser(res.data);
+      let nextUser = res.data;
+      if (nextUser && nextUser.termsAcceptedAt === undefined && typeof nextUser.id === "string") {
+        const { readLocalTermsAcceptance } = await import("./userService");
+        const localAccepted = readLocalTermsAcceptance(nextUser.id);
+        if (localAccepted) nextUser = { ...nextUser, termsAcceptedAt: localAccepted };
+      }
+      useAuthStore.getState().setUser(nextUser);
       useAuthStore.getState().setAuthState("AUTHENTICATED");
-      return res.data;
+      return nextUser;
     } catch (e) { throw e; }
   },
 

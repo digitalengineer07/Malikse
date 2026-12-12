@@ -7,14 +7,12 @@ import { invalidatePropertySearch } from "./searchCache";
 
 const configuredApiUrl = process.env.EXPO_PUBLIC_API_BASE_URL || process.env.EXPO_PUBLIC_API_URL || "http://localhost:5000";
 function resolveApiUrl() {
-  // Local .env values must not send installed release APKs to the phone itself.
-  if (!__DEV__ && Platform.OS !== "web" && /^https?:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2)(:\d+)?(?:\/|$)/.test(configuredApiUrl)) {
-    return "https://malikseserver.devoxa.in";
-  }
+  if (!__DEV__ && Platform.OS !== "web") return "https://server.malikse.com";
   if (Platform.OS === "web" || !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(configuredApiUrl)) {
     return configuredApiUrl;
   }
-  const expoHost = Constants.expoConfig?.hostUri?.split(":")[0];
+  const hostUri = Constants.expoConfig?.hostUri || Constants.expoGoConfig?.debuggerHost;
+  const expoHost = hostUri?.split(":")[0];
   const host = expoHost && expoHost !== "localhost" ? expoHost : Platform.OS === "android" ? "10.0.2.2" : "localhost";
   return configuredApiUrl.replace(/localhost|127\.0\.0\.1/, host);
 }
@@ -126,6 +124,7 @@ export interface RegisterPayload {
   method: "mobile" | "email";
   mobile?: string;
   email?: string;
+  termsAccepted?: boolean;
 }
 
 export interface RegisterResponse {
@@ -181,9 +180,15 @@ export const authService = {
     if (typeof res.data?.id !== "string" || (actor && res.data.id !== actor) || useAuthStore.getState().user?.id !== actor) {
       throw new Error("Invalid account response or session changed");
     }
-    useAuthStore.getState().setUser(res.data);
+    let nextUser = res.data;
+    if (nextUser.termsAcceptedAt === undefined) {
+      const { readLocalTermsAcceptance } = await import("./userService");
+      const localAccepted = await readLocalTermsAcceptance(nextUser.id);
+      if (localAccepted) nextUser = { ...nextUser, termsAcceptedAt: localAccepted };
+    }
+    useAuthStore.getState().setUser(nextUser);
     useAuthStore.getState().setAuthState("AUTHENTICATED");
-    return res.data;
+    return nextUser;
   },
 
   async logout() {

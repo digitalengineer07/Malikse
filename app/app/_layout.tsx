@@ -1,3 +1,4 @@
+import { onLiveEvent, startLiveSession } from "../src/services/realtime";
 import { renderAppScreen } from "../components/AppScreen";
 import React, { useState, useEffect } from "react";
 import { useFonts } from "expo-font";
@@ -16,8 +17,8 @@ import { hydrateResume } from "../src/store/resumeStore";
 import { hydrateLanguage } from "../src/store/languageStore";
 import { preloadStartupResources } from "../src/services/startupPreload";
 import { cachedMapAssets, preloadMapAssets } from "../src/services/mapAssets";
-import { refreshNotificationCount, scheduleNotificationCount } from "../src/store/notificationStore";
-import { observePushOpens, registerPushDevice } from "../src/services/pushNotifications";
+import { receiveLiveNotification, refreshNotificationCount, scheduleNotificationCount } from "../src/store/notificationStore";
+import { initializeAndroidNotificationChannels, observePushOpens, registerPushDevice } from "../src/services/pushNotifications";
 import { resumeChatDelivery } from "../src/features/chat/chatDelivery";
 
 LogBox.ignoreLogs([
@@ -84,13 +85,15 @@ export default function RootLayout() {
     if (!hydrated) return;
     void refreshNotificationCount();
     if (!userId || !authenticated) return;
-    const subscription = AppState.addEventListener("change", state => {
-      if (state === "active") void refreshNotificationCount();
+    const stopEvents = onLiveEvent(event => {
+      if (event.type === "notification" && event.item?.transient) {
+        receiveLiveNotification(userId, event.item);
+      } else if (event.type === "sync" || event.type === "notification" || event.type === "inbox.changed") {
+        scheduleNotificationCount();
+      }
     });
-    const timer = setInterval(() => {
-      if (AppState.currentState === "active") void refreshNotificationCount();
-    }, 30000);
-    return () => { subscription.remove(); clearInterval(timer); };
+    const stopSession = startLiveSession(userId);
+    return () => { stopEvents(); stopSession(); };
   }, [hydrated, userId, authenticated]);
 
   useEffect(() => {
@@ -109,6 +112,12 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
+    void initializeAndroidNotificationChannels().catch(() => {
+      console.warn("[Device alerts] Android notification channels unavailable");
+    });
+  }, []);
+
+  useEffect(() => {
     if (hydrated && userId) return resumeChatDelivery(userId);
   }, [hydrated, userId]);
 
@@ -117,22 +126,28 @@ export default function RootLayout() {
     let active = true;
     let dispose: (() => void) | undefined;
     let nextRegistration = 0;
+    let registering = false;
     const isCurrent = () => active && useAuthStore.getState().user?.id === userId
       && Boolean(useAuthStore.getState().accessToken);
-    const register = () => {
-      if (!isCurrent() || Date.now() < nextRegistration) return;
-      nextRegistration = Date.now() + 5 * 60_000;
-      void registerPushDevice(userId);
+    const register = async (requestPermission = false) => {
+      if (!isCurrent() || registering || Date.now() < nextRegistration) return;
+      registering = true;
+      try {
+        if (await registerPushDevice(userId, requestPermission)) nextRegistration = Date.now() + 5 * 60_000;
+      } finally {
+        registering = false;
+      }
     };
-    register();
+    void register(true);
     const foreground = AppState.addEventListener("change", state => {
-      if (state === "active") register();
+      if (state === "active") void register();
     });
     void observePushOpens((kind, id) => {
       if (!isCurrent()) return;
       if (kind === "inquiry") router.navigate({ pathname: "/(tabs)/messages", params: { inquiryId: id } });
       else if (kind === "deal") router.navigate(`/deal/${id}` as Href);
       else if (kind === "property") router.navigate(`/property/${id}` as Href);
+      else if (kind === "site_visit") router.navigate(`/visits/${id}` as Href);
       else router.navigate("/my-properties" as Href);
     }, () => { if (isCurrent()) scheduleNotificationCount(); })
       .then(stop => { if (active) dispose = stop; else stop(); })
@@ -155,11 +170,14 @@ export default function RootLayout() {
         <Stack.Screen name="listing/create" options={{ headerShown: false }} />
         <Stack.Screen name="dashboard" options={{ headerShown: false }} />
         <Stack.Screen name="deal/[id]" options={{ headerShown: false }} />
+        <Stack.Screen name="visits/index" options={{ headerShown: false }} />
+        <Stack.Screen name="visits/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="kyc" options={{ headerShown: false }} />
         <Stack.Screen name="insights" options={{ headerShown: false }} />
         <Stack.Screen name="advisor" options={{ headerShown: false }} />
         <Stack.Screen name="verifier" options={{ headerShown: false }} />
         <Stack.Screen name="admin" options={{ headerShown: false }} />
+        <Stack.Screen name="staff-users" options={{ headerShown: false }} />
         <Stack.Screen name="notifications" options={{ presentation: "card" }} />
         <Stack.Screen name="about" options={{ headerShown: false }} />
         <Stack.Screen name="modal" options={{ presentation: "modal" }} />

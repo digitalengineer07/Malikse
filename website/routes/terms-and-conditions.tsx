@@ -17,6 +17,7 @@ const TOC_ITEMS = [
 
 export default function TermsAndConditions() {
   const [activeId, setActiveId] = useState<string>("acceptance");
+  const [tocOpen, setTocOpen] = useState(false);
 
   useEffect(() => {
     const elements = TOC_ITEMS.map((t) => document.getElementById(t.id)).filter(Boolean) as HTMLElement[];
@@ -37,7 +38,7 @@ export default function TermsAndConditions() {
       title="Clear rules. Trusted property deals."
       eyebrow="MALIKSE · TERMS & CONDITIONS"
       lead="These Terms & Conditions govern your access to and use of MalikSe across our Android and iOS mobile apps and website for verified direct real-estate discovery and transactions."
-      meta="Effective & Updated: 26 November 2026 · Operator: AgHomesIndia (MalikSe Platform)"
+      meta="Effective & Updated: 4 December 2026 · Operator: AgHomesIndia (MalikSe Platform)"
     >
       {/* At-a-Glance Summary Card */}
       <section className="policy-summary-card" aria-label="Terms & Conditions Key Highlights">
@@ -47,24 +48,20 @@ export default function TermsAndConditions() {
 
         <div className="policy-highlights-grid">
           <div className="policy-highlight-box">
-            <span>Eligibility</span>
-            <strong>18+ Adults Only</strong>
-            <p>Users must be at least 18 years old and legally competent to contract under Indian law.</p>
+            <strong>General Use &amp; Consent</strong>
+            <p>Open for property discovery; binding offers, listings, and KYC require legal capacity or guardian consent.</p>
           </div>
           <div className="policy-highlight-box">
-            <span>Marketplace</span>
             <strong>Direct Zero-Broker</strong>
             <p>Connects owners and buyers directly with assigned MalikSe Advisors and Verifiers.</p>
           </div>
           <div className="policy-highlight-box">
-            <span>Due Diligence</span>
             <strong>Verified, Not Advice</strong>
             <p>Staff checks help prevent fraud; parties must still complete independent legal due diligence.</p>
           </div>
           <div className="policy-highlight-box">
-            <span>Control</span>
             <strong>Transparent Rights</strong>
-            <p>Report inaccurate listings or chats anytime, or permanently delete your account anytime.</p>
+            <p>Report inaccurate listings, chats, or users, block users in chat, or permanently delete your account anytime.</p>
           </div>
         </div>
 
@@ -79,24 +76,24 @@ export default function TermsAndConditions() {
             </thead>
             <tbody>
               <tr>
-                <td><strong>Buyers &amp; Visitors</strong></td>
-                <td>Provide accurate inquiries &amp; offers; inspect title papers before executing sale deeds</td>
-                <td>Staff-screened listings, parcel maps, and direct advisor support</td>
+                <td data-label="Participant / Area"><strong>Buyers &amp; Visitors</strong></td>
+                <td data-label="Key Responsibility">Provide accurate inquiries &amp; offers; inspect title papers before executing sale deeds</td>
+                <td data-label="Platform Safeguard">Staff-screened listings, parcel maps, and direct advisor support</td>
               </tr>
               <tr>
-                <td><strong>Property Owners</strong></td>
-                <td>Submit genuine ownership/KYC records, accurate pricing, and loan/dispute disclosures</td>
-                <td>4-stage KYC, title check, site visit &amp; reviewer feedback before publication</td>
+                <td data-label="Participant / Area"><strong>Property Owners</strong></td>
+                <td data-label="Key Responsibility">Submit accurate identity/KYC details, property documents, pricing, and loan/dispute disclosures</td>
+                <td data-label="Platform Safeguard">Staff review of KYC ID proof, submitted documents &amp; map pins, plus site visits when applicable; Verified badges do not guarantee legal title</td>
               </tr>
               <tr>
-                <td><strong>Assigned Staff</strong></td>
-                <td>Coordinate verification, property tours, and buyer-owner communication fairly</td>
-                <td>Role-based access control and auditable ticket/inquiry logs</td>
+                <td data-label="Participant / Area"><strong>Assigned Staff</strong></td>
+                <td data-label="Key Responsibility">Coordinate verification, property tours, and buyer-owner communication fairly</td>
+                <td data-label="Platform Safeguard">Role-based access control and auditable ticket/inquiry logs</td>
               </tr>
               <tr>
-                <td><strong>Market Insights</strong></td>
-                <td>Informational corridor estimates and MVR reference benchmarks only</td>
-                <td>Not financial, tax, investment, or legal counsel</td>
+                <td data-label="Participant / Area"><strong>Market Insights</strong></td>
+                <td data-label="Key Responsibility">Informational area unit conversions, regional guide notes, and official government portal links only</td>
+                <td data-label="Platform Safeguard">Not financial, tax, investment, or legal counsel</td>
               </tr>
             </tbody>
           </table>
@@ -105,26 +102,41 @@ export default function TermsAndConditions() {
 
       <div className="privacy-grid">
         <aside className="privacy-toc" aria-label="On this page">
-          <strong>On this page</strong>
-          {TOC_ITEMS.map((item) => (
-            <a
-              key={item.id}
-              href={`#${item.id}`}
-              className={`toc-link ${activeId === item.id ? "is-active" : ""}`}
-              onClick={() => setActiveId(item.id)}
-            >
-              <span className="toc-num">{item.num}</span>
-              <span>{item.label}</span>
-            </a>
-          ))}
+          <strong className="privacy-toc-desktop-title">On this page</strong>
+          <button
+            type="button"
+            className="privacy-toc-toggle"
+            aria-expanded={tocOpen}
+            onClick={() => setTocOpen((prev) => !prev)}
+          >
+            <span>Jump to section · 01–10</span>
+            <span className="privacy-toc-toggle-arrow" aria-hidden="true">{tocOpen ? "▲" : "▼"}</span>
+          </button>
 
-          <div className="policy-toc-actions">
-            <Link to="/privacy-policy" className="policy-toc-btn">
-              Read Privacy Policy →
-            </Link>
-            <Link to="/support" className="policy-toc-mail">
-              Visit Help &amp; Support
-            </Link>
+          <div className={`privacy-toc-links ${tocOpen ? "is-open" : ""}`}>
+            {TOC_ITEMS.map((item) => (
+              <a
+                key={item.id}
+                href={`#${item.id}`}
+                className={`toc-link ${activeId === item.id ? "is-active" : ""}`}
+                onClick={() => {
+                  setActiveId(item.id);
+                  setTocOpen(false);
+                }}
+              >
+                <span className="toc-num">{item.num}</span>
+                <span>{item.label}</span>
+              </a>
+            ))}
+
+            <div className="policy-toc-actions">
+              <Link to="/privacy-policy" className="policy-toc-btn">
+                Read Privacy Policy →
+              </Link>
+              <Link to="/support" className="policy-toc-mail">
+                Visit Help &amp; Support
+              </Link>
+            </div>
           </div>
         </aside>
 
@@ -135,7 +147,6 @@ export default function TermsAndConditions() {
                 <span className="policy-sec-num">01</span>
                 <h2>Acceptance &amp; eligibility</h2>
               </div>
-              <span className="policy-sec-tag">AGREEMENT</span>
             </div>
             <p>
               Welcome to <strong>MalikSe</strong>, a verified real-estate marketplace operated by{" "}
@@ -144,10 +155,14 @@ export default function TermsAndConditions() {
               our <Link to="/privacy-policy">Privacy Policy</Link>.
             </p>
             <p>
-              <strong>Minimum age &amp; authority:</strong> MalikSe is strictly intended for adults aged{" "}
-              <strong>18 years and older</strong> who are legally competent to enter into binding contracts under the
-              Indian Contract Act, 1872. If you submit a property listing on behalf of a co-owner, family member, or
-              organization, you represent that you hold valid written authorization to do so.
+              <strong>General access &amp; legal capacity:</strong> MalikSe provides general real-estate listings, area
+              calculators, and property discovery tools with no age-restricted or adult content. Because posting
+              property listings, submitting government KYC identity documents, and entering into binding offers or sale
+              agreements carry legal obligations under the Indian Contract Act, 1872, those transaction and KYC
+              actions must be completed by individuals legally competent to contract (aged 18 years or older) or with
+              valid parent, legal-guardian, or authorized-representative involvement. If you submit a property listing
+              on behalf of a co-owner, family member, or organization, you represent that you hold valid written
+              authorization to do so.
             </p>
           </section>
 
@@ -157,11 +172,10 @@ export default function TermsAndConditions() {
                 <span className="policy-sec-num">02</span>
                 <h2>Platform scope &amp; direct deals</h2>
               </div>
-              <span className="policy-sec-tag">MARKETPLACE</span>
             </div>
             <p>
               MalikSe provides digital tools to discover plots, houses, apartments, and commercial properties across
-              Bihar, verify owner identity and revenue documents, pin GPS parcel boundaries, and communicate with
+              Bihar, screen owner KYC ID proof and submitted land/property records, pin GPS parcel boundaries, and communicate with
               assigned MalikSe Advisors and Verifiers without third-party brokerage fees.
             </p>
             <p>
@@ -177,16 +191,17 @@ export default function TermsAndConditions() {
                 <span className="policy-sec-num">03</span>
                 <h2>Accounts, OTP &amp; KYC rules</h2>
               </div>
-              <span className="policy-sec-tag">VERIFICATION</span>
             </div>
             <p>
               You may browse public listings as a guest without signing in. To save properties across devices, post a
               property, submit offers, upload KYC documents, or message staff, you must register using a valid
-              10-digit mobile number or email address, password, and one-time passcode (OTP).
+              10-digit mobile number or email address, password, and one-time passcode (OTP) (or Google Sign-In on the
+              website), and accept these Terms &amp; Conditions before creating a listing or sending your first message or
+              offer.
             </p>
             <ul>
               <li>Keep your password and verification OTPs confidential; MalikSe staff will never ask for them.</li>
-              <li>Provide true, current identity details and genuine ownership or KYC documents (such as government ID, Khata, Khesra, Jamabandi, LPC, Registry, or Mutation records).</li>
+              <li>Provide accurate identity details and authentic copies of identity or property documents requested (such as government ID proof and, where provided, Khata, Khesra, Jamabandi, LPC, Registry, or Mutation records).</li>
               <li>You are responsible for all activity occurring under your authenticated account unless you promptly report unauthorized access to <a href={`mailto:${privacyContact}`}>{privacyContact}</a>.</li>
             </ul>
           </section>
@@ -197,17 +212,19 @@ export default function TermsAndConditions() {
                 <span className="policy-sec-num">04</span>
                 <h2>Listings &amp; staff review</h2>
               </div>
-              <span className="policy-sec-tag">STANDARDS</span>
             </div>
             <p>
-              Every submitted listing passes through MalikSe staff review before going live, including identity review,
-              document screening, location/GPS parcel checks, and site visit checks where applicable.
+              Before publication, submitted listings undergo MalikSe&apos;s internal staff review: verification staff check
+              owner KYC identity proof against submitted account declarations, screen owner-submitted property or land
+              records (where provided) and loan/dispute disclosures, check map pins/coordinates, and conduct physical site
+              visits when applicable or scheduled by assigned staff.
             </p>
             <p>
-              <strong>Mandatory disclosures &amp; moderation:</strong> Property owners must honestly disclose asking
-              price, negotiable status, area measurements, possession status, and whether the property has any existing
-              loan or legal dispute. MalikSe reserves the right to request corrections, reject, unpublish, or remove any
-              listing that contains misleading pricing, unverified claims, duplicate uploads, or incomplete records.
+              <strong>What &ldquo;Verified&rdquo; means:</strong> A Verified badge indicates solely that MalikSe staff
+              completed this internal listing review process and <strong>does not guarantee legal title</strong>, legal
+              ownership validity, or freedom from encumbrances or court disputes. MalikSe reserves the right to request
+              corrections, reject, unpublish, or remove any listing that contains misleading claims, duplicate uploads,
+              or incomplete records.
             </p>
           </section>
 
@@ -217,12 +234,14 @@ export default function TermsAndConditions() {
                 <span className="policy-sec-num">05</span>
                 <h2>Permitted &amp; prohibited use</h2>
               </div>
-              <span className="policy-sec-tag">CONDUCT</span>
             </div>
             <p>
               All users must act respectfully and lawfully across property submissions, inquiries, and support tickets.
-              You can report any suspicious listing or conversation directly using the in-app flag buttons or via our{" "}
-              <Link to="/support">Help &amp; Support Center</Link>.
+              Posting objectionable content or abusive behavior is prohibited. You can <strong>block abusive users</strong>{" "}
+              in one-to-one chat conversations (blocking prevents further messages or inquiries and hides their chat
+              messages) and <strong>report</strong> any suspicious listing, conversation, or user directly via in-app
+              controls or our <Link to="/support">Help &amp; Support Center</Link>. MalikSe moderators review submitted
+              reports and may unpublish/remove listings or suspend offending accounts.
             </p>
 
             <div className="policy-del-grid">
@@ -253,7 +272,6 @@ export default function TermsAndConditions() {
                 <span className="policy-sec-num">06</span>
                 <h2>Offers, deals &amp; disclaimers</h2>
               </div>
-              <span className="policy-sec-tag">TRANSACTIONS</span>
             </div>
             <p>
               Offers and deal stages recorded inside MalikSe help coordinate transparent negotiation between buyers,
@@ -261,15 +279,24 @@ export default function TermsAndConditions() {
               deed under the Transfer of Property Act or the Registration Act.
             </p>
             <p>
-              <strong>Independent due diligence:</strong> While MalikSe performs structured verification checks, buyers
+              <strong>Independent due diligence:</strong> While MalikSe performs internal listing review, buyers
               and sellers remain solely responsible for verifying original title deeds, encumbrance certificates,
               circle office mutations, measurements, and applicable stamp duty or taxes with qualified legal counsel
               prior to paying any token or consideration outside the app.
             </p>
             <p>
-              <strong>Market Insights &amp; MVR references:</strong> Corridor pricing trends and indicative MVR rates in
-              Market Insights are provided purely for general informational comparison and should not be relied upon as
-              certified valuations or investment advice.
+              <strong>Market reference &amp; official portals:</strong> Any land-unit conversions or regional overview
+              notes inside the app are purely informational. MalikSe is not affiliated with any government authority;
+              always verify official land records, mutation status, MVR circle rates, stamp duty, and registration
+              details directly on{" "}
+              <a href="https://bhumijankari.bihar.gov.in/BiharPortal/Home.aspx" target="_blank" rel="noopener noreferrer">
+                bhumijankari.bihar.gov.in (Bihar registration records &amp; MVR)
+              </a>{" "}
+              and{" "}
+              <a href="https://land.bihar.gov.in/landbihar/Default.aspx" target="_blank" rel="noopener noreferrer">
+                land.bihar.gov.in (Bihar land-record services)
+              </a>
+              .
             </p>
           </section>
 
@@ -279,7 +306,6 @@ export default function TermsAndConditions() {
                 <span className="policy-sec-num">07</span>
                 <h2>Intellectual property &amp; third parties</h2>
               </div>
-              <span className="policy-sec-tag">RIGHTS</span>
             </div>
             <p>
               All MalikSe trademarks, logos, software, map interfaces, UI design, and editorial content belong to
@@ -300,7 +326,6 @@ export default function TermsAndConditions() {
                 <span className="policy-sec-num">08</span>
                 <h2>Suspension &amp; account deletion</h2>
               </div>
-              <span className="policy-sec-tag">TERMINATION</span>
             </div>
             <p>
               You may stop using MalikSe or permanently delete your account anytime inside the app under{" "}
@@ -310,8 +335,9 @@ export default function TermsAndConditions() {
               cleanup.
             </p>
             <p>
-              AgHomesIndia reserves the right to suspend or terminate accounts that violate these Terms, submit
-              fraudulent documents, or pose a security or legal risk to other users.
+              AgHomesIndia actively moderates reported listings, conversations, and user conduct and reserves the right
+              to unpublish listings, reject submissions, and suspend or terminate accounts that violate these Terms,
+              submit fraudulent documents, harass participants, or pose a safety, security, or legal risk to other users.
             </p>
           </section>
 
@@ -321,7 +347,6 @@ export default function TermsAndConditions() {
                 <span className="policy-sec-num">09</span>
                 <h2>Liability &amp; governing law</h2>
               </div>
-              <span className="policy-sec-tag">LEGAL</span>
             </div>
             <p>
               MalikSe services are provided on an &ldquo;as is&rdquo; and &ldquo;as available&rdquo; basis. To the
@@ -342,7 +367,6 @@ export default function TermsAndConditions() {
                 <span className="policy-sec-num">10</span>
                 <h2>Grievance contact &amp; updates</h2>
               </div>
-              <span className="policy-sec-tag">SUPPORT</span>
             </div>
             <p>
               <strong>Operator:</strong> AgHomesIndia (MalikSe Platform) ·{" "}

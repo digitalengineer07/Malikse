@@ -3,6 +3,10 @@ export interface ChatParticipant {
   name?: string;
   role?: string;
   mobile?: string;
+  email?: string;
+  isVerifiedIdentity?: boolean;
+  kycStatus?: string;
+  createdAt?: string;
 }
 
 export interface PropertySnippet {
@@ -45,12 +49,21 @@ export interface ChatConversation {
   staffReadAt?: string;
   createdAt: string;
   updatedAt?: string;
+  peerId?: string | null;
+  blockedByMe?: boolean;
+  blockedByPeer?: boolean;
+  isBlocked?: boolean;
 }
 
 export interface MessagePageResponse {
   messages: ChatMessage[];
   nextBefore: number | null;
-  recipientReadAt?: string | null;
   ownReadAt?: string | null;
+  propertyStatus?: string;
+  inquiryStatus?: string;
+  peerId?: string | null;
+  blockedByMe?: boolean;
+  blockedByPeer?: boolean;
+  isBlocked?: boolean;
   live?: { cursor: string; count: number; more: boolean; canWait: boolean };
 }

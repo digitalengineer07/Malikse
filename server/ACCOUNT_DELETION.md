@@ -1,11 +1,12 @@
 # Account deletion operations
 
-Implemented 2026-11-07. Public website: https://malikse.devoxa.in.
+- Implemented 2026-11-07 (updated 2026-12-04). Public website: https://malikse.com.
 
 ## Entry points
 
 - Website `/delete-account`; app Account > Delete account (`/delete-account`). Buyer/owner accounts only. Staff accounts require administrator-led reassignment and removal.
-- `POST /account-deletion`: registered `identifier` (email or 10-digit mobile), `password`, and `confirmation: "DELETE"`. Password reauthentication is mandatory, including when already signed in. Returns HTTP 202 with `reference`, private `receipt`, status and timestamps. Duplicate requests are safe while the account exists.
+- `POST /account-deletion/challenge`: authenticated user (`role: "user"`) requests a one-time 6-digit OTP sent to their verified email or mobile (`emailVerifiedAt`/`googleId` or `mobileVerifiedAt`), enabling passwordless / Google-signed accounts to verify ownership before deletion. Expires in 120s (60s resend cooldown; durable challenge doc deleted after 24h TTL or upon completion).
+- `POST /account-deletion`: registered `identifier` (email or 10-digit mobile), `confirmation: "DELETE"`, and one ownership proof: `password`, verified OTP `{ challengeId, code }`, or fresh Google ID token `googleIdToken` matching `user.googleId`. Returns HTTP 202 with `reference`, private `receipt`, status and timestamps. Duplicate requests are safe while the account exists.
 - `POST /account-deletion/status`: `reference` and `receipt`; no login required. Treat the receipt as private. Completed receipts expire after 90 days through MongoDB TTL cleanup. Rotating JWT_REFRESH_SECRET invalidates existing receipts.
 - `GET /admin/account-deletions`: authenticated administrator queue. Admin user lists also flag deletion requests.
 
@@ -23,7 +24,7 @@ The worker cannot erase provider logs, exports, backups or independent copies. T
 
 Deploy server and clients together. Run `npm run db:indexes:prod` before deployment; production startup verifies all required indexes and refuses readiness when they are missing. MongoDB replica-set support is required by the existing transactional deal workflow. Every worker must see the same persistent local upload volume if legacy/local files are used; GridFS is shared through MongoDB. New documents use MongoDB GridFS. Run `npm run db:migrate-documents` on the host holding the legacy files before removing that volume or adding independent upload hosts. Originals are retained for rollback and require a separate retention/deletion procedure.
 
-Configure `VITE_PRIVACY_CONTACT_EMAIL` with a monitored mailbox. The user-requested default `support@malikse.example` is deliberately nonfunctional and labeled as a placeholder. Set app `EXPO_PUBLIC_WEBSITE_URL=https://malikse.devoxa.in`. Configure the website host to serve SPA deep links `/privacy-policy` and `/delete-account`; verify both externally after deployment. This implementation has not been deployed by this task.
+Configure `VITE_PRIVACY_CONTACT_EMAIL` with a monitored mailbox. The user-requested default `support@malikse.example` is deliberately nonfunctional and labeled as a placeholder. Set app `EXPO_PUBLIC_WEBSITE_URL=https://malikse.com`. Configure the website host to serve SPA deep links `/privacy-policy` and `/delete-account`; verify both externally after deployment. This implementation has not been deployed by this task.
 
 ## Verification
 

@@ -9,6 +9,7 @@ import { Action, Check, Field, ui, WorkflowScreen } from "./WorkflowUI";
 import MapParcelPicker, { LatLngPoint } from "./MapParcelPicker";
 import { useAuthStore } from "../src/store/authStore";
 import { propertyService } from "../src/services/propertyService";
+import { userService } from "../src/services/userService";
 import { documentService } from "../src/services/documentService";
 import { workflowService } from "../src/services/workflowService";
 import { dashboardRoutes } from "../src/utils/accountRoutes";
@@ -85,9 +86,9 @@ export default function ListingEditorScreen() {
   };
   const pickPhotos = async () => {
     try {
-      const result = await DocumentPicker.getDocumentAsync({ type: ["image/jpeg", "image/png", "image/webp"], multiple: true, copyToCacheDirectory: true });
+      const result = await DocumentPicker.getDocumentAsync({ type: ["image/*"], multiple: true, copyToCacheDirectory: true });
       if (result.canceled) return;
-      if (result.assets.some(asset => (asset.size || 0) > 10 * 1024 * 1024)) { setError("Each photo must be under 10 MB."); return; }
+      if (result.assets.some(asset => (asset.size || 0) > 25 * 1024 * 1024)) { setError("Each photo must be under 25 MB."); return; }
       if (form.photos.split("\n").filter(Boolean).length + photoFiles.length + result.assets.length > 10) { setError("Choose up to 10 photos."); return; }
       setPhotoFiles(previous => [...previous, ...result.assets]); setError("");
     } catch { setError("Could not select photos. Please try again."); }
@@ -101,10 +102,13 @@ export default function ListingEditorScreen() {
   const submit = async () => {
     if (submitting.current) return;
     const message = validate(true) || (!form.photos.trim() && !photoFiles.length ? "Add at least one property photo." : "");
-    if (message || !consent) { setError(message || "Accept the seller declaration."); return; }
+    if (message || !consent) { setError(message || "Accept MalikSe's Terms & Conditions and seller declaration."); return; }
     submitting.current = true; setBusy(true); setError("");
     try {
-      const data = { title: form.title.trim() || `${form.type} in ${form.district}`, description: form.description.trim(), type: form.type, price: Number(form.price), totalArea: Number(form.totalArea), sellableArea: Number(form.sellableArea), khata: form.khata, khesra: form.khesra, holdingNumber: form.holdingNumber, boundary: form.boundary, roadWidth: form.roadWidth ? Number(form.roadWidth) : undefined, negotiable, location: { state: form.state.trim(), district: form.district.trim(), pincode: form.pincode.trim(), block: form.block, mauza: form.mauza, policeStation: form.policeStation, lat: Number(form.lat), lng: Number(form.lng) }, parcelPoints: points, disclosures: { hasLoan, hasDispute, possessionStatus: form.possessionStatus }, media: { photos: form.photos.split("\n").map(value => value.trim()).filter(Boolean), videos: form.videos.split("\n").map(value => value.trim()).filter(Boolean) } };
+      const data = { title: form.title.trim() || `${form.type} in ${form.district}`, description: form.description.trim(), type: form.type, price: Number(form.price), totalArea: Number(form.totalArea), sellableArea: Number(form.sellableArea), khata: form.khata, khesra: form.khesra, holdingNumber: form.holdingNumber, boundary: form.boundary, roadWidth: form.roadWidth ? Number(form.roadWidth) : undefined, negotiable, termsAccepted: true, location: { state: form.state.trim(), district: form.district.trim(), pincode: form.pincode.trim(), block: form.block, mauza: form.mauza, policeStation: form.policeStation, lat: Number(form.lat), lng: Number(form.lng) }, parcelPoints: points, disclosures: { hasLoan, hasDispute, possessionStatus: form.possessionStatus }, media: { photos: form.photos.split("\n").map(value => value.trim()).filter(Boolean), videos: form.videos.split("\n").map(value => value.trim()).filter(Boolean) } };
+      if (!user?.termsAcceptedAt) {
+        await userService.acceptTerms();
+      }
       let savedId = propertyId;
       if (savedId) await propertyService.updateProperty(savedId, data);
       else { const property = await propertyService.createProperty(data); savedId = property._id || property.id; setPropertyId(savedId); }
@@ -133,11 +137,11 @@ export default function ListingEditorScreen() {
   if (!hydrated) return <ActivityIndicator />;
   if (!user || authState !== "AUTHENTICATED") return <Redirect href="/login" />;
   if (user.role !== "user") return <Redirect href={dashboardRoutes[user.role]} />;
-  if (!(user.isVerifiedIdentity || user.demoKycComplete)) return <Redirect href="/kyc" />;
+  if (!user.isVerifiedIdentity) return <Redirect href="/kyc" />;
   const field = (key: keyof typeof initialForm, label: string, numeric = false, multiline = false) => <Field key={key} label={label} value={form[key]} onChangeText={value => change(key, value)} numeric={numeric} multiline={multiline} />;
   return <WorkflowScreen title={initialId ? "Update property listing" : "List a property"}>
     <Text style={ui.text}>Step {step} of 3 · {step === 1 ? "Property details" : step === 2 ? "Location and boundaries" : "Documents and submission"}</Text>
-    <Text style={ui.muted}>Submitted properties remain private until an Advisor and a Verifier approve them.</Text>
+    <Text style={ui.muted}>Private until Advisor and Verifier approval.</Text>
     {!!error && <Text accessibilityRole="alert" style={ui.error}>{error}</Text>}
     {loading ? <ActivityIndicator /> : !loadFailed && <>
       {step === 1 && <View style={ui.card}>
@@ -147,28 +151,28 @@ export default function ListingEditorScreen() {
         {field("state", "State *")}{field("district", "District *")}{field("pincode", "Pincode (6 digits)")}{field("block", "Block / circle")}{field("mauza", "Mauza")}{field("policeStation", "Police station number")}
         {field("khata", "Khata number")}{field("khesra", "Khesra / plot number")}{field("holdingNumber", "Holding number")}
         {field("price", "Price (₹) *", true)}{field("totalArea", "Total area (sq.ft) *", true)}{field("sellableArea", "Sellable area (sq.ft) *", true)}
-        <Check label="Price is negotiable" checked={negotiable} onPress={() => setNegotiable(!negotiable)} />
+        <Check label="Negotiable price" checked={negotiable} onPress={() => setNegotiable(!negotiable)} />
         {field("description", "Description", false, true)}
-        <Check label="Property has an existing loan" checked={hasLoan} onPress={() => setHasLoan(!hasLoan)} />
-        <Check label="Property has a dispute" checked={hasDispute} onPress={() => setHasDispute(!hasDispute)} />
+        <Check label="Existing loan" checked={hasLoan} onPress={() => setHasLoan(!hasLoan)} />
+        <Check label="Property dispute" checked={hasDispute} onPress={() => setHasDispute(!hasDispute)} />
         {field("possessionStatus", "Possession details")}
       </View>}
       {step === 2 && <View style={ui.card}>
-        <Text style={ui.muted}>Draw the boundary on the map, or enter the property GPS coordinates. Use current location only while at the property.</Text>
+        <Text style={ui.muted}>Draw the boundary on the map, or enter the property GPS coordinates. Optional foreground location is used once when tapped (never in the background).</Text>
         <View style={{ minHeight: Platform.OS === "web" ? 550 : 460 }}><MapParcelPicker initialPoints={points} onParcelChange={onParcelChange} areaSqFt={form.totalArea} /></View>
-        <Action title="Use current GPS location" secondary disabled={busy} onPress={locate} />
+        <Action title="Use my location" secondary disabled={busy} onPress={locate} />
         {field("lat", "Latitude *", true)}{field("lng", "Longitude *", true)}
         {field("boundary", "Boundary description", false, true)}{field("roadWidth", "Road width (feet)", true)}
         <Text style={ui.heading}>Property photos *</Text>
-        <Text style={ui.muted}>Add 1–10 JPEG, PNG or WebP photos, up to 10 MB each. The first photo is your listing cover. Draft photos are visible only to you and authorized reviewers. Published listing photos are public; do not include private documents.</Text>
+        <Text style={ui.muted}>1–10 JPEG, PNG, WebP or HEIC photos · Up to 25 MB each. First photo is the cover. Drafts are private to you and reviewers. Published photos are public; exclude private documents.</Text>
         <View style={ui.row}>{form.photos.split("\n").filter(Boolean).map((uri, index) => <View key={uri} style={{ gap: 6 }}><Image source={{ uri }} style={{ width: 130, height: 100, borderRadius: 14 }} /><Text style={ui.muted}>{index === 0 ? "Cover photo" : "Uploaded"}</Text><Action title="Remove photo" secondary disabled={busy} onPress={() => change("photos", form.photos.split("\n").filter(value => value !== uri).join("\n"))} /></View>)}
         {photoFiles.map((asset, index) => <View key={`${asset.uri}-${index}`} style={{ gap: 6 }}><Image source={{ uri: asset.uri }} style={{ width: 130, height: 100, borderRadius: 14 }} /><Text style={ui.muted}>{!form.photos && index === 0 ? "Cover photo" : "Ready to upload"}</Text><Action title="Remove photo" secondary disabled={busy} onPress={() => setPhotoFiles(previous => previous.filter((_, i) => i !== index))} /></View>)}</View>
-        <Action title="Upload property photos" secondary disabled={busy} onPress={pickPhotos} />
+        <Action title="Add photos" secondary disabled={busy} onPress={pickPhotos} />
         {field("videos", "Video / drone footage URLs (optional, one per line)", false, true)}
       </View>}
       {step === 3 && <View style={ui.card}>
         <Text style={ui.heading}>Ownership documents (optional)</Text>
-        <Text style={ui.muted}>You can submit with no documents. Uploaded files are visible only to you, assigned reviewers and Admin. Maximum 20 MB per file.</Text>
+        <Text style={ui.muted}>Optional · 20 MB per file. Visible only to you, assigned reviewers and Admin.</Text>
         {existingDocs.map(doc => <Text key={doc._id || doc.id} style={ui.text}>Uploaded: {doc.fileName}</Text>)}
         {picked.map((document, index) => <View key={`${document.asset.uri}-${index}`} style={ui.card}>
           <Text style={ui.text}>{document.asset.name}</Text>
@@ -179,12 +183,12 @@ export default function ListingEditorScreen() {
         <Text style={ui.heading}>Review submission</Text>
         <Text style={ui.text}>{form.title || form.type} · {form.district}, {form.state} · ₹{Number(form.price).toLocaleString("en-IN")}</Text>
         <Text style={ui.text}>Sellable area: {form.sellableArea} sq.ft · GPS: {form.lat}, {form.lng}</Text>
-        <Check label="I confirm the property information and disclosures are accurate and authorize review of this listing." checked={consent} onPress={() => setConsent(!consent)} />
+        <Check label="I confirm the property information and disclosures are accurate, accept MalikSe's Terms & Conditions, and authorize review of this listing." checked={consent} onPress={() => setConsent(!consent)} />
         {!!uploadProgress && <Text accessibilityLiveRegion="polite" style={ui.muted}>{uploadProgress}</Text>}
         <Action title={busy ? "Submitting…" : "Submit for Advisor verification"} disabled={busy || !consent} onPress={submit} />
       </View>}
       <View style={ui.row}>{step > 1 && <Action title="Back" secondary disabled={busy} onPress={() => { setStep(value => value - 1); setError(""); }} />}{step < 3 && <Action title="Continue" disabled={busy} onPress={next} />}</View>
     </>}
-    <Action title="Back to my listings" secondary disabled={busy} onPress={() => router.replace("/my-properties")} />
+    <Action title="My listings" secondary disabled={busy} onPress={() => router.replace("/my-properties")} />
   </WorkflowScreen>;
 }

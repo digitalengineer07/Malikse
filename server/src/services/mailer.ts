@@ -27,7 +27,7 @@ function getMailTransporter() {
 export async function sendEmailOtp(
   to: string,
   code: string,
-  type: "register" | "forgot" = "register"
+  type: "register" | "forgot" | "delete" = "register"
 ): Promise<{ success: boolean; messageId?: string }> {
   const cleanEmail = to.trim().toLowerCase();
   const cleanCode = code.replace(/\D/g, "").slice(0, 6);
@@ -51,15 +51,23 @@ export async function sendEmailOtp(
   const subject =
     type === "register"
       ? `${cleanCode} is your MalikSe verification code`
-      : `${cleanCode} is your MalikSe password reset code`;
+      : type === "delete"
+        ? `${cleanCode} is your MalikSe account deletion verification code`
+        : `${cleanCode} is your MalikSe password reset code`;
 
   const title =
-    type === "register" ? "Verify Your Email Address" : "Reset Your MalikSe Password";
+    type === "register"
+      ? "Verify Your Email Address"
+      : type === "delete"
+        ? "Confirm Account Deletion"
+        : "Reset Your MalikSe Password";
 
   const description =
     type === "register"
       ? "Thank you for creating an account with MalikSe. Enter the 6-digit verification code below to verify your email address:"
-      : "We received a request to reset your password on MalikSe. Enter the 6-digit code below to proceed:";
+      : type === "delete"
+        ? "We received a request to permanently delete your MalikSe account. Enter the 6-digit verification code below to confirm ownership:"
+        : "We received a request to reset your password on MalikSe. Enter the 6-digit code below to proceed:";
 
   const senderUser = process.env.SMTP_USER?.trim() || process.env.EMAIL_USER?.trim() || "noreply@malikse.devoxa.in";
   const fromHeader =
@@ -252,7 +260,7 @@ export async function sendPasswordChangeConfirmationEmail(
               <div style="background-color: #FFF1F2; border-left: 4px solid #E11D48; border-radius: 6px; padding: 14px 16px; margin-bottom: 24px;">
                 <p style="margin: 0; font-size: 13px; line-height: 20px; color: #9F1239;">
                   <strong>Did not make this change?</strong><br>
-                  If you did not change your password, please take immediate action. Your account may have been accessed without permission. Reset your password immediately via the Forgot Password screen or contact our dedicated support team at <a href="mailto:support@malikse.in" style="color: #E11D48; font-weight: 700; text-decoration: underline;">support@malikse.in</a>.
+                  If you did not change your password, please take immediate action. Your account may have been accessed without permission. Reset your password immediately via the Forgot Password screen or contact our dedicated support team at <a href="mailto:support@malikse.com" style="color: #E11D48; font-weight: 700; text-decoration: underline;">support@malikse.com</a>.
                 </p>
               </div>
 
@@ -287,7 +295,7 @@ export async function sendPasswordChangeConfirmationEmail(
 </html>
   `.trim();
 
-  const text = `Security Alert: Your MalikSe password was successfully changed\n\nHello ${displayName},\n\nThis email confirms that your MalikSe account password (${cleanEmail}) was successfully updated on ${formattedTime} IST.\n\nIf you made this change, no further action is required.\n\nIF YOU DID NOT MAKE THIS CHANGE:\nPlease immediately reset your password or contact our security team at support@malikse.in.\n\n— The MalikSe Security Team`;
+  const text = `Security Alert: Your MalikSe password was successfully changed\n\nHello ${displayName},\n\nThis email confirms that your MalikSe account password (${cleanEmail}) was successfully updated on ${formattedTime} IST.\n\nIf you made this change, no further action is required.\n\nIF YOU DID NOT MAKE THIS CHANGE:\nPlease immediately reset your password or contact our security team at support@malikse.com.\n\n— The MalikSe Security Team`;
 
   const transporter = getMailTransporter();
 

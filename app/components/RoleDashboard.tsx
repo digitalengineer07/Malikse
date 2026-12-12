@@ -14,13 +14,18 @@ import { authService } from "../src/services/authService";
 import { localizeRole, useL } from "../src/i18n/localize";
 import BottomNav from "./BottomNav";
 
-type Section = { title: string; description: string; route?: Href };
+type Section = {
+  title: string;
+  description: string;
+  route?: Href;
+  icon?: React.ComponentProps<typeof MaterialIcons>["name"];
+};
 const icons: React.ComponentProps<typeof MaterialIcons>["name"][] = ["space-dashboard", "fact-check", "home-work", "add-home-work", "folder-open", "swap-horiz"];
 const navy = "#14263E";
 const yellow = "#FCC61C";
 const muted = "#536174";
 
-export default function RoleDashboard({ role, title, subtitle, sections = [], workspace }: {
+export default function RoleDashboard({ role, title, subtitle: _subtitle, sections = [], workspace }: {
   role: UserRole; title: string; subtitle: string; sections?: Section[]; workspace?: React.ReactElement;
 }) {
   const router = useRouter();
@@ -72,7 +77,6 @@ export default function RoleDashboard({ role, title, subtitle, sections = [], wo
               <View style={styles.rolePill}><View style={styles.roleDot} /><Text style={styles.roleText}>{localizedRole}</Text></View>
             </View>}
             <Text accessibilityRole="header" style={styles.title}>{title}</Text>
-            <Text style={styles.subtitle}>{subtitle}</Text>
           </>}
         </View>
       </View>
@@ -169,18 +173,18 @@ export default function RoleDashboard({ role, title, subtitle, sections = [], wo
               style={[styles.advisorTool, index === 0 && styles.advisorReviewTile]}
             >
               <View style={styles.advisorTileTop}>
-                <MaterialIcons name={index === 0 ? "fact-check" : "home-work"} size={24} color={navy} />
+                <MaterialIcons name={section.icon || (index === 0 ? "fact-check" : "home-work")} size={24} color={navy} />
                 <MaterialIcons name={section.route ? "north-east" : "schedule"} size={17} color={muted} />
               </View>
-              <Text style={styles.cardTitle}>{index === 0 ? tx("Reviews", "जांच काम") : tx("Marketplace", "प्रॉपर्टी बाज़ार")}</Text>
-              <Text style={styles.cardDescription}>{index === 0 ? tx("Assigned work and history", "सौंपा गया काम और इतिहास") : tx("Browse verified properties", "सत्यापित प्रॉपर्टी देखें")}</Text>
+              <Text style={styles.cardTitle}>{section.title}</Text>
+
             </TouchableOpacity>
           ))}
         </View>
       ) : (
       <View style={styles.grid}>{sections.map((section, index) => <TouchableOpacity key={section.title} accessibilityRole="button" accessibilityState={{ disabled: !section.route }} style={[styles.card, { width: cardWidth }, index === 0 && styles.primaryCard, !section.route && styles.disabledCard]} disabled={!section.route} onPress={() => section.route && router.push(section.route)}>
         <View style={styles.cardTop}><View style={[styles.iconBox, index === 0 && styles.primaryIcon]}><MaterialIcons name={icons[index % icons.length]} size={24} color={navy} /></View><Text style={styles.cardIndex}>{String(index + 1).padStart(2, "0")}</Text></View>
-        <Text style={styles.cardTitle}>{section.title}</Text><Text style={styles.cardDescription}>{section.description}</Text>
+        <Text style={styles.cardTitle}>{section.title}</Text>
         <View style={styles.cardBottom}><Text style={styles.cardAction}>{section.route ? tx("Open workspace", "कार्यक्षेत्र खोलें") : tx("Coming later", "जल्द उपलब्ध होगा")}</Text><View style={styles.arrowCircle}><MaterialIcons name={section.route ? "north-east" : "schedule"} size={18} color="#111827" /></View></View>
       </TouchableOpacity>)}</View>
       )}

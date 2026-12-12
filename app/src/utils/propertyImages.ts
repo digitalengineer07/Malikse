@@ -55,12 +55,7 @@ export function getFallbackPropertyPhotoSource(
   if (rawType === "shop" || rawType === "commercial") {
     return SHOP_VARIANTS[stableIndex(seed, SHOP_VARIANTS.length)];
   }
-  if (
-    rawType === "house" ||
-    rawType === "villa" ||
-    titleLower.includes("villa") ||
-    titleLower.includes("duplex")
-  ) {
+  if (rawType === "house" || rawType === "villa") {
     return HOUSE_VARIANTS[stableIndex(seed, HOUSE_VARIANTS.length)];
   }
   if (rawType === "flat" || rawType === "apartment" || rawType === "pg" || rawType === "room") {
@@ -68,6 +63,19 @@ export function getFallbackPropertyPhotoSource(
   }
   if (rawType === "land" || rawType === "plot") {
     return LAND_VARIANTS[stableIndex(seed, LAND_VARIANTS.length)];
+  }
+  if (titleLower.includes("villa") || titleLower.includes("duplex")) {
+    return HOUSE_VARIANTS[stableIndex(seed, HOUSE_VARIANTS.length)];
+  }
+  if (titleLower.includes("shop") || titleLower.includes("commercial")) {
+    return SHOP_VARIANTS[stableIndex(seed, SHOP_VARIANTS.length)];
+  }
+  if (titleLower.includes("office")) return PROPERTY_IMAGES.commercialOffice;
+  if (titleLower.includes("land") || titleLower.includes("plot")) {
+    return LAND_VARIANTS[stableIndex(seed, LAND_VARIANTS.length)];
+  }
+  if (titleLower.includes("flat") || titleLower.includes("apartment")) {
+    return PROPERTY_IMAGES.savedVillaHouse;
   }
   return PROPERTY_IMAGES.duplexHouse;
 }

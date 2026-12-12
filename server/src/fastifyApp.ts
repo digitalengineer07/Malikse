@@ -6,17 +6,21 @@ import Fastify, { FastifyReply, FastifyRequest } from "fastify";
 import { isValidObjectId } from "mongoose";
 import qs from "qs";
 import { createApp } from "./app";
-import { authenticateRequest } from "./middleware/auth.middleware";
+import { authenticateRequest, optionalAuthActor } from "./middleware/auth.middleware";
 import { runtimeConfiguration } from "./middleware/runtime.middleware";
 import { Property } from "./models/Property.model";
 import { User } from "./models/User.model";
-import { publishedFilter } from "./services/marketplace";
+import { googleSignInConfig } from "./routes/auth.routes";
+import { isTrustedCookieOrigin } from "./services/browserSession";
+import { readDeal } from "./routes/deal.routes";
+import { inquiryAssignment, inquiryReadStore, readInbox, readInquiry, syncInquiryStaff } from "./routes/inquiry.routes";
+import { OfferError, publishedFilter } from "./services/marketplace";
 import { cursorFor, listFields, pageInput } from "./services/pagination";
 import { performanceMetrics } from "./services/performanceMetrics";
 import { locationSuggestions } from "./services/propertyLocationSuggestions";
 import { regionCounts } from "./services/propertyRegions";
 import { getPublicSearchResponse } from "./services/propertySearch";
-import { canReadProperty, publicFields } from "./services/propertyWorkflow";
+import { canReadProperty, maskPropertyLocationsForAdvisor, publicFields } from "./services/propertyWorkflow";
 import { assertPublicGeneration } from "./services/publicCacheGeneration";
 import { PublicResponse, publicResponse } from "./services/publicResponseCache";
 import { replicaReadPreference } from "./services/readReplica";
@@ -135,14 +139,110 @@ export function createFastifyApp(isReady?: () => boolean, waitForStartup?: () =>
       const status = error.statusCode === 413 ? 413 : error.statusCode === 400 ? 400 : 500;
       reply.code(status).send({ message: status === 413 ? "Request exceeds the size limit" : status === 400 ? "Invalid request body" : "An unexpected server error occurred", requestId: request.id });
     });
+    const nativeRead = { config: { nativePropertyRead: true } };
+
+    // These routes share the existing per-account budget with chat message reads.
+    async function readActor(request: FastifyRequest, reply: FastifyReply, chat: boolean) {
+      const auth = await authenticateRequest(request.headers.authorization, request.id);
+      if (!auth.user) {
+        if (auth.status === 503) reply.header("Retry-After", "2");
+        reply.code(auth.status || 401).send({ message: auth.message });
+        return;
+      }
+      if (chat && request.method === "GET") {
+        const { totalHits, resetTime } = await inquiryReadStore.increment(auth.user.id);
+        const seconds = Math.max(1, Math.ceil(((resetTime?.getTime() ?? Date.now() + 60_000) - Date.now()) / 1000));
+        reply.header("RateLimit", `"180-in-1min"; r=${Math.max(0, 180 - totalHits)}; t=${seconds}`);
+        if (totalHits > 180) {
+          reply.header("Retry-After", seconds).code(429).send({ message: "Chat refresh limit reached" });
+          return;
+        }
+      }
+      return { user: auth.user, account: auth.account };
+    }
+
+    const authReads = {
+      ...nativeRead,
+      preHandler: async (request: FastifyRequest, reply: FastifyReply) => {
+        if (request.headers["x-session-mode"] === "cookie" && !isTrustedCookieOrigin(request.headers.origin)) {
+          return reply.code(403).send({ message: "Browser session origin denied" });
+        }
+      },
+    };
+    native.get("/auth/google/config", authReads, async () => googleSignInConfig());
+    native.get("/auth/me", authReads, async (request, reply) => {
+      const actor = await readActor(request, reply, false);
+      if (!actor) return reply;
+      return reply.send(actor.account);
+    });
+
+    // Register the static inbox paths explicitly so they take precedence over :id.
+    for (const [suffix, party] of [["", "both"], ["/sent", "buyerId"], ["/received", "staffId"]]) {
+      native.get<{ Querystring: Record<string, unknown> }>(`/inquiries${suffix}`, nativeRead, async (request, reply) => {
+        const actor = await readActor(request, reply, true);
+        if (!actor) return reply;
+        try {
+          const page = await readInbox({ ...actor, query: request.query }, suffix || "/", party);
+          return reply.header("X-Next-Cursor", page.nextCursor).send(page.items);
+        } catch {
+          return reply.code(500).send({ error: "Could not load conversations" });
+        }
+      });
+    }
+
+    native.get<{ Params: { id: string } }>("/inquiries/:id", nativeRead, async (request, reply) => {
+      const actor = await readActor(request, reply, true);
+      if (!actor) return reply;
+      const { id } = request.params;
+      if (!isValidObjectId(id)) return reply.code(400).send({ error: "Invalid inquiry ID" });
+      try {
+        const { inquiry, staff } = await inquiryAssignment(id, actor.user.id);
+        await syncInquiryStaff(inquiry, staff);
+        const peer = String(inquiry.buyerId) === actor.user.id ? staff._id : inquiry.buyerId;
+        const value = await readInquiry(actor, id, String(peer));
+        if (!value) return reply.code(404).send({ error: "Inquiry not found" });
+        return reply.send(value);
+      } catch (error) {
+        if (error instanceof OfferError) return reply.code(error.status).send({ error: error.message });
+        return reply.code(500).send({ error: "Could not load inquiry" });
+      }
+    });
+
+    native.get<{ Params: { id: string } }>("/deals/:id", nativeRead, async (request, reply) => {
+      const actor = await readActor(request, reply, false);
+      if (!actor) return reply;
+      const { id } = request.params;
+      if (!isValidObjectId(id)) return reply.code(400).send({ message: "Invalid deal ID" });
+      try {
+        return reply.send(await readDeal(id, actor.user));
+      } catch (error) {
+        if (error instanceof OfferError) return reply.code(error.status).send({ message: error.message });
+        return reply.code(500).send({ message: "Could not update the deal. Please retry" });
+      }
+    });
+
     for (const route of [
       { path: "/properties/search", read: getPublicSearchResponse, busy: "Search is busy. Please try again shortly.", mongo: /Mongo|MongooseServerSelection/ },
       { path: "/properties/regions", read: regionCounts, busy: "Area counts are busy. Please try again shortly.", mongo: /Mongo|Mongoose/ },
       { path: "/properties/regions/suggest", read: locationSuggestions, busy: "Address search is busy. Please try again shortly.", mongo: /Mongo|Mongoose/ },
     ]) {
       native.get(route.path, { config: { nativePropertyRead: true } }, async (request, reply) => {
-        try { return sendPublicResponse(request, reply, await route.read(request.query as Record<string, unknown>)); }
-        catch (error: any) {
+        try {
+          const [response, actor] = await Promise.all([
+            route.read(request.query as Record<string, unknown>),
+            route.path === "/properties/search"
+              ? optionalAuthActor(request.headers.authorization, request.id)
+              : Promise.resolve(null),
+          ]);
+          if (actor?.role === "advisor" && response.entry.status === 200) {
+            const rows = JSON.parse(response.entry.body.toString());
+            const masked = Array.isArray(rows) ? await maskPropertyLocationsForAdvisor(rows, actor) : rows;
+            reply.header("Cache-Control", "private, no-store");
+            if (response.entry.nextCursor) reply.header("X-Next-Cursor", response.entry.nextCursor);
+            return reply.code(200).send(masked);
+          }
+          return sendPublicResponse(request, reply, response);
+        } catch (error: any) {
           const unavailable = error.status === 503 || error.code === 50 || route.mongo.test(error.name || "");
           if (unavailable) reply.header("Retry-After", "1");
           return reply.code(unavailable ? 503 : 400).send({ message: unavailable ? route.busy : error.message });
@@ -151,7 +251,17 @@ export function createFastifyApp(isReady?: () => boolean, waitForStartup?: () =>
     }
     native.get("/recommendations", { config: { nativePropertyRead: true } }, async (request, reply) => {
       try {
-        const response = await getRecommendationsResponse(request.query as Record<string, unknown>, request.headers.authorization);
+        const [response, actor] = await Promise.all([
+          getRecommendationsResponse(request.query as Record<string, unknown>, request.headers.authorization),
+          optionalAuthActor(request.headers.authorization, request.id),
+        ]);
+        if (actor?.role === "advisor" && response.entry.status === 200) {
+          const rows = JSON.parse(response.entry.body.toString());
+          const masked = Array.isArray(rows) ? await maskPropertyLocationsForAdvisor(rows, actor) : rows;
+          reply.header("Cache-Control", "private, no-store");
+          if (response.entry.nextCursor) reply.header("X-Next-Cursor", response.entry.nextCursor);
+          return reply.code(200).send(masked);
+        }
         return sendPublicResponse(request, reply, response);
       } catch (error: any) {
         const unavailable = error.status === 503 || error.code === 50 || /Mongo|Mongoose/.test(error.name || "");
@@ -180,23 +290,38 @@ export function createFastifyApp(isReady?: () => boolean, waitForStartup?: () =>
         if (!property) return reply.code(404).send({ message: "Property not found" });
         if (!canReadProperty(property, auth.user!)) return reply.code(403).send({ message: "This property is not assigned to you" });
         await property.populate([{ path: "ownerId", select: "name mobile" }, { path: "assignedAdvisorId", select: "name" }, { path: "assignedVerifierId", select: "name" }]);
-        return reply.send(workspaceResponse(property));
+        const dto = workspaceResponse(property);
+        if (auth.user!.role === "advisor") {
+          const [masked] = await maskPropertyLocationsForAdvisor([dto], auth.user!);
+          return reply.send(masked);
+        }
+        return reply.send(dto);
       } catch (error: any) { return reply.code(400).send({ message: error.message }); }
     });
     native.get<{ Params: { id: string } }>("/properties/:id", { config: { nativePropertyRead: true } }, async (request, reply) => {
       if (!isValidObjectId(request.params.id)) return reply.code(400).send({ message: "Invalid property ID" });
       try {
-        const response = await publicResponse({ db: Property.db.name, kind: "detail", id: request.params.id }, async () => {
-          const property = await Property.findOne({ ...publishedFilter, _id: request.params.id }).select(publicFields + " ownerId").read(replicaReadPreference()).maxTimeMS(1500).lean();
-          const owner = property && await User.exists({ _id: property.ownerId, isSuspended: { $ne: true }, isActive: { $ne: false } }).read(replicaReadPreference()).maxTimeMS(1000);
-          if (!property || !owner) return { data: { message: "Published property not found" }, status: 404 };
-          const { ownerId: _owner, ...dto } = property;
-          return { data: dto };
-        });
+        const [response, actor] = await Promise.all([
+          publicResponse({ db: Property.db.name, kind: "detail", id: request.params.id }, async () => {
+            const property = await Property.findOne({ ...publishedFilter, _id: request.params.id }).select(publicFields + " ownerId").read(replicaReadPreference()).maxTimeMS(1500).lean();
+            const owner = property && await User.exists({ _id: property.ownerId, isSuspended: { $ne: true }, isActive: { $ne: false } }).read(replicaReadPreference()).maxTimeMS(1000);
+            if (!property || !owner) return { data: { message: "Published property not found" }, status: 404 };
+            const { ownerId: _owner, ...dto } = property;
+            return { data: dto };
+          }),
+          optionalAuthActor(request.headers.authorization, request.id),
+        ]);
+        if (actor?.role === "advisor" && response.entry.status === 200) {
+          const dto = JSON.parse(response.entry.body.toString());
+          const [masked] = await maskPropertyLocationsForAdvisor([dto], actor);
+          reply.header("Cache-Control", "private, no-store");
+          return reply.code(200).send(masked);
+        }
         return sendPublicResponse(request, reply, response);
       } catch { return reply.header("Retry-After", "1").code(503).send({ message: "Search is busy. Please try again shortly." }); }
     });
   });
   return app;
 }
+
 

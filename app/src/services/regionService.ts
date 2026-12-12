@@ -8,6 +8,14 @@ export type RegionCounts = { level: "state" | "district" | "pincode"; groups: Re
 export type LocationSuggestion = { kind: "state" | "district" | "pincode" | "address"; label: string; state: string; district?: string; pincode?: string; lat: number; lng: number; placeId?: string };
 type RegionFilters = { state?: string; district?: string; type?: PropertyType };
 const regionResults = new Map<string, { data: RegionCounts; fetchedAt: number; generation: number }>();
+const suggestCache = new Map<string, { data: LocationSuggestion[]; fetchedAt: number }>();
+let suggestSessionToken = "";
+function nextSuggestToken() {
+  if (!suggestSessionToken) {
+    suggestSessionToken = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+  }
+  return suggestSessionToken;
+}
 export function cachedRegionCounts(filters: RegionFilters): RegionCounts | undefined {
   const cached = regionResults.get(searchKey(filters));
   return cached && cached.generation === searchGeneration && Date.now() - cached.fetchedAt < 300000
@@ -32,8 +40,15 @@ export async function fetchLocationSuggestions(
   signal?: AbortSignal,
   includeGooglePlaces = true,
 ): Promise<LocationSuggestion[]> {
-  const term = q.trim().toLowerCase();
+  const clean = q.trim();
+  const term = clean.toLowerCase();
   if (!term || term.length < 2) return [];
+
+  const cacheKey = `${term}::${type || "all"}::${includeGooglePlaces ? "g" : "n"}`;
+  const cachedSuggest = suggestCache.get(cacheKey);
+  if (cachedSuggest && Date.now() - cachedSuggest.fetchedAt < 300000) {
+    return cachedSuggest.data;
+  }
 
   // 1. Instant local matching for Bihar districts & prominent economic corridors
   const districtMatches: LocationSuggestion[] = [];
@@ -55,25 +70,52 @@ export async function fetchLocationSuggestions(
 
   // 2. Query MongoDB backend for verified property titles, blocks, mauzas and pincodes
   const backendPromise = api
-    .get("/properties/regions/suggest", { params: { q, type }, signal })
+    .get("/properties/regions/suggest", { params: { q: clean, type }, signal })
     .then((res) => (Array.isArray(res.data) ? (res.data as LocationSuggestion[]) : []))
     .catch(() => [] as LocationSuggestion[]);
 
-  // 3. Query Google Places API for real-world landmark & place predictions
-  const googlePromise = (includeGooglePlaces ? fetchGooglePlaceSuggestions(q) : Promise.resolve([]))
-    .then((places): LocationSuggestion[] =>
-      places.slice(0, 5).map((p) => ({
-        kind: "address" as const,
-        label: p.description,
-        state: "Bihar",
-        placeId: p.placeId,
-        lat: 0,
-        lng: 0,
-      }))
-    )
-    .catch(() => [] as LocationSuggestion[]);
+  // 3. Query Google Places API (server proxy first for Android/Web, then JS SDK fallback)
+  const serverGooglePromise = includeGooglePlaces
+    ? api
+        .post<{ placeId: string; label: string }[]>(
+          "/parcel-places/autocomplete",
+          { input: clean, sessionToken: nextSuggestToken() },
+          { signal }
+        )
+        .then((res): LocationSuggestion[] =>
+          (Array.isArray(res.data) ? res.data : []).slice(0, 6).map((p) => ({
+            kind: "address" as const,
+            label: p.label,
+            state: /\bbihar\b/i.test(p.label) ? "Bihar" : "India",
+            placeId: p.placeId,
+            lat: 0,
+            lng: 0,
+          }))
+        )
+        .catch(() => [] as LocationSuggestion[])
+    : Promise.resolve([] as LocationSuggestion[]);
 
-  const [backendList, googleList] = await Promise.all([backendPromise, googlePromise]);
+  const jsGooglePromise = includeGooglePlaces
+    ? fetchGooglePlaceSuggestions(clean)
+        .then((places): LocationSuggestion[] =>
+          places.slice(0, 5).map((p) => ({
+            kind: "address" as const,
+            label: p.description,
+            state: "Bihar",
+            placeId: p.placeId,
+            lat: 0,
+            lng: 0,
+          }))
+        )
+        .catch(() => [] as LocationSuggestion[])
+    : Promise.resolve([] as LocationSuggestion[]);
+
+  const [backendList, serverGoogleList, jsGoogleList] = await Promise.all([
+    backendPromise,
+    serverGooglePromise,
+    jsGooglePromise,
+  ]);
+  const googleList = serverGoogleList.length > 0 ? serverGoogleList : jsGoogleList;
 
   const seen = new Set<string>();
   const results: LocationSuggestion[] = [];
@@ -93,6 +135,12 @@ export async function fetchLocationSuggestions(
       });
     }
     if (results.length >= 8) break;
+  }
+
+  if (!signal?.aborted && results.length > 0) {
+    suggestCache.delete(cacheKey);
+    suggestCache.set(cacheKey, { data: results, fetchedAt: Date.now() });
+    if (suggestCache.size > 40) suggestCache.delete(suggestCache.keys().next().value!);
   }
 
   return results;
