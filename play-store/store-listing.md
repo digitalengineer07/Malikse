@@ -53,6 +53,6 @@ MalikSe (AgHomesIndia द्वारा संचालित) एक स्व
 - **बिहार रियल एस्टेट नियामक प्राधिकरण (Bihar RERA — प्रोजेक्ट व एजेंट पंजीकरण):** https://rera.bihar.gov.in/
 - **प्रशासनिक एवं मानचित्र सीमा संदर्भ (भारतीय सर्वेक्षण विभाग):** https://surveyofindia.gov.in/
 
-## What's New (`v3.1.4` release notes)
+## What's New (`v3.1.5` release notes)
 
 MalikSe is an independent private real estate marketplace and does not represent any government entity. In this update: added direct links to Bihar land-record services (land.bihar.gov.in/landbihar/Default.aspx) and BhumiJankari registration/MVR services (bhumijankari.bihar.gov.in/BiharPortal/Home.aspx); removed unverified indicative rate tables from Insights in favor of bilingual area conversion tools and official calculator links; aligned Terms, Support, and listing badge wording to reflect internal review and conditional site visits; added in-app user blocking alongside reporting, moderation queue review, and Terms acceptance gates; and enabled passwordless OTP/Google reauthentication for account deletion alongside updated Data Safety disclosures.

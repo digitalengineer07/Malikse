@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { Linking, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { MaterialIcons } from "@/web/icons";
 import {
@@ -27,6 +27,7 @@ export default function GovernmentDisclaimerCard({
   const language = useLanguageStore((state) => state.language);
   const { width } = useWindowDimensions();
   const lang = language === "hi" ? "hi" : "en";
+  const [expanded, setExpanded] = useState(false);
 
   const sources: OfficialGovSource[] = OFFICIAL_GOV_SOURCES.filter((item) => {
     if (item.id === "survey") return includeSurveySource;
@@ -44,10 +45,11 @@ export default function GovernmentDisclaimerCard({
 
   if (variant === "showcase") {
     return (
-      <View style={styles.showcaseCard} accessible>
+      <View style={styles.showcaseCard}>
         <View pointerEvents="none" style={styles.showcaseOrb} />
         <View style={styles.showcaseTopRow}>
           <View style={styles.showcaseCopyWrap}>
+            <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded((value) => !value)}>
             <View style={styles.showcaseBadge}>
               <MaterialIcons name="verified-user" size={13} color="#FCC61C" />
               <Text style={styles.showcaseBadgeText}>
@@ -59,9 +61,14 @@ export default function GovernmentDisclaimerCard({
                 ? "सरकारी पोर्टल से संबद्ध नहीं — स्वतंत्र प्रॉपर्टी बाज़ार"
                 : "Not Affiliated with or Representing Any Government Entity"}
             </Text>
+            <MaterialIcons name={expanded ? "expand-less" : "expand-more"} size={22} color="#FCC61C" />
+            </Pressable>
+            {expanded && (
             <Text style={styles.showcaseBody}>{GOVERNMENT_DISCLAIMER.body[lang]}</Text>
+            )}
           </View>
 
+          {expanded && (
           <View style={styles.showcaseSourcesCol}>
             <Text style={styles.showcaseSourcesLabel}>
               {lang === "hi" ? "आधिकारिक .gov.in स्रोत:" : "Official Government Sources:"}
@@ -82,6 +89,7 @@ export default function GovernmentDisclaimerCard({
               ))}
             </View>
           </View>
+          )}
         </View>
       </View>
     );
@@ -97,23 +105,31 @@ export default function GovernmentDisclaimerCard({
         reference && styles.referenceCard,
         isWideReference && styles.referenceCardWide,
       ]}
-      accessible
     >
       <View style={isWideReference ? styles.referenceLeftCol : styles.referenceBlockCol}>
-        <View style={styles.headerRow}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          onPress={() => setExpanded((value) => !value)}
+          style={styles.headerRow}
+        >
           <View style={[styles.iconWrap, reference && styles.referenceIcon]}>
             <MaterialIcons name="info-outline" size={18} color={reference ? "#14263E" : "#92400E"} />
           </View>
           <Text style={[styles.title, reference && styles.referenceTitle]}>{GOVERNMENT_DISCLAIMER.title[lang]}</Text>
-        </View>
+          <MaterialIcons name={expanded ? "expand-less" : "expand-more"} size={22} color="#14263E" />
+        </Pressable>
 
+        {expanded && <>
         <Text style={[styles.body, reference && styles.referenceBody]}>{GOVERNMENT_DISCLAIMER.body[lang]}</Text>
 
         {showEstimatesNote && (
           <Text style={[styles.note, reference && styles.referenceNote]}>{GOVERNMENT_DISCLAIMER.estimatesNote[lang]}</Text>
         )}
+        </>}
       </View>
 
+      {expanded && (
       <View
         style={[
           styles.sourcesSection,
@@ -144,6 +160,7 @@ export default function GovernmentDisclaimerCard({
           ))}
         </View>
       </View>
+      )}
     </View>
   );
 }

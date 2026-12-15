@@ -25,6 +25,7 @@ export default function GovernmentDisclaimerCard({
   const language = useLanguageStore((state) => state.language);
   const lang = language === "hi" ? "hi" : "en";
   const [linkError, setLinkError] = useState("");
+  const [expanded, setExpanded] = useState(false);
 
   const sources: OfficialGovSource[] = includeSurveySource
     ? OFFICIAL_GOV_SOURCES
@@ -43,10 +44,11 @@ export default function GovernmentDisclaimerCard({
 
   if (variant === "showcase") {
     return (
-      <View style={styles.showcaseCard} accessible>
+      <View style={styles.showcaseCard}>
         <View pointerEvents="none" style={styles.showcaseOrb} />
         <View pointerEvents="none" style={styles.showcaseBeam} />
 
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded((value) => !value)}>
         <View style={styles.showcaseBadgeRow}>
           <View style={styles.showcaseBadge}>
             <MaterialIcons name="verified-user" size={13} color="#FCC61C" />
@@ -61,7 +63,10 @@ export default function GovernmentDisclaimerCard({
             ? "सरकारी पोर्टल से संबद्ध नहीं: स्वतंत्र प्रॉपर्टी बाज़ार"
             : "Not Representing Any Government Entity"}
         </Text>
+        <MaterialIcons name={expanded ? "expand-less" : "expand-more"} size={22} color="#FCC61C" />
+        </Pressable>
 
+        {expanded && <>
         <Text style={styles.showcaseBody}>{GOVERNMENT_DISCLAIMER.body[lang]}</Text>
         {showEstimatesNote && <Text style={styles.showcaseBody}>{GOVERNMENT_DISCLAIMER.estimatesNote[lang]}</Text>}
 
@@ -94,19 +99,27 @@ export default function GovernmentDisclaimerCard({
             {linkError}
           </Text>
         )}
+        </>}
       </View>
     );
   }
 
   return (
-    <View style={[styles.card, compact && styles.cardCompact]} accessible>
-      <View style={styles.headerRow}>
+    <View style={[styles.card, compact && styles.cardCompact]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        onPress={() => setExpanded((value) => !value)}
+        style={styles.headerRow}
+      >
         <View style={styles.iconWrap}>
           <MaterialIcons name="info-outline" size={18} color="#14263E" />
         </View>
         <Text style={styles.title}>{GOVERNMENT_DISCLAIMER.title[lang]}</Text>
-      </View>
+        <MaterialIcons name={expanded ? "expand-less" : "expand-more"} size={22} color="#FCC61C" />
+      </Pressable>
 
+      {expanded && <>
       <Text style={styles.body}>{GOVERNMENT_DISCLAIMER.body[lang]}</Text>
 
       {showEstimatesNote && (
@@ -143,6 +156,7 @@ export default function GovernmentDisclaimerCard({
           {linkError}
         </Text>
       )}
+      </>}
     </View>
   );
 }

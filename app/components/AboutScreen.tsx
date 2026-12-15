@@ -1,5 +1,4 @@
 import { MaterialIcons } from "@expo/vector-icons";
-import Constants from "expo-constants";
 import { useIsFocused, useRouter, type Href } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import React, { useState } from "react";
@@ -25,7 +24,7 @@ export default function AboutScreen() {
   const user = useAuthStore(state => state.user);
   const [linkError, setLinkError] = useState("");
 
-  const appVersion = Constants.expoConfig?.version || "3.1.5";
+  const appVersion = "3.2.0";
   const roleLabel = user ? localizeRole(user.role, language) : null;
 
   const openExternal = (url: string, fallbackMessage: string) => {
