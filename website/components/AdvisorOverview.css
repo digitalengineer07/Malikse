@@ -1,0 +1,70 @@
+.advisor-overview {
+  --ink:#14273e; --gold:#ffc61a; --soft:#fff2bf; --muted:#56687d;
+  --edge:#e6e8ec; --shadow:0 10px 26px #14273e0c;
+  color:var(--ink); font: 15px/1.5 Inter, sans-serif;
+  overflow-wrap:anywhere;
+  & * {box-sizing:border-box}
+  & a, & button {color:inherit;text-decoration:none;transition:background .18s,box-shadow .18s}
+  & :focus-visible {outline:3px solid #2877cf;outline-offset:3px}
+  & h1,& h2,& h3,& p {margin:0}
+  & h1,& h2 {font:700 clamp(30px,4vw,44px)/1.12 Fraunces,Georgia,serif}
+  & h2 {font-size:25px;margin:30px 0 14px}
+  & h3 {font-size:17px;line-height:1.3}
+  & p {margin-top:8px;color:var(--muted);font-size:14px}
+  .ao-wrap {max-width:1180px;padding-inline:28px;margin:auto}
+  & header {
+    background:radial-gradient(circle at 87% 30%,transparent 185px,#ffc61a29 186px 201px,transparent 202px 222px,#ffc61a33 223px 224px,transparent 225px),var(--ink);
+    color:white
+  }
+  .ao-head {display:grid;grid-template-columns:1.6fr 1fr;align-items:center;gap:32px;padding-block:34px 78px}
+  .ao-head>div p {color:#dde6ee;font-size:16px}
+  .ao-links,.ao-line,.ao-code,.ao-links a,.ao-code button,.ao-stats a {display:flex;align-items:center;gap:8px}
+  .ao-links {margin-top:20px;flex-wrap:wrap}
+  .ao-links a,.ao-code button {background:var(--gold);color:var(--ink);border-radius:40px;min-height:44px;padding:0 17px;font:700 14px Inter,sans-serif;border:0;cursor:pointer}
+  .ao-links a:last-child {background:#ffffff16;color:white;border:1px solid #ffffff40}
+  .ao-id {background:linear-gradient(115deg,#fff9e2,#ffecab);border-radius:24px;color:var(--ink);padding:20px 24px}
+  .ao-line {font-size:14px;font-weight:600}
+  .ao-line:first-child {text-transform:uppercase;letter-spacing:1px;font-size:12px}
+  .ao-code {flex-wrap:wrap;justify-content:space-between;margin:7px 0 12px;padding-bottom:12px;border-bottom:1px solid #14273e20}
+  .ao-code strong {font-size:clamp(21px,2.3vw,29px);letter-spacing:1px;user-select:all}
+  .ao-code button {padding:0 12px;font-size:13px}
+  .ao-id p {font-size:13px}
+  .ao-stats,.ao-tools {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+  .ao-stats {margin-top:-44px}
+  .ao-stats a,.ao-tools a {background:white;border-radius:21px;border:1px solid var(--edge);padding:20px;box-shadow:var(--shadow);gap:14px}
+  .ao-stats a {color:var(--muted);font-size:13px}
+  .ao-stats strong {display:block;color:var(--ink);font-size:22px}
+  .ao-icon,.ao-arrow {display:grid;place-items:center;background:var(--soft);color:var(--ink);width:46px;height:46px;border-radius:15px;flex:none}
+  .ao-stats a:nth-child(2) .ao-icon {background:#ffe9e3}
+  .ao-stats a:nth-child(3) .ao-icon {background:#e1f6ee}
+  .ao-stats a:last-child .ao-icon {background:#e7f1ff}
+  .ao-tools {grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+  .ao-tools a {display:grid;grid-template-columns:1fr auto;align-content:start;padding:22px}
+  .ao-tools a>div {grid-area:2/1/3/-1}
+  .ao-arrow {border-radius:50%;background:#f7f4ed;width:36px;height:36px;align-self:center}
+  .ao-tools a:is(:hover,:focus-visible),.ao-stats a:hover {border-color:var(--gold);box-shadow:0 10px 22px #14273e14}
+  .ao-tools a:is(:hover,:focus-visible) .ao-arrow {background:var(--gold)}
+  @media(max-width:940px){
+    .ao-head {grid-template-columns:1fr 1fr;gap:18px}
+    .ao-stats {grid-template-columns:repeat(2,minmax(0,1fr))}
+    .ao-tools {grid-template-columns:1fr;gap:10px}
+    .ao-tools a {grid-template-columns:auto 1fr auto;padding:16px;align-items:center}
+    .ao-tools a>div {grid-area:auto}
+    .ao-tools p {margin-top:4px}
+  }
+  @media(max-width:720px){
+    .ao-head {grid-template-columns:1fr;padding-block:24px 50px}
+    .ao-wrap {padding-inline:16px}
+    .ao-head>div p {font-size:14px}
+    .ao-id {padding:16px}
+    .ao-links a {padding-inline:10px;font-size:13px;gap:4px}
+    .ao-stats {margin-top:-30px;gap:8px}
+    .ao-stats a {padding:12px;gap:6px;font-size:12px;flex-direction:column;align-items:start}
+    .ao-stats strong {font-size:18px}
+    .ao-icon {width:36px;height:36px;border-radius:12px}
+    .ao-tools a {gap:10px;padding:14px}
+    .ao-arrow {width:26px;height:26px}
+    & h3 {font-size:16px}
+    & h2 {font-size:22px;margin-top:22px}
+  }
+}

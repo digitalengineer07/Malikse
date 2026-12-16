@@ -1,3 +1,4 @@
+import AdvisorOverview from "./AdvisorOverview";
 import { Link } from "react-router-dom";
 import "./AdminWorkspace.css";
 import { Navigate, useLocation } from "react-router-dom";
@@ -408,6 +409,10 @@ export default function RoleDashboard({
         contentContainerStyle={{ flexGrow: 1, justifyContent: "space-between" }}
       >
         <View>
+          {role === "advisor" ? (
+            <AdvisorOverview title={title} subtitle={subtitle} code={user.advisorCode}
+              districts={user.assignedDistricts} tools={displaySections} stats={kpiItems} />
+          ) : <>
           {/* Full-Bleed Deep Navy Header Band matching Home / Privacy / About */}
           <View
             style={[
@@ -586,6 +591,7 @@ export default function RoleDashboard({
             </View>
           </View>
 
+          </>}
           {/* Main Workspace Area */}
           <View
             style={[
@@ -599,28 +605,7 @@ export default function RoleDashboard({
           >
             {role === "admin" && <NotificationFailures />}
 
-            {role === "advisor" && (
-              <View style={styles.advisorBanner}>
-                <View style={styles.advisorHeader}>
-                  <View style={styles.advisorCodeBadge}>
-                    <MaterialIcons name="verified-user" size={15} color={C.navy} />
-                    <Text style={styles.advisorBadgeText}>Advisor ID</Text>
-                  </View>
-                  <Text style={styles.advisorDistricts}>
-                    {user?.assignedDistricts?.length
-                      ? `Districts: ${user.assignedDistricts.join(", ")}`
-                      : "All districts"}
-                  </Text>
-                </View>
-                <Text style={styles.advisorCodeText}>
-                  {user?.advisorCode || "Loading ID..."}
-                </Text>
-                <Text style={styles.advisorHelp}>
-                  Share this ID with sellers so their property submissions assign directly to you.
-                </Text>
-              </View>
-            )}
-
+            {role !== "advisor" && <>
             {/* Workspace Tools Grid (Simple, Symmetrical & Zero Badge Clutter) */}
             <View style={{ gap: 14 }}>
               <Text accessibilityRole="header" style={styles.sectionTitle}>
@@ -683,6 +668,7 @@ export default function RoleDashboard({
               </View>
             </View>
 
+            </>}
             {/* Active Portfolio Preview (when properties exist) */}
             {listings.length > 0 ? (
               <View style={{ gap: 14 }}>
@@ -986,57 +972,6 @@ const styles = premiumStyles({
         boxShadow: "0 18px 38px -16px rgba(12, 26, 44, 0.22), 0 4px 10px -4px rgba(12, 26, 44, 0.06)",
       } as any,
     }),
-  },
-
-  // Advisor ID Banner
-  advisorBanner: {
-    backgroundColor: C.navy,
-    borderRadius: 18,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: "rgba(252, 198, 28, 0.45)",
-    gap: 8,
-  },
-  advisorHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  advisorCodeBadge: {
-    backgroundColor: C.gold,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  advisorBadgeText: {
-    fontFamily: FONT_BODY,
-    fontSize: 11.5,
-    fontWeight: "800",
-    color: C.navy,
-  },
-  advisorDistricts: {
-    fontFamily: FONT_BODY,
-    color: "rgba(255, 255, 255, 0.72)",
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  advisorCodeText: {
-    fontFamily: FONT_NUMERIC,
-    fontSize: 28,
-    fontWeight: "800",
-    color: C.gold,
-    letterSpacing: 1.5,
-  },
-  advisorHelp: {
-    fontFamily: FONT_BODY,
-    color: "rgba(255, 255, 255, 0.76)",
-    fontSize: 13.5,
-    lineHeight: 20,
   },
 
   // Section Titles & Grids
