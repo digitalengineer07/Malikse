@@ -13,7 +13,7 @@ const BENEFITS = [
   },
   {
     kicker: "Direct chat",
-    label: "Chat with owners and advisors",
+    label: "Chat with the assigned team",
   },
   {
     kicker: "Live status",
@@ -63,7 +63,7 @@ export default function AppPromoSection() {
           </h2>
 
           <p className="ap-section-sub">
-            Save listings, chat with owners and get verification updates, all in the MalikSe app.
+            Save listings, chat with the assigned team and get listing updates in the MalikSe app.
           </p>
 
           <ul className="ap-benefits">

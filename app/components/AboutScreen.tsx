@@ -36,8 +36,8 @@ export default function AboutScreen() {
     setLinkError("");
     void Share.share({
       message: tx(
-        `Explore verified properties directly from owners on MalikSe (v${appVersion}): ${websiteUrl("/")}`,
-        `MalikSe (v${appVersion}) पर सीधे मालिकों से सत्यापित प्रॉपर्टी देखें: ${websiteUrl("/")}`
+        `Explore property listings on MalikSe (v${appVersion}): ${websiteUrl("/")}`,
+        `MalikSe (v${appVersion}) पर प्रॉपर्टी लिस्टिंग देखें: ${websiteUrl("/")}`
       ),
     }).catch(() => { });
   };
@@ -53,10 +53,10 @@ export default function AboutScreen() {
     },
     {
       icon: "handshake",
-      title: tx("Verified Real Estate", "सत्यापित रियल एस्टेट"),
+      title: tx("Property search", "प्रॉपर्टी खोजें"),
       detail: tx(
-        "Direct owner-to-buyer property discovery, revenue record verification, and advisor-guided chat.",
-        "सीधे मालिक-खरीदार प्रॉपर्टी खोज, राजस्व अभिलेख जांच और सलाहकार-सहायता प्राप्त चैट।"
+        "Search owner listings and chat with the assigned MalikSe team.",
+        "मालिकों की लिस्टिंग खोजें और असाइन की गई MalikSe टीम से बात करें।"
       ),
     },
     {
@@ -175,7 +175,7 @@ export default function AboutScreen() {
             <View style={styles.brandCopy}>
               <Text style={styles.brandName}>MalikSe.</Text>
               <Text style={styles.brandTagline}>
-                {tx("Trusted real estate · Direct from owner", "भरोसेमंद प्रॉपर्टी · सीधे मालिक से सौदा")}
+                {tx("Private property marketplace", "निजी प्रॉपर्टी बाज़ार")}
               </Text>
             </View>
           </View>

@@ -158,7 +158,7 @@ function ShowcaseCard({
             Find verified properties <em>on the go</em>
           </h2>
           <p className="lead">
-            Save listings, chat with owners and get verification updates, all in
+            Save listings, chat with the assigned team and get listing updates in
             the MalikSe app.
           </p>
           <FeatureCards />
@@ -174,13 +174,13 @@ function ShowcaseCard({
               <svg viewBox="0 0 24 24">
                 <polyline points="5 12 10 17 19 7" />
               </svg>
-              Verified listings only
+              MalikSe reviewed listings
             </span>
             <span>
               <svg viewBox="0 0 24 24">
                 <polyline points="5 12 10 17 19 7" />
               </svg>
-              0% brokerage
+              Map search
             </span>
           </div>
         </div>

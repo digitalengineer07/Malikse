@@ -5,6 +5,7 @@ import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from "rea
 import { useRouter } from "@/web/navigation";
 import { MaterialIcons } from "@/web/icons";
 import { t } from "../src/i18n/translations";
+import SellerCommissionNotice from "./SellerCommissionNotice";
 import { useLanguageStore } from "../src/store/languageStore";
 import { useAuthStore } from "../src/store/authStore";
 import { userService } from "../src/services/userService";
@@ -27,7 +28,6 @@ export default function OfferSheet({ askingPrice, onSubmit, onCancel }: OfferShe
   const [error, setError] = useState("");
 
   const parsedOffer = Number(offer);
-  const commission = (Number.isFinite(parsedOffer) ? parsedOffer : 0) * 0.0118; // 1% + 18% GST
 
   const handleSubmit = async () => {
     if (loading) return;
@@ -63,12 +63,7 @@ export default function OfferSheet({ askingPrice, onSubmit, onCancel }: OfferShe
         placeholder="Enter amount in ₹"
       />
 
-      <View style={styles.commissionBox}>
-        <Text style={styles.commissionText}>{t(language, "deal_commission_note")}</Text>
-        <Text style={styles.commissionAmount}>
-          Est. Commission: ₹{commission.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
-        </Text>
-      </View>
+      <SellerCommissionNotice price={parsedOffer} />
 
       {needsTerms && (
         <TouchableOpacity
@@ -125,22 +120,6 @@ const styles = StyleSheet.create({
     padding: 12,
     fontSize: 18,
     marginBottom: 16,
-  },
-  commissionBox: {
-    backgroundColor: "#F8F9FA",
-    padding: 12,
-    borderRadius: 8,
-    marginBottom: 20,
-  },
-  commissionText: {
-    fontSize: 12,
-    color: "#666",
-    marginBottom: 4,
-  },
-  commissionAmount: {
-    fontSize: 14,
-    fontWeight: "bold",
-    color: "#333",
   },
   row: {
     flexDirection: "row",

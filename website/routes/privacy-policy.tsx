@@ -54,8 +54,8 @@ export default function PrivacyPolicy() {
 
         <div className="policy-highlights-grid">
           <div className="policy-highlight-box">
-            <strong>Verified Real Estate</strong>
-            <p>Direct owner-to-buyer property discovery, revenue record verification, and advisor-guided chat.</p>
+            <strong>Private real estate marketplace</strong>
+            <p>Owner listings, internal document review and chat with the assigned team.</p>
           </div>
           <div className="policy-highlight-box">
             <strong>No Ad Tracking</strong>
@@ -164,7 +164,7 @@ export default function PrivacyPolicy() {
             </div>
             <p>
               <strong>MalikSe</strong> (available on Android, iOS, and the web) is operated by{" "}
-              <strong>AgHomesIndia</strong>. MalikSe is a verified owner-to-buyer real estate marketplace serving buyers,
+              <strong>AgHomesIndia</strong>. MalikSe is a private real estate marketplace serving buyers,
               property owners, field verifiers, and advisors across Bihar, India.
             </p>
             <p>
@@ -181,8 +181,8 @@ export default function PrivacyPolicy() {
                 land.bihar.gov.in (Bihar land-record services)
               </a>{" "}
               and{" "}
-              <a href="https://bhumijankari.bihar.gov.in/BiharPortal/Home.aspx" target="_blank" rel="noopener noreferrer">
-                bhumijankari.bihar.gov.in (Bihar registration records &amp; MVR)
+              <a href="https://enibandhan.bihar.gov.in/" target="_blank" rel="noopener noreferrer">
+                enibandhan.bihar.gov.in (Bihar registration services)
               </a>
               .
             </p>
@@ -291,7 +291,7 @@ export default function PrivacyPolicy() {
             <ul>
               <li>Authenticating accounts, issuing OTPs, and preventing unauthorized access or spam accounts.</li>
               <li>Performing internal review (optional KYC identity checks and screening of owner-submitted land/property records) before listings go live — noting that a Verified badge does not guarantee legal title.</li>
-              <li>Connecting property owners, buyers, and their assigned MalikSe advisor for guided, zero-brokerage deals.</li>
+              <li>Connecting property owners, buyers, and their assigned MalikSe advisor to arrange visits and discuss offers.</li>
               <li>Operating interactive property maps, district/budget filters, saved wishlists, and personal recommendations.</li>
               <li>Sending essential transactional alerts (verification status, enquiry notifications, offer updates).</li>
               <li>Maintaining audit trails required for active property negotiations, security monitoring, and dispute resolution.</li>

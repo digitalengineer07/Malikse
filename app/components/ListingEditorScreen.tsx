@@ -1,3 +1,4 @@
+import SellerCommissionNotice from "./SellerCommissionNotice";
 import { uploadListingFiles } from "../src/services/uploadQueue";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, Text, View } from "react-native";
@@ -183,6 +184,7 @@ export default function ListingEditorScreen() {
         <Text style={ui.heading}>Review submission</Text>
         <Text style={ui.text}>{form.title || form.type} · {form.district}, {form.state} · ₹{Number(form.price).toLocaleString("en-IN")}</Text>
         <Text style={ui.text}>Sellable area: {form.sellableArea} sq.ft · GPS: {form.lat}, {form.lng}</Text>
+        <SellerCommissionNotice price={Number(form.price)} />
         <Check label="I confirm the property information and disclosures are accurate, accept MalikSe's Terms & Conditions, and authorize review of this listing." checked={consent} onPress={() => setConsent(!consent)} />
         {!!uploadProgress && <Text accessibilityLiveRegion="polite" style={ui.muted}>{uploadProgress}</Text>}
         <Action title={busy ? "Submitting…" : "Submit for Advisor verification"} disabled={busy || !consent} onPress={submit} />

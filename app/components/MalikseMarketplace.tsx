@@ -87,6 +87,7 @@ import AccountArtworkFooter from "./AccountArtworkFooter";
 import { AccountHeaderBackdrop, accountHeaderStyle } from "./AccountHeaderBackdrop";
 import { brandHeader, BrandLockup } from "./BrandLockup";
 import EmailChangeForm from "./EmailChangeForm";
+import SellerCommissionNotice from "./SellerCommissionNotice";
 import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import MapParcelPicker, { LatLngPoint } from "./MapParcelPicker";
 import NotificationBell from "./NotificationBell";
@@ -621,7 +622,7 @@ export function MarketplaceShell({
                       overflow: "hidden",
                     }}>
                       <Text numberOfLines={1} style={{ color: "#DCE6F4", fontSize: 13, lineHeight: 19 }}>
-                        {tx("Explore verified properties and find a place that feels like home.", "सत्यापित प्रॉपर्टी देखें और अपने लिए सही घर खोजें।")}
+                        {tx("Browse listings reviewed by MalikSe.", "MalikSe टीम की समीक्षित लिस्टिंग देखें।")}
                       </Text>
                     </Animated.View>
                   ) : (
@@ -808,9 +809,11 @@ function PropertyCard({
           style={s.cardMediaImage}
           resizeMode="cover"
         />
-        <View style={s.imageTags}>
-          <Tag green accessibilityLabel={tx("Verified Owner", "सत्यापित मालिक")} style={s.verifiedTickBadge}>✓</Tag>
-        </View>
+        {(p.status === "verified" || p.badges?.fullyVerified === true) && (
+          <View style={s.imageTags}>
+            <Tag green accessibilityLabel={tx("Reviewed by MalikSe", "MalikSe ने समीक्षा की")} style={s.verifiedTickBadge}>✓</Tag>
+          </View>
+        )}
       </Pressable>
       <View style={[s.cardBody, compact && s.compactCardBody]}>
         <View style={s.between}>
@@ -1061,6 +1064,7 @@ export function HomeScreen() {
         </View>
         <Button title={tx("Post property", "प्रॉपर्टी जोड़ें")} icon="add" onPress={() => router.push("/post")} />
       </View>
+      <Button title={tx("Area calculator & official sources", "क्षेत्रफल गणक और आधिकारिक स्रोत")} secondary icon="calculate" onPress={() => router.push("/insights")} />
     </MarketplaceShell>
   );
 }
@@ -3229,7 +3233,7 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
               onPress={() => setInternalReviewExpanded((value) => !value)}
               style={[s.row, { justifyContent: "space-between" }]}
             >
-              <Text style={s.h2}>{tx("Internal review", "MalikSe आंतरिक समीक्षा विवरण")}</Text>
+              <Text style={s.h2}>{tx("Reviewed by MalikSe", "MalikSe की आंतरिक समीक्षा")}</Text>
               <Icon name={internalReviewExpanded ? "expand-less" : "expand-more"} size={22} color={C.ink} />
             </Pressable>
             {internalReviewExpanded && <>
@@ -3238,8 +3242,8 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
             ))}
             <Text style={s.small}>
               {tx(
-                "Staff check owner KYC IDs, submitted property documents, and map coordinates (with site visits where applicable). A Verified badge means MalikSe reviewed the listing and does not guarantee legal title.",
-                "टीम जमा KYC पहचान, प्रॉपर्टी दस्तावेज़ व लोकेशन पिन की जांच करती है (जहां लागू हो वहां साइट विज़िट सहित)। Verified बैज केवल आंतरिक समीक्षा दर्शाता है और कानूनी मालिकाना हक़ की गारंटी नहीं है।"
+                "Checks vary by listing. MalikSe’s internal review does not certify ownership or guarantee legal title.",
+                "हर लिस्टिंग की जाँच अलग हो सकती है। MalikSe की आंतरिक समीक्षा मालिकाना हक़ प्रमाणित नहीं करती।"
               )}
             </Text>
             </>}
@@ -3286,6 +3290,7 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
           </View>
           <View style={s.panel}>
             <Text style={s.h2}>{tx("Location", "लोकेशन")}</Text>
+            <Text style={s.small}>{tx("Pins and outlines are approximate and do not establish legal boundaries.", "पिन और रूपरेखा अनुमानित हैं। इनसे कानूनी सीमा तय नहीं होती।")}</Text>
             <View style={s.map}><VerifiedPropertyMap properties={[p]} onSelect={() => { }} /></View>
             {p.status === "verified" && (
               <View style={{ marginTop: 12, padding: 14, borderRadius: 16, backgroundColor: C.bg, borderWidth: 1, borderColor: C.line, gap: 10 }}>
@@ -3310,6 +3315,7 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
               </View>
             )}
           </View>
+          <GovernmentDisclaimerCard compact includeSurveySource />
           {p && (
             <SiteVisitBookingModal
               visible={visitModalOpen}
@@ -3334,6 +3340,7 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
               value={amount}
               onChangeText={setAmount}
             />
+            <SellerCommissionNotice price={Number(amount)} />
             <Field
               title={tx("Message", "संदेश")}
               fill={false}
@@ -3364,7 +3371,6 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
               onPress={() => contact(true)}
             />
           </View>
-          <GovernmentDisclaimerCard compact />
         </>
       )}
     </MarketplaceShell>
@@ -3406,6 +3412,7 @@ export function DealScreen() {
             <Text style={s.price}>
               {money(d.counterAmount || d.offerAmount, language)}
             </Text>
+            <SellerCommissionNotice price={Number(d.counterAmount || d.offerAmount)} />
             <Text style={s.muted}>
               {tx("Assigned staff:", "नियुक्त स्टाफ:")} {d.staffId?.name || tx("Property team", "प्रॉपर्टी टीम")}
             </Text>
@@ -4064,8 +4071,8 @@ export function PostScreen() {
       }
       : {
         subtitle: tx(
-          "Listings come from verified owners; complete assigned inspections from your workspace.",
-          "प्रॉपर्टी सत्यापित मालिक जोड़ते हैं; अपने डैशबोर्ड से सौंपी गई जांचें पूरी करें।"
+          "Review submitted listings and complete your assigned inspections.",
+          "जमा की गई लिस्टिंग देखें और सौंपी गई जाँच पूरी करें।"
         ),
         shortcutIcon: "verified-user" as const,
         shortcutTitle: tx("Assigned reviews", "सौंपी गई जांचें"),
@@ -4797,6 +4804,7 @@ export function PostScreen() {
                     </Text>
                   </View>
                 )}
+                <SellerCommissionNotice price={Number(form.price)} />
                 <Pressable
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: consent }}

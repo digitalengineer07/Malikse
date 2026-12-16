@@ -1,3 +1,4 @@
+import SellerCommissionNotice from "./SellerCommissionNotice";
 import { uploadListingFiles } from "../src/services/uploadQueue";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -1281,6 +1282,7 @@ export default function ListingEditorScreen() {
                   </Text>
                 </View>
 
+                <SellerCommissionNotice price={Number(form.price)} />
                 {/* Declaration Checkbox */}
                 <TouchableOpacity
                   onPress={() => setConsent(!consent)}
@@ -1368,7 +1370,7 @@ export default function ListingEditorScreen() {
               </View>
 
               <Text style={styles.successSubtext}>
-                Your property has been queued for verification. Our certified legal advisors will review your documents and schedule an on-site GPS inspection.
+                Your property has been queued for verification. Our team will review your submission and contact you if a site visit is needed.
               </Text>
 
               <TouchableOpacity

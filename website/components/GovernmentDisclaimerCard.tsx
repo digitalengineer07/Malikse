@@ -35,13 +35,31 @@ export default function GovernmentDisclaimerCard({
     return true;
   });
 
-  const openSource = (url: string) => {
-    if (typeof window !== "undefined") {
-      window.open(url, "_blank", "noopener,noreferrer");
-      return;
-    }
-    void Linking.openURL(url).catch(() => {});
-  };
+  const sourceLinks = (
+    <View style={styles.showcaseChipsRow}>
+      {sources.map((source) => (
+        <a
+          key={source.id}
+          href={source.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={source.label[lang]}
+          aria-label={source.label[lang]}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            minHeight: 36,
+            color: variant === "showcase" ? "#FCC61C" : "#174B85",
+            fontSize: 13,
+            fontWeight: 700,
+            textDecoration: "underline",
+          }}
+        >
+          {source.topic[lang]} ↗
+        </a>
+      ))}
+    </View>
+  );
 
   if (variant === "showcase") {
     return (
@@ -49,47 +67,24 @@ export default function GovernmentDisclaimerCard({
         <View pointerEvents="none" style={styles.showcaseOrb} />
         <View style={styles.showcaseTopRow}>
           <View style={styles.showcaseCopyWrap}>
-            <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={() => setExpanded((value) => !value)}>
-            <View style={styles.showcaseBadge}>
-              <MaterialIcons name="verified-user" size={13} color="#FCC61C" />
-              <Text style={styles.showcaseBadgeText}>
-                {lang === "hi" ? "निजी प्लेटफ़ॉर्म · सरकारी संस्था नहीं" : "PRIVATE PLATFORM · NOT A GOVERNMENT ENTITY"}
-              </Text>
-            </View>
-            <Text style={styles.showcaseHeadline}>
-              {lang === "hi"
-                ? "सरकारी पोर्टल से संबद्ध नहीं — स्वतंत्र प्रॉपर्टी बाज़ार"
-                : "Not Affiliated with or Representing Any Government Entity"}
-            </Text>
-            <MaterialIcons name={expanded ? "expand-less" : "expand-more"} size={22} color="#FCC61C" />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded }}
+              onPress={() => setExpanded((value) => !value)}
+              style={styles.headerRow}
+            >
+              <Text style={[styles.showcaseHeadline, { flex: 1 }]}>{GOVERNMENT_DISCLAIMER.title[lang]}</Text>
+              <MaterialIcons name={expanded ? "expand-less" : "expand-more"} size={22} color="#FCC61C" />
             </Pressable>
-            {expanded && (
-            <Text style={styles.showcaseBody}>{GOVERNMENT_DISCLAIMER.body[lang]}</Text>
-            )}
+            {expanded && <Text style={styles.showcaseBody}>{GOVERNMENT_DISCLAIMER.body[lang]}</Text>}
           </View>
 
-          {expanded && (
           <View style={styles.showcaseSourcesCol}>
             <Text style={styles.showcaseSourcesLabel}>
-              {lang === "hi" ? "आधिकारिक .gov.in स्रोत:" : "Official Government Sources:"}
+              {lang === "hi" ? "आधिकारिक सरकारी स्रोत" : "Official government sources"}
             </Text>
-            <View style={styles.showcaseChipsRow}>
-              {sources.map((source) => (
-                <Pressable
-                  key={source.id}
-                  accessibilityRole="link"
-                  accessibilityLabel={`${source.label[lang]} (${source.url})`}
-                  onPress={() => openSource(source.url)}
-                  style={({ pressed }) => [styles.showcaseChip, pressed && styles.pressed]}
-                >
-                  <MaterialIcons name="public" size={13} color="#FCC61C" />
-                  <Text style={styles.showcaseChipText}>{source.shortUrl}</Text>
-                  <MaterialIcons name="north-east" size={12} color="#FCC61C" />
-                </Pressable>
-              ))}
-            </View>
+            {sourceLinks}
           </View>
-          )}
         </View>
       </View>
     );
@@ -116,20 +111,27 @@ export default function GovernmentDisclaimerCard({
           <View style={[styles.iconWrap, reference && styles.referenceIcon]}>
             <MaterialIcons name="info-outline" size={18} color={reference ? "#14263E" : "#92400E"} />
           </View>
-          <Text style={[styles.title, reference && styles.referenceTitle]}>{GOVERNMENT_DISCLAIMER.title[lang]}</Text>
+          <Text style={[styles.title, reference && styles.referenceTitle]}>
+            {GOVERNMENT_DISCLAIMER.title[lang]}
+          </Text>
           <MaterialIcons name={expanded ? "expand-less" : "expand-more"} size={22} color="#14263E" />
         </Pressable>
 
-        {expanded && <>
-        <Text style={[styles.body, reference && styles.referenceBody]}>{GOVERNMENT_DISCLAIMER.body[lang]}</Text>
+        {expanded && (
+          <>
+            <Text style={[styles.body, reference && styles.referenceBody]}>
+              {GOVERNMENT_DISCLAIMER.body[lang]}
+            </Text>
 
-        {showEstimatesNote && (
-          <Text style={[styles.note, reference && styles.referenceNote]}>{GOVERNMENT_DISCLAIMER.estimatesNote[lang]}</Text>
+            {showEstimatesNote && (
+              <Text style={[styles.note, reference && styles.referenceNote]}>
+                {GOVERNMENT_DISCLAIMER.estimatesNote[lang]}
+              </Text>
+            )}
+          </>
         )}
-        </>}
       </View>
 
-      {expanded && (
       <View
         style={[
           styles.sourcesSection,
@@ -138,29 +140,32 @@ export default function GovernmentDisclaimerCard({
         ]}
       >
         <Text style={styles.sourcesHeading}>
-          {lang === "hi"
-            ? "आधिकारिक सरकारी जानकारी स्रोत (.gov.in):"
-            : "Official Government Information Sources (.gov.in):"}
+          {lang === "hi" ? "आधिकारिक सरकारी स्रोत" : "Official government sources"}
         </Text>
-        <View style={styles.linksWrap}>
-          {sources.map((source) => (
-            <Pressable
-              key={source.id}
-              accessibilityRole="link"
-              accessibilityLabel={`${source.label[lang]} (${source.url})`}
-              onPress={() => openSource(source.url)}
-              style={({ pressed }) => [styles.sourceLinkRow, reference && styles.referenceLink, pressed && styles.pressed]}
-            >
-              <MaterialIcons name="open-in-new" size={15} color={reference ? "#14263E" : "#0A45B5"} />
-              <View style={styles.sourceTextWrap}>
-                <Text style={styles.sourceLabel}>{source.label[lang]}</Text>
-                <Text style={[styles.sourceUrl, reference && styles.referenceUrl]}>{reference ? new URL(source.url).hostname : source.url}</Text>
-              </View>
-            </Pressable>
-          ))}
-        </View>
+        {expanded ? (
+          <View style={styles.linksWrap}>
+            {sources.map((source) => (
+              <a
+                key={source.id}
+                href={source.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ textDecoration: "none" }}
+              >
+                <View style={[styles.sourceLinkRow, reference && styles.referenceLink]}>
+                  <MaterialIcons name="open-in-new" size={15} color={reference ? "#14263E" : "#0A45B5"} />
+                  <View style={styles.sourceTextWrap}>
+                    <Text style={styles.sourceLabel}>{source.label[lang]}</Text>
+                    <Text style={[styles.sourceUrl, reference && styles.referenceUrl]}>{source.url}</Text>
+                  </View>
+                </View>
+              </a>
+            ))}
+          </View>
+        ) : (
+          sourceLinks
+        )}
       </View>
-      )}
     </View>
   );
 }
@@ -208,7 +213,13 @@ const styles = StyleSheet.create({
   referenceBody: { color: "#526478", fontSize: 13, lineHeight: 19.5 },
   referenceNote: { color: "#526478", fontSize: 12.5, lineHeight: 18 },
   referenceSourcesSection: { borderTopColor: "#ECEAE2", gap: 8 },
-  referenceLink: { backgroundColor: "#F7F4EC", borderColor: "#E4E3DD", borderRadius: 12, paddingVertical: 10, paddingHorizontal: 12 },
+  referenceLink: {
+    backgroundColor: "#F7F4EC",
+    borderColor: "#E4E3DD",
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+  },
   referenceUrl: { color: "#526478", textDecorationLine: "none" },
   cardCompact: {
     padding: 14,
@@ -287,9 +298,7 @@ const styles = StyleSheet.create({
     color: "#0A45B5",
     textDecorationLine: "underline",
   },
-  pressed: {
-    opacity: 0.78,
-  },
+
   showcaseCard: {
     backgroundColor: "#14263E",
     borderRadius: 20,
@@ -325,24 +334,6 @@ const styles = StyleSheet.create({
     minWidth: 260,
     gap: 8,
   },
-  showcaseBadge: {
-    alignSelf: "flex-start",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: "rgba(252, 198, 28, 0.14)",
-    borderWidth: 1,
-    borderColor: "rgba(252, 198, 28, 0.34)",
-  },
-  showcaseBadgeText: {
-    color: "#FCC61C",
-    fontSize: 10.5,
-    fontWeight: "800",
-    letterSpacing: 0.5,
-  },
   showcaseHeadline: {
     color: "#FFFFFF",
     fontSize: 16.5,
@@ -369,22 +360,5 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
-  },
-  showcaseChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    minHeight: 36,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
-    borderWidth: 1,
-    borderColor: "rgba(252, 198, 28, 0.28)",
-  },
-  showcaseChipText: {
-    color: "#FFF5CD",
-    fontSize: 11.5,
-    fontWeight: "700",
   },
 });

@@ -62,6 +62,7 @@ import { dashboardRoutes } from "../src/utils/accountRoutes";
 import { validMapPoint, type MapFocus, type MapPoint } from "../src/utils/nativeMapHtml";
 import AppHeader from "./AppHeader";
 import AppShowcase from "./app-promo/AppShowcase";
+import SellerCommissionNotice from "./SellerCommissionNotice";
 import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import MapParcelPicker, { LatLngPoint } from "./MapParcelPicker";
 import PropertyImage from "./PropertyImage";
@@ -739,7 +740,7 @@ function PropertyCard({
           >
             <Icon name="verified-user" size={13} color="#0B8A3E" />
             <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "800", color: "#0B8A3E" }}>
-              Verified
+              MalikSe Reviewed
             </Text>
           </View>
         </View>
@@ -778,7 +779,7 @@ function PropertyCard({
               }}
             >
               <Text style={{ fontFamily: fontMono, fontSize: 12, fontWeight: "800", letterSpacing: 0.1, color: "#14263E" }}>
-                0% Brokerage
+                Owner listing
               </Text>
             </View>
           </>
@@ -844,7 +845,7 @@ function PropertyCard({
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
             <Icon name="square-foot" size={13} color="rgba(20, 38, 62, 0.55)" />
             <Text style={{ fontFamily: font, fontSize: 12.5, fontWeight: "700", color: "#14263E" }}>
-              {areaLabel ?? (areaSqFt > 0 ? `${areaSqFt.toLocaleString("en-IN")} sq.ft` : "Verified")}
+              {areaLabel ?? (areaSqFt > 0 ? `${areaSqFt.toLocaleString("en-IN")} sq.ft` : "Area unavailable")}
             </Text>
           </View>
         </View>
@@ -1791,8 +1792,8 @@ export function HomeScreen() {
                 <Icon name="verified-user" size={14} color="#FCC61C" />
                 <Text style={{ fontFamily: font, fontSize: isMobile ? 11.5 : 12.5, fontWeight: "700", color: "#FCC61C", flexShrink: 1 }}>
                   {user
-                    ? `Hello, ${user.name.split(" ")[0]} · Verified owner-to-buyer marketplace`
-                    : "India's verified owner-to-buyer marketplace"}
+                    ? `Hello, ${user.name.split(" ")[0]} · Private property marketplace`
+                    : "Private property marketplace"}
                 </Text>
               </View>
 
@@ -1821,7 +1822,7 @@ export function HomeScreen() {
                     maxWidth: 510,
                   }}
                 >
-                  No brokers. No commission. Every owner and listing submission is platform-reviewed before going live.
+                  Browse owner listings reviewed by MalikSe staff and request a site visit.
                 </Text>
               </View>
 
@@ -2210,7 +2211,7 @@ export function HomeScreen() {
                             color: "#0B8A3E",
                           }}
                         >
-                          Verified
+                          MalikSe Reviewed
                         </Text>
                       </View>
                     </View>
@@ -2325,8 +2326,8 @@ export function HomeScreen() {
           }}
         >
           {[
-            { icon: "verified-user", stat: "KYC Checked", desc: "Verified owners" },
-            { icon: "bolt", stat: "₹0", desc: "Brokerage, always" },
+            { icon: "verified-user", stat: "KYC Checked", desc: "Identity review" },
+            { icon: "event", stat: "Site visits", desc: "Request a time" },
             { icon: "gavel", stat: "48 hrs", desc: "Initial review" },
             { icon: "location-city", stat: "38 Districts", desc: "Serving all Bihar" },
           ].map((item, idx) => (
@@ -2644,8 +2645,8 @@ export function HomeScreen() {
             {
               step: "3",
               icon: "verified-user",
-              title: "Close with zero brokerage",
-              desc: "Connect directly with the owner and arrange any independent checks you need before closing.",
+              title: "Review the deal terms",
+              desc: "The seller pays 1.18% commission at closing. Check the original documents independently before purchase.",
             },
           ].map((item) => (
             <li className="home-buy-step" key={item.step}>
@@ -2759,9 +2760,9 @@ export function HomeScreen() {
           <div className="home-why-card-grid">
             {[
               { icon: "badge", title: "Owner KYC", desc: "Sellers complete identity verification before listing." },
-              { icon: "description", title: "Document check", desc: "Review team screens owner-submitted documents before listing." },
+              { icon: "description", title: "Document review", desc: "Staff may review supporting documents when the seller provides them." },
               { icon: "support-agent", title: "Advisor on call", desc: "Ask the Advisor or Verifier assigned to the property." },
-              { icon: "bolt", title: "Zero brokerage", desc: "MalikSe charges no brokerage on direct deals." },
+              { icon: "event", title: "Site visits", desc: "Request a time to see the property with your advisor." },
             ].map((feat) => (
               <View
                 key={feat.title}
@@ -2874,7 +2875,7 @@ export function HomeScreen() {
                 color: "rgba(20, 38, 62, 0.78)",
               }}
             >
-              Reach verified buyers across Bihar. No brokers, no commission, and an advisor to handle every enquiry.
+              Reach buyers across Bihar and manage enquiries with your assigned advisor.
             </Text>
             <TouchableOpacity
               accessibilityRole="button"
@@ -4060,7 +4061,7 @@ export function SearchScreen() {
               <Text style={exploreStyles.chipVerifiedText}>{isMobile ? "Verified only" : "Verified properties only"}</Text>
             </TouchableOpacity>
 
-            {/* Chip 2: Direct from Malik (No Broker) */}
+            {/* Chip 2: Direct from Malik */}
             <TouchableOpacity
               style={[
                 exploreStyles.chipDefault,
@@ -4075,7 +4076,7 @@ export function SearchScreen() {
                   directOnly && exploreStyles.chipDefaultTextActive,
                 ]}
               >
-                {isMobile ? "Direct from owner" : "Direct from Malik (No Broker)"}
+                {isMobile ? "Direct from owner" : "Direct from Malik"}
               </Text>
             </TouchableOpacity>
 
@@ -7987,7 +7988,7 @@ export function PropertyDetailScreen() {
     const priceStr = price > 0 ? money(price) : "";
     const districtStr = p?.location?.district || "Bihar";
     const text = `Take a look at this verified property on MalikSe: ${title}${priceStr ? " (" + priceStr + ")" : ""} in ${districtStr}.
-Zero Brokerage · Direct Owner Deal!
+Owner listing on MalikSe
 
 Link: ${url}`;
     return { url, title, text };
@@ -8193,7 +8194,7 @@ Link: ${url}`;
               <View style={detailStyles.directOwnerPill}>
                 <MaterialIcons name="handshake" size={14} color="#1D4ED8" />
                 <Text style={detailStyles.directOwnerPillText}>
-                  Direct Owner · Zero Brokerage
+                  Owner listing
                 </Text>
               </View>
 
@@ -8506,7 +8507,7 @@ Link: ${url}`;
                 </View>
               )}
 
-              <GovernmentDisclaimerCard compact />
+              <GovernmentDisclaimerCard compact includeSurveySource includeReraSource />
 
               {/* Detailed Description */}
               <View style={detailStyles.cardSection}>
@@ -8515,7 +8516,7 @@ Link: ${url}`;
                 </Text>
                 <Text style={detailStyles.descriptionText}>
                   {p.description ||
-                    "This property is listed directly by the owner on MalikSe after platform staff screening of submitted details and location. Direct communication keeps negotiations transparent without broker commissions."}
+                    "MalikSe staff review owner submissions. Only the seller pays MalikSe a commission of 1.18% of the final sale price when the deal closes."}
                 </Text>
               </View>
 
@@ -8587,7 +8588,7 @@ Link: ${url}`;
                     </View>
                   )}
                   <Text style={{ fontSize: 12, fontWeight: "600", color: "#059669", marginTop: 2 }}>
-                    Direct Owner Deal · Zero Brokerage Fee
+                    Owner listing · Advisor support
                   </Text>
                 </View>
 
@@ -8684,7 +8685,7 @@ Link: ${url}`;
                       Send Private Price Offer
                     </Text>
                     <Text style={{ fontSize: 12, color: "#64748B", lineHeight: 16 }}>
-                      Your offer goes directly to the property owner and assigned advisor for review.
+                      Your offer goes to the assigned MalikSe Advisor or Verifier for review.
                     </Text>
 
                     <Field
@@ -8695,6 +8696,7 @@ Link: ${url}`;
                       onChangeText={setAmount}
                     />
 
+                    <SellerCommissionNotice price={Number(amount)} />
                     <Field
                       title="Message to Team"
                       value={message}
@@ -8716,7 +8718,7 @@ Link: ${url}`;
                 <View style={detailStyles.assuranceBox}>
                   <MaterialIcons name="shield" size={18} color="#059669" />
                   <Text style={detailStyles.assuranceText}>
-                    MalikSe Platform Review: Staff-screened owner submissions and direct communication without broker fees. Perform independent legal checks before purchasing.
+                    MalikSe reviews owner submissions. Check the original documents independently before purchasing.
                   </Text>
                 </View>
               </View>
@@ -9712,6 +9714,7 @@ export function DealScreen() {
             <Text style={s.price}>
               {money(d.counterAmount || d.offerAmount)}
             </Text>
+            <SellerCommissionNotice price={Number(d.counterAmount || d.offerAmount)} />
             <Text style={s.muted}>
               Assigned staff: {d.staffId?.name || "Property team"}
             </Text>
@@ -10434,7 +10437,7 @@ export function PostScreen() {
       : "Post your property in Bihar";
 
   const heroSubtitle = !user
-    ? "Connect directly with verified buyers across Bihar with 0% brokerage, document screening, and map boundary pinning."
+    ? "List your property across Bihar with photos, location details and optional supporting documents."
     : done
       ? "Your listing has been placed in the verification queue for Advisor and Verifier review."
       : "Private & confidential until verified by your assigned Advisor and Verifier.";
@@ -10458,7 +10461,7 @@ export function PostScreen() {
               )}
               <span className="post-hero-pill">
                 <MaterialIcons name="handshake" size={14} color="#FCC61C" />
-                0% Brokerage
+                Owner listing
               </span>
             </div>
 
@@ -10486,7 +10489,7 @@ export function PostScreen() {
                   </span>
                   <span className="post-chip is-ok">
                     <MaterialIcons name="check-circle" size={15} color="#0B8A3E" />
-                    0% Brokerage
+                    Owner listing
                   </span>
                   <span className="post-chip is-sun">
                     <MaterialIcons name="place" size={15} color="#8A6500" />
@@ -10999,7 +11002,7 @@ export function PostScreen() {
                 <View style={{ gap: 4 }}>
                   <Text style={postStyles.cardHeaderTitle}>Expected Price & Plot Dimensions</Text>
                   <Text style={postStyles.cardHeaderSubtitle}>
-                    Set fair pricing and area metrics. MalikSe charges 0% brokerage on your deal.
+                    Set fair pricing and area metrics. Enter your asking price and measurements.
                   </Text>
                 </View>
 
@@ -11206,7 +11209,7 @@ export function PostScreen() {
                   <View style={{ gap: 4 }}>
                     <Text style={postStyles.cardHeaderTitle}>Ownership Documents (Optional)</Text>
                     <Text style={postStyles.cardHeaderSubtitle}>
-                      Attach Registry Deed, Mutation Receipt, or Khatiyan LPC to fast-track verification.
+                      You may attach supporting property documents for internal review.
                     </Text>
                     <Text style={{ fontSize: 12, color: "#475569" }}>
                       Accepted formats: PDF, JPG / JPEG, PNG only · Max size: 20 MB per file · Up to 20 files (180 MB total).
@@ -11399,6 +11402,7 @@ export function PostScreen() {
                   )}
                 </View>
 
+                <SellerCommissionNotice price={Number(form.price)} />
                 {/* Consent Checkbox */}
                 <TouchableOpacity
                   style={postStyles.checkboxRow}

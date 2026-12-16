@@ -73,7 +73,7 @@ export default function UserDashboard() {
         },
         {
           title: "Chats & Inquiries",
-          description: "Chat with buyers, sellers, and your assigned advisor.",
+          description: "Chat with your assigned MalikSe team.",
           route: "/messages",
           icon: "chat-bubble-outline",
           tag: "Messages",
@@ -90,8 +90,8 @@ export default function UserDashboard() {
           actionLabel: "Start mapping",
         },
         {
-          title: "Circle Rates & Trends",
-          description: "Check indicative circle rate benchmarks and locality price trends.",
+          title: "Land tools",
+          description: "Convert area and estimate a budget using your own rate.",
           route: "/insights",
           icon: "insights",
           tag: "Price Trends",

@@ -318,13 +318,13 @@ export default function RoleDashboard({
             title: "Identity & KYC",
             description: isKycDone
               ? "Your identity is verified for posting properties and offers."
-              : "Complete verification to list properties and message owners.",
+              : "Complete verification to list properties and message the assigned team.",
             route: "/kyc",
             icon: "verified-user",
           },
           {
             title: "Chats & Inquiries",
-            description: "Chat directly with buyers, owners, and your advisor.",
+            description: "Chat with your assigned MalikSe team.",
             route: "/messages",
             icon: "chat-bubble-outline",
           },
@@ -335,8 +335,8 @@ export default function RoleDashboard({
             icon: "layers",
           },
           {
-            title: "Circle Rates & Trends",
-            description: "Inspect district circle rates and public price references.",
+            title: "Land tools",
+            description: "Convert area and estimate a budget using your own rate.",
             route: "/insights",
             icon: "insights",
           },
@@ -787,7 +787,7 @@ export default function RoleDashboard({
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={styles.promoTitle}>Have a property to sell in Bihar?</Text>
                   <Text style={styles.promoSubtitle}>
-                    Publish direct owner listings with map boundary coordinates and zero broker fee.
+                    Submit your property details and map coordinates for review.
                   </Text>
                 </View>
                 <TouchableOpacity
