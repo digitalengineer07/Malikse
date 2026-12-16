@@ -22,7 +22,7 @@ const policies = [
 
 const sources = [
   ["Bihar Land Records", "https://land.bihar.gov.in/landbihar/Default.aspx"],
-  ["Registration & MVR", "https://bhumijankari.bihar.gov.in/BiharPortal/Home.aspx"],
+  ["Bihar eNibandhan", "https://enibandhan.bihar.gov.in/"],
   ["Bihar RERA", "https://rera.bihar.gov.in/"],
   ["Survey of India", "https://surveyofindia.gov.in/"],
 ];

@@ -1,7 +1,6 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { isRunningInExpoGo } from "expo";
-import Constants from "expo-constants";
 import { randomUUID } from "expo-crypto";
 import * as DocumentPicker from "expo-document-picker";
 import {
@@ -16,6 +15,7 @@ import { StatusBar } from "expo-status-bar";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Animated,
   BackHandler,
   Image,
   Keyboard,
@@ -87,6 +87,7 @@ import AccountArtworkFooter from "./AccountArtworkFooter";
 import { AccountHeaderBackdrop, accountHeaderStyle } from "./AccountHeaderBackdrop";
 import { brandHeader, BrandLockup } from "./BrandLockup";
 import EmailChangeForm from "./EmailChangeForm";
+import SellerCommissionNotice from "./SellerCommissionNotice";
 import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import MapParcelPicker, { LatLngPoint } from "./MapParcelPicker";
 import NotificationBell from "./NotificationBell";
@@ -166,7 +167,7 @@ function Button({
       onPress={onPress}
       style={[s.button, secondary && s.secondary, danger && s.dangerButton, disabled && { opacity: 0.5 }]}
     >
-      {icon && <Icon name={icon} size={17} color={danger ? "#A52239" : undefined} />}
+      {icon && <Icon name={icon} size={17} color={danger ? "#FFFFFF" : undefined} />}
       <Text style={[s.buttonText, secondary && { color: C.blue }, danger && s.dangerButtonText]}>
         {title}
       </Text>
@@ -222,9 +223,10 @@ function Field({
   singleLineLabel = false,
   placeholder,
   helperText,
+  fill = true,
 }: any) {
   return (
-    <View style={{ flex: 1, minWidth: uppercaseLabel ? 0 : 140, gap: 5 }}>
+    <View style={{ flex: fill ? 1 : undefined, minWidth: uppercaseLabel ? 0 : 140, gap: 5 }}>
       <Text
         numberOfLines={singleLineLabel ? 1 : undefined}
         adjustsFontSizeToFit={singleLineLabel}
@@ -471,7 +473,7 @@ const dockHeight = 70;
 
 export function MarketplaceShell({
   title,
-  subtitle: _subtitle,
+  subtitle,
   compactHeader = false,
   children,
   back = false,
@@ -526,6 +528,15 @@ export function MarketplaceShell({
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [homeIntroExpanded, setHomeIntroExpanded] = useState(true);
+  const homeIntroProgress = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    Animated.timing(homeIntroProgress, {
+      toValue: homeIntroExpanded ? 1 : 0,
+      duration: 320,
+      useNativeDriver: false,
+    }).start();
+  }, [homeIntroExpanded, homeIntroProgress]);
   useEffect(() => {
     if (Platform.OS === "web") return;
     const showSub = Keyboard.addListener("keyboardDidShow", () => setKeyboardVisible(true));
@@ -604,6 +615,21 @@ export function MarketplaceShell({
               <View style={[heroIllustration ? s.illustratedHeroTitle : undefined, isProfile && accountHeaderStyle.titleGroup]}>
                 <View style={heroIllustration ? { flex: 1, minWidth: 0, gap: 2 } : { gap: 4 }}>
                   <Text accessibilityRole="header" style={[s.heroTitle, isProfile && accountHeaderStyle.heading]}>{title}</Text>
+                  {path === "/home" ? (
+                    <Animated.View style={{
+                      height: homeIntroProgress.interpolate({ inputRange: [0, 1], outputRange: [0, 24] }),
+                      opacity: homeIntroProgress,
+                      overflow: "hidden",
+                    }}>
+                      <Text numberOfLines={1} style={{ color: "#DCE6F4", fontSize: 13, lineHeight: 19 }}>
+                        {tx("Browse listings reviewed by MalikSe.", "MalikSe टीम की समीक्षित लिस्टिंग देखें।")}
+                      </Text>
+                    </Animated.View>
+                  ) : (
+                    <Text numberOfLines={1} style={{ color: "#DCE6F4", fontSize: 13, lineHeight: 19 }}>
+                      {subtitle || tx("Explore properties and services on MalikSe.", "MalikSe पर प्रॉपर्टी और सेवाएं देखें।")}
+                    </Text>
+                  )}
                 </View>
                 {heroIllustration}
               </View>
@@ -629,6 +655,11 @@ export function MarketplaceShell({
         </> : <ScrollView
           ref={transcriptRef ?? scroll}
           {...transcriptEvents}
+          onTouchStart={() => { if (path === "/home") setHomeIntroExpanded(false); }}
+          onScroll={(event) => {
+            transcriptEvents?.onScroll?.(event);
+            if (path === "/home" && event.nativeEvent.contentOffset.y > 0) setHomeIntroExpanded(false);
+          }}
           scrollEventThrottle={transcriptEvents ? 16 : undefined}
           scrollEnabled={scrollEnabled}
           refreshControl={refreshControl}
@@ -778,9 +809,11 @@ function PropertyCard({
           style={s.cardMediaImage}
           resizeMode="cover"
         />
-        <View style={s.imageTags}>
-          <Tag green accessibilityLabel={tx("Verified Owner", "सत्यापित मालिक")} style={s.verifiedTickBadge}>✓</Tag>
-        </View>
+        {(p.status === "verified" || p.badges?.fullyVerified === true) && (
+          <View style={s.imageTags}>
+            <Tag green accessibilityLabel={tx("Reviewed by MalikSe", "MalikSe ने समीक्षा की")} style={s.verifiedTickBadge}>✓</Tag>
+          </View>
+        )}
       </Pressable>
       <View style={[s.cardBody, compact && s.compactCardBody]}>
         <View style={s.between}>
@@ -914,14 +947,6 @@ export function HomeScreen() {
           </View>
           <Button title={tx("Search", "खोजें")} onPress={() => submitHomeSearch(query)} />
         </View>
-        {prefs.district && !submittedQuery ? (
-          <Pressable accessibilityRole="button" style={s.homeDistrict}
-            onPress={() => submitHomeSearch(prefs.district)}>
-            <Icon name="location-on" size={17} color={C.ink} />
-            <Text style={s.homeDistrictLabel}>{tx(`Browse ${prefs.district}`, `${prefs.district} की प्रॉपर्टी देखें`)}</Text>
-            <Icon name="arrow-forward" size={15} color={C.ink} />
-          </Pressable>
-        ) : null}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -1039,6 +1064,7 @@ export function HomeScreen() {
         </View>
         <Button title={tx("Post property", "प्रॉपर्टी जोड़ें")} icon="add" onPress={() => router.push("/post")} />
       </View>
+      <Button title={tx("Area calculator & official sources", "क्षेत्रफल गणक और आधिकारिक स्रोत")} secondary icon="calculate" onPress={() => router.push("/insights")} />
     </MarketplaceShell>
   );
 }
@@ -2009,8 +2035,8 @@ export function ProfileScreen() {
                 id: "about",
                 title: tx("About", "ऐप के बारे में"),
                 subtitle: tx(
-                    `Version ${Constants.expoConfig?.version || "3.1.5"} · App info & policies`,
-                  `संस्करण ${Constants.expoConfig?.version || "3.1.5"} · ऐप जानकारी और नीतियां`
+                    "Version 3.2.0 · App info & policies",
+                  "संस्करण 3.2.0 · ऐप जानकारी और नीतियां"
                 ),
                 icon: "info-outline",
                 onPress: () => router.push("/about" as any),
@@ -2072,13 +2098,13 @@ export function ProfileScreen() {
                           <Icon
                             name={item.icon}
                             size={20}
-                            color={isNavy ? C.sun : isDanger ? "#A52239" : C.ink}
+                            color={isNavy ? C.sun : isDanger ? "#FFFFFF" : C.ink}
                           />
                         </View>
                         <Icon
                           name="north-east"
                           size={16}
-                          color={isDanger ? "#A52239" : C.muted}
+                          color={isDanger ? "#FFFFFF" : C.muted}
                         />
                       </View>
                       <View style={s.profileActionCopy}>
@@ -2116,7 +2142,7 @@ export function ProfileScreen() {
           <Text style={s.guestAccountDescription}>{tx("Sign in to save homes and send enquiries.", "प्रॉपर्टी सेव करने और पूछताछ के लिए साइन इन करें।")}</Text>
           <Button title={tx("Sign in / Register", "साइन इन / नया खाता")} onPress={() => router.push({ pathname: "/login", params: { returnTo: "/profile" } })} />
           <Button
-            title={tx(`About MalikSe · v${Constants.expoConfig?.version || "3.1.5"}`, `MalikSe के बारे में · v${Constants.expoConfig?.version || "3.1.5"}`)}
+            title={tx("About MalikSe · v3.2.0", "MalikSe के बारे में · v3.2.0")}
             secondary
             icon="info-outline"
             onPress={() => router.push("/about" as any)}
@@ -3025,6 +3051,7 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
   const userRole = useAuthStore(state => state.user?.role);
   const termsAcceptedAt = useAuthStore(state => state.user?.termsAcceptedAt);
   const [termsConfirmed, setTermsConfirmed] = useState(false);
+  const [internalReviewExpanded, setInternalReviewExpanded] = useState(false);
   const [visitModalOpen, setVisitModalOpen] = useState(false);
   const wishlist = useData(userId && id ? `/users/wishlist/${id}` : null, [userId]);
   const saved = Boolean(wishlist.data?.isWishlisted);
@@ -3200,16 +3227,26 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
             </View>
           </View>
           {(checks.length > 0 || p?.badges?.fullyVerified) && <View style={[s.panel, s.kycSummary]}>
-            <Text style={s.h2}>{tx("Internal review", "MalikSe आंतरिक समीक्षा विवरण")}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: internalReviewExpanded }}
+              onPress={() => setInternalReviewExpanded((value) => !value)}
+              style={[s.row, { justifyContent: "space-between" }]}
+            >
+              <Text style={s.h2}>{tx("Reviewed by MalikSe", "MalikSe की आंतरिक समीक्षा")}</Text>
+              <Icon name={internalReviewExpanded ? "expand-less" : "expand-more"} size={22} color={C.ink} />
+            </Pressable>
+            {internalReviewExpanded && <>
             {checks.map(([key, title]) => (
               <View key={key} style={s.row}><Icon name="check-circle" size={19} color={C.green} /><Text style={s.body}>{title}</Text></View>
             ))}
             <Text style={s.small}>
               {tx(
-                "Staff check owner KYC IDs, submitted property documents, and map coordinates (with site visits where applicable). A Verified badge means MalikSe reviewed the listing and does not guarantee legal title.",
-                "टीम जमा KYC पहचान, प्रॉपर्टी दस्तावेज़ व लोकेशन पिन की जांच करती है (जहां लागू हो वहां साइट विज़िट सहित)। Verified बैज केवल आंतरिक समीक्षा दर्शाता है और कानूनी मालिकाना हक़ की गारंटी नहीं है।"
+                "Checks vary by listing. MalikSe’s internal review does not certify ownership or guarantee legal title.",
+                "हर लिस्टिंग की जाँच अलग हो सकती है। MalikSe की आंतरिक समीक्षा मालिकाना हक़ प्रमाणित नहीं करती।"
               )}
             </Text>
+            </>}
           </View>}
           <View style={s.panel}>
             <Text style={s.h2}>{tx("About", "परिचय")}</Text>
@@ -3253,6 +3290,7 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
           </View>
           <View style={s.panel}>
             <Text style={s.h2}>{tx("Location", "लोकेशन")}</Text>
+            <Text style={s.small}>{tx("Pins and outlines are approximate and do not establish legal boundaries.", "पिन और रूपरेखा अनुमानित हैं। इनसे कानूनी सीमा तय नहीं होती।")}</Text>
             <View style={s.map}><VerifiedPropertyMap properties={[p]} onSelect={() => { }} /></View>
             {p.status === "verified" && (
               <View style={{ marginTop: 12, padding: 14, borderRadius: 16, backgroundColor: C.bg, borderWidth: 1, borderColor: C.line, gap: 10 }}>
@@ -3277,6 +3315,7 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
               </View>
             )}
           </View>
+          <GovernmentDisclaimerCard compact includeSurveySource />
           {p && (
             <SiteVisitBookingModal
               visible={visitModalOpen}
@@ -3296,12 +3335,15 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
             </Text>
             <Field
               title={tx("Offer amount (₹)", "ऑफ़र राशि (₹)")}
+              fill={false}
               numeric
               value={amount}
               onChangeText={setAmount}
             />
+            <SellerCommissionNotice price={Number(amount)} />
             <Field
               title={tx("Message", "संदेश")}
+              fill={false}
               value={message}
               onChangeText={setMessage}
               multiline
@@ -3329,7 +3371,6 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
               onPress={() => contact(true)}
             />
           </View>
-          <GovernmentDisclaimerCard compact />
         </>
       )}
     </MarketplaceShell>
@@ -3371,6 +3412,7 @@ export function DealScreen() {
             <Text style={s.price}>
               {money(d.counterAmount || d.offerAmount, language)}
             </Text>
+            <SellerCommissionNotice price={Number(d.counterAmount || d.offerAmount)} />
             <Text style={s.muted}>
               {tx("Assigned staff:", "नियुक्त स्टाफ:")} {d.staffId?.name || tx("Property team", "प्रॉपर्टी टीम")}
             </Text>
@@ -4029,8 +4071,8 @@ export function PostScreen() {
       }
       : {
         subtitle: tx(
-          "Listings come from verified owners; complete assigned inspections from your workspace.",
-          "प्रॉपर्टी सत्यापित मालिक जोड़ते हैं; अपने डैशबोर्ड से सौंपी गई जांचें पूरी करें।"
+          "Review submitted listings and complete your assigned inspections.",
+          "जमा की गई लिस्टिंग देखें और सौंपी गई जाँच पूरी करें।"
         ),
         shortcutIcon: "verified-user" as const,
         shortcutTitle: tx("Assigned reviews", "सौंपी गई जांचें"),
@@ -4762,6 +4804,7 @@ export function PostScreen() {
                     </Text>
                   </View>
                 )}
+                <SellerCommissionNotice price={Number(form.price)} />
                 <Pressable
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: consent }}
@@ -5082,8 +5125,8 @@ const s = StyleSheet.create({
     shadowOpacity: 0,
     elevation: 0,
   },
-  dangerButton: { backgroundColor: "#FFF0F2", borderWidth: 1, borderColor: "#EAC3CA", shadowOpacity: 0, elevation: 0 },
-  dangerButtonText: { color: "#A52239" },
+  dangerButton: { backgroundColor: "#B85A69", borderWidth: 1, borderColor: "#B85A69", shadowOpacity: 0, elevation: 0 },
+  dangerButtonText: { color: "#FFFFFF" },
   buttonText: {
     fontFamily: "ManropeExtraBold",
     fontSize: 14,
@@ -5125,12 +5168,6 @@ const s = StyleSheet.create({
   illustratedHeroTitle: { flexDirection: "row", alignItems: "center", gap: 8 },
   heroTitle: { fontFamily: fontDisplay, fontSize: 26, lineHeight: 33, color: "#fff" },
   heroSubtitle: { fontFamily: font, fontSize: 14, lineHeight: 20, color: "rgba(255,255,255,0.78)" },
-  homeDistrict: {
-    flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 8,
-    minHeight: 44, maxWidth: "100%", paddingHorizontal: 12, paddingVertical: 6,
-    backgroundColor: C.sunSoft, borderRadius: 22,
-  },
-  homeDistrictLabel: { fontFamily: "ManropeBold", fontSize: 13, color: C.ink, flexShrink: 1 },
   tag: {
     alignSelf: "flex-start",
     paddingHorizontal: 9,
@@ -5520,12 +5557,12 @@ const s = StyleSheet.create({
     shadowRadius: 14,
     elevation: 2,
   },
-  profileActionDangerTile: { backgroundColor: "#FFFDFD", borderColor: "#EAC3CA" },
+  profileActionDangerTile: { backgroundColor: "#B85A69", borderColor: "#B85A69" },
   profileActionPressed: { opacity: 0.85, transform: [{ scale: 0.985 }] },
   profileActionTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   profileActionIcon: { width: 40, height: 40, borderRadius: 13, backgroundColor: C.sun, alignItems: "center", justifyContent: "center" },
   profileActionNavyIcon: { backgroundColor: C.ink },
-  profileActionDangerIcon: { backgroundColor: "#FFF0F2" },
+  profileActionDangerIcon: { backgroundColor: "rgba(255,255,255,0.16)" },
   profileActionCopy: { gap: 2 },
   profileActionTitle: { fontFamily: "ManropeExtraBold", fontSize: 14.5, lineHeight: 20, color: C.ink },
   profileActionSub: { fontFamily: font, fontSize: 12, lineHeight: 16, color: C.muted },

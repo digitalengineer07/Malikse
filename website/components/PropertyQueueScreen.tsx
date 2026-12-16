@@ -494,7 +494,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                 <Text style={styles.pipelineTitle}>MalikSe Bihar Verification Process</Text>
               </View>
               <Text style={styles.pipelineSubtitle}>
-                Every listing is verified on-ground before being published to buyers
+                MalikSe staff review listings internally. Checks vary by listing and may include a site visit.
               </Text>
             </View>
 
@@ -517,7 +517,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                 </View>
                 <View>
                   <Text style={styles.stageName}>2. Advisor Review</Text>
-                  <Text style={styles.stageSub}>Ground survey</Text>
+                  <Text style={styles.stageSub}>Listing details</Text>
                 </View>
               </View>
 
@@ -529,7 +529,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                 </View>
                 <View>
                   <Text style={styles.stageName}>3. Verifier Review</Text>
-                  <Text style={styles.stageSub}>Legal & registry</Text>
+                  <Text style={styles.stageSub}>Submitted information</Text>
                 </View>
               </View>
 

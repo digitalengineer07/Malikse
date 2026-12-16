@@ -37,11 +37,11 @@ const FAQ_ITEMS: FaqItem[] = [
       "MalikSe staff conduct an internal review before publishing a listing: reviewers check the applicant's submitted KYC identity proof against account details, screen owner-submitted property documents (such as Khata, Jamabandi, LPC, or deed copies when provided) and disclosures, review map coordinates, and complete a site visit when applicable or scheduled by assigned staff. A Verified badge means MalikSe reviewed the listing under this internal process — it does not guarantee legal title, ownership, or absence of disputes, so buyers should verify official records independently.",
   },
   {
-    id: "zero-brokerage",
+    id: "commission",
     category: "Buying & Verification",
-    question: "Is there any hidden broker commission for buyers on MalikSe?",
+    question: "What commission applies to a property deal?",
     answer:
-      "No. MalikSe connects buyers directly with property owners and assigns a MalikSe Advisor or Verifier to guide inspection, document checks, and deal closure without third-party broker fees.",
+      "Only the seller pays MalikSe a commission of 1.18% of the final sale price when the deal closes. For example, on a sale of ₹50,00,000, the seller pays ₹59,000. The buyer pays no commission to MalikSe.",
   },
   {
     id: "report-listing",
@@ -55,7 +55,7 @@ const FAQ_ITEMS: FaqItem[] = [
     category: "Posting & KYC",
     question: "How do I post my plot, house, flat, or commercial space on MalikSe?",
     answer:
-      "Sign in to your account, complete KYC verification, and open Post Property. Add your property type, location and GPS map parcel boundary, area and asking price, clear photos, and supporting title documents. If you are working with a specific MalikSe Advisor, you can enter their Advisor ID during submission.",
+      "Sign in, complete identity verification and open Post Property. Add the property type, location, map outline, area, asking price and photos. You can also upload supporting documents. If you are working with a specific MalikSe Advisor, you can enter their Advisor ID during submission.",
   },
   {
     id: "kyc-safety",
@@ -509,7 +509,7 @@ export default function SupportPage() {
           <div>
             <h2>Frequently Asked Questions</h2>
             <p className="support-subtext">
-              Clear answers on property verification, zero brokerage, KYC safety, permissions, and account control.
+              Clear answers on property verification, commission, KYC safety, permissions, and account control.
             </p>
           </div>
 
@@ -519,7 +519,7 @@ export default function SupportPage() {
               type="search"
               className="support-search-input"
               aria-label="Search frequently asked questions"
-              placeholder="Search FAQs (KYC, OTP, brokerage)..."
+              placeholder="Search FAQs (KYC, OTP, commission)..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />

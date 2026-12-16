@@ -87,7 +87,7 @@ export default function PublicPropertyDetails({
   const estimatedEMI = Math.round(p.price * 0.00868); // ~8.5% interest, 20-year tenure
 
   const formattedDistrict = p.location.district || "Bihar";
-  const formattedMauza = p.location.mauza || p.location.block || "Verified Hub";
+  const formattedMauza = p.location.mauza || p.location.block || "Location unavailable";
   const fullAddress = [
     p.location.mauza,
     p.location.block,
@@ -219,7 +219,7 @@ export default function PublicPropertyDetails({
               {/* Floating Verified Trust Badge */}
               <View style={styles.heroVerifiedBadge}>
                 <MaterialIcons name="verified" size={17} color="#059669" />
-                <Text style={styles.heroVerifiedText}>MalikSe Verified</Text>
+                <Text style={styles.heroVerifiedText}>MalikSe Reviewed</Text>
               </View>
 
               {/* Category Pill */}
@@ -438,7 +438,7 @@ export default function PublicPropertyDetails({
                   </View>
                   <View style={styles.specRow}>
                     <Text style={styles.specLabel}>Revenue Mauza</Text>
-                    <Text style={styles.specValue}>{p.location.mauza || "Verified Mauza"}</Text>
+                    <Text style={styles.specValue}>{p.location.mauza || "Not provided"}</Text>
                   </View>
                   <View style={styles.specRow}>
                     <Text style={styles.specLabel}>Block / Circle</Text>
@@ -530,7 +530,7 @@ export default function PublicPropertyDetails({
                 </View>
 
                 <View style={{ marginTop: 14 }}>
-                  <GovernmentDisclaimerCard compact />
+                  <GovernmentDisclaimerCard compact includeSurveySource includeReraSource />
                 </View>
               </View>
 
@@ -541,7 +541,7 @@ export default function PublicPropertyDetails({
                   <Text style={styles.sectionTitle}>Geographic Location & Map</Text>
                 </View>
 
-                {/* Embedded Interactive Map Container */}
+                <Text style={styles.trustShieldDesc}>Pins and outlines are approximate and do not establish legal boundaries.</Text>
                 <View style={styles.embeddedMapBox}>
                   <VerifiedPropertyMap
                     properties={[
@@ -717,7 +717,7 @@ export default function PublicPropertyDetails({
                   <View style={styles.sidebarTrustRow}>
                     <View style={styles.sidebarTrustItem}>
                       <MaterialIcons name="check-circle" size={14} color="#059669" />
-                      <Text style={styles.sidebarTrustText}>Zero Brokerage</Text>
+                      <Text style={styles.sidebarTrustText}>Advisor support</Text>
                     </View>
                     <View style={styles.sidebarTrustItem}>
                       <MaterialIcons name="check-circle" size={14} color="#059669" />

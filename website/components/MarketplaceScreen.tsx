@@ -843,7 +843,7 @@ export default function MarketplaceScreen() {
                   Curated High-Growth Corridors in Bihar
                 </Text>
                 <Text style={styles.sectionSubtitle}>
-                  Select any high-potential growth belt to inspect on the satellite map, review connectivity nodes, and browse surveyor-verified plots.
+                  Select any high-potential growth belt to inspect on the satellite map, review connectivity nodes, and browse listings reviewed by MalikSe.
                 </Text>
               </View>
             </View>
@@ -935,7 +935,7 @@ export default function MarketplaceScreen() {
                     : "Trending Verified Properties in Bihar"}
                 </Text>
                 <Text style={styles.sectionSubtitle}>
-                  Surveyor-demarcated plots, commercial land, and vetted residential properties with certified Khatiyan clearance.
+                  Compare plots, commercial spaces and homes using the details supplied by sellers.
                 </Text>
               </View>
 
@@ -961,7 +961,7 @@ export default function MarketplaceScreen() {
             {propertiesLoading ? (
               <View style={styles.propertiesLoadingBox}>
                 <ActivityIndicator size="small" color="#03456C" />
-                <Text style={styles.propertiesLoadingText}>Loading certified property listings…</Text>
+                <Text style={styles.propertiesLoadingText}>Loading listings…</Text>
               </View>
             ) : verifiedProperties.length > 0 ? (
               <View style={styles.propertiesGrid}>
@@ -979,7 +979,7 @@ export default function MarketplaceScreen() {
                 <MaterialIcons name="landscape" size={38} color="#94A3B8" />
                 <Text style={styles.emptyTitle}>No verified listings found matching this exact filter</Text>
                 <Text style={styles.emptySub}>
-                  Our land surveyors are adding new Khatiyan-verified plots weekly across Bihar. Browse all live listings on MalikSe Home.
+                  Browse available listings on MalikSe Home.
                 </Text>
                 <TouchableOpacity
                   style={styles.emptyBrowseBtn}
@@ -993,7 +993,7 @@ export default function MarketplaceScreen() {
             )}
           </View>
 
-          {/* Institutional Land Revenue & MVR Knowledge Guide */}
+          {/* Listing review and independent checks */}
           <View style={styles.knowledgeSection}>
             <View style={styles.knowledgeHeader}>
               <View style={styles.eyebrowRow}>
@@ -1001,15 +1001,15 @@ export default function MarketplaceScreen() {
                 <View style={styles.eyebrowDash} />
               </View>
               <Text style={styles.sectionHeading}>
-                Institutional Land Verification Standard in Bihar
+                How to check a listing
               </Text>
               <Text style={styles.sectionSubtitle}>
-                Always perform independent legal and government-portal due diligence before transacting. Here is what MalikSe staff screen before publishing listings.
+                MalikSe reviews listings internally. Check the original documents and visit the property before you decide.
               </Text>
             </View>
 
             <View style={styles.knowledgeGrid}>
-              {/* Card 1: Circle Rate / MVR */}
+              {/* Card 1: Seller pricing */}
               <View
                 style={[
                   styles.knowledgeCard,
@@ -1020,20 +1020,20 @@ export default function MarketplaceScreen() {
                   <MaterialIcons name="account-balance" size={24} color="#03456C" />
                 </View>
                 <View style={styles.knowledgeTagBadge}>
-                  <Text style={styles.knowledgeTagText}>OFFICIAL PORTAL</Text>
+                  <Text style={styles.knowledgeTagText}>ASKING PRICE</Text>
                 </View>
-                <Text style={styles.knowledgeCardTitle}>Minimum Value Register (MVR)</Text>
+                <Text style={styles.knowledgeCardTitle}>Compare asking prices</Text>
                 <Text style={styles.knowledgeCardDesc}>
-                  Official Circle Rates published by the Bihar Registration Department determine statutory minimum valuation. Always verify current MVR rates and stamp duty calculators directly at bhumijankari.bihar.gov.in/BiharPortal/Home.aspx.
+                  Sellers set their asking prices. Compare similar properties and confirm the area and unit of measurement with the seller.
                 </Text>
                 <View style={styles.knowledgeDivider} />
                 <View style={styles.knowledgeFeatureRow}>
                   <MaterialIcons name="check-circle" size={15} color="#059669" />
-                  <Text style={styles.knowledgeFeatureText}>Direct BhumiJankari Verification</Text>
+                  <Text style={styles.knowledgeFeatureText}>Seller-provided prices</Text>
                 </View>
                 <View style={styles.knowledgeFeatureRow}>
                   <MaterialIcons name="check-circle" size={15} color="#059669" />
-                  <Text style={styles.knowledgeFeatureText}>Official Stamp Duty &amp; Registry Calculator</Text>
+                  <Text style={styles.knowledgeFeatureText}>Compare cost per square foot</Text>
                 </View>
               </View>
 
@@ -1050,9 +1050,9 @@ export default function MarketplaceScreen() {
                 <View style={[styles.knowledgeTagBadge, { backgroundColor: "#E0F2FE" }]}>
                   <Text style={[styles.knowledgeTagText, { color: "#03456C" }]}>INTERNAL REVIEW</Text>
                 </View>
-                <Text style={styles.knowledgeCardTitle}>Jamabandi &amp; Document Screening</Text>
+                <Text style={styles.knowledgeCardTitle}>Internal document review</Text>
                 <Text style={styles.knowledgeCardDesc}>
-                  Owners submit Khatiyan, Jamabandi, mutation, or LPC copies for internal MalikSe staff screening (site visits apply when scheduled). A Verified badge does not guarantee legal title; always check land.bihar.gov.in/landbihar/Default.aspx.
+                  Sellers may provide documents for review. A MalikSe review does not guarantee legal ownership. Use the sources below for independent checks.
                 </Text>
                 <View style={styles.knowledgeDivider} />
                 <View style={styles.knowledgeFeatureRow}>
@@ -1110,7 +1110,7 @@ export default function MarketplaceScreen() {
                     Looking for Demarcated Land in Bihar?
                   </Text>
                   <Text style={styles.quickJumpSub}>
-                    Explore verified Khatiyan-cleared plots across Patna, Bihta, Danapur, Muzaffarpur and Gaya with surveyor-certified coordinates.
+                    Find properties on the map and compare listing details. Pin locations and outlines are approximate.
                   </Text>
                 </View>
               </View>

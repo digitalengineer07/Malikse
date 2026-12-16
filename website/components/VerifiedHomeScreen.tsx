@@ -369,7 +369,7 @@ export default function VerifiedHomeScreen() {
       {
         id: "plots",
         name: "Patna Prime Plots & Land",
-        highlights: "Main Road Frontage · Gated Layouts · Title Verified",
+        highlights: "Main Road Frontage · Gated Layouts · Property listings",
         count: plotProps.length,
         minRate: getMinRate(plotProps, 1875),
         image: "https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=600&q=80",
@@ -414,7 +414,7 @@ export default function VerifiedHomeScreen() {
             <View style={s.eyebrowRow}>
               <View style={s.badgeCapsule}>
                 <MaterialIcons name="verified" size={14} color="#03456C" />
-                <Text style={s.badgeCapsuleText}>BIHAR'S #1 VERIFIED REAL ESTATE PORTAL</Text>
+                <Text style={s.badgeCapsuleText}>PRIVATE PROPERTY MARKETPLACE</Text>
               </View>
 
               <View style={s.titleRight}>
@@ -436,7 +436,7 @@ export default function VerifiedHomeScreen() {
                     : "Explore Verified Properties"}
                 </Text>
                 <Text style={s.heroSubtitle}>
-                  Direct title-checked plots, verified flats, and independent houses across Bihar with zero brokerage.
+                  Compare plots, flats and independent houses listed across Bihar.
                 </Text>
               </View>
             </View>
@@ -777,9 +777,9 @@ export default function VerifiedHomeScreen() {
                 <View style={[s.trustIconBox, { backgroundColor: "#F3E8FF" }]}>
                   <MaterialIcons name="handshake" size={26} color="#7C3AED" />
                 </View>
-                <Text style={s.trustCardTitle}>Direct Deals, ₹0 Brokerage</Text>
+                <Text style={s.trustCardTitle}>Ask your advisor</Text>
                 <Text style={s.trustCardDesc}>
-                  Connect directly with verified title holders. Complete documentation transparency with zero hidden middleman cuts.
+                  Ask the assigned team about a listing and independently check the seller’s documents.
                 </Text>
               </View>
             </View>
@@ -841,7 +841,7 @@ export default function VerifiedHomeScreen() {
                 </View>
                 <Text style={s.ctaTitle}>Own Land or a Home in Bihar? List Directly with Platform Review.</Text>
                 <Text style={s.ctaDesc}>
-                  Submit your property details, photos, and supporting papers on MalikSe for staff review and connect directly with buyers at ₹0 commission.
+                  Submit property details and photos for staff review. You can also include supporting documents.
                 </Text>
                 <View style={s.ctaButtonsRow}>
                   <TouchableOpacity
@@ -885,8 +885,8 @@ export default function VerifiedHomeScreen() {
             </View>
             {isWide && <View style={s.statDivider} />}
             <View style={s.statItem}>
-              <Text style={s.statNumber}>₹0</Text>
-              <Text style={s.statLabel}>Brokerage on Direct Deals</Text>
+              <Text style={s.statNumber}>2</Text>
+              <Text style={s.statLabel}>Languages available</Text>
             </View>
             {isWide && <View style={s.statDivider} />}
             <View style={s.statItem}>

@@ -9,6 +9,7 @@ import { AccountHeaderBackdrop, accountHeaderStyle } from "./AccountHeaderBackdr
 import AccountArtworkFooter from "./AccountArtworkFooter";
 import { BrandLockup } from "./BrandLockup";
 import { FeedbackBanner } from "./FeedbackBanner";
+import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import MiniMapPreview from "./MiniMapPreview";
 import OfferSheet from "./OfferSheet";
 import SiteVisitBookingModal from "./SiteVisitBookingModal";
@@ -726,7 +727,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
                 </View>
 
                 <View style={styles.card}>
-                  <SectionHeader icon="article" title={tx("Land & revenue records", "ज़मीन और राजस्व रिकॉर्ड")} />
+                  <SectionHeader icon="article" title={tx("Seller-provided land details", "विक्रेता द्वारा दी गई ज़मीन की जानकारी")} />
                   <View style={styles.infoList}>
                     <InfoRow label={tx("Block", "प्रखंड / ब्लॉक")} value={property.location.block || undefined} />
                     <InfoRow label={tx("Mauza", "मौज़ा")} value={property.location.mauza || undefined} />
@@ -736,6 +737,8 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
                     <InfoRow label={tx("Holding", "होल्डिंग नंबर")} value={property.holdingNumber || undefined} />
                   </View>
                 </View>
+
+                <GovernmentDisclaimerCard compact />
 
                 <View style={styles.card}>
                   <SectionHeader icon="description" title={tx("Uploaded documents", "अपलोड किए गए दस्तावेज़")} badge={`${docs.length}`} />

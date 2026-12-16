@@ -2,6 +2,7 @@ import { AppTheme } from "../constants/theme";
 import TextInput from "../components/FormInput";
 import React, { useState } from "react";
 import {
+  Alert,
   Linking,
   View,
   Text,
@@ -17,6 +18,7 @@ import BottomNav from "../components/BottomNav";
 import GovernmentDisclaimerCard from "../components/GovernmentDisclaimerCard";
 import { useLanguageStore } from "../src/store/languageStore";
 import { t } from "../src/i18n/translations";
+import { OFFICIAL_GOV_SOURCES, type OfficialGovSource } from "../src/constants/governmentDisclosure";
 
 interface CorridorInsight {
   id: string;
@@ -41,8 +43,8 @@ const CORRIDOR_DATA: CorridorInsight[] = [
       hi: "बिहटा एयरपोर्ट, IIT पटना व औद्योगिक क्षेत्र कनेक्टिविटी",
     },
     officialCheckNote: {
-      en: "Verify Mauza Jamabandi on Land Bihar and Anchal MVR circle rates on BhumiJankari.",
-      hi: "Land Bihar पर मौज़ा जमाबंदी और भूमि जानकारी पर अंचल MVR सर्कल दर जांचें।",
+      en: "Compare the asking price per square foot with nearby listings.",
+      hi: "आसपास की लिस्टिंग में प्रति वर्ग फ़ीट माँगी गई कीमत की तुलना करें।",
     },
   },
   {
@@ -58,8 +60,8 @@ const CORRIDOR_DATA: CorridorInsight[] = [
       hi: "पटना मेट्रो कॉरिडोर व दानापुर रेलवे जंक्शन पहुंच",
     },
     officialCheckNote: {
-      en: "Confirm municipal holding, Khata/Khesra records, and official MVR valuation before signing.",
-      hi: "हस्ताक्षर से पहले नगर निगम होल्डिंग, खाता/खेसरा व आधिकारिक MVR मूल्य जांचें।",
+      en: "Visit at different times to check traffic and road access.",
+      hi: "अलग-अलग समय पर जाकर यातायात और पहुँच मार्ग देखें।",
     },
   },
   {
@@ -75,8 +77,8 @@ const CORRIDOR_DATA: CorridorInsight[] = [
       hi: "बाहरी प्रखंडों को जोड़ने वाला मल्टी-लेन रिंग रोड मार्ग",
     },
     officialCheckNote: {
-      en: "Verify agricultural vs. commercial classification and road-acquisition status on government portals.",
-      hi: "सरकारी पोर्टल पर भूमि किस्म (कृषि/आवासीय) व सड़क अधिग्रहण स्थिति अवश्य जांचें।",
+      en: "Ask the seller about access from the nearest public road.",
+      hi: "विक्रेता से नज़दीकी सड़क से प्लॉट तक पहुँचने का रास्ता पूछें।",
     },
   },
   {
@@ -92,8 +94,8 @@ const CORRIDOR_DATA: CorridorInsight[] = [
       hi: "AIIMS पटना की निकटता व विकसित आवासीय क्षेत्र",
     },
     officialCheckNote: {
-      en: "Inspect Register-II mutation entries and obtain an updated Non-Encumbrance Certificate (NEC).",
-      hi: "रजिस्टर-II में दाखिल-खारिज और अद्यतन गैर-भार प्रमाण पत्र (NEC) जांचें।",
+      en: "Compare the plot measurements with the documents supplied by the seller.",
+      hi: "प्लॉट की माप का मिलान विक्रेता के दस्तावेज़ों से करें।",
     },
   },
   {
@@ -109,8 +111,8 @@ const CORRIDOR_DATA: CorridorInsight[] = [
       hi: "पर्यटन, शैक्षणिक संस्थान व क्षेत्रीय संपर्क परियोजनाएं",
     },
     officialCheckNote: {
-      en: "Check Jamabandi, LPC, and Sub-Registrar MVR category directly with Nalanda registration records.",
-      hi: "नालंदा भूमि व निबंधन अभिलेखों में जमाबंदी, LPC व श्रेणी जांचें।",
+      en: "Confirm water and electricity availability during your visit.",
+      hi: "मौके पर पानी और बिजली की उपलब्धता जाँचें।",
     },
   },
 ];
@@ -127,10 +129,18 @@ export default function InsightsScreen() {
   const { width } = useWindowDimensions();
   const isDesktop = width >= 860;
 
-  const [activeMainTab, setActiveMainTab] = useState<"rates" | "calculator" | "legal">("rates");
+  const [activeMainTab, setActiveMainTab] = useState<"rates" | "calculator" | "legal">("calculator");
   const [corridorFilter, setCorridorFilter] = useState<"all" | "patna" | "bihta" | "ringroad" | "rajgir">("all");
 
-  // Unit Converter & Custom Asking Budget State (Zero hardcoded govt tax rates)
+  const openPortal = async (id: OfficialGovSource["id"]) => {
+    const source = OFFICIAL_GOV_SOURCES.find(item => item.id === id);
+    if (!source) return;
+    try {
+      await Linking.openURL(source.url);
+    } catch {
+      Alert.alert(language === "hi" ? "ब्राउज़र में यह पता खोलें" : "Open this address in your browser", source.url);
+    }
+  };
   const [calcUnit, setCalcUnit] = useState<AreaUnit>("kattha");
   const [calcAreaValue, setCalcAreaValue] = useState<string>("2");
   const [customAskingRateSqFt, setCustomAskingRateSqFt] = useState<string>("");
@@ -165,7 +175,7 @@ export default function InsightsScreen() {
     <View style={styles.screen}>
       {/* Universal Brand AppHeader matching all other pages */}
       <AppHeader
-        showBack={false}
+        showBack
         showNavLinks={true}
         showLanguageToggle={true}
         showPostPropertyBtn={true}
@@ -198,17 +208,17 @@ export default function InsightsScreen() {
           </View>
 
           <View style={{ marginBottom: 18 }}>
-            <GovernmentDisclaimerCard showEstimatesNote />
+            <GovernmentDisclaimerCard includeSurveySource showEstimatesNote />
           </View>
 
           {/* ================= 1. FACTUAL PLATFORM & OFFICIAL SOURCE SUMMARY ================= */}
           <View style={styles.metricsRow}>
             <View style={styles.metricCard}>
               <View style={styles.metricHeaderRow}>
-                <Text style={styles.metricValue}>38</Text>
-                <Text style={styles.metricUnit}>{language === "hi" ? "ज़िले" : "Districts"}</Text>
+                <Text style={styles.metricValue}>{CORRIDOR_DATA.length}</Text>
+                <Text style={styles.metricUnit}>{language === "hi" ? "क्षेत्र" : "Areas"}</Text>
               </View>
-              <Text style={styles.metricLabel}>{t(language, "insights_stat_avg_rate") || "Bihar Districts Covered"}</Text>
+              <Text style={styles.metricLabel}>{t(language, "insights_stat_avg_rate") || "Featured areas"}</Text>
             </View>
 
             <View style={styles.metricCard}>
@@ -220,36 +230,6 @@ export default function InsightsScreen() {
                 {language === "hi" ? "मानक पटना कट्ठा संदर्भ (स्थानीय भिन्नता संभव)" : "Ref. Patna Kattha (varies locally)"}
               </Text>
             </View>
-
-            <TouchableOpacity
-              accessibilityRole="link"
-              onPress={() => void Linking.openURL("https://land.bihar.gov.in/landbihar/Default.aspx").catch(() => {})}
-              style={styles.metricCard}
-              activeOpacity={0.85}
-            >
-              <View style={styles.metricHeaderRow}>
-                <Text style={[styles.metricValue, { color: "#D97706", fontSize: 17 }]}>Land Bihar</Text>
-                <MaterialIcons name="open-in-new" size={15} color="#D97706" />
-              </View>
-              <Text style={styles.metricLabel}>
-                {language === "hi" ? "खाता, खेसरा, जमाबंदी, LPC व दाखिल-खारिज" : "Khata, Khesra, Jamabandi, LPC & Mutation"}
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              accessibilityRole="link"
-              onPress={() => void Linking.openURL("https://bhumijankari.bihar.gov.in/BiharPortal/Home.aspx").catch(() => {})}
-              style={styles.metricCard}
-              activeOpacity={0.85}
-            >
-              <View style={styles.metricHeaderRow}>
-                <Text style={[styles.metricValue, { color: "#2563EB", fontSize: 17 }]}>BhumiJankari</Text>
-                <MaterialIcons name="open-in-new" size={15} color="#2563EB" />
-              </View>
-              <Text style={styles.metricLabel}>
-                {language === "hi" ? "निबंधन अभिलेख, आधिकारिक MVR व स्टांप शुल्क" : "Registration Records, MVR & Stamp Duty"}
-              </Text>
-            </TouchableOpacity>
           </View>
 
           {/* ================= 2. MAIN SECTION SEGMENT PILLS ================= */}
@@ -281,7 +261,7 @@ export default function InsightsScreen() {
                   color={activeMainTab === "calculator" ? "#065F46" : "#64748B"}
                 />
                 <Text style={[styles.segmentBtnText, activeMainTab === "calculator" && styles.segmentBtnTextActive]}>
-                  {t(language, "insights_tab_calc") || "Area Converter & MVR Guide"}
+                  {t(language, "insights_tab_calc") || "Area & budget"}
                 </Text>
               </TouchableOpacity>
 
@@ -374,17 +354,6 @@ export default function InsightsScreen() {
                           {item.district[language === "hi" ? "hi" : "en"]}
                         </Text>
                       </View>
-                      <TouchableOpacity
-                        accessibilityRole="link"
-                        onPress={() => void Linking.openURL("https://bhumijankari.bihar.gov.in/BiharPortal/Home.aspx").catch(() => {})}
-                        style={styles.growthPill}
-                        activeOpacity={0.8}
-                      >
-                        <MaterialIcons name="open-in-new" size={14} color="#059669" />
-                        <Text style={styles.growthPillText}>
-                          {language === "hi" ? "आधिकारिक MVR जांचें" : "Check Official MVR"}
-                        </Text>
-                      </TouchableOpacity>
                     </View>
 
                     <View style={styles.catalystRow}>
@@ -396,7 +365,7 @@ export default function InsightsScreen() {
 
                     <View style={[styles.benchmarkStrip, { flexDirection: "column", alignItems: "flex-start", gap: 4 }]}>
                       <Text style={styles.benchmarkLabel}>
-                        {language === "hi" ? "सत्यापन सुझाव" : "OFFICIAL VERIFICATION NOTE"}
+                        {language === "hi" ? "खरीदार के लिए सुझाव" : "BUYER TIP"}
                       </Text>
                       <Text style={{ fontSize: 12.5, lineHeight: 18, color: "#334155", fontWeight: "600" }}>
                         {item.officialCheckNote[language === "hi" ? "hi" : "en"]}
@@ -430,7 +399,7 @@ export default function InsightsScreen() {
                 </Text>
                 <Text style={styles.calcSubHeading}>
                   {t(language, "insights_calc_sub") ||
-                    "Convert local Bihar units accurately and open BhumiJankari for official MVR & stamp-duty rates"}
+                    "Estimate a budget using the price you enter."}
                 </Text>
 
                 <View style={[styles.calcContentWrap, isDesktop && styles.calcContentWrapDesktop]}>
@@ -572,35 +541,11 @@ export default function InsightsScreen() {
 
                     <View style={styles.resultDivider} />
 
-                    <View style={[styles.brokerageSavingsHighlight, { backgroundColor: "#EFF6FF", borderColor: "#BFDBFE" }]}>
-                      <MaterialIcons name="account-balance" size={24} color="#1D4ED8" />
-                      <View style={{ flex: 1, gap: 4 }}>
-                        <Text style={[styles.savingsTitle, { color: "#1E3A8A" }]}>
-                          {language === "hi"
-                            ? "आधिकारिक MVR, स्टांप शुल्क एवं निबंधन शुल्क"
-                            : "Official MVR, Stamp Duty & Registration Fees"}
-                        </Text>
-                        <Text style={[styles.savingsSub, { color: "#1E40AF" }]}>
-                          {language === "hi"
-                            ? "सर्किल रेट (MVR), स्टांप शुल्क छूट और निबंधन शुल्क प्रखंड, मौज़ा, भूमि किस्म व नवीनतम सरकारी अधिसूचना पर निर्भर करते हैं। सटीक गणना के लिए आधिकारिक सरकारी कैलकुलेटर का उपयोग करें:"
-                            : "MVR circle rates, stamp duty concessions, and registration fees depend on district, anchal, mauza, land category, and current government notifications. Use the official Bihar BhumiJankari portal:"}
-                        </Text>
-                      </View>
-                    </View>
-
-                    <TouchableOpacity
-                      accessibilityRole="link"
-                      onPress={() => void Linking.openURL("https://bhumijankari.bihar.gov.in/BiharPortal/Home.aspx").catch(() => {})}
-                      style={[styles.checkBadge, { marginTop: 4 }]}
-                      activeOpacity={0.8}
-                    >
-                      <MaterialIcons name="open-in-new" size={14} color="#065F46" />
-                      <Text style={styles.checkBadgeText}>
-                        {language === "hi"
-                          ? "आधिकारिक MVR और निबंधन कैलकुलेटर खोलें (bhumijankari.bihar.gov.in)"
-                          : "Open Official MVR & Duty Portal: bhumijankari.bihar.gov.in"}
-                      </Text>
-                    </TouchableOpacity>
+                    <Text style={styles.savingsSub}>
+                      {language === "hi"
+                        ? "अनुमान आपकी दर्ज दर पर आधारित है। इसमें कर या अन्य शुल्क शामिल नहीं हैं।"
+                        : "This estimate uses your price per square foot and excludes taxes and fees."}
+                    </Text>
                   </View>
                 </View>
               </View>
@@ -638,7 +583,7 @@ export default function InsightsScreen() {
                   </Text>
                   <TouchableOpacity
                     accessibilityRole="link"
-                    onPress={() => void Linking.openURL("https://land.bihar.gov.in/landbihar/Default.aspx").catch(() => {})}
+                    onPress={() => void openPortal("biharbhumi")}
                     style={styles.checkBadge}
                     activeOpacity={0.8}
                   >
@@ -663,8 +608,8 @@ export default function InsightsScreen() {
                   </View>
                   <Text style={styles.pillarCardDesc}>
                     {language === "hi"
-                      ? "कैडस्ट्रल सर्वे (CS), रिवीजनल सर्वे (RS) और विशेष सर्वेक्षण दस्तावेज़ों का स्वतंत्र कानूनी सलाहकार से मिलान कराएं ताकि संयुक्त पारिवारिक या हिस्सेदारी विवाद न रहे।"
-                      : "Have an independent lawyer review Cadastral Survey (CS), Revisional Survey (RS), Special Survey maps, and family genealogy records to ensure there are no undisclosed co-parcenary claims."}
+                      ? "कैडस्ट्रल सर्वे (CS), रिवीजनल सर्वे (RS) और विशेष सर्वेक्षण दस्तावेज़ों का स्वतंत्र कानूनी सलाहकार से मिलान कराएं ताकि संभावित हिस्सेदारी विवाद का पता चल सके।"
+                      : "Have an independent lawyer review Cadastral Survey (CS), Revisional Survey (RS), Special Survey maps, and family genealogy records to help identify other potential ownership claims."}
                   </Text>
                   <View style={styles.checkBadge}>
                     <MaterialIcons name="description" size={15} color="#059669" />
@@ -697,32 +642,32 @@ export default function InsightsScreen() {
                   </View>
                 </View>
 
-                {/* Pillar 4: Registration Records, MVR & NEC */}
+                {/* Pillar 4: Registration records */}
                 <View style={[styles.pillarCard, isDesktop && styles.pillarCardDesktop]}>
                   <View style={styles.pillarHeader}>
                     <View style={styles.pillarNumberCircle}>
                       <Text style={styles.pillarNumber}>4</Text>
                     </View>
                     <Text style={styles.pillarCardTitle}>
-                      {language === "hi" ? "निबंधन अभिलेख, MVR व गैर-भार (NEC)" : "Registration Records, MVR & Non-Encumbrance"}
+                      {language === "hi" ? "रजिस्ट्री और भार प्रमाण पत्र" : "Registration and encumbrances"}
                     </Text>
                   </View>
                   <Text style={styles.pillarCardDesc}>
                     {language === "hi"
-                      ? "भूमि जानकारी पोर्टल व अवर निबंधक कार्यालय से 13–30 वर्षों का गैर-भार प्रमाण पत्र (NEC), डीड रिकॉर्ड तथा आधिकारिक MVR व स्टांप शुल्क जांचें।"
-                      : "Check registration deeds, MVR circle rates, applicable stamp duty, and obtain a 13-to-30-year Non-Encumbrance Certificate (NEC) via Bihar BhumiJankari and your local sub-registrar office."}
+                      ? "प्रमाणित प्रति या भार प्रमाण पत्र के लिए बिहार के ई-निबंधन पोर्टल पर उपलब्ध सेवाएँ देखें।"
+                      : "Visit Bihar’s eNibandhan portal for certified copies and encumbrance certificates."}
                   </Text>
                   <TouchableOpacity
                     accessibilityRole="link"
-                    onPress={() => void Linking.openURL("https://bhumijankari.bihar.gov.in/BiharPortal/Home.aspx").catch(() => {})}
+                    onPress={() => void openPortal("enibandhan")}
                     style={styles.checkBadge}
                     activeOpacity={0.8}
                   >
                     <MaterialIcons name="open-in-new" size={14} color="#065F46" />
                     <Text style={styles.checkBadgeText}>
                       {language === "hi"
-                        ? "आधिकारिक पोर्टल: bhumijankari.bihar.gov.in"
-                        : "Official portal: bhumijankari.bihar.gov.in"}
+                        ? "आधिकारिक पोर्टल: enibandhan.bihar.gov.in"
+                        : "Official portal: enibandhan.bihar.gov.in"}
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -754,7 +699,7 @@ export default function InsightsScreen() {
                 activeOpacity={0.85}
               >
                 <Text style={styles.bannerExploreBtnText}>
-                  {t(language, "insights_btn_explore") || "Explore Verified Land"}
+                  {t(language, "insights_btn_explore") || "Browse listings"}
                 </Text>
                 <MaterialIcons name="arrow-forward" size={16} color="#FFFFFF" />
               </TouchableOpacity>
@@ -766,7 +711,7 @@ export default function InsightsScreen() {
               >
                 <MaterialIcons name="add" size={17} color="#065F46" />
                 <Text style={styles.bannerPostBtnText}>
-                  {t(language, "insights_btn_post") || "Post Land (0% Brokerage)"}
+                  {t(language, "insights_btn_post") || "Post your property"}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -1002,31 +947,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     marginTop: 4,
   },
-  growthPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: "#ECFDF5",
-    borderWidth: 1,
-    borderColor: "#A7F3D0",
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-    borderRadius: 9999,
-  },
-  growthPillTop: {
-    backgroundColor: "#E6F4EA",
-    borderColor: "#6EE7B7",
-  },
-  growthPillText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#059669",
-  },
-  growthPillTextTop: {
-    color: "#065F46",
-    fontWeight: "800",
-  },
-
   /* Benchmark Strip */
   benchmarkStrip: {
     flexDirection: "row",
@@ -1304,22 +1224,6 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: "700",
     color: AppTheme.colors.text,
-  },
-  brokerageSavingsHighlight: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    backgroundColor: "#E6F4EA",
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1.5,
-    borderColor: "#A7F3D0",
-    marginTop: 14,
-  },
-  savingsTitle: {
-    fontSize: 13,
-    fontWeight: "800",
-    color: "#065F46",
   },
   savingsSub: {
     fontSize: 11.5,

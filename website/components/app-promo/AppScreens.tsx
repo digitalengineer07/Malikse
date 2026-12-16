@@ -11,7 +11,7 @@ export function BrowseScreen() {
           <img src={logo} alt="" />
           MalikSe
         </span>
-        <span className="chip">0% Brokerage</span>
+        <span className="chip">Owner listing</span>
       </div>
       <div className="sr">
         <svg viewBox="0 0 24 24">
@@ -60,7 +60,7 @@ export function BrowseScreen() {
           }}
         />
         <span>
-          Verified plot · Bihta<small>₹32 Lakh · Advisor checked</small>
+          Plot · Bihta<small>₹32 Lakh · Advisor checked</small>
         </span>
         <em>2.4 km</em>
       </div>{" "}

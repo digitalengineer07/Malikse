@@ -30,7 +30,7 @@ export interface Deal {
   offerAmount: number;
   counterAmount?: number;
   status: DealStatus;
-  commissionAmount: number;     // 1% + tax, per side
+  commissionAmount: number;     // Seller commission, 1.18% of the sale price
   history?: DealHistoryEntry[];
   tokenPaymentRef?: string;
   registryDateEstimate?: string;

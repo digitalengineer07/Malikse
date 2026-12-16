@@ -40,8 +40,8 @@ const initialCorridors: CorridorInsight[] = [
       hi: "बिहटा एयरपोर्ट, IIT पटना व औद्योगिक क्षेत्र कनेक्टिविटी",
     },
     officialCheckNote: {
-      en: "Verify Mauza Jamabandi on Land Bihar and Anchal MVR circle rates on BhumiJankari.",
-      hi: "Land Bihar पर मौज़ा जमाबंदी और भूमि जानकारी पर अंचल MVR सर्कल दर जांचें।",
+      en: "Compare the asking price per square foot with nearby listings.",
+      hi: "आसपास की लिस्टिंग में प्रति वर्ग फ़ीट माँगी गई कीमत की तुलना करें।",
     },
   },
   {
@@ -58,8 +58,8 @@ const initialCorridors: CorridorInsight[] = [
       hi: "पटना मेट्रो कॉरिडोर व दानापुर रेलवे जंक्शन पहुंच",
     },
     officialCheckNote: {
-      en: "Confirm municipal holding, Khata/Khesra records, and official MVR valuation before signing.",
-      hi: "हस्ताक्षर से पहले नगर निगम होल्डिंग, खाता/खेसरा व आधिकारिक MVR मूल्य जांचें।",
+      en: "Visit at different times to check traffic and road access.",
+      hi: "अलग-अलग समय पर जाकर यातायात और पहुँच मार्ग देखें।",
     },
   },
   {
@@ -76,8 +76,8 @@ const initialCorridors: CorridorInsight[] = [
       hi: "बाहरी प्रखंडों को जोड़ने वाला मल्टी-लेन रिंग रोड मार्ग",
     },
     officialCheckNote: {
-      en: "Verify agricultural vs. commercial classification and road-acquisition status on government portals.",
-      hi: "सरकारी पोर्टल पर भूमि किस्म (कृषि/आवासीय) व सड़क अधिग्रहण स्थिति अवश्य जांचें।",
+      en: "Ask the seller about access from the nearest public road.",
+      hi: "विक्रेता से नज़दीकी सड़क से प्लॉट तक पहुँचने का रास्ता पूछें।",
     },
   },
   {
@@ -94,8 +94,8 @@ const initialCorridors: CorridorInsight[] = [
       hi: "AIIMS पटना की निकटता व विकसित आवासीय क्षेत्र",
     },
     officialCheckNote: {
-      en: "Inspect Register-II mutation entries and obtain an updated Non-Encumbrance Certificate (NEC).",
-      hi: "रजिस्टर-II में दाखिल-खारिज और अद्यतन गैर-भार प्रमाण पत्र (NEC) जांचें।",
+      en: "Compare the plot measurements with the documents supplied by the seller.",
+      hi: "प्लॉट की माप का मिलान विक्रेता के दस्तावेज़ों से करें।",
     },
   },
   {
@@ -112,8 +112,8 @@ const initialCorridors: CorridorInsight[] = [
       hi: "पर्यटन, शैक्षणिक संस्थान व क्षेत्रीय संपर्क परियोजनाएं",
     },
     officialCheckNote: {
-      en: "Check Jamabandi, LPC, and Sub-Registrar MVR category directly with Nalanda registration records.",
-      hi: "नालंदा भूमि व निबंधन अभिलेखों में जमाबंदी, LPC व श्रेणी जांचें।",
+      en: "Confirm water and electricity availability during your visit.",
+      hi: "मौके पर पानी और बिजली की उपलब्धता जाँचें।",
     },
   },
 ];
@@ -163,7 +163,20 @@ export const initialInsights: WebsiteInsights = {
 
 export async function getWebsiteInsights(signal?: AbortSignal): Promise<WebsiteInsights> {
   const response = await api.get<WebsiteInsights | null>("/website-insights", { signal });
-  return { ...initialInsights, ...response.data, corridors: response.data?.corridors ?? initialCorridors };
+  // Older published corridors still contain retired valuation guidance in both languages.
+  const corridors = (response.data?.corridors ?? initialCorridors).map(item => {
+    const { en, hi } = item.officialCheckNote;
+    if (!/\bmvr\b|bhumijankari|भूमि जानकारी|सर्कि?ल (?:दर|रेट)/i.test(en + " " + hi)) return item;
+    const replacement = initialCorridors.find(c => c.id === item.id);
+    return {
+      ...item,
+      officialCheckNote: replacement?.officialCheckNote ?? {
+        en: "Compare the listing details with the seller’s documents.",
+        hi: "विक्रेता के दस्तावेज़ों से लिस्टिंग की जानकारी मिलाएँ।",
+      },
+    };
+  });
+  return { ...initialInsights, ...response.data, corridors };
 }
 
 export async function publishWebsiteInsights(content: WebsiteInsights) {

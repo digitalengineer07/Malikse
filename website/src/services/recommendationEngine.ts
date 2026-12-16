@@ -438,14 +438,14 @@ export function getPropertyRecommendationBadge(
     };
   } else if (category === "commercial") {
     badge = {
-      text: "High Footfall Commercial",
+      text: "Commercial property",
       icon: "storefront",
       bg: "#EFF6FF",
       color: "#1D4ED8",
     };
   } else if (category === "investment") {
     badge = {
-      text: "Fast Appreciation Corridor",
+      text: "Explore this area",
       icon: "rocket-launch",
       bg: "#FEF2F2",
       color: "#B91C1C",
@@ -459,8 +459,8 @@ export function getPropertyRecommendationBadge(
     };
   } else {
     badge = {
-      text: "Title Verified",
-      icon: "verified",
+      text: "View listing",
+      icon: "home",
       bg: "#ECFDF5",
       color: "#059669",
     };

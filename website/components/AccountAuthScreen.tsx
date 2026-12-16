@@ -852,7 +852,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                   <Text style={styles.mobileHeroPillText}>
                     {isForgot
                       ? label("SECURE ACCOUNT RECOVERY", "सुरक्षित खाता पुनर्प्राप्ति")
-                      : label("INDIA'S VERIFIED OWNER MARKETPLACE", "सत्यापित मालिक-से-खरीदार पोर्टल")}
+                      : label("PRIVATE PROPERTY MARKETPLACE", "निजी प्रॉपर्टी बाज़ार")}
                   </Text>
                 </View>
                 <Text style={styles.mobileHeroTitle}>
@@ -1006,17 +1006,17 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
                           <Text style={styles.leftSubtext}>
                             {label(
-                              "Access your saved plots, tracked Jamabandi audits, and direct chats with your assigned property advisor.",
-                              "अपने सहेजे गए प्लॉट, जांची गई जमाबंदी और नियुक्त संपत्ति सलाहकार से सीधे संवाद तक तुरंत पहुंचें।"
+                              "See your saved plots, track listing updates and chat with your assigned advisor.",
+                              "अपने सहेजे गए प्लॉट देखें, लिस्टिंग के अपडेट पाएँ और अपने नियुक्त सलाहकार से बात करें।"
                             )}
                           </Text>
 
                           {/* Compact Member Metrics Snapshot Card */}
                           <View style={styles.loginMetricsCard}>
                             <View style={styles.loginMetricItem}>
-                              <Text style={styles.loginMetricValue}>₹0</Text>
+                              <Text style={styles.loginMetricValue}>2</Text>
                               <Text style={styles.loginMetricLabel}>
-                                {label("Brokerage on Deals", "शून्य ब्रोकरेज")}
+                                {label("Languages", "भाषाएँ")}
                               </Text>
                             </View>
 
@@ -1064,7 +1064,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                   {label("Assigned Property Team", "नियुक्त संपत्ति टीम")}
                                 </Text>
                                 <Text style={styles.pillarDesc}>
-                                  {label("Continue discussions with zero middleman interference", "बिना किसी दलाल के सीधे बातचीत आगे बढ़ाएं")}
+                                  {label("Continue your conversation with the assigned team", "नियुक्त टीम से बातचीत जारी रखें")}
                                 </Text>
                               </View>
                             </View>
@@ -1103,7 +1103,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
                           {/* Dynamic Headline */}
                           <Text style={styles.leftHeading}>
-                            {label("Verified spaces.\nZero brokerage.\n", "सत्यापित ज़मीन।\nशून्य ब्रोकरेज।\n")}
+                            {label("Find a home.\nPlan a visit.\n", "घर खोजें।\nविज़िट तय करें।\n")}
                             <Text style={styles.leftHeadingAccent}>
                               {label("Start your journey.", "सफर शुरू करें।")}
                             </Text>
@@ -1111,8 +1111,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
                           <Text style={styles.leftSubtext}>
                             {label(
-                              "Connect directly with property owners and assigned advisors across Bihar with zero third-party brokerage.",
-                              "बिहार में सीधे प्रॉपर्टी मालिकों और नियुक्त सलाहकारों से जुड़ें — बिना किसी ब्रोकरेज शुल्क के।"
+                              "Browse owner listings across Bihar and ask the assigned MalikSe team about a property.",
+                              "बिहार में मालिकों की लिस्टिंग देखें और प्रॉपर्टी के बारे में नियुक्त MalikSe टीम से पूछें।"
                             )}
                           </Text>
 
@@ -1128,7 +1128,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                               <View style={styles.auditStatusBadge}>
                                 <MaterialIcons name="check-circle" size={12} color="#0B8A3E" />
                                 <Text style={styles.auditStatusText}>
-                                  {label("Title Clear", "टाइटल स्वीकृत")}
+                                  {label("Sample review", "समीक्षा का उदाहरण")}
                                 </Text>
                               </View>
                             </View>
@@ -1139,7 +1139,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                   <MaterialIcons name="done" size={12} color="#6EE7B7" />
                                 </View>
                                 <Text style={styles.auditCheckText}>
-                                  {label("Submitted Jamabandi & Khatiyan documents reviewed", "जमा किए गए जमाबंदी व खतियान दस्तावेज़ों की समीक्षा")}
+                                  {label("Staff may review documents supplied by the seller", "टीम विक्रेता के दिए दस्तावेज़ों की समीक्षा कर सकती है")}
                                 </Text>
                               </View>
 
@@ -1148,7 +1148,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                   <MaterialIcons name="done" size={12} color="#6EE7B7" />
                                 </View>
                                 <Text style={styles.auditCheckText}>
-                                  {label("Map location & boundary coordinates checked", "मैप लोकेशन और सीमा कोऑर्डिनेट जांचे गए")}
+                                  {label("Map pins show approximate locations only", "मैप पिन केवल अनुमानित स्थान दिखाते हैं")}
                                 </Text>
                               </View>
 
@@ -1157,14 +1157,14 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                   <MaterialIcons name="done" size={12} color="#6EE7B7" />
                                 </View>
                                 <Text style={styles.auditCheckText}>
-                                  {label("Assigned Property Team for direct negotiations", "नियुक्त संपत्ति टीम सीधे बातचीत में मदद करती है")}
+                                  {label("Offers go to the assigned MalikSe team", "ऑफ़र नियुक्त MalikSe टीम को भेजे जाते हैं")}
                                 </Text>
                               </View>
                             </View>
 
                             <View style={styles.auditFooterPills}>
                               <View style={styles.auditPill}>
-                                <Text style={styles.auditPillText}>₹0 Brokerage</Text>
+                                <Text style={styles.auditPillText}>Site visits</Text>
                               </View>
                               <View style={styles.auditPill}>
                                 <Text style={styles.auditPillText}>38 Districts</Text>
@@ -1211,7 +1211,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                               </View>
                               <View style={styles.pillarTextBox}>
                                 <Text style={styles.pillarTitle}>
-                                  {label("₹0 Brokerage Direct Deals", "शून्य ब्रोकरेज सीधे सौदे")}
+                                  {label("Send a private offer", "निजी ऑफ़र भेजें")}
                                 </Text>
                                 <Text style={styles.pillarDesc}>
                                   {label("Connect with your assigned property team", "नियुक्त संपत्ति टीमों से संपर्क करें")}
@@ -1242,7 +1242,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                 {label("Built for Bihar Property Seekers", "बिहार में प्रॉपर्टी खोजने वालों के लिए")}
                               </Text>
                               <Text style={styles.socialProofSub}>
-                                {label("Staff reviewed listings · Zero brokerage", "स्टाफ द्वारा समीक्षित लिस्टिंग · शून्य ब्रोकरेज")}
+                                {label("Staff-reviewed listings · Site visits", "टीम द्वारा समीक्षित लिस्टिंग · साइट विज़िट")}
                               </Text>
                             </View>
                           </View>
@@ -2175,7 +2175,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                     </TouchableOpacity>
                     {!isForgot && !isRegister && (
                       <Text style={styles.switchSecondaryText}>
-                        · {label("Zero brokerage for buyers", "Zero brokerage for buyers")}
+                        · {label("Advisor support", "सलाहकार की सहायता")}
                       </Text>
                     )}
                   </View>

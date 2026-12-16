@@ -129,7 +129,7 @@ export default function BiharCorridors({ hindi, compact }: { hindi: boolean; com
                       <MaterialIcons name="fact-check" size={15} color="#8A6500" />
                       <strong>{copy("What to check", "क्या जाँचें")}</strong>
                     </span>
-                    <span className="bc-check-tag">{copy("Official check", "आधिकारिक जाँच")}</span>
+                    <span className="bc-check-tag">{copy("Buyer tip", "खरीदार के लिए सुझाव")}</span>
                   </div>
                   <p>{localize(item.officialCheckNote)}</p>
                 </div>
@@ -151,11 +151,11 @@ export default function BiharCorridors({ hindi, compact }: { hindi: boolean; com
                 </Link>
                 <a
                   className="bc-cta-secondary"
-                  href="https://bhumijankari.bihar.gov.in/BiharPortal/Home.aspx"
+                  href="https://land.bihar.gov.in/landbihar/Default.aspx"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  <span>{copy("Official MVR", "आधिकारिक MVR")}</span>
+                  <span>{copy("Land records", "भूमि अभिलेख")}</span>
                   <MaterialIcons name="open-in-new" size={14} color="currentColor" />
                 </a>
               </footer>

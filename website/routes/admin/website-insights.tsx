@@ -36,7 +36,7 @@ const corridorFields = [
   { key: "name", label: "Corridor name", limit: 140, multiline: false, placeholder: "e.g., Bihta Growth Corridor" },
   { key: "district", label: "Location subtitle", limit: 140, multiline: false, placeholder: "e.g., Patna District · Bihta Anchal" },
   { key: "catalyst", label: "Area overview", limit: 600, multiline: true, placeholder: "Summarize key infrastructure, connectivity, or demand drivers…" },
-  { key: "officialCheckNote", label: "What buyers should check", limit: 600, multiline: true, placeholder: "Specify official land records, MVR rates, or municipal checks…" },
+  { key: "officialCheckNote", label: "What buyers should check", limit: 600, multiline: true, placeholder: "Suggest a check buyers can make when visiting the property…" },
 ] as const;
 
 function cloneInsights(data: WebsiteInsights): WebsiteInsights {
@@ -649,7 +649,7 @@ function PreviewAndPublishCard({
                     : "(All Bihar)"}
                 </small>
               </span>
-              <span className="wi-prev-mvr">{hi ? "आधिकारिक MVR" : "Official MVR"} ↗</span>
+              <span className="wi-prev-mvr">{hi ? "भूमि अभिलेख" : "Land records"} ↗</span>
             </footer>
           </article>
         )}

@@ -59,7 +59,7 @@ export default function InsightsScreen() {
     {
       id: "calculator",
       icon: "calculate",
-      label: t(language, "insights_tab_calc") || "Area Converter & MVR Guide",
+      label: t(language, "insights_tab_calc") || "Area & budget",
       shortLabel: isHi ? "क्षेत्रफल गणक" : "Area Converter",
       caption: isHi
         ? "कट्ठा, धुर, डिसमिल, बीघा व वर्ग फ़ीट"
@@ -71,8 +71,8 @@ export default function InsightsScreen() {
       label: t(language, "insights_tab_legal") || "Due Diligence Guide",
       shortLabel: isHi ? "जाँच गाइड" : "Due Diligence",
       caption: isHi
-        ? "आधिकारिक .gov.in पोर्टल जाँच चरण"
-        : "4-step official .gov.in checklist",
+        ? "स्वतंत्र जाँच और आधिकारिक स्रोत"
+        : "Independent checks and sources",
     },
   ];
 
@@ -96,7 +96,7 @@ export default function InsightsScreen() {
                 </p>
                 <div className="ins-hero-actions">
                   <Link className="ins-hero-primary" to="/search?type=land">
-                    {t(language, "insights_btn_explore") || "Explore Verified Land"}
+                    {t(language, "insights_btn_explore") || "Browse listings"}
                     <MaterialIcons name="arrow-forward" size={17} color="#14263E" />
                   </Link>
                   <button
@@ -118,15 +118,15 @@ export default function InsightsScreen() {
                       <MaterialIcons name="place" size={16} color="#FCC61C" />
                     </span>
                     <span className="ins-fact-label">
-                      {isHi ? "बिहार में कवरेज" : "Bihar coverage"}
+                      {isHi ? "क्षेत्रफल गणक" : "Area converter"}
                     </span>
                   </div>
                   <div className="ins-fact-value">
-                    <strong>38</strong>
-                    <span>{isHi ? "ज़िले" : "districts"}</span>
+                    <strong>7</strong>
+                    <span>{isHi ? "इकाइयाँ" : "units"}</span>
                   </div>
                   <span className="ins-fact-note">
-                    {isHi ? "समीक्षित प्रॉपर्टी संदर्भ" : "District reference coverage"}
+                    {isHi ? "स्थानीय माप की जाँच करें" : "Check local measurements"}
                   </span>
                 </div>
 
@@ -187,7 +187,7 @@ export default function InsightsScreen() {
             </nav>
 
             <div className="ins-disclosure">
-              <GovernmentDisclaimerCard showEstimatesNote compact variant="reference" />
+              <GovernmentDisclaimerCard showEstimatesNote includeReraSource includeSurveySource compact variant="reference" />
             </div>
 
             <div className="ins-tab-panel">

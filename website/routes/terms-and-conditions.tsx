@@ -52,7 +52,7 @@ export default function TermsAndConditions() {
             <p>Open for property discovery; binding offers, listings, and KYC require legal capacity or guardian consent.</p>
           </div>
           <div className="policy-highlight-box">
-            <strong>Direct Zero-Broker</strong>
+            <strong>Advisor support</strong>
             <p>Connects owners and buyers directly with assigned MalikSe Advisors and Verifiers.</p>
           </div>
           <div className="policy-highlight-box">
@@ -176,7 +176,7 @@ export default function TermsAndConditions() {
             <p>
               MalikSe provides digital tools to discover plots, houses, apartments, and commercial properties across
               Bihar, screen owner KYC ID proof and submitted land/property records, pin GPS parcel boundaries, and communicate with
-              assigned MalikSe Advisors and Verifiers without third-party brokerage fees.
+              assigned MalikSe Advisors and Verifiers.
             </p>
             <p>
               <strong>Platform role:</strong> MalikSe acts as a technology and verification intermediary facilitating
@@ -274,6 +274,9 @@ export default function TermsAndConditions() {
               </div>
             </div>
             <p>
+              <strong>Commission</strong> — Only the seller pays MalikSe a commission of 1.18% of the final sale price when the deal closes. Buyers do not pay MalikSe a commission.
+            </p>
+            <p>
               Offers and deal stages recorded inside MalikSe help coordinate transparent negotiation between buyers,
               owners, and assigned staff. A digital offer or status update does not constitute a registered conveyance
               deed under the Transfer of Property Act or the Registration Act.
@@ -287,10 +290,10 @@ export default function TermsAndConditions() {
             <p>
               <strong>Market reference &amp; official portals:</strong> Any land-unit conversions or regional overview
               notes inside the app are purely informational. MalikSe is not affiliated with any government authority;
-              always verify official land records, mutation status, MVR circle rates, stamp duty, and registration
+              check registration services, land records and mutation
               details directly on{" "}
-              <a href="https://bhumijankari.bihar.gov.in/BiharPortal/Home.aspx" target="_blank" rel="noopener noreferrer">
-                bhumijankari.bihar.gov.in (Bihar registration records &amp; MVR)
+              <a href="https://enibandhan.bihar.gov.in/" target="_blank" rel="noopener noreferrer">
+                enibandhan.bihar.gov.in (Bihar registration services)
               </a>{" "}
               and{" "}
               <a href="https://land.bihar.gov.in/landbihar/Default.aspx" target="_blank" rel="noopener noreferrer">

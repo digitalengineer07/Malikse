@@ -68,8 +68,8 @@ function VerificationSteps() {
   return <details className="vq-steps">
     <summary><MaterialIcons name="info-outline" size={18} color="currentColor" />Verification process
       <MaterialIcons name="expand-more" size={19} color="currentColor" /></summary>
-    <ol>{[["Draft", "Seller submits the listing"], ["Advisor review", "On-site property survey"],
-      ["Verifier review", "Legal and registry checks"], ["Published", "Listing goes live"]].map(([title, copy], i) =>
+    <ol>{[["Draft", "Seller submits the listing"], ["Advisor review", "Listing details and site visit if needed"],
+      ["Verifier review", "Review submitted information"], ["Published", "Listing goes live"]].map(([title, copy], i) =>
       <li key={title}><b>{i + 1}</b><span><strong>{title}</strong>{copy}</span></li>)}</ol>
   </details>;
 }

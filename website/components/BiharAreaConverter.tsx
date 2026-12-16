@@ -39,8 +39,8 @@ export default function BiharAreaConverter({ hindi }: { hindi: boolean }) {
     <section className="bihar-area">
       <div className="bihar-area-head">
         <h2 style={{ fontFamily: FONT_DISPLAY }}>{copy("Bihar area converter", "बिहार क्षेत्रफल गणक")}</h2>
-        <a href="https://bhumijankari.bihar.gov.in/BiharPortal/Home.aspx" target="_blank" rel="noopener noreferrer">
-          {copy("Official MVR and stamp duty ↗", "आधिकारिक MVR और स्टांप शुल्क ↗")}
+        <a href="https://enibandhan.bihar.gov.in/" target="_blank" rel="noopener noreferrer">
+          {copy("Bihar registration services ↗", "बिहार निबंधन सेवाएँ ↗")}
         </a>
       </div>
       <div className="bihar-area-grid">
