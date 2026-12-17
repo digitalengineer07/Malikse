@@ -18,7 +18,7 @@ Provide additional role access only if those features are reachable in the submi
 
 ## Copy for reviewer instructions
 
-MalikSe is a private property marketplace and does not represent any government entity. You can browse Home and Search without signing in. On Home, select “Area calculator & official sources” to see the disclaimer and links to independent government websites. Tap the disclaimer heading to view the full URLs. The calculator uses the rate you enter. Open a property to see the listing review details and approximate map location.
+MalikSe is a private property marketplace and does not represent any government entity. You can browse Home and Search without signing in. On Home, About, Sign-In, and Property pages, you can see the disclaimer and links to independent government websites (tap the disclaimer heading to view the full URLs). Open a property to see the listing review details and approximate map location.
 
 To test protected features, open Profile, choose Sign in / Register, and sign in using the supplied buyer/seller review credentials. This account must already have completed the review fixture's identity-verification step; reviewers should not need to provide personal identity documents or wait for a manual KYC decision.
 

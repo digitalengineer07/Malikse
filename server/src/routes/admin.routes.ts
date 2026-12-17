@@ -263,7 +263,7 @@ router.get("/dashboard/summary", authGuard, roleGuard("admin"), async (req, res)
     const users = Object.fromEntries(userCounts.map(row => [row._id, row.count]));
     const properties = Object.fromEntries(propertyCounts.map(row => [row._id, row.count]));
     const activeDeals = dealCounts.filter(row => !["completed", "cancelled", "rejected"].includes(row._id)).reduce((sum, row) => sum + row.count, 0);
-    const commissionEarned = (dealCounts.find(row => row._id === "completed")?.commission || 0) * 2;
+    const commissionEarned = dealCounts.find(row => row._id === "completed")?.commission || 0;
 
     return {
       users: { total: users.user || 0, advisors: users.advisor || 0, verifiers: users.verifier || 0 },

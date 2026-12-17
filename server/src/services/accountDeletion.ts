@@ -17,6 +17,8 @@ import { PushReceipt } from "../models/PushReceipt.model";
 import { DocumentDownload } from "../models/DocumentDownload.model";
 import { Registration } from "../models/Registration.model";
 import { PasswordReset } from "../models/PasswordReset.model";
+import SiteVisit from "../models/SiteVisit.model";
+import { SupportTicket } from "../models/SupportTicket.model";
 import { REFRESH_SECRET } from "./security";
 import { invalidatePublicResponses } from "./publicCacheGeneration";
 import { markRegionCountsDirty } from "./regionCountStore";
@@ -145,6 +147,13 @@ export async function processAccountDeletion(): Promise<boolean> {
     await SearchPreference.deleteMany({ userId });
     await Engagement.deleteMany({ actor: createHash("sha256").update(String(userId)).digest("hex") });
     await Notification.deleteMany({ recipient: userId });
+    await SiteVisit.deleteMany({ $or: [{ buyerId: userId }, { ownerId: userId }] });
+    await SiteVisit.updateMany({ staffId: userId }, { $set: { staffId: null } });
+    await SupportTicket.deleteMany({ requester: userId });
+    await SupportTicket.updateMany(
+      { "messages.author": userId },
+      { $pull: { messages: { author: userId } } },
+    );
     for await (const device of PushDevice.find({ userId }).cursor()) {
       await PushReceipt.deleteMany({ token: device.token });
       await PushDevice.deleteOne({ _id: device._id });

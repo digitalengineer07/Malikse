@@ -54,10 +54,11 @@ export default function GovernmentDisclaimerCard({
           onPress={() => openSource(source)}
           style={({ pressed }) => [styles.showcaseChip, pressed && styles.pressed]}
         >
-          <Text style={styles.showcaseChipText}>
-            {source.topic[lang]} ({shortHost(source.url)})
-          </Text>
-          <MaterialIcons name="north-east" size={13} color="#FCC61C" />
+          <View style={styles.showcaseChipTextWrap}>
+            <Text numberOfLines={1} style={styles.showcaseChipText}>{source.topic[lang]}</Text>
+            <Text numberOfLines={1} style={styles.showcaseChipHost}>{shortHost(source.url)}</Text>
+          </View>
+          <MaterialIcons name="north-east" size={14} color="#FCC61C" />
         </Pressable>
       ))}
     </View>
@@ -317,25 +318,39 @@ const styles = StyleSheet.create({
   showcaseChipsRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 7,
+    gap: 8,
   },
   showcaseChip: {
-    maxWidth: "100%",
+    flexGrow: 1,
+    flexBasis: "47%",
+    minWidth: 140,
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    justifyContent: "space-between",
+    gap: 6,
     minHeight: 44,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 12,
     backgroundColor: "rgba(255, 255, 255, 0.08)",
     borderWidth: 1,
     borderColor: "rgba(252, 198, 28, 0.28)",
   },
+  showcaseChipTextWrap: {
+    flex: 1,
+    minWidth: 0,
+    gap: 1,
+  },
   showcaseChipText: {
-    flexShrink: 1,
-    color: "#FFF5CD",
+    color: "#FFFFFF",
     fontFamily: "ManropeBold",
-    fontSize: 11.5,
+    fontSize: 12,
+    lineHeight: 15,
+  },
+  showcaseChipHost: {
+    color: "#FCC61C",
+    fontFamily: "Manrope",
+    fontSize: 10.5,
+    lineHeight: 14,
   },
 });

@@ -1,21 +1,25 @@
 import { AppTheme } from "../constants/theme";
-import TextInput from "../components/FormInput";
 import React, { useState } from "react";
 import {
   Alert,
   Linking,
+  Pressable,
   View,
   Text,
+  TextInput,
   StyleSheet,
   TouchableOpacity,
   ScrollView,
   useWindowDimensions,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { Redirect, useIsFocused, useRouter } from "expo-router";
 import { MaterialIcons } from "@expo/vector-icons";
-import AppHeader from "../components/AppHeader";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BrandLockup } from "../components/BrandLockup";
 import BottomNav from "../components/BottomNav";
 import GovernmentDisclaimerCard from "../components/GovernmentDisclaimerCard";
+import NotificationBell from "../components/NotificationBell";
 import { useLanguageStore } from "../src/store/languageStore";
 import { t } from "../src/i18n/translations";
 import { OFFICIAL_GOV_SOURCES, type OfficialGovSource } from "../src/constants/governmentDisclosure";
@@ -123,9 +127,21 @@ const SQFT_PER_DECIMAL = 435.6;
 const SQFT_PER_ACRE = 43560;
 const SQFT_PER_SQM = 10.7639104;
 
+// Temporarily hidden from the app UI; set to true to re-enable "Land Reference & Tools" in the future.
+const LAND_REFERENCE_PAGE_ENABLED = false;
+
 export default function InsightsScreen() {
+  if (!LAND_REFERENCE_PAGE_ENABLED) {
+    return <Redirect href="/home" />;
+  }
+  return <InsightsScreenContent />;
+}
+
+function InsightsScreenContent() {
   const router = useRouter();
-  const { language } = useLanguageStore();
+  const focused = useIsFocused();
+  const { language, toggleLanguage } = useLanguageStore();
+  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const isDesktop = width >= 860;
 
@@ -143,7 +159,6 @@ export default function InsightsScreen() {
   };
   const [calcUnit, setCalcUnit] = useState<AreaUnit>("kattha");
   const [calcAreaValue, setCalcAreaValue] = useState<string>("2");
-  const [customAskingRateSqFt, setCustomAskingRateSqFt] = useState<string>("");
 
   const filteredCorridors = CORRIDOR_DATA.filter((c) => {
     if (corridorFilter === "all") return true;
@@ -161,57 +176,57 @@ export default function InsightsScreen() {
   const equivalentDecimal = areaInSqFt / SQFT_PER_DECIMAL;
   const equivalentAcre = areaInSqFt / SQFT_PER_ACRE;
   const equivalentSqM = areaInSqFt / SQFT_PER_SQM;
-  const askingRateNum = Math.max(0, parseFloat(customAskingRateSqFt) || 0);
-  const customAskingTotal = askingRateNum > 0 ? Math.round(areaInSqFt * askingRateNum) : 0;
-
-  const formatRupees = (amt: number) => {
-    if (!amt || amt <= 0) return "—";
-    if (amt >= 10000000) return `₹${(amt / 10000000).toFixed(2)} Cr`;
-    if (amt >= 100000) return `₹${(amt / 100000).toFixed(2)} L`;
-    return `₹${amt.toLocaleString("en-IN")}`;
-  };
 
   return (
     <View style={styles.screen}>
-      {/* Universal Brand AppHeader matching all other pages */}
-      <AppHeader
-        showBack
-        showNavLinks={true}
-        showLanguageToggle={true}
-        showPostPropertyBtn={true}
-      />
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContainer,
+          { paddingBottom: Math.max(insets.bottom, 16) + 104 },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Full-Bleed Deep Navy Hero Header matching other MalikSe pages */}
+        <View style={[styles.heroHeader, { paddingTop: insets.top + 14 }]}>
+          {focused && <StatusBar style="light" />}
+          <View pointerEvents="none" style={styles.heroSun} />
+          <View pointerEvents="none" style={styles.heroRay} />
+          <View style={styles.heroInner}>
+            <View style={styles.heroToolbar}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={language === "hi" ? "वापस जाएं" : "Go back"}
+                style={styles.heroIconBtn}
+                onPress={() => (router.canGoBack() ? router.back() : router.replace("/home"))}
+              >
+                <MaterialIcons name="arrow-back" size={21} color="#FFFFFF" />
+              </Pressable>
+              <BrandLockup style={styles.heroBrand} />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={language === "hi" ? "Switch to English" : "हिंदी में बदलें"}
+                style={styles.langPill}
+                onPress={() => void toggleLanguage()}
+              >
+                <Text style={styles.langPillText}>{language === "hi" ? "EN" : "हिं"}</Text>
+              </Pressable>
+              <NotificationBell />
+            </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContainer} showsVerticalScrollIndicator={false}>
-        {/* Properly proportioned container (maxWidth: 1080px for desktop, 94% width) */}
-        <View style={styles.container}>
-          {/* ================= PAGE HEADER SECTION ================= */}
-          <View style={styles.pageHeader}>
-            <View style={styles.pageHeaderRow}>
-              <View style={{ flex: 1, minWidth: 260 }}>
-                <View style={styles.titleWithBadge}>
-                  <Text style={styles.pageTitle}>
-                    {t(language, "insights_page_title") || "Land Reference & Tools"}
-                  </Text>
-                  <View style={styles.verifiedBadge}>
-                    <MaterialIcons name="insights" size={14} color="#059669" />
-                    <Text style={styles.verifiedBadgeText}>
-                      {language === "hi" ? "क्षेत्रफल गणक एवं आधिकारिक स्रोत" : "Area Tools & Official Portal Guide"}
-                    </Text>
-                  </View>
-                </View>
-                <Text style={styles.pageSubtitle}>
-                  {t(language, "insights_page_subtitle") ||
-                    "Bihar area unit converter, corridor explorer & official portal guide"}
-                </Text>
-              </View>
+            <View style={styles.heroTitleGroup}>
+              <Text accessibilityRole="header" style={styles.heroTitle}>
+                {t(language, "insights_page_title") || "Land Reference & Tools"}
+              </Text>
+              <Text style={styles.heroSubtitle}>
+                {t(language, "insights_page_subtitle") ||
+                  "Bihar area unit converter, area guide & official portals"}
+              </Text>
             </View>
           </View>
+        </View>
 
-          <View style={{ marginBottom: 18 }}>
-            <GovernmentDisclaimerCard includeSurveySource showEstimatesNote />
-          </View>
-
-          {/* ================= 1. FACTUAL PLATFORM & OFFICIAL SOURCE SUMMARY ================= */}
+        <View style={styles.container}>
+          {/* ================= 1. FACTUAL SUMMARY METRICS ================= */}
           <View style={styles.metricsRow}>
             <View style={styles.metricCard}>
               <View style={styles.metricHeaderRow}>
@@ -223,11 +238,11 @@ export default function InsightsScreen() {
 
             <View style={styles.metricCard}>
               <View style={styles.metricHeaderRow}>
-                <Text style={[styles.metricValue, { color: "#059669" }]}>1,361.25</Text>
+                <Text style={[styles.metricValue, { color: "#0B8A3E" }]}>1,361.25</Text>
                 <Text style={styles.metricUnit}>sq.ft</Text>
               </View>
               <Text style={styles.metricLabel}>
-                {language === "hi" ? "मानक पटना कट्ठा संदर्भ (स्थानीय भिन्नता संभव)" : "Ref. Patna Kattha (varies locally)"}
+                {language === "hi" ? "मानक पटना कट्ठा संदर्भ" : "Ref. Patna Kattha"}
               </Text>
             </View>
           </View>
@@ -242,11 +257,16 @@ export default function InsightsScreen() {
               >
                 <MaterialIcons
                   name="explore"
-                  size={18}
-                  color={activeMainTab === "rates" ? "#065F46" : "#64748B"}
+                  size={16}
+                  color={activeMainTab === "rates" ? "#FCC61C" : "#536174"}
                 />
-                <Text style={[styles.segmentBtnText, activeMainTab === "rates" && styles.segmentBtnTextActive]}>
-                  {t(language, "insights_tab_rates") || "Bihar Corridors"}
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.8}
+                  style={[styles.segmentBtnText, activeMainTab === "rates" && styles.segmentBtnTextActive]}
+                >
+                  {language === "hi" ? "प्रमुख क्षेत्र" : "Areas"}
                 </Text>
               </TouchableOpacity>
 
@@ -257,11 +277,16 @@ export default function InsightsScreen() {
               >
                 <MaterialIcons
                   name="calculate"
-                  size={18}
-                  color={activeMainTab === "calculator" ? "#065F46" : "#64748B"}
+                  size={16}
+                  color={activeMainTab === "calculator" ? "#FCC61C" : "#536174"}
                 />
-                <Text style={[styles.segmentBtnText, activeMainTab === "calculator" && styles.segmentBtnTextActive]}>
-                  {t(language, "insights_tab_calc") || "Area & budget"}
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.8}
+                  style={[styles.segmentBtnText, activeMainTab === "calculator" && styles.segmentBtnTextActive]}
+                >
+                  {language === "hi" ? "क्षेत्रफल गणक" : "Area Converter"}
                 </Text>
               </TouchableOpacity>
 
@@ -272,11 +297,16 @@ export default function InsightsScreen() {
               >
                 <MaterialIcons
                   name="verified-user"
-                  size={18}
-                  color={activeMainTab === "legal" ? "#065F46" : "#64748B"}
+                  size={16}
+                  color={activeMainTab === "legal" ? "#FCC61C" : "#536174"}
                 />
-                <Text style={[styles.segmentBtnText, activeMainTab === "legal" && styles.segmentBtnTextActive]}>
-                  {t(language, "insights_tab_legal") || "Due Diligence Guide"}
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.8}
+                  style={[styles.segmentBtnText, activeMainTab === "legal" && styles.segmentBtnTextActive]}
+                >
+                  {language === "hi" ? "कानूनी गाइड" : "Legal Guide"}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -357,31 +387,31 @@ export default function InsightsScreen() {
                     </View>
 
                     <View style={styles.catalystRow}>
-                      <MaterialIcons name="bolt" size={16} color="#059669" />
+                      <MaterialIcons name="place" size={16} color="#14263E" />
                       <Text style={styles.catalystText}>
                         {item.catalyst[language === "hi" ? "hi" : "en"]}
                       </Text>
                     </View>
 
-                    <View style={[styles.benchmarkStrip, { flexDirection: "column", alignItems: "flex-start", gap: 4 }]}>
-                      <Text style={styles.benchmarkLabel}>
-                        {language === "hi" ? "खरीदार के लिए सुझाव" : "BUYER TIP"}
+                    <View style={styles.tipStrip}>
+                      <Text style={styles.tipLabel}>
+                        {language === "hi" ? "खरीदार सुझाव" : "BUYER TIP"}
                       </Text>
-                      <Text style={{ fontSize: 12.5, lineHeight: 18, color: "#334155", fontWeight: "600" }}>
+                      <Text style={styles.tipText}>
                         {item.officialCheckNote[language === "hi" ? "hi" : "en"]}
                       </Text>
                     </View>
 
-                    <View style={[styles.corridorActionRow, { gap: 8 }]}>
+                    <View style={styles.corridorActionRow}>
                       <TouchableOpacity
                         style={styles.browseCorridorBtn}
                         onPress={() => router.push("/search")}
                         activeOpacity={0.85}
                       >
                         <Text style={styles.browseCorridorBtnText}>
-                          {language === "hi" ? "समीक्षित प्रॉपर्टी देखें" : "Browse Reviewed Listings"}
+                          {language === "hi" ? "लिस्टिंग देखें" : "Browse Listings"}
                         </Text>
-                        <MaterialIcons name="arrow-forward" size={16} color="#065F46" />
+                        <MaterialIcons name="arrow-forward" size={15} color="#FCC61C" />
                       </TouchableOpacity>
                     </View>
                   </View>
@@ -390,108 +420,94 @@ export default function InsightsScreen() {
             </View>
           )}
 
-          {/* TAB 2: AREA UNIT CONVERTER & OFFICIAL CALCULATOR GUIDE */}
+          {/* TAB 2: BIHAR LAND AREA CONVERTER */}
           {activeMainTab === "calculator" && (
             <View style={styles.tabContentBlock}>
               <View style={styles.calcCard}>
                 <Text style={styles.calcHeading}>
-                  {t(language, "insights_calc_title") || "Bihar Land Area Converter & Plot Budget Planner"}
+                  {language === "hi" ? "बिहार भूमि क्षेत्रफल गणक" : "Bihar Land Area Converter"}
                 </Text>
                 <Text style={styles.calcSubHeading}>
-                  {t(language, "insights_calc_sub") ||
-                    "Estimate a budget using the price you enter."}
+                  {language === "hi"
+                    ? "कट्ठा, डिसमिल, वर्गफ़ीट, वर्ग मीटर और एकड़ में भूमि क्षेत्रफल बदलें।"
+                    : "Convert land measurements between Kattha, Decimal, Sq.Ft, Sq.Meter, and Acre."}
                 </Text>
 
                 <View style={[styles.calcContentWrap, isDesktop && styles.calcContentWrapDesktop]}>
                   <View style={[styles.calcFormSide, isDesktop && styles.calcFormSideDesktop]}>
                     {/* Area Unit Selector */}
                     <View style={styles.formGroup}>
-                      <View style={styles.areaLabelRow}>
-                        <Text style={styles.formLabel}>
-                          {t(language, "insights_area_label") || "Land Area"}
-                        </Text>
-                        <View style={styles.unitSwitcher}>
-                          <TouchableOpacity
-                            style={[styles.unitBtn, calcUnit === "kattha" && styles.unitBtnActive]}
-                            onPress={() => setCalcUnit("kattha")}
-                          >
-                            <Text style={[styles.unitBtnText, calcUnit === "kattha" && styles.unitBtnTextActive]}>
-                              {t(language, "insights_unit_kattha") || "Kattha"}
-                            </Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity
-                            style={[styles.unitBtn, calcUnit === "decimal" && styles.unitBtnActive]}
-                            onPress={() => setCalcUnit("decimal")}
-                          >
-                            <Text style={[styles.unitBtnText, calcUnit === "decimal" && styles.unitBtnTextActive]}>
-                              {language === "hi" ? "डिसमिल" : "Decimal"}
-                            </Text>
-                          </TouchableOpacity>
-                          <TouchableOpacity
-                            style={[styles.unitBtn, calcUnit === "sqft" && styles.unitBtnActive]}
-                            onPress={() => setCalcUnit("sqft")}
-                          >
-                            <Text style={[styles.unitBtnText, calcUnit === "sqft" && styles.unitBtnTextActive]}>
-                              {t(language, "insights_unit_sqft") || "Sq.Ft"}
-                            </Text>
-                          </TouchableOpacity>
-                        </View>
+                      <Text style={styles.formLabel}>
+                        {t(language, "insights_area_label") || "Land Area"}
+                      </Text>
+                      <View style={styles.unitSwitcher}>
+                        <TouchableOpacity
+                          style={[styles.unitBtn, calcUnit === "kattha" && styles.unitBtnActive]}
+                          onPress={() => setCalcUnit("kattha")}
+                        >
+                          <Text style={[styles.unitBtnText, calcUnit === "kattha" && styles.unitBtnTextActive]}>
+                            {t(language, "insights_unit_kattha") || "Kattha"}
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[styles.unitBtn, calcUnit === "decimal" && styles.unitBtnActive]}
+                          onPress={() => setCalcUnit("decimal")}
+                        >
+                          <Text style={[styles.unitBtnText, calcUnit === "decimal" && styles.unitBtnTextActive]}>
+                            {language === "hi" ? "डिसमिल" : "Decimal"}
+                          </Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          style={[styles.unitBtn, calcUnit === "sqft" && styles.unitBtnActive]}
+                          onPress={() => setCalcUnit("sqft")}
+                        >
+                          <Text style={[styles.unitBtnText, calcUnit === "sqft" && styles.unitBtnTextActive]}>
+                            {t(language, "insights_unit_sqft") || "Sq.Ft"}
+                          </Text>
+                        </TouchableOpacity>
                       </View>
 
                       <View style={styles.calcInputWrap}>
                         <TextInput
+                          accessibilityLabel={t(language, "insights_area_label") || "Land Area"}
                           style={styles.calcInput}
-                          keyboardType="numeric"
+                          keyboardType="decimal-pad"
                           value={calcAreaValue}
                           onChangeText={setCalcAreaValue}
-                          placeholder="e.g. 2"
+                          placeholder="0"
                           placeholderTextColor="#94A3B8"
+                          selectionColor="#14263E"
                         />
-                        <Text style={styles.calcInputUnit}>
-                          {calcUnit === "kattha"
-                            ? language === "hi"
-                              ? "कट्ठा (मानक पटना: 1,361.25 वर्गफ़ीट)"
-                              : "Kattha (Ref Patna: 1,361.25 sq.ft)"
-                            : calcUnit === "decimal"
+                        <View style={styles.calcInputUnitBadge}>
+                          <Text style={styles.calcInputUnit}>
+                            {calcUnit === "kattha"
                               ? language === "hi"
-                                ? "डिसमिल (435.6 वर्गफ़ीट)"
-                                : "Decimal (435.6 sq.ft)"
-                              : language === "hi"
-                                ? "वर्गफ़ीट"
-                                : "sq.ft"}
-                        </Text>
+                                ? "कट्ठा · पटना मानक"
+                                : "Kattha · Patna ref."
+                              : calcUnit === "decimal"
+                                ? language === "hi"
+                                  ? "डिसमिल · 435.6 sq.ft"
+                                  : "Decimal · 435.6 sq.ft"
+                                : language === "hi"
+                                  ? "वर्गफ़ीट"
+                                  : "Sq.Ft"}
+                          </Text>
+                        </View>
                       </View>
-                      <Text style={{ fontSize: 11.5, color: "#64748B", lineHeight: 17 }}>
-                        {language === "hi"
-                          ? "नोट: बिहार में लग्गी की लंबाई के अनुसार ज़िले और अंचल के हिसाब से कट्ठा का आकार भिन्न होता है। कृपया स्थानीय निबंधन दस्तावेज़ से पुष्टि करें।"
-                          : "Note: Local Kattha sizes vary across Bihar districts/anchals based on regional Laggi standards (1,361.25 sq.ft is the 5.5-haath reference)."}
-                      </Text>
-                    </View>
-
-                    {/* Optional User-Entered Asking Price per Sq.Ft */}
-                    <View style={styles.formGroup}>
-                      <Text style={styles.formLabel}>
-                        {language === "hi"
-                          ? "वैकल्पिक: विक्रेता की अपेक्षित दर (₹ प्रति वर्गफ़ीट)"
-                          : "Optional: Seller Asking Rate (₹ per sq.ft)"}
-                      </Text>
-                      <View style={styles.calcInputWrap}>
-                        <TextInput
-                          style={styles.calcInput}
-                          keyboardType="numeric"
-                          value={customAskingRateSqFt}
-                          onChangeText={setCustomAskingRateSqFt}
-                          placeholder={language === "hi" ? "अपेक्षित दर दर्ज करें (वैकल्पिक)" : "Enter asking ₹/sq.ft (optional)"}
-                          placeholderTextColor="#94A3B8"
-                        />
-                        <Text style={styles.calcInputUnit}>₹ / sq.ft</Text>
+                      <View style={styles.calcHintRow}>
+                        <MaterialIcons name="info-outline" size={14} color="#536174" />
+                        <Text style={styles.calcHintNote}>
+                          {language === "hi"
+                            ? "कट्ठा ज़िले के अनुसार बदलता है (पटना संदर्भ: 1,361.25 वर्गफ़ीट)।"
+                            : "Kattha varies by district; 1,361.25 sq.ft is the Patna reference."}
+                        </Text>
                       </View>
                     </View>
                   </View>
 
-                  {/* Right Column: Pure Unit Conversion & Official Calculator Guidance */}
+                  {/* Converted Unit Results Grid */}
                   <View style={[styles.resultsBox, isDesktop && styles.resultsBoxDesktop]}>
-                    <View style={styles.resultItem}>
+                    <View style={styles.resultHighlightRow}>
                       <Text style={styles.resultLabel}>
                         {t(language, "insights_est_market_val") || "Converted Area (Sq.Ft)"}
                       </Text>
@@ -500,52 +516,35 @@ export default function InsightsScreen() {
                       </Text>
                     </View>
 
-                    <View style={styles.resultDivider} />
+                    <View style={styles.resultTileGrid}>
+                      <View style={styles.resultTile}>
+                        <Text style={styles.resultTileLabel}>
+                          {language === "hi" ? "पटना कट्ठा" : "PATNA KATTHA"}
+                        </Text>
+                        <Text style={styles.resultTileVal}>{equivalentKattha.toFixed(2)} Kattha</Text>
+                      </View>
 
-                    <View style={styles.resultItemSmall}>
-                      <Text style={styles.resultSmallLabel}>
-                        {language === "hi" ? "समतुल्य कट्ठा (मानक पटना संदर्भ)" : "Patna Reference Kattha"}
-                      </Text>
-                      <Text style={styles.resultSmallVal}>{equivalentKattha.toFixed(2)} Kattha</Text>
+                      <View style={styles.resultTile}>
+                        <Text style={styles.resultTileLabel}>
+                          {language === "hi" ? "डिसमिल (435.6 वर्गफ़ीट)" : "DECIMAL / DISMIL"}
+                        </Text>
+                        <Text style={styles.resultTileVal}>{equivalentDecimal.toFixed(2)} Decimal</Text>
+                      </View>
+
+                      <View style={styles.resultTile}>
+                        <Text style={styles.resultTileLabel}>
+                          {language === "hi" ? "वर्ग मीटर" : "SQ. METER"}
+                        </Text>
+                        <Text style={styles.resultTileVal}>{equivalentSqM.toFixed(1)} m²</Text>
+                      </View>
+
+                      <View style={styles.resultTile}>
+                        <Text style={styles.resultTileLabel}>
+                          {language === "hi" ? "एकड़" : "ACRE"}
+                        </Text>
+                        <Text style={styles.resultTileVal}>{equivalentAcre.toFixed(4)} Acre</Text>
+                      </View>
                     </View>
-
-                    <View style={styles.resultItemSmall}>
-                      <Text style={styles.resultSmallLabel}>
-                        {language === "hi" ? "डिसमिल / डेसीमल (435.6 वर्गफ़ीट)" : "Decimal / Dismil (435.6 sq.ft)"}
-                      </Text>
-                      <Text style={styles.resultSmallVal}>{equivalentDecimal.toFixed(2)} Decimal</Text>
-                    </View>
-
-                    <View style={styles.resultItemSmall}>
-                      <Text style={styles.resultSmallLabel}>
-                        {language === "hi" ? "वर्ग मीटर / एकड़" : "Sq.Meter / Acre"}
-                      </Text>
-                      <Text style={styles.resultSmallVal}>
-                        {equivalentSqM.toFixed(1)} m² · {equivalentAcre.toFixed(4)} Acre
-                      </Text>
-                    </View>
-
-                    {customAskingTotal > 0 && (
-                      <>
-                        <View style={styles.resultDivider} />
-                        <View style={styles.resultItemSmall}>
-                          <Text style={[styles.resultSmallLabel, { fontWeight: "800", color: AppTheme.colors.text }]}>
-                            {language === "hi" ? "आपकी दर्ज दर से कुल अनुमान" : "Total Budget (Your Entered Rate)"}
-                          </Text>
-                          <Text style={[styles.resultSmallVal, { fontWeight: "900", color: AppTheme.colors.text, fontSize: 16 }]}>
-                            {formatRupees(customAskingTotal)}
-                          </Text>
-                        </View>
-                      </>
-                    )}
-
-                    <View style={styles.resultDivider} />
-
-                    <Text style={styles.savingsSub}>
-                      {language === "hi"
-                        ? "अनुमान आपकी दर्ज दर पर आधारित है। इसमें कर या अन्य शुल्क शामिल नहीं हैं।"
-                        : "This estimate uses your price per square foot and excludes taxes and fees."}
-                    </Text>
                   </View>
                 </View>
               </View>
@@ -555,116 +554,119 @@ export default function InsightsScreen() {
           {/* TAB 3: LEGAL DUE DILIGENCE GUIDE */}
           {activeMainTab === "legal" && (
             <View style={styles.tabContentBlock}>
-              <View style={styles.legalHeader}>
+              <View style={styles.legalHeaderCard}>
                 <Text style={styles.legalTitle}>
-                  {t(language, "insights_legal_guide_title") || "4-Step Due Diligence Guide for Bihar Land"}
+                  {language === "hi" ? "बिहार भूमि जाँच गाइड (4 चरण)" : "4-Step Bihar Land Due Diligence Guide"}
                 </Text>
                 <Text style={styles.legalSub}>
-                  {t(language, "insights_legal_guide_sub") ||
-                    "Independent checks on official portals to help verify property records before transacting"}
+                  {language === "hi"
+                    ? "खरीद से पहले आधिकारिक पोर्टल और स्वतंत्र विशेषज्ञों से ज़रूरी जाँच।"
+                    : "Essential independent checks on official portals before completing a property deal."}
                 </Text>
               </View>
 
               <View style={[styles.pillarsGrid, isDesktop && styles.pillarsGridDesktop]}>
-                {/* Pillar 1: Jamabandi & Mutation */}
+                {/* Step 1: Jamabandi & Mutation */}
                 <View style={[styles.pillarCard, isDesktop && styles.pillarCardDesktop]}>
                   <View style={styles.pillarHeader}>
                     <View style={styles.pillarNumberCircle}>
                       <Text style={styles.pillarNumber}>1</Text>
                     </View>
                     <Text style={styles.pillarCardTitle}>
-                      {language === "hi" ? "जमाबंदी, खाता-खेसरा एवं दाखिल-खारिज" : "Khata, Khesra, Jamabandi & Mutation"}
+                      {language === "hi" ? "खाता, खेसरा, जमाबंदी व दाखिल-खारिज" : "Khata, Khesra & Jamabandi"}
                     </Text>
                   </View>
                   <Text style={styles.pillarCardDesc}>
                     {language === "hi"
-                      ? "खरीद से पहले बिहार भूमि अभिलेख पोर्टल पर रजिस्टर-II में विक्रेता के नाम डिजिटल जमाबंदी, दाखिल-खारिज स्थिति और अद्यतन लगान रसीद / LPC अवश्य जांचें।"
-                      : "Before purchasing, independently verify digitized Register-II Jamabandi, Khata/Khesra entries, mutation status, and current Land Possession Certificate (LPC) on Bihar's official land-record portal."}
+                      ? "बिहार भूमि पोर्टल पर रजिस्टर-II जमाबंदी, दाखिल-खारिज और अद्यतन लगान/LPC की पुष्टि करें।"
+                      : "Verify digitized Register-II Jamabandi, Khata/Khesra, mutation status, and latest LPC on Bihar's official portal."}
                   </Text>
                   <TouchableOpacity
                     accessibilityRole="link"
+                    accessibilityLabel="Official portal: https://land.bihar.gov.in/landbihar/Default.aspx"
                     onPress={() => void openPortal("biharbhumi")}
-                    style={styles.checkBadge}
-                    activeOpacity={0.8}
+                    style={styles.checkLinkBadge}
+                    activeOpacity={0.82}
                   >
-                    <MaterialIcons name="open-in-new" size={14} color="#065F46" />
-                    <Text style={styles.checkBadgeText}>
+                    <MaterialIcons name="open-in-new" size={14} color="#FCC61C" />
+                    <Text style={styles.checkLinkBadgeText}>
                       {language === "hi"
-                        ? "आधिकारिक पोर्टल: land.bihar.gov.in/landbihar/Default.aspx"
-                        : "Official portal: land.bihar.gov.in/landbihar/Default.aspx"}
+                        ? "आधिकारिक पोर्टल: land.bihar.gov.in"
+                        : "Official portal: land.bihar.gov.in"}
                     </Text>
                   </TouchableOpacity>
                 </View>
 
-                {/* Pillar 2: Khatiyan & CS/RS Survey */}
+                {/* Step 2: Khatiyan & Genealogy */}
                 <View style={[styles.pillarCard, isDesktop && styles.pillarCardDesktop]}>
                   <View style={styles.pillarHeader}>
                     <View style={styles.pillarNumberCircle}>
                       <Text style={styles.pillarNumber}>2</Text>
                     </View>
                     <Text style={styles.pillarCardTitle}>
-                      {language === "hi" ? "खतियान व पारिवारिक हिस्सेदारी जांच" : "Khatiyan & Genealogy Review"}
+                      {language === "hi" ? "खतियान व सर्वे नक्शा जाँच" : "Khatiyan & Survey Maps"}
                     </Text>
                   </View>
                   <Text style={styles.pillarCardDesc}>
                     {language === "hi"
-                      ? "कैडस्ट्रल सर्वे (CS), रिवीजनल सर्वे (RS) और विशेष सर्वेक्षण दस्तावेज़ों का स्वतंत्र कानूनी सलाहकार से मिलान कराएं ताकि संभावित हिस्सेदारी विवाद का पता चल सके।"
-                      : "Have an independent lawyer review Cadastral Survey (CS), Revisional Survey (RS), Special Survey maps, and family genealogy records to help identify other potential ownership claims."}
+                      ? "CS/RS सर्वे नक्शे और पारिवारिक वंशावली का स्वतंत्र वकील से मिलान कराएँ ताकि हिस्सेदारी विवाद न हो।"
+                      : "Have an independent lawyer check CS/RS survey records and family genealogy to rule out shared title claims."}
                   </Text>
                   <View style={styles.checkBadge}>
-                    <MaterialIcons name="description" size={15} color="#059669" />
+                    <MaterialIcons name="gavel" size={14} color="#14263E" />
                     <Text style={styles.checkBadgeText}>
                       {language === "hi" ? "स्वतंत्र कानूनी समीक्षा अनुशंसित" : "Independent Legal Check Advised"}
                     </Text>
                   </View>
                 </View>
 
-                {/* Pillar 3: Chauhaddi & Physical Location */}
+                {/* Step 3: Boundaries & Site Inspection */}
                 <View style={[styles.pillarCard, isDesktop && styles.pillarCardDesktop]}>
                   <View style={styles.pillarHeader}>
                     <View style={styles.pillarNumberCircle}>
                       <Text style={styles.pillarNumber}>3</Text>
                     </View>
                     <Text style={styles.pillarCardTitle}>
-                      {language === "hi" ? "चौहद्दी, रास्ता व मौके की जांच" : "Boundaries (Chauhaddi), Access & Site Inspection"}
+                      {language === "hi" ? "चौहद्दी, रास्ता व साइट विज़िट" : "Boundaries & On-Site Check"}
                     </Text>
                   </View>
                   <Text style={styles.pillarCardDesc}>
                     {language === "hi"
-                      ? "दस्तावेज़ की चौहद्दी (उत्तर, दक्षिण, पूरब, पश्चिम) और सड़क की चौड़ाई का मौके पर स्वयं मिलान करें। MalikSe केवल अपनी आंतरिक समीक्षा करता है, कानूनी मालिकाना हक़ की गारंटी नहीं देता।"
-                      : "Physically inspect the parcel boundaries (North, South, East, West) and approach road against deed descriptions. MalikSe reviews submitted listing info and coordinates site visits where applicable, without guaranteeing legal title."}
+                      ? "दस्तावेज़ की चौहद्दी व सड़क की चौड़ाई का मौके पर मिलान करें। MalikSe केवल आंतरिक समीक्षा करता है।"
+                      : "Inspect plot boundaries (Chauhaddi) and road width against the deed on-site. MalikSe provides internal review only."}
                   </Text>
                   <View style={styles.checkBadge}>
-                    <MaterialIcons name="location-on" size={15} color="#059669" />
+                    <MaterialIcons name="location-on" size={14} color="#14263E" />
                     <Text style={styles.checkBadgeText}>
-                      {language === "hi" ? "GPS पिन व मौके पर मिलान" : "Physical & Boundary Check"}
+                      {language === "hi" ? "मौके पर भौतिक मिलान करें" : "Physical & Boundary Check"}
                     </Text>
                   </View>
                 </View>
 
-                {/* Pillar 4: Registration records */}
+                {/* Step 4: Deeds & Encumbrances */}
                 <View style={[styles.pillarCard, isDesktop && styles.pillarCardDesktop]}>
                   <View style={styles.pillarHeader}>
                     <View style={styles.pillarNumberCircle}>
                       <Text style={styles.pillarNumber}>4</Text>
                     </View>
                     <Text style={styles.pillarCardTitle}>
-                      {language === "hi" ? "रजिस्ट्री और भार प्रमाण पत्र" : "Registration and encumbrances"}
+                      {language === "hi" ? "रजिस्ट्री व भार प्रमाण पत्र (EC)" : "Deeds & Encumbrances (EC)"}
                     </Text>
                   </View>
                   <Text style={styles.pillarCardDesc}>
                     {language === "hi"
-                      ? "प्रमाणित प्रति या भार प्रमाण पत्र के लिए बिहार के ई-निबंधन पोर्टल पर उपलब्ध सेवाएँ देखें।"
-                      : "Visit Bihar’s eNibandhan portal for certified copies and encumbrance certificates."}
+                      ? "प्रमाणित रजिस्ट्री प्रतियों और भार प्रमाण पत्र की जाँच बिहार ई-निबंधन पोर्टल पर करें।"
+                      : "Request certified deed copies and encumbrance certificates on Bihar's official eNibandhan portal."}
                   </Text>
                   <TouchableOpacity
                     accessibilityRole="link"
+                    accessibilityLabel="Official portal: https://enibandhan.bihar.gov.in/"
                     onPress={() => void openPortal("enibandhan")}
-                    style={styles.checkBadge}
-                    activeOpacity={0.8}
+                    style={styles.checkLinkBadge}
+                    activeOpacity={0.82}
                   >
-                    <MaterialIcons name="open-in-new" size={14} color="#065F46" />
-                    <Text style={styles.checkBadgeText}>
+                    <MaterialIcons name="open-in-new" size={14} color="#FCC61C" />
+                    <Text style={styles.checkLinkBadgeText}>
                       {language === "hi"
                         ? "आधिकारिक पोर्टल: enibandhan.bihar.gov.in"
                         : "Official portal: enibandhan.bihar.gov.in"}
@@ -675,13 +677,18 @@ export default function InsightsScreen() {
             </View>
           )}
 
-          {/* ================= 4. BOTTOM ACTION CALLOUT ================= */}
+          {/* ================= 4. DISCLAIMER & OFFICIAL PORTALS ================= */}
+          <View style={{ marginBottom: 14 }}>
+            <GovernmentDisclaimerCard compact includeSurveySource showEstimatesNote />
+          </View>
+
+          {/* ================= 5. BOTTOM ACTION CALLOUT ================= */}
           <View style={styles.bottomBanner}>
             <View style={styles.bottomBannerContent}>
               <View style={styles.bannerIconWrap}>
-                <MaterialIcons name="map" size={28} color="#059669" />
+                <MaterialIcons name="map" size={26} color="#14263E" />
               </View>
-              <View style={{ flex: 1, minWidth: 280 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={styles.bannerTitle}>
                   {t(language, "insights_banner_title") || "Browse Reviewed Listings Across Bihar"}
                 </Text>
@@ -701,7 +708,7 @@ export default function InsightsScreen() {
                 <Text style={styles.bannerExploreBtnText}>
                   {t(language, "insights_btn_explore") || "Browse listings"}
                 </Text>
-                <MaterialIcons name="arrow-forward" size={16} color="#FFFFFF" />
+                <MaterialIcons name="arrow-forward" size={16} color="#FCC61C" />
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -709,7 +716,7 @@ export default function InsightsScreen() {
                 onPress={() => router.push("/listing/create")}
                 activeOpacity={0.8}
               >
-                <MaterialIcons name="add" size={17} color="#065F46" />
+                <MaterialIcons name="add" size={17} color="#14263E" />
                 <Text style={styles.bannerPostBtnText}>
                   {t(language, "insights_btn_post") || "Post your property"}
                 </Text>
@@ -728,86 +735,118 @@ export default function InsightsScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: "transparent",
+    backgroundColor: "#F7F4EC",
   },
   scrollContainer: {
-    paddingBottom: 68,
+    paddingBottom: 104,
   },
-  /* Generous, well-proportioned container for desktop & tablet (maxWidth: 1080px, width: "94%") */
-  container: {
-    width: "94%",
+  heroHeader: {
+    backgroundColor: "#14263E",
+    borderBottomLeftRadius: 34,
+    borderBottomRightRadius: 34,
+    overflow: "hidden",
+  },
+  heroSun: {
+    position: "absolute",
+    width: 178,
+    height: 178,
+    borderRadius: 89,
+    right: -52,
+    top: -58,
+    backgroundColor: "#FCC61C",
+  },
+  heroRay: {
+    position: "absolute",
+    width: 74,
+    height: 210,
+    borderRadius: 40,
+    right: 62,
+    top: 70,
+    backgroundColor: "#1C3556",
+    transform: [{ rotate: "-30deg" }],
+  },
+  heroInner: {
+    width: "100%",
     maxWidth: 1080,
     alignSelf: "center",
-    paddingTop: 20,
-  },
-
-  /* Page Header Section */
-  pageHeader: {
-    marginBottom: 20,
-  },
-  pageHeaderRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
+    paddingHorizontal: 18,
+    paddingBottom: 18,
     gap: 12,
-    flexWrap: "wrap",
   },
-  titleWithBadge: {
+  heroToolbar: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    flexWrap: "wrap",
   },
-  pageTitle: {
-    fontSize: 24,
-    fontWeight: "900",
-    color: AppTheme.colors.text,
-    letterSpacing: -0.4,
+  heroBrand: {
+    flex: 1,
+    minWidth: 0,
   },
-  verifiedBadge: {
-    flexDirection: "row",
+  heroIconBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: "rgba(255,255,255,0.14)",
     alignItems: "center",
-    gap: 4,
-    backgroundColor: "#ECFDF5",
+    justifyContent: "center",
+  },
+  langPill: {
+    height: 36,
+    minWidth: 42,
+    paddingHorizontal: 11,
+    borderRadius: 18,
+    backgroundColor: "rgba(255,255,255,0.14)",
     borderWidth: 1,
-    borderColor: "#A7F3D0",
-    paddingVertical: 3,
-    paddingHorizontal: 8,
-    borderRadius: 9999,
+    borderColor: "rgba(255,255,255,0.22)",
+    alignItems: "center",
+    justifyContent: "center",
   },
-  verifiedBadgeText: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#065F46",
+  langPillText: {
+    color: "#FFFFFF",
+    fontFamily: "ManropeBold",
+    fontSize: 12.5,
   },
-  pageSubtitle: {
+  heroTitleGroup: {
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: "rgba(255,255,255,0.16)",
+    gap: 5,
+  },
+  heroTitle: {
+    color: "#FFFFFF",
+    fontFamily: "Fraunces",
+    fontSize: 25,
+    lineHeight: 31,
+  },
+  heroSubtitle: {
+    color: "rgba(255,255,255,0.82)",
+    fontFamily: "Manrope",
     fontSize: 13.5,
-    color: AppTheme.colors.textSecondary,
-    marginTop: 4,
     lineHeight: 19,
+  },
+  container: {
+    width: "100%",
+    maxWidth: 1080,
+    alignSelf: "center",
+    paddingHorizontal: 16,
+    paddingTop: 16,
   },
 
   /* 1. Key Metrics */
   metricsRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 12,
-    marginBottom: 20,
+    gap: 10,
+    marginBottom: 14,
   },
   metricCard: {
     flex: 1,
-    minWidth: 160,
-    backgroundColor: AppTheme.colors.card,
-    borderRadius: 14,
+    minWidth: 0,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
     paddingVertical: 14,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     borderWidth: 1,
-    borderColor: AppTheme.colors.border,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.03,
-    shadowRadius: 4,
-    elevation: 1,
+    borderColor: "#DEDCD5",
   },
   metricHeaderRow: {
     flexDirection: "row",
@@ -835,40 +874,39 @@ const styles = StyleSheet.create({
 
   /* 2. Main Section Segment Pills */
   segmentWrap: {
-    marginBottom: 20,
+    marginBottom: 14,
   },
   segmentTrack: {
     flexDirection: "row",
-    backgroundColor: "#E2E8F0",
+    backgroundColor: "#EBE7DC",
+    borderWidth: 1,
+    borderColor: "#DEDCD5",
     padding: 4,
-    borderRadius: 9999,
+    borderRadius: 16,
     gap: 4,
   },
   segmentBtn: {
     flex: 1,
+    minHeight: 42,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: 9999,
+    gap: 5,
+    paddingVertical: 8,
+    paddingHorizontal: 8,
+    borderRadius: 12,
   },
   segmentBtnActive: {
-    backgroundColor: AppTheme.colors.card,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.09,
-    shadowRadius: 3,
-    elevation: 2,
+    backgroundColor: "#14263E",
   },
   segmentBtnText: {
-    fontSize: 13.5,
-    fontWeight: "600",
-    color: AppTheme.colors.textSecondary,
+    flexShrink: 1,
+    fontSize: 12.5,
+    fontWeight: "700",
+    color: "#536174",
   },
   segmentBtnTextActive: {
-    color: "#065F46",
+    color: "#FFFFFF",
     fontWeight: "800",
   },
 
@@ -883,12 +921,12 @@ const styles = StyleSheet.create({
   },
   corridorChip: {
     paddingVertical: 8,
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     borderRadius: 9999,
-    backgroundColor: AppTheme.colors.card,
+    backgroundColor: AppTheme.colors.cardSolid,
     borderWidth: 1,
     borderColor: AppTheme.colors.border,
-    marginRight: 10,
+    marginRight: 8,
   },
   corridorChipActive: {
     backgroundColor: "#E6F4EA",
@@ -914,16 +952,11 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   corridorCard: {
-    backgroundColor: AppTheme.colors.card,
-    borderRadius: 16,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: AppTheme.colors.border,
-    padding: 20,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
+    borderColor: "#DEDCD5",
+    padding: 18,
   },
   corridorCardDesktop: {
     width: "48.8%",
@@ -942,106 +975,87 @@ const styles = StyleSheet.create({
     letterSpacing: -0.3,
   },
   corridorKatthaSub: {
-    fontSize: 14,
-    color: "#059669",
+    fontSize: 13,
+    color: "#536174",
     fontWeight: "700",
-    marginTop: 4,
+    marginTop: 3,
   },
-  /* Benchmark Strip */
-  benchmarkStrip: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: "#F8FAFC",
-    borderRadius: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    marginBottom: 14,
-  },
-  benchmarkItem: {
-    flex: 1,
-  },
-  benchmarkLabel: {
-    fontSize: 11,
-    color: AppTheme.colors.textSecondary,
-    fontWeight: "600",
-  },
-  benchmarkVal: {
-    fontSize: 14,
-    fontWeight: "800",
-    color: AppTheme.colors.text,
-    marginTop: 2,
-  },
-  benchmarkDivider: {
-    width: 1,
-    height: 26,
-    backgroundColor: "#E2E8F0",
-    marginHorizontal: 10,
-  },
-
   catalystRow: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginBottom: 14,
+    alignItems: "flex-start",
+    gap: 8,
+    marginBottom: 12,
   },
   catalystText: {
-    fontSize: 13,
-    color: AppTheme.colors.textSecondary,
-    lineHeight: 18,
     flex: 1,
-    fontWeight: "500",
+    fontSize: 13,
+    lineHeight: 19,
+    color: "#1E293B",
+    fontWeight: "600",
+  },
+  tipStrip: {
+    backgroundColor: "#F7F4EC",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E4DFD4",
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    gap: 3,
+    marginBottom: 14,
+  },
+  tipLabel: {
+    fontSize: 10.5,
+    fontWeight: "800",
+    color: "#14263E",
+    letterSpacing: 0.6,
+  },
+  tipText: {
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: "#334155",
+    fontWeight: "600",
   },
   corridorActionRow: {
-    borderTopWidth: 1,
-    borderTopColor: "#F1F5F9",
-    paddingTop: 12,
-    alignItems: "flex-end",
+    flexDirection: "row",
+    justifyContent: "flex-end",
   },
   browseCorridorBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    backgroundColor: "#E6F4EA",
-    borderWidth: 1.5,
-    borderColor: "#A7F3D0",
-    paddingVertical: 7,
+    gap: 6,
+    backgroundColor: "#14263E",
+    paddingVertical: 9,
     paddingHorizontal: 16,
     borderRadius: 9999,
   },
   browseCorridorBtnText: {
-    color: "#065F46",
+    color: "#FCC61C",
     fontSize: 12.5,
     fontWeight: "800",
   },
 
   /* Calculator Styles */
   calcCard: {
-    backgroundColor: AppTheme.colors.card,
-    borderRadius: 18,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 22,
     borderWidth: 1,
-    borderColor: AppTheme.colors.border,
-    padding: 24,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
+    borderColor: "#DEDCD5",
+    padding: 18,
   },
   calcHeading: {
+    fontFamily: "ManropeBold",
     fontSize: 18,
-    fontWeight: "900",
-    color: AppTheme.colors.text,
+    color: "#14263E",
     marginBottom: 4,
   },
   calcSubHeading: {
-    fontSize: 13.5,
-    color: AppTheme.colors.textSecondary,
-    marginBottom: 20,
+    fontSize: 13,
+    color: "#536174",
+    marginBottom: 16,
     lineHeight: 19,
   },
   calcContentWrap: {
-    gap: 20,
+    gap: 16,
   },
   calcContentWrapDesktop: {
     flexDirection: "row",
@@ -1055,13 +1069,12 @@ const styles = StyleSheet.create({
     width: "48%",
   },
   formGroup: {
-    marginBottom: 18,
+    gap: 10,
   },
   formLabel: {
     fontSize: 13,
     fontWeight: "800",
-    color: "#334155",
-    marginBottom: 8,
+    color: "#14263E",
   },
   calcCorridorScroll: {
     flexDirection: "row",
@@ -1090,59 +1103,88 @@ const styles = StyleSheet.create({
   },
   areaLabelRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
     alignItems: "center",
+    gap: 8,
     marginBottom: 8,
   },
   unitSwitcher: {
     flexDirection: "row",
-    backgroundColor: "#E2E8F0",
-    padding: 2,
-    borderRadius: 6,
-    gap: 2,
+    backgroundColor: "#EBE7DC",
+    borderWidth: 1,
+    borderColor: "#DEDCD5",
+    padding: 4,
+    borderRadius: 12,
+    gap: 4,
   },
   unitBtn: {
-    paddingVertical: 4,
+    flex: 1,
+    minHeight: 38,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 7,
     paddingHorizontal: 10,
-    borderRadius: 4,
+    borderRadius: 9,
   },
   unitBtnActive: {
-    backgroundColor: AppTheme.colors.card,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
+    backgroundColor: "#14263E",
   },
   unitBtnText: {
-    fontSize: 11.5,
-    color: AppTheme.colors.textSecondary,
+    fontSize: 12.5,
+    color: "#536174",
     fontWeight: "700",
   },
   unitBtnTextActive: {
-    color: "#065F46",
+    color: "#FCC61C",
     fontWeight: "800",
   },
   calcInputWrap: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#F8FAFC",
+    gap: 8,
+    backgroundColor: "#FFFFFF",
     borderWidth: 1.5,
-    borderColor: "#CBD5E1",
-    borderRadius: 10,
-    paddingHorizontal: 14,
+    borderColor: "#D6D1C4",
+    borderRadius: 14,
+    paddingLeft: 14,
+    paddingRight: 8,
+    minHeight: 52,
+  },
+  calcHintRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 6,
+    paddingTop: 2,
+  },
+  calcHintNote: {
+    flex: 1,
+    fontSize: 12,
+    color: "#536174",
+    lineHeight: 17,
   },
   calcInput: {
     flex: 1,
+    minWidth: 0,
     height: 48,
-    fontSize: 16,
+    paddingVertical: 0,
+    fontSize: 18,
     fontWeight: "800",
-    color: AppTheme.colors.text,
+    color: "#14263E",
     outlineStyle: "none" as any,
   },
+  calcInputUnitBadge: {
+    backgroundColor: "#F7F4EC",
+    borderWidth: 1,
+    borderColor: "#DEDCD5",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 9,
+  },
   calcInputUnit: {
-    fontSize: 12.5,
-    color: AppTheme.colors.textSecondary,
-    fontWeight: "600",
+    fontSize: 12,
+    color: "#14263E",
+    fontWeight: "700",
   },
   genderRow: {
     flexDirection: "row",
@@ -1177,32 +1219,66 @@ const styles = StyleSheet.create({
 
   /* Results Box */
   resultsBox: {
-    backgroundColor: "#F8FAFC",
+    backgroundColor: "#F7F4EC",
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: AppTheme.colors.border,
-    padding: 18,
+    borderColor: "#DEDCD5",
+    padding: 14,
+    gap: 12,
     width: "100%",
   },
   resultsBoxDesktop: {
     width: "48%",
   },
-  resultItem: {
+  resultHighlightRow: {
+    backgroundColor: "#14263E",
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingVertical: 6,
+    gap: 8,
   },
   resultLabel: {
-    fontSize: 14,
-    fontWeight: "800",
-    color: AppTheme.colors.text,
+    fontSize: 13.5,
+    fontWeight: "700",
+    color: "#FFFFFF",
+    flexShrink: 1,
   },
   resultValBig: {
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: "900",
-    color: "#059669",
-    letterSpacing: -0.5,
+    color: "#FCC61C",
+    letterSpacing: -0.4,
+  },
+  resultTileGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  resultTile: {
+    flexGrow: 1,
+    flexBasis: "47%",
+    minWidth: 125,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#DEDCD5",
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    gap: 3,
+  },
+  resultTileLabel: {
+    fontSize: 10.5,
+    fontWeight: "800",
+    color: "#536174",
+    letterSpacing: 0.4,
+  },
+  resultTileVal: {
+    fontSize: 14.5,
+    fontWeight: "800",
+    color: "#14263E",
   },
   resultDivider: {
     height: 1,
@@ -1238,19 +1314,20 @@ const styles = StyleSheet.create({
   },
 
   /* Legal Guide */
-  legalHeader: {
-    marginBottom: 16,
+  legalHeaderCard: {
+    marginBottom: 14,
+    paddingHorizontal: 2,
+    gap: 4,
   },
   legalTitle: {
+    fontFamily: "ManropeBold",
     fontSize: 18,
-    fontWeight: "900",
-    color: AppTheme.colors.text,
-    marginBottom: 4,
+    color: "#14263E",
   },
   legalSub: {
-    fontSize: 13.5,
-    color: AppTheme.colors.textSecondary,
-    lineHeight: 19,
+    fontSize: 13,
+    color: "#536174",
+    lineHeight: 18.5,
   },
   pillarsGrid: {
     gap: 14,
@@ -1261,10 +1338,10 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   pillarCard: {
-    backgroundColor: AppTheme.colors.card,
-    borderRadius: 16,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: AppTheme.colors.border,
+    borderColor: "#DEDCD5",
     padding: 18,
   },
   pillarCardDesktop: {
@@ -1280,59 +1357,74 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: "#E6F4EA",
+    backgroundColor: "#FFF1C0",
     borderWidth: 1,
-    borderColor: "#A7F3D0",
+    borderColor: "rgba(252,198,28,0.45)",
     justifyContent: "center",
     alignItems: "center",
   },
   pillarNumber: {
     fontSize: 13,
     fontWeight: "800",
-    color: "#065F46",
+    color: "#14263E",
   },
   pillarCardTitle: {
+    flex: 1,
+    fontFamily: "ManropeBold",
     fontSize: 15.5,
-    fontWeight: "800",
-    color: AppTheme.colors.text,
+    color: "#14263E",
   },
   pillarCardDesc: {
     fontSize: 13,
-    color: AppTheme.colors.textSecondary,
-    lineHeight: 20,
-    marginBottom: 10,
+    color: "#536174",
+    lineHeight: 19.5,
+    marginBottom: 12,
   },
   checkBadge: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    backgroundColor: "#ECFDF5",
+    gap: 6,
+    backgroundColor: "#F7F4EC",
     alignSelf: "flex-start",
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    borderRadius: 6,
+    maxWidth: "100%",
+    paddingVertical: 7,
+    paddingHorizontal: 11,
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: "#A7F3D0",
+    borderColor: "#DEDCD5",
   },
   checkBadgeText: {
-    fontSize: 11.5,
+    flexShrink: 1,
+    fontSize: 12,
     fontWeight: "700",
-    color: "#065F46",
+    color: "#14263E",
+  },
+  checkLinkBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "#14263E",
+    alignSelf: "flex-start",
+    maxWidth: "100%",
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+  },
+  checkLinkBadgeText: {
+    flexShrink: 1,
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#FCC61C",
   },
 
   /* Bottom Banner */
   bottomBanner: {
-    backgroundColor: AppTheme.colors.card,
-    borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: "#A7F3D0",
-    padding: 22,
-    marginTop: 10,
-    shadowColor: "#059669",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 2,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "#DEDCD5",
+    padding: 18,
+    marginTop: 4,
   },
   bottomBannerContent: {
     flexDirection: "row",
@@ -1341,48 +1433,41 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   bannerIconWrap: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: "#E6F4EA",
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: "#FFF1C0",
     justifyContent: "center",
     alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#A7F3D0",
   },
   bannerTitle: {
     fontSize: 16,
     fontWeight: "800",
-    color: AppTheme.colors.text,
+    color: "#14263E",
   },
   bannerSub: {
     fontSize: 13,
-    color: AppTheme.colors.textSecondary,
+    color: "#536174",
     marginTop: 3,
     lineHeight: 18,
   },
   bannerBtnGroup: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 10,
     flexWrap: "wrap",
   },
   bannerExploreBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: AppTheme.colors.primary,
-    paddingVertical: 10,
-    paddingHorizontal: 20,
+    backgroundColor: "#14263E",
+    paddingVertical: 11,
+    paddingHorizontal: 18,
     borderRadius: 9999,
-    shadowColor: "#059669",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.15,
-    shadowRadius: 3,
-    elevation: 2,
   },
   bannerExploreBtnText: {
-    color: "#FFFFFF",
+    color: "#FCC61C",
     fontSize: 13,
     fontWeight: "800",
   },
@@ -1390,15 +1475,13 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    backgroundColor: "#E6F4EA",
-    borderWidth: 1.5,
-    borderColor: "#A7F3D0",
-    paddingVertical: 9,
+    backgroundColor: "#FCC61C",
+    paddingVertical: 11,
     paddingHorizontal: 16,
     borderRadius: 9999,
   },
   bannerPostBtnText: {
-    color: "#065F46",
+    color: "#14263E",
     fontSize: 12.5,
     fontWeight: "800",
   },

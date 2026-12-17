@@ -63,8 +63,8 @@ export default function AboutScreen() {
       icon: "language",
       title: tx("Simple bilingual UI", "सरल द्विभाषी ऐप"),
       detail: tx(
-        "Switch seamlessly between English and simple Hindi across listings, insights, chat, and support.",
-        "लिस्टिंग, इनसाइट्स, चैट और सहायता सहित हर पेज पर अंग्रेज़ी व सरल हिंदी चुनें।"
+        "Switch seamlessly between English and simple Hindi across listings, search, chat, and support.",
+        "लिस्टिंग, खोज, चैट और सहायता सहित हर पेज पर अंग्रेज़ी व सरल हिंदी चुनें।"
       ),
     },
     {

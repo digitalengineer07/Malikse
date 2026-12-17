@@ -81,7 +81,7 @@ export const BIHAR_DISTRICTS_DATA: BiharDistrictInfo[] = [
     name: "Bhagalpur",
     headquarters: "Bhagalpur",
     tag: "SILK CITY & EDUCATION",
-    prominentHubs: "Vikramshila University Node · Smart City Belt · NH-80",
+    prominentHubs: "Vikramshila University Area · Tilkamanjhi · NH-80",
     lat: 25.2425,
     lng: 86.9842,
     zoom: 11,

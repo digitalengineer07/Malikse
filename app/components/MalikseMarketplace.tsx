@@ -1064,7 +1064,6 @@ export function HomeScreen() {
         </View>
         <Button title={tx("Post property", "प्रॉपर्टी जोड़ें")} icon="add" onPress={() => router.push("/post")} />
       </View>
-      <Button title={tx("Area calculator & official sources", "क्षेत्रफल गणक और आधिकारिक स्रोत")} secondary icon="calculate" onPress={() => router.push("/insights")} />
       <GovernmentDisclaimerCard compact includeSurveySource />
     </MarketplaceShell>
   );
@@ -4301,13 +4300,13 @@ export function PostScreen() {
                   icon: "fact-check" as const,
                   tone: C.ink,
                   bg: C.sunSoft,
-                  line: tx("Ownership documents & plot location are verified", "मालिकाना कागज़ात और प्लॉट लोकेशन की जांच होगी"),
+                  line: tx("Submitted documents & plot location are reviewed", "जमा कागज़ात और प्लॉट लोकेशन की समीक्षा होगी"),
                 },
                 {
                   icon: "verified" as const,
                   tone: C.green,
                   bg: "#ECFDF5",
-                  line: tx("Listing goes live with a MalikSe Verified badge", "सत्यापन के बाद प्रॉपर्टी Verified बैज के साथ लाइव होगी"),
+                  line: tx("Approved listings go live with an internal review badge", "मंज़ूरी के बाद प्रॉपर्टी आंतरिक समीक्षा बैज के साथ लाइव होगी"),
                 },
               ].map((stepItem) => (
                 <View key={stepItem.icon} style={s.postDoneStepRow}>

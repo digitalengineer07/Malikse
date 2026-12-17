@@ -168,7 +168,7 @@ export default function BiharDistrictExplorerPanel({
           activeOpacity={0.8}
         >
           <Text style={[styles.filterTabText, activeTab === "airports" && styles.filterTabTextActive]}>
-            Airports
+            Major Cities
           </Text>
         </TouchableOpacity>
 
