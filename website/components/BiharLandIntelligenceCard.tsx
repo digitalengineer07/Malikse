@@ -10,10 +10,10 @@ interface BiharLandIntelligenceCardProps {
 }
 
 const QUICK_HUBS = [
-  { name: "Patna & Bihta", district: "Patna", lat: 25.5688, lng: 84.8694, zoom: 11.5, icon: "flight-takeoff" as const },
+  { name: "Patna & Bihta", district: "Patna", lat: 25.5688, lng: 84.8694, zoom: 11.5, icon: "location-city" as const },
   { name: "Muzaffarpur NH-28", district: "Muzaffarpur", lat: 26.1209, lng: 85.3647, zoom: 11.5, icon: "store" as const },
   { name: "Bodh Gaya Node", district: "Gaya", lat: 24.6961, lng: 84.9869, zoom: 11.5, icon: "business" as const },
-  { name: "Darbhanga Airport", district: "Darbhanga", lat: 26.1542, lng: 85.8918, zoom: 11.5, icon: "local-airport" as const },
+  { name: "Darbhanga NH-57", district: "Darbhanga", lat: 26.1542, lng: 85.8918, zoom: 11.5, icon: "home-work" as const },
   { name: "Hajipur Paswan Chowk", district: "Vaishali", lat: 25.6858, lng: 85.2146, zoom: 11.5, icon: "precision-manufacturing" as const },
 ];
 
@@ -62,8 +62,8 @@ export default function BiharLandIntelligenceCard({
       {/* Subtitle */}
       <Text style={styles.subtitle}>
         {activeDistrictName
-          ? `Verified commercial corridors, residential plots and registry land parcels in ${activeDistrictName}.`
-          : "Discover high-growth investment corridors, highway commercial plots & residential lands across Bihar."}
+          ? `Seller-listed commercial spaces, residential plots and homes in ${activeDistrictName}.`
+          : "Browse residential plots, homes & commercial spaces listed across Bihar."}
       </Text>
 
       {/* Live Verified Stat Banner */}

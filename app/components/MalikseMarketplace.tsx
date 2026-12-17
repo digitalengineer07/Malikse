@@ -529,7 +529,7 @@ export function MarketplaceShell({
   const { width, height } = useWindowDimensions();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [homeIntroExpanded, setHomeIntroExpanded] = useState(true);
-  const homeIntroProgress = useRef(new Animated.Value(1)).current;
+  const [homeIntroProgress] = useState(() => new Animated.Value(1));
   useEffect(() => {
     Animated.timing(homeIntroProgress, {
       toValue: homeIntroExpanded ? 1 : 0,
@@ -1065,6 +1065,7 @@ export function HomeScreen() {
         <Button title={tx("Post property", "प्रॉपर्टी जोड़ें")} icon="add" onPress={() => router.push("/post")} />
       </View>
       <Button title={tx("Area calculator & official sources", "क्षेत्रफल गणक और आधिकारिक स्रोत")} secondary icon="calculate" onPress={() => router.push("/insights")} />
+      <GovernmentDisclaimerCard compact includeSurveySource />
     </MarketplaceShell>
   );
 }

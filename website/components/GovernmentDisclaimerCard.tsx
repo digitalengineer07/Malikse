@@ -35,6 +35,8 @@ export default function GovernmentDisclaimerCard({
     return true;
   });
 
+  const shortHost = (url: string) => url.replace(/^https?:\/\/(?:www\.)?([^/]+).*$/, "$1");
+
   const sourceLinks = (
     <View style={styles.showcaseChipsRow}>
       {sources.map((source) => (
@@ -44,7 +46,7 @@ export default function GovernmentDisclaimerCard({
           target="_blank"
           rel="noopener noreferrer"
           title={source.label[lang]}
-          aria-label={source.label[lang]}
+          aria-label={`${source.label[lang]} (${source.url})`}
           style={{
             display: "inline-flex",
             alignItems: "center",
@@ -55,7 +57,7 @@ export default function GovernmentDisclaimerCard({
             textDecoration: "underline",
           }}
         >
-          {source.topic[lang]} ↗
+          {source.topic[lang]} ({shortHost(source.url)}) ↗
         </a>
       ))}
     </View>

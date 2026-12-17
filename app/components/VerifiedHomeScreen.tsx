@@ -27,6 +27,7 @@ import type { Property, PropertyType } from "../src/types/property.types";
 import { getFallbackPropertyPhotoSource, resolvePropertyPhotoSource } from "../src/utils/propertyImages";
 import AppHeader from "./AppHeader";
 import CitySkyline from "./CitySkyline";
+import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import HouseIllustration from "./HouseIllustration";
 import PropertyTypeTabs from "./PropertyTypeTabs";
 
@@ -403,6 +404,9 @@ export default function VerifiedHomeScreen() {
               )}
             </View>
           )}
+          <View style={{ marginTop: 16 }}>
+            <GovernmentDisclaimerCard compact includeSurveySource />
+          </View>
         </View>
       </ScrollView>
 
@@ -481,6 +485,9 @@ export default function VerifiedHomeScreen() {
                     !selected.title &&
                     "Explore the full listing for more detailed property information, photos, and disclosures."}
                 </Text>
+                <View style={{ marginBottom: 14 }}>
+                  <GovernmentDisclaimerCard compact includeSurveySource />
+                </View>
               </ScrollView>
               <TouchableOpacity
                 accessibilityRole="button"

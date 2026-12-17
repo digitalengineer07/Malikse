@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from "@/web/safeArea";
 import { BlurView } from "@/web/blur";
 
 import AppHeader from "./AppHeader";
+import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import PropertyImage from "./PropertyImage";
 import PropertyTypeTabs from "./PropertyTypeTabs";
 import HouseIllustration from "./HouseIllustration";
@@ -1127,6 +1128,9 @@ export default function VerifiedHomeScreen() {
                     !selected.title &&
                     "Explore the full listing for more detailed property information, photos, and disclosures."}
                 </Text>
+                <View style={{ marginBottom: 14 }}>
+                  <GovernmentDisclaimerCard compact includeSurveySource />
+                </View>
               </ScrollView>
               <TouchableOpacity
                 accessibilityRole="button"

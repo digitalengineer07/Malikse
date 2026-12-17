@@ -42,17 +42,21 @@ export default function GovernmentDisclaimerCard({
     });
   };
 
+  const shortHost = (url: string) => url.replace(/^https?:\/\/(?:www\.)?([^/]+).*$/, "$1");
+
   const sourceLinks = (
     <View style={styles.showcaseChipsRow}>
       {sources.map((source) => (
         <Pressable
           key={source.id}
           accessibilityRole="link"
-          accessibilityLabel={source.label[lang]}
+          accessibilityLabel={`${source.label[lang]} (${source.url})`}
           onPress={() => openSource(source)}
           style={({ pressed }) => [styles.showcaseChip, pressed && styles.pressed]}
         >
-          <Text style={styles.showcaseChipText}>{source.topic[lang]}</Text>
+          <Text style={styles.showcaseChipText}>
+            {source.topic[lang]} ({shortHost(source.url)})
+          </Text>
           <MaterialIcons name="north-east" size={13} color="#FCC61C" />
         </Pressable>
       ))}

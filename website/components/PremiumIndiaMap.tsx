@@ -729,7 +729,7 @@ export default function PremiumIndiaMap({
             accessibilityRole="button"
           >
             <MaterialIcons name="location-city" size={13} color="#0284C7" />
-            <Text style={styles.presetText}>Patna Metro</Text>
+            <Text style={styles.presetText}>Patna Central</Text>
           </TouchableOpacity>
 
           <TouchableOpacity

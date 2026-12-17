@@ -120,7 +120,7 @@ function VisitTimeline({ history, visible, tx }: {
   visible: boolean;
   tx: (en: string, hi: string) => string;
 }) {
-  const progress = useRef(new Animated.Value(1)).current;
+  const [progress] = useState(() => new Animated.Value(1));
   const played = useRef(false);
 
   useEffect(() => {

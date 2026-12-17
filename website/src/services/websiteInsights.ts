@@ -29,15 +29,15 @@ const initialCorridors: CorridorInsight[] = [
   {
     id: "bihta",
     name: {
-      en: "Bihta Growth Corridor",
-      hi: "बिहटा विकास गलियारा",
+      en: "Bihta & Western Patna",
+      hi: "बिहटा एवं पश्चिमी पटना",
     },
     category: "bihta",
     listingDistrict: "Patna",
     district: { en: "Patna District · Bihta Anchal", hi: "पटना ज़िला · बिहटा अंचल" },
     catalyst: {
-      en: "Bihta Civil Airport, IIT Patna & Industrial Estate connectivity",
-      hi: "बिहटा एयरपोर्ट, IIT पटना व औद्योगिक क्षेत्र कनेक्टिविटी",
+      en: "Bihta locality residential and commercial property listings",
+      hi: "बिहटा क्षेत्र में आवासीय और व्यावसायिक प्रॉपर्टी लिस्टिंग",
     },
     officialCheckNote: {
       en: "Compare the asking price per square foot with nearby listings.",
@@ -54,8 +54,8 @@ const initialCorridors: CorridorInsight[] = [
     listingDistrict: "Patna",
     district: { en: "Patna District · Danapur / Sadar", hi: "पटना ज़िला · दानापुर / सदर" },
     catalyst: {
-      en: "Patna Metro Corridor alignment & Danapur Junction transit access",
-      hi: "पटना मेट्रो कॉरिडोर व दानापुर रेलवे जंक्शन पहुंच",
+      en: "Bailey Road and Danapur residential neighbourhoods and transit roads",
+      hi: "बेली रोड और दानापुर के आवासीय क्षेत्र व मुख्य सड़क संपर्क",
     },
     officialCheckNote: {
       en: "Visit at different times to check traffic and road access.",
@@ -65,15 +65,15 @@ const initialCorridors: CorridorInsight[] = [
   {
     id: "ringroad",
     name: {
-      en: "Patna Outer Ring Road",
-      hi: "पटना आउटर रिंग रोड",
+      en: "Greater Patna Peripheral Belt",
+      hi: "ग्रेटर पटना बाहरी क्षेत्र",
     },
     category: "ringroad",
     listingDistrict: "",
     district: { en: "Patna / Saran / Vaishali Belt", hi: "पटना / सारण / वैशाली बेल्ट" },
     catalyst: {
-      en: "Multi-lane Ring Road alignment connecting peripheral semi-urban blocks",
-      hi: "बाहरी प्रखंडों को जोड़ने वाला मल्टी-लेन रिंग रोड मार्ग",
+      en: "Connecting blocks and developing residential pockets around Patna",
+      hi: "पटना के आसपास के प्रखंड और उभरते आवासीय क्षेत्र",
     },
     officialCheckNote: {
       en: "Ask the seller about access from the nearest public road.",
@@ -90,8 +90,8 @@ const initialCorridors: CorridorInsight[] = [
     listingDistrict: "Patna",
     district: { en: "Patna District · Phulwari / Danapur", hi: "पटना ज़िला · फुलवारी / दानापुर" },
     catalyst: {
-      en: "Proximity to AIIMS Patna & established residential neighbourhoods",
-      hi: "AIIMS पटना की निकटता व विकसित आवासीय क्षेत्र",
+      en: "Established residential neighbourhoods along Khagaul & Phulwari roads",
+      hi: "खगौल और फुलवारी रोड के विकसित आवासीय इलाके",
     },
     officialCheckNote: {
       en: "Compare the plot measurements with the documents supplied by the seller.",
@@ -101,15 +101,15 @@ const initialCorridors: CorridorInsight[] = [
   {
     id: "rajgir",
     name: {
-      en: "Rajgir - Nalanda Tourism Belt",
-      hi: "राजगीर - नालंदा पर्यटन क्षेत्र",
+      en: "Rajgir - Nalanda Region",
+      hi: "राजगीर - नालंदा क्षेत्र",
     },
     category: "rajgir",
     listingDistrict: "Nalanda",
     district: { en: "Nalanda District · Rajgir Anchal", hi: "नालंदा ज़िला · राजगीर अंचल" },
     catalyst: {
-      en: "Tourism, educational institutions & regional connectivity initiatives",
-      hi: "पर्यटन, शैक्षणिक संस्थान व क्षेत्रीय संपर्क परियोजनाएं",
+      en: "Residential plots, homes, and hospitality listings in Rajgir & Nalanda",
+      hi: "राजगीर और नालंदा में आवासीय प्लॉट, घर और अन्य लिस्टिंग",
     },
     officialCheckNote: {
       en: "Confirm water and electricity availability during your visit.",
@@ -165,15 +165,22 @@ export async function getWebsiteInsights(signal?: AbortSignal): Promise<WebsiteI
   const response = await api.get<WebsiteInsights | null>("/website-insights", { signal });
   // Older published corridors still contain retired valuation guidance in both languages.
   const corridors = (response.data?.corridors ?? initialCorridors).map(item => {
-    const { en, hi } = item.officialCheckNote;
-    if (!/\bmvr\b|bhumijankari|भूमि जानकारी|सर्कि?ल (?:दर|रेट)/i.test(en + " " + hi)) return item;
     const replacement = initialCorridors.find(c => c.id === item.id);
+    const { en, hi } = item.officialCheckNote;
+    const catText = `${item.catalyst?.en || ""} ${item.catalyst?.hi || ""}`;
+    const hasOutdatedNote = /\bmvr\b|bhumijankari|भूमि जानकारी|सर्कि?ल (?:दर|रेट)/i.test(en + " " + hi);
+    const hasUnsourcedInfra = /civil airport|metro corridor alignment|multi-lane ring road alignment|एयरपोर्ट|मेट्रो कॉरिडोर/i.test(catText);
     return {
       ...item,
-      officialCheckNote: replacement?.officialCheckNote ?? {
-        en: "Compare the listing details with the seller’s documents.",
-        hi: "विक्रेता के दस्तावेज़ों से लिस्टिंग की जानकारी मिलाएँ।",
-      },
+      ...(hasUnsourcedInfra && replacement ? { name: replacement.name, catalyst: replacement.catalyst } : {}),
+      ...(hasOutdatedNote
+        ? {
+            officialCheckNote: replacement?.officialCheckNote ?? {
+              en: "Compare the listing details with the seller’s documents.",
+              hi: "विक्रेता के दस्तावेज़ों से लिस्टिंग की जानकारी मिलाएँ।",
+            },
+          }
+        : {}),
     };
   });
   return { ...initialInsights, ...response.data, corridors };
