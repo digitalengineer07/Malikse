@@ -1005,49 +1005,86 @@
     }
     .fs {
       margin-top: 16px;
-      grid-template-columns: 1fr;
-      grid-auto-rows: auto;
-      gap: 10px;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-auto-rows: 1fr;
+      gap: 8px;
     }
     .f {
-      flex-direction: row;
+      flex-direction: column;
       align-items: center;
-      gap: 12px;
-      padding: 12px 14px;
+      justify-content: flex-start;
+      text-align: center;
+      gap: 8px;
+      padding: 12px 6px;
       border-radius: 16px;
     }
     .f .fi {
-      gap: 10px;
+      gap: 0;
       flex: none;
+      justify-content: center;
     }
     .f .fi i {
-      width: 36px;
-      height: 36px;
+      width: 34px;
+      height: 34px;
       border-radius: 11px;
     }
     .f .fi i svg {
-      width: 18px;
-      height: 18px;
+      width: 17px;
+      height: 17px;
     }
     .f h5 {
       display: none;
     }
     .f p {
-      font-size: 14.5px;
-      line-height: 1.35;
+      font-size: 11.5px;
+      line-height: 1.3;
     }
     .bt {
       margin-top: 16px;
-      gap: 10px;
+      gap: 12px;
+      flex-direction: column;
+      align-items: center;
     }
-    .gp,
+    .gp {
+      width: 215px;
+      max-width: 100%;
+      background: transparent;
+      align-self: center;
+    }
     .ios {
       width: 100%;
-    }
-    .ios {
+      flex: none;
       height: auto;
-      padding: 12px 12px 12px 18px;
-      flex-wrap: wrap;
+      min-height: 58px;
+      padding: 10px 10px 10px 14px;
+      border-radius: 18px;
+      flex-wrap: nowrap;
+      gap: 10px;
+    }
+    .ios > svg {
+      width: 20px;
+      height: 20px;
+      flex: none;
+    }
+    .ios .it {
+      flex: 1;
+      min-width: 0;
+    }
+    .ios .it b {
+      font-size: 14px;
+      line-height: 1.2;
+    }
+    .ios .it span {
+      font-size: 10.5px;
+      padding: 2px 7px;
+      margin-top: 3px;
+    }
+    .ios button {
+      height: 38px;
+      padding: 0 12px;
+      font-size: 12.5px;
+      gap: 6px;
+      flex: none;
     }
     .tabs button {
       padding: 0 12px;
@@ -1257,12 +1294,12 @@
   }
   @media (max-width: 560px) {
     .gp {
-      background: #000;
-      border-radius: 12px;
+      background: transparent;
+      border-radius: 9px;
     }
     .ios {
-      gap: 8px;
-      padding: 8px 7px 8px 12px;
+      gap: 10px;
+      padding: 10px 10px 10px 14px;
     }
     .ios button {
       padding: 0 12px;
