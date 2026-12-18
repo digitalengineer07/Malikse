@@ -89,45 +89,51 @@ export async function sendEmailOtp(
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${title}</title>
 </head>
-<body style="margin: 0; padding: 0; background-color: #F8FAFC; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1E293B;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #F8FAFC; padding: 32px 16px;">
+<body style="margin: 0; padding: 0; background-color: #F7F4EC; font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #14263E;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #F7F4EC; padding: 36px 16px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" style="max-width: 520px; background-color: #FFFFFF; border-radius: 16px; border: 1px solid #E2E8F0; overflow: hidden; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width: 480px; background-color: #FFFFFF; border-radius: 20px; border: 1px solid #E5E0D4; overflow: hidden;">
           <!-- Header -->
           <tr>
-            <td style="background-color: #03456C; padding: 24px 32px; text-align: center;">
-              <h1 style="margin: 0; color: #FFFFFF; font-size: 24px; font-weight: 800; letter-spacing: -0.5px;">MalikSe</h1>
-              <p style="margin: 4px 0 0 0; color: #93C5FD; font-size: 13px; font-weight: 500;">Bihar's Verified Property Platform</p>
+            <td style="background-color: #14263E; padding: 26px 32px; text-align: center; border-bottom: 3px solid #FCC61C;">
+              <h1 style="margin: 0; font-family: Georgia, 'Times New Roman', serif; color: #FFFFFF; font-size: 28px; font-weight: 700; letter-spacing: -0.3px;">MalikSe<span style="color: #FCC61C;">.</span></h1>
+              <p style="margin: 6px 0 0 0; color: rgba(255, 255, 255, 0.72); font-size: 12px; font-weight: 600; letter-spacing: 0.6px; text-transform: uppercase;">Verified Property Marketplace</p>
             </td>
           </tr>
 
           <!-- Content Body -->
           <tr>
-            <td style="padding: 32px;">
-              <h2 style="margin: 0 0 12px 0; color: #0F172A; font-size: 20px; font-weight: 700;">${title}</h2>
-              <p style="margin: 0 0 24px 0; color: #475569; font-size: 15px; line-height: 22px;">${description}</p>
+            <td style="padding: 32px 30px;">
+              <h2 style="margin: 0 0 10px 0; font-family: Georgia, 'Times New Roman', serif; color: #14263E; font-size: 22px; font-weight: 700; line-height: 28px;">${title}</h2>
+              <p style="margin: 0 0 24px 0; color: #526174; font-size: 14.5px; line-height: 22px;">${description}</p>
 
               <!-- OTP Code Display -->
-              <div style="background-color: #F0F9FF; border: 1.5px solid #BAE6FD; border-radius: 12px; padding: 20px; text-align: center; margin: 24px 0;">
-                <span style="font-family: 'Courier New', Courier, monospace; font-size: 34px; font-weight: 800; letter-spacing: 10px; color: #03456C; display: inline-block; padding-left: 10px;">${cleanCode}</span>
-                <p style="margin: 8px 0 0 0; font-size: 12px; font-weight: 600; color: #0284C7;">Valid for 2 minutes (120 seconds)</p>
-              </div>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #F7F4EC; border: 1px solid #E5E0D4; border-radius: 16px; margin: 0 0 24px 0;">
+                <tr>
+                  <td style="padding: 24px 16px; text-align: center;">
+                    <span style="font-family: 'Courier New', Courier, monospace; font-size: 34px; font-weight: 800; letter-spacing: 10px; color: #14263E; display: inline-block; padding-left: 10px;">${cleanCode}</span>
+                    <div style="margin-top: 12px;">
+                      <span style="display: inline-block; background-color: #FFF1C0; color: #14263E; border: 1px solid rgba(252, 198, 28, 0.55); border-radius: 999px; padding: 4px 12px; font-size: 11.5px; font-weight: 700;">Expires in 2 minutes</span>
+                    </div>
+                  </td>
+                </tr>
+              </table>
 
               <!-- Security Notice -->
-              <p style="margin: 20px 0 0 0; color: #64748B; font-size: 13px; line-height: 18px;">
-                Never share this verification code with anyone. MalikSe employees will never ask for your code.
+              <p style="margin: 0 0 8px 0; color: #14263E; font-size: 13px; font-weight: 600; line-height: 19px;">
+                Never share this code with anyone.
               </p>
-              <p style="margin: 12px 0 0 0; color: #94A3B8; font-size: 12px; line-height: 16px;">
-                If you did not request this verification code, please ignore this email or contact support.
+              <p style="margin: 0; color: #64748B; font-size: 12.5px; line-height: 18px;">
+                If you didn&apos;t request this code, you can safely ignore this email. Need help? Contact <a href="mailto:support@malikse.com" style="color: #14263E; font-weight: 700; text-decoration: underline;">support@malikse.com</a>.
               </p>
             </td>
           </tr>
 
           <!-- Footer -->
           <tr>
-            <td style="background-color: #F8FAFC; border-top: 1px solid #E2E8F0; padding: 18px 32px; text-align: center;">
-              <p style="margin: 0; color: #94A3B8; font-size: 12px;">© ${new Date().getFullYear()} MalikSe (Devoxa Technologies). All rights reserved.</p>
+            <td style="background-color: #FBF9F4; border-top: 1px solid #ECE7DC; padding: 18px 28px; text-align: center;">
+              <p style="margin: 0; color: #64748B; font-size: 11.5px;">&copy; ${new Date().getFullYear()} MalikSe &middot; Private Real Estate Marketplace</p>
             </td>
           </tr>
         </table>
@@ -205,91 +211,60 @@ export async function sendPasswordChangeConfirmationEmail(
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>${title}</title>
 </head>
-<body style="margin: 0; padding: 0; background-color: #F8FAFC; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1E293B;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #F8FAFC; padding: 32px 16px;">
+<body style="margin: 0; padding: 0; background-color: #F7F4EC; font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #14263E;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #F7F4EC; padding: 36px 16px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" style="max-width: 540px; background-color: #FFFFFF; border-radius: 16px; border: 1px solid #E2E8F0; overflow: hidden; box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width: 500px; background-color: #FFFFFF; border-radius: 20px; border: 1px solid #E5E0D4; overflow: hidden;">
           <!-- Header Banner -->
           <tr>
-            <td style="background-color: #03456C; padding: 28px 32px; text-align: center;">
-              <h1 style="margin: 0; color: #FFFFFF; font-size: 26px; font-weight: 800; letter-spacing: -0.5px;">MalikSe</h1>
-              <p style="margin: 6px 0 0 0; color: #93C5FD; font-size: 13px; font-weight: 500; letter-spacing: 0.5px;">BIHAR'S VERIFIED PROPERTY PLATFORM · SECURITY ALERT</p>
-            </td>
-          </tr>
-
-          <!-- Security Badge Row -->
-          <tr>
-            <td style="padding: 24px 32px 0 32px;">
-              <table role="presentation" cellspacing="0" cellpadding="0" style="background-color: #ECFDF5; border: 1px solid #A7F3D0; border-radius: 20px; padding: 6px 14px; display: inline-table;">
-                <tr>
-                  <td style="font-size: 13px; font-weight: 700; color: #059669;">
-                    ✓ Security Notification
-                  </td>
-                </tr>
-              </table>
+            <td style="background-color: #14263E; padding: 26px 32px; text-align: center; border-bottom: 3px solid #FCC61C;">
+              <h1 style="margin: 0; font-family: Georgia, 'Times New Roman', serif; color: #FFFFFF; font-size: 28px; font-weight: 700; letter-spacing: -0.3px;">MalikSe<span style="color: #FCC61C;">.</span></h1>
+              <p style="margin: 6px 0 0 0; color: rgba(255, 255, 255, 0.72); font-size: 12px; font-weight: 600; letter-spacing: 0.6px; text-transform: uppercase;">Account Security Notice</p>
             </td>
           </tr>
 
           <!-- Main Content -->
           <tr>
-            <td style="padding: 20px 32px 32px 32px;">
-              <h2 style="margin: 0 0 12px 0; color: #0F172A; font-size: 20px; font-weight: 700;">Password Changed Successfully</h2>
-              <p style="margin: 0 0 20px 0; color: #475569; font-size: 15px; line-height: 24px;">
-                Hello <strong>${displayName}</strong>,
+            <td style="padding: 32px 30px;">
+              <span style="display: inline-block; background-color: #FFF1C0; color: #14263E; border: 1px solid rgba(252, 198, 28, 0.55); border-radius: 999px; padding: 4px 12px; font-size: 11.5px; font-weight: 700; margin-bottom: 14px;">Password Updated</span>
+              <h2 style="margin: 0 0 12px 0; font-family: Georgia, 'Times New Roman', serif; color: #14263E; font-size: 22px; font-weight: 700; line-height: 28px;">Password Changed Successfully</h2>
+              <p style="margin: 0 0 14px 0; color: #526174; font-size: 14.5px; line-height: 22px;">
+                Hello <strong style="color: #14263E;">${displayName}</strong>,
               </p>
-              <p style="margin: 0 0 24px 0; color: #475569; font-size: 15px; line-height: 24px;">
-                This email confirms that the password for your MalikSe account associated with <strong style="color: #0A45B5;">${cleanEmail}</strong> was successfully updated.
+              <p style="margin: 0 0 22px 0; color: #526174; font-size: 14.5px; line-height: 22px;">
+                Your MalikSe account password for <strong style="color: #14263E;">${cleanEmail}</strong> was updated. Older sessions on other devices have been signed out.
               </p>
 
               <!-- Activity Details Box -->
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #F8FAFC; border: 1.5px solid #E2E8F0; border-radius: 12px; margin-bottom: 24px; overflow: hidden;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #F7F4EC; border: 1px solid #E5E0D4; border-radius: 14px; margin-bottom: 22px; overflow: hidden;">
                 <tr>
-                  <td style="padding: 12px 18px; border-bottom: 1px solid #E2E8F0; font-size: 13px; font-weight: 600; color: #64748B; width: 35%;">Action</td>
-                  <td style="padding: 12px 18px; border-bottom: 1px solid #E2E8F0; font-size: 14px; font-weight: 700; color: #0F172A;">Password Change</td>
+                  <td style="padding: 12px 16px; border-bottom: 1px solid #E5E0D4; font-size: 12.5px; font-weight: 600; color: #64748B; width: 38%;">Action</td>
+                  <td style="padding: 12px 16px; border-bottom: 1px solid #E5E0D4; font-size: 13.5px; font-weight: 700; color: #14263E;">Password Change</td>
                 </tr>
                 <tr>
-                  <td style="padding: 12px 18px; border-bottom: 1px solid #E2E8F0; font-size: 13px; font-weight: 600; color: #64748B;">Date & Time</td>
-                  <td style="padding: 12px 18px; border-bottom: 1px solid #E2E8F0; font-size: 14px; font-weight: 600; color: #0F172A;">${formattedTime} IST</td>
+                  <td style="padding: 12px 16px; border-bottom: 1px solid #E5E0D4; font-size: 12.5px; font-weight: 600; color: #64748B;">Date &amp; Time</td>
+                  <td style="padding: 12px 16px; border-bottom: 1px solid #E5E0D4; font-size: 13.5px; font-weight: 600; color: #14263E;">${formattedTime} IST</td>
                 </tr>
                 <tr>
-                  <td style="padding: 12px 18px; font-size: 13px; font-weight: 600; color: #64748B;">Status</td>
-                  <td style="padding: 12px 18px; font-size: 14px; font-weight: 700; color: #059669;">Completed & Verified</td>
+                  <td style="padding: 12px 16px; font-size: 12.5px; font-weight: 600; color: #64748B;">Status</td>
+                  <td style="padding: 12px 16px; font-size: 13.5px; font-weight: 700; color: #15803D;">Completed</td>
                 </tr>
               </table>
 
-              <!-- Safety Notice -->
-              <div style="background-color: #EFF6FF; border-left: 4px solid #0A45B5; border-radius: 6px; padding: 14px 16px; margin-bottom: 24px;">
-                <p style="margin: 0; font-size: 13px; line-height: 20px; color: #1E3A8A;">
-                  <strong>Did you make this change?</strong><br>
-                  If yes, no further action is required. Your new password is now active and stale sessions on other browsers have been safely revoked.
-                </p>
-              </div>
-
-              <!-- Warning Notice -->
-              <div style="background-color: #FFF1F2; border-left: 4px solid #E11D48; border-radius: 6px; padding: 14px 16px; margin-bottom: 24px;">
-                <p style="margin: 0; font-size: 13px; line-height: 20px; color: #9F1239;">
-                  <strong>Did not make this change?</strong><br>
-                  If you did not change your password, please take immediate action. Your account may have been accessed without permission. Reset your password immediately via the Forgot Password screen or contact our dedicated support team at <a href="mailto:support@malikse.com" style="color: #E11D48; font-weight: 700; text-decoration: underline;">support@malikse.com</a>.
-                </p>
-              </div>
-
               <p style="margin: 0; color: #64748B; font-size: 13px; line-height: 20px;">
-                Thank you for helping us keep your MalikSe account safe and secure.
-              </p>
-              <p style="margin: 12px 0 0 0; color: #0F172A; font-size: 14px; font-weight: 700;">
-                — The MalikSe Security Team
+                If you didn&apos;t make this change, reset your password right away or contact <a href="mailto:support@malikse.com" style="color: #14263E; font-weight: 700; text-decoration: underline;">support@malikse.com</a>.
               </p>
             </td>
           </tr>
 
           <!-- Footer -->
           <tr>
-            <td style="background-color: #F8FAFC; border-top: 1px solid #E2E8F0; padding: 20px 32px; text-align: center;">
-              <p style="margin: 0 0 6px 0; color: #64748B; font-size: 12px; font-weight: 600;">
-                MalikSe · Bihar Revenue & Property Integrity Assurance
+            <td style="background-color: #FBF9F4; border-top: 1px solid #ECE7DC; padding: 18px 28px; text-align: center;">
+              <p style="margin: 0 0 4px 0; color: #526174; font-size: 12px; font-weight: 600;">
+                MalikSe &middot; Verified Property Marketplace
               </p>
-              <p style="margin: 0 0 10px 0; color: #94A3B8; font-size: 11px;">
+              <p style="margin: 0 0 8px 0; color: #94A3B8; font-size: 11px;">
                 4th Floor, Om Ganga Complex, Saguna Danapur Station Road, Patna 801503
               </p>
               <p style="margin: 0; color: #94A3B8; font-size: 11px;">
