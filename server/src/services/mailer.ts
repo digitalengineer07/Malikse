@@ -1,4 +1,28 @@
+import fs from "node:fs";
+import path from "node:path";
 import nodemailer from "nodemailer";
+
+const LOGO_CID = "malikse-logo@malikse.com";
+
+function getBrandLogoAttachment(): { filename: string; path: string; cid: string; contentType: string; contentDisposition: "inline" } | null {
+  const candidates = [
+    path.resolve(__dirname, "../../assets/malikse-logo.png"),
+    path.resolve(process.cwd(), "assets/malikse-logo.png"),
+    path.resolve(process.cwd(), "../website/assets/images/malikse-logo.png"),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return {
+        filename: "malikse-logo.png",
+        path: candidate,
+        cid: LOGO_CID,
+        contentType: "image/png",
+        contentDisposition: "inline",
+      };
+    }
+  }
+  return null;
+}
 
 export function isSmtpConfigured(): boolean {
   const user = process.env.SMTP_USER?.trim() || process.env.EMAIL_USER?.trim();
@@ -22,6 +46,131 @@ function getMailTransporter() {
     greetingTimeout: 10000,
     socketTimeout: 15000,
   });
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function renderBrandEmailShell(options: {
+  pageTitle: string;
+  preheader: string;
+  hasLogo: boolean;
+  maxWidth?: number;
+  bodyHtml: string;
+  cardFooterHtml?: string;
+}): string {
+  const year = new Date().getFullYear();
+  const maxWidth = options.maxWidth ?? 520;
+  // Non-breaking filler prevents Gmail/Outlook from pulling body or footer text into the inbox preview line.
+  const preheaderSpacer = "&nbsp;&zwnj;".repeat(48);
+
+  const logoMarkHtml = options.hasLogo
+    ? `<td valign="middle" style="padding-right: 12px;">
+                          <img src="cid:${LOGO_CID}" width="38" height="38" alt="MalikSe" style="display: block; width: 38px; height: 38px; border-radius: 10px; border: 0; outline: none; text-decoration: none;" />
+                        </td>`
+    : `<td align="center" valign="middle" width="38" height="38" style="background-color: #FCC61C; border-radius: 10px; font-family: Georgia, 'Times New Roman', serif; font-size: 21px; font-weight: 700; color: #14263E; line-height: 38px; text-align: center;">
+                          M
+                        </td>
+                        <td width="12" style="font-size: 0; line-height: 0;">&nbsp;</td>`;
+
+  return `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="color-scheme" content="light">
+  <meta name="supported-color-schemes" content="light">
+  <title>${escapeHtml(options.pageTitle)}</title>
+  <style>
+    @media only screen and (max-width: 520px) {
+      .ms-outer { padding: 20px 10px !important; }
+      .ms-header { padding: 22px 20px !important; }
+      .ms-body { padding: 28px 20px 24px !important; }
+      .ms-card-footer { padding: 16px 20px !important; }
+      .ms-otp-code { font-size: 28px !important; letter-spacing: 7px !important; padding-left: 7px !important; }
+      .ms-heading { font-size: 22px !important; line-height: 28px !important; }
+    }
+  </style>
+</head>
+<body style="margin: 0; padding: 0; background-color: #F7F4EC; font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #14263E; -webkit-font-smoothing: antialiased;">
+  <!-- Hidden Inbox Preheader -->
+  <div style="display: none; font-size: 1px; line-height: 1px; max-height: 0; max-width: 0; opacity: 0; overflow: hidden; mso-hide: all;">
+    ${escapeHtml(options.preheader)}${preheaderSpacer}
+  </div>
+
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #F7F4EC; border-collapse: collapse;">
+    <tr>
+      <td class="ms-outer" align="center" style="padding: 38px 16px 40px;">
+        <!-- Main Card -->
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width: ${maxWidth}px; background-color: #FFFFFF; border-radius: 22px; border: 1px solid #E7E1D4; overflow: hidden; box-shadow: 0 14px 36px rgba(20, 38, 62, 0.07);">
+          <!-- Deep Navy Header with Brand Logo -->
+          <tr>
+            <td class="ms-header" align="center" style="background-color: #14263E; padding: 24px 30px; border-bottom: 3px solid #FCC61C;">
+              <a href="https://malikse.com" style="text-decoration: none; display: inline-block;">
+                <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="border-collapse: collapse;">
+                  <tr>
+                    ${logoMarkHtml}
+                    <td valign="middle" style="font-family: Georgia, 'Times New Roman', serif; font-size: 26px; font-weight: 700; letter-spacing: -0.3px; color: #FFFFFF; line-height: 30px;">
+                      MalikSe<span style="color: #FCC61C;">.</span>
+                    </td>
+                  </tr>
+                </table>
+              </a>
+            </td>
+          </tr>
+
+          <!-- Main Card Body -->
+          <tr>
+            <td class="ms-body" style="padding: 34px 32px 28px; background-color: #FFFFFF;">
+              ${options.bodyHtml}
+            </td>
+          </tr>
+
+          ${options.cardFooterHtml ? `
+          <!-- Card Utility Strip -->
+          <tr>
+            <td class="ms-card-footer" style="background-color: #FBF9F4; border-top: 1px solid #EFEBE2; padding: 17px 32px;">
+              ${options.cardFooterHtml}
+            </td>
+          </tr>` : ""}
+        </table>
+
+        <!-- Floating Footer on Cream Canvas -->
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width: ${maxWidth}px; border-collapse: collapse;">
+          <tr>
+            <td align="center" style="padding: 22px 16px 0;">
+              <p style="margin: 0 0 10px; font-size: 12px; line-height: 18px; color: #526174;">
+                <a href="https://malikse.com" style="color: #14263E; font-weight: 600; text-decoration: none;">malikse.com</a>
+                <span style="color: #C7BFA9; padding: 0 7px;">&middot;</span>
+                <a href="https://malikse.com/support" style="color: #526174; text-decoration: none;">Help &amp; Support</a>
+                <span style="color: #C7BFA9; padding: 0 7px;">&middot;</span>
+                <a href="https://malikse.com/privacy-policy" style="color: #526174; text-decoration: none;">Privacy Policy</a>
+                <span style="color: #C7BFA9; padding: 0 7px;">&middot;</span>
+                <a href="https://malikse.com/terms-and-conditions" style="color: #526174; text-decoration: none;">Terms</a>
+              </p>
+              <p style="margin: 0 0 5px; font-size: 11.5px; line-height: 17px; color: #526174;">
+                &copy; ${year} MalikSe &middot; Powered by AG Homes India
+              </p>
+              <p style="margin: 0; font-size: 10.5px; line-height: 16px; color: #94A0B0;">
+                Private Real Estate Marketplace &middot; Automated message, please do not reply.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+  `.trim();
 }
 
 export async function sendEmailOtp(
@@ -59,21 +208,39 @@ export async function sendEmailOtp(
 
   const title =
     type === "register"
-      ? "Verify Your Email Address"
+      ? "Verify your email address"
       : type === "login"
-        ? "Sign In to MalikSe"
+        ? "Sign in to MalikSe"
         : type === "delete"
-          ? "Confirm Account Deletion"
-          : "Reset Your MalikSe Password";
+          ? "Confirm account deletion"
+          : "Reset your password";
 
   const description =
     type === "register"
-      ? "Thank you for creating an account with MalikSe. Enter the 6-digit verification code below to verify your email address:"
+      ? "Thank you for joining MalikSe. Enter the verification code below to confirm your email and activate your account. This code expires in 2 minutes."
       : type === "login"
-        ? "Enter the 6-digit verification code below to sign in to your MalikSe account:"
+        ? "We received a sign-in request for your account. Enter the verification code below to continue. This code expires in 2 minutes."
         : type === "delete"
-          ? "We received a request to permanently delete your MalikSe account. Enter the 6-digit verification code below to confirm ownership:"
-          : "We received a request to reset your password on MalikSe. Enter the 6-digit code below to proceed:";
+          ? "We received a request to permanently delete your account. Enter the verification code below only if you want to proceed. This code expires in 2 minutes."
+          : "We received a request to reset your password. Enter the verification code below to choose a new one. This code expires in 2 minutes.";
+
+  const preheader =
+    type === "login"
+      ? `Your MalikSe verification code is ${cleanCode}. It expires in 2 minutes.`
+      : `Your MalikSe verification code is ${cleanCode}. It expires in 2 minutes.`;
+
+  const securityWarning =
+    type === "delete"
+      ? `
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #FFF9E8; border: 1px solid #F1DF9A; border-left: 3px solid #FCC61C; border-radius: 12px; margin: 0 0 22px;">
+                <tr>
+                  <td style="padding: 13px 16px;">
+                    <p style="margin: 0 0 3px; font-size: 12.5px; font-weight: 700; color: #14263E;">Please verify before confirming</p>
+                    <p style="margin: 0; font-size: 12.5px; line-height: 18px; color: #526174;">Once deleted, your profile and saved preferences are permanently removed and cannot be undone.</p>
+                  </td>
+                </tr>
+              </table>`
+      : "";
 
   const senderUser = process.env.SMTP_USER?.trim() || process.env.EMAIL_USER?.trim() || "noreply@malikse.devoxa.in";
   const fromHeader =
@@ -81,70 +248,68 @@ export async function sendEmailOtp(
     process.env.EMAIL_FROM?.trim() ||
     `"MalikSe" <${senderUser}>`;
 
-  const html = `
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${title}</title>
-</head>
-<body style="margin: 0; padding: 0; background-color: #F7F4EC; font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #14263E;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #F7F4EC; padding: 36px 16px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width: 480px; background-color: #FFFFFF; border-radius: 20px; border: 1px solid #E5E0D4; overflow: hidden;">
-          <!-- Header -->
-          <tr>
-            <td style="background-color: #14263E; padding: 26px 32px; text-align: center; border-bottom: 3px solid #FCC61C;">
-              <h1 style="margin: 0; font-family: Georgia, 'Times New Roman', serif; color: #FFFFFF; font-size: 28px; font-weight: 700; letter-spacing: -0.3px;">MalikSe<span style="color: #FCC61C;">.</span></h1>
-              <p style="margin: 6px 0 0 0; color: rgba(255, 255, 255, 0.72); font-size: 12px; font-weight: 600; letter-spacing: 0.6px; text-transform: uppercase;">Verified Property Marketplace</p>
-            </td>
-          </tr>
+  const logoAttachment = getBrandLogoAttachment();
 
-          <!-- Content Body -->
-          <tr>
-            <td style="padding: 32px 30px;">
-              <h2 style="margin: 0 0 10px 0; font-family: Georgia, 'Times New Roman', serif; color: #14263E; font-size: 22px; font-weight: 700; line-height: 28px;">${title}</h2>
-              <p style="margin: 0 0 24px 0; color: #526174; font-size: 14.5px; line-height: 22px;">${description}</p>
+  const bodyHtml = `
+              <h1 class="ms-heading" style="margin: 0 0 12px; font-family: Georgia, 'Times New Roman', serif; font-size: 25px; line-height: 31px; font-weight: 700; color: #14263E;">${escapeHtml(title)}</h1>
+              <p style="margin: 0 0 24px; font-size: 14.5px; line-height: 22px; color: #526174;">${description}</p>
 
-              <!-- OTP Code Display -->
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #F7F4EC; border: 1px solid #E5E0D4; border-radius: 16px; margin: 0 0 24px 0;">
+              <!-- Highlighted OTP Box -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #FBF9F4; border: 1px solid #E7E1D4; border-top: 3px solid #FCC61C; border-radius: 16px; margin: 0 0 14px;">
                 <tr>
-                  <td style="padding: 24px 16px; text-align: center;">
-                    <span style="font-family: 'Courier New', Courier, monospace; font-size: 34px; font-weight: 800; letter-spacing: 10px; color: #14263E; display: inline-block; padding-left: 10px;">${cleanCode}</span>
-                    <div style="margin-top: 12px;">
-                      <span style="display: inline-block; background-color: #FFF1C0; color: #14263E; border: 1px solid rgba(252, 198, 28, 0.55); border-radius: 999px; padding: 4px 12px; font-size: 11.5px; font-weight: 700;">Expires in 2 minutes</span>
-                    </div>
+                  <td align="center" style="padding: 26px 16px;">
+                    <span class="ms-otp-code" style="font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', 'Courier New', Courier, monospace; font-size: 38px; line-height: 46px; font-weight: 800; letter-spacing: 12px; color: #14263E; display: inline-block; padding-left: 12px; white-space: nowrap;">${cleanCode}</span>
                   </td>
                 </tr>
               </table>
 
-              <!-- Security Notice -->
-              <p style="margin: 0 0 8px 0; color: #14263E; font-size: 13px; font-weight: 600; line-height: 19px;">
-                Never share this code with anyone.
+              <p style="margin: 0 0 24px; text-align: center; font-size: 12px; line-height: 17px; color: #7C8797;">
+                Tip: Double-tap or select the code to copy and paste it directly.
               </p>
-              <p style="margin: 0; color: #64748B; font-size: 12.5px; line-height: 18px;">
-                If you didn&apos;t request this code, you can safely ignore this email. Need help? Contact <a href="mailto:support@malikse.com" style="color: #14263E; font-weight: 700; text-decoration: underline;">support@malikse.com</a>.
-              </p>
-            </td>
-          </tr>
 
-          <!-- Footer -->
-          <tr>
-            <td style="background-color: #FBF9F4; border-top: 1px solid #ECE7DC; padding: 18px 28px; text-align: center;">
-              <p style="margin: 0; color: #64748B; font-size: 11.5px;">&copy; ${new Date().getFullYear()} MalikSe &middot; Private Real Estate Marketplace</p>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>
-  `.trim();
+              ${securityWarning}
 
-  const text = `${title}\n\n${description}\n\nYour 6-Digit Code: ${cleanCode}\n\nThis code expires in 2 minutes. Do not share this code with anyone.\n\nMalikSe Team`;
+              <!-- Security Tips Row -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-top: 1px solid #EFEBE2;">
+                <tr>
+                  <td style="padding-top: 18px;">
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                      <tr>
+                        <td width="28" valign="top" style="padding-top: 2px;">
+                          <div style="width: 20px; height: 20px; border-radius: 999px; background-color: #14263E; color: #FCC61C; font-size: 11px; font-weight: 800; line-height: 20px; text-align: center;">!</div>
+                        </td>
+                        <td valign="top" style="padding-left: 8px;">
+                          <p style="margin: 0 0 3px; font-size: 13px; font-weight: 700; color: #14263E;">Never share this code with anyone</p>
+                          <p style="margin: 0; font-size: 12.5px; line-height: 19px; color: #64748B;">MalikSe staff will never call, SMS, or WhatsApp you asking for your one-time verification code.</p>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>`;
+
+  const cardFooterHtml = `
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td valign="middle" style="font-size: 12px; line-height: 18px; color: #64748B;">
+                    Didn&apos;t request this? You can safely ignore this email.
+                  </td>
+                  <td align="right" valign="middle" style="padding-left: 12px; white-space: nowrap;">
+                    <a href="mailto:support@malikse.com" style="font-size: 12px; font-weight: 700; color: #14263E; text-decoration: none; border-bottom: 1.5px solid #FCC61C; padding-bottom: 1px;">Get help &rarr;</a>
+                  </td>
+                </tr>
+              </table>`;
+
+  const html = renderBrandEmailShell({
+    pageTitle: title,
+    preheader,
+    hasLogo: Boolean(logoAttachment),
+    maxWidth: 500,
+    bodyHtml,
+    cardFooterHtml,
+  });
+
+  const text = `${title}\n\n${description}\n\nYour 6-Digit Code: ${cleanCode}\n\nNever share this code with anyone — MalikSe staff will never ask for it.\n\nIf you didn't request this, you can safely ignore this email. Need help? Contact support@malikse.com\n\n— MalikSe, Powered by AG Homes India (https://malikse.com)`;
 
   const transporter = getMailTransporter();
 
@@ -155,6 +320,7 @@ export async function sendEmailOtp(
       subject,
       text,
       html,
+      ...(logoAttachment ? { attachments: [logoAttachment] } : {}),
     });
     console.log("[Mailer] OTP dispatched");
     return { success: true, messageId: info.messageId };
@@ -189,7 +355,7 @@ export async function sendPasswordChangeConfirmationEmail(
   }
 
   const subject = "Security Alert: Your MalikSe password was successfully changed";
-  const title = "Password Changed Successfully";
+  const title = "Your password was changed";
   const formattedTime = metadata?.time || new Date().toLocaleString("en-IN", {
     timeZone: "Asia/Kolkata",
     dateStyle: "medium",
@@ -197,90 +363,94 @@ export async function sendPasswordChangeConfirmationEmail(
   });
 
   const displayName = userName?.trim() || "MalikSe User";
+  const safeName = escapeHtml(displayName);
+  const safeEmail = escapeHtml(cleanEmail);
+  const safeTime = escapeHtml(formattedTime);
+  const safeIp = metadata?.ip?.trim() ? escapeHtml(metadata.ip.trim()) : "";
+
   const senderUser = process.env.SMTP_USER?.trim() || process.env.EMAIL_USER?.trim() || "noreply@malikse.devoxa.in";
   const fromHeader =
     process.env.SMTP_FROM?.trim() ||
     process.env.EMAIL_FROM?.trim() ||
     `"MalikSe Security" <${senderUser}>`;
 
-  const html = `
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${title}</title>
-</head>
-<body style="margin: 0; padding: 0; background-color: #F7F4EC; font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #14263E;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #F7F4EC; padding: 36px 16px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width: 500px; background-color: #FFFFFF; border-radius: 20px; border: 1px solid #E5E0D4; overflow: hidden;">
-          <!-- Header Banner -->
-          <tr>
-            <td style="background-color: #14263E; padding: 26px 32px; text-align: center; border-bottom: 3px solid #FCC61C;">
-              <h1 style="margin: 0; font-family: Georgia, 'Times New Roman', serif; color: #FFFFFF; font-size: 28px; font-weight: 700; letter-spacing: -0.3px;">MalikSe<span style="color: #FCC61C;">.</span></h1>
-              <p style="margin: 6px 0 0 0; color: rgba(255, 255, 255, 0.72); font-size: 12px; font-weight: 600; letter-spacing: 0.6px; text-transform: uppercase;">Account Security Notice</p>
-            </td>
-          </tr>
-
-          <!-- Main Content -->
-          <tr>
-            <td style="padding: 32px 30px;">
-              <span style="display: inline-block; background-color: #FFF1C0; color: #14263E; border: 1px solid rgba(252, 198, 28, 0.55); border-radius: 999px; padding: 4px 12px; font-size: 11.5px; font-weight: 700; margin-bottom: 14px;">Password Updated</span>
-              <h2 style="margin: 0 0 12px 0; font-family: Georgia, 'Times New Roman', serif; color: #14263E; font-size: 22px; font-weight: 700; line-height: 28px;">Password Changed Successfully</h2>
-              <p style="margin: 0 0 14px 0; color: #526174; font-size: 14.5px; line-height: 22px;">
-                Hello <strong style="color: #14263E;">${displayName}</strong>,
-              </p>
-              <p style="margin: 0 0 22px 0; color: #526174; font-size: 14.5px; line-height: 22px;">
-                Your MalikSe account password for <strong style="color: #14263E;">${cleanEmail}</strong> was updated. Older sessions on other devices have been signed out.
-              </p>
-
-              <!-- Activity Details Box -->
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #F7F4EC; border: 1px solid #E5E0D4; border-radius: 14px; margin-bottom: 22px; overflow: hidden;">
+  const ipRow = safeIp
+    ? `
                 <tr>
-                  <td style="padding: 12px 16px; border-bottom: 1px solid #E5E0D4; font-size: 12.5px; font-weight: 600; color: #64748B; width: 38%;">Action</td>
-                  <td style="padding: 12px 16px; border-bottom: 1px solid #E5E0D4; font-size: 13.5px; font-weight: 700; color: #14263E;">Password Change</td>
+                  <td style="padding: 12px 16px; border-bottom: 1px solid #EAE4D8; font-size: 12.5px; font-weight: 600; color: #64748B;">IP Address</td>
+                  <td align="right" style="padding: 12px 16px; border-bottom: 1px solid #EAE4D8; font-family: 'SFMono-Regular', Consolas, 'Courier New', monospace; font-size: 12.5px; font-weight: 600; color: #14263E;">${safeIp}</td>
+                </tr>`
+    : "";
+
+  const bodyHtml = `
+              <span style="display: inline-block; background-color: #EDF7F1; color: #15803D; border: 1px solid #CBEAD7; border-radius: 999px; padding: 5px 12px; font-size: 11px; font-weight: 700; margin-bottom: 14px;">
+                <span style="display: inline-block; width: 6px; height: 6px; border-radius: 999px; background-color: #15803D; margin-right: 6px; vertical-align: middle;"></span>Password Updated
+              </span>
+              <h1 class="ms-heading" style="margin: 0 0 12px; font-family: Georgia, 'Times New Roman', serif; font-size: 25px; line-height: 31px; font-weight: 700; color: #14263E;">${escapeHtml(title)}</h1>
+              <p style="margin: 0 0 12px; font-size: 14.5px; line-height: 22px; color: #526174;">
+                Hello <strong style="color: #14263E;">${safeName}</strong>,
+              </p>
+              <p style="margin: 0 0 22px; font-size: 14.5px; line-height: 22px; color: #526174;">
+                This confirms that the password for your MalikSe account was updated. For your protection, older sessions on other devices have been signed out.
+              </p>
+
+              <!-- Activity Details Card -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #FBF9F4; border: 1px solid #E7E1D4; border-radius: 14px; margin: 0 0 22px; overflow: hidden; border-collapse: separate;">
+                <tr>
+                  <td style="padding: 12px 16px; border-bottom: 1px solid #EAE4D8; font-size: 12.5px; font-weight: 600; color: #64748B; width: 34%;">Account</td>
+                  <td align="right" style="padding: 12px 16px; border-bottom: 1px solid #EAE4D8; font-size: 13px; font-weight: 700; color: #14263E; word-break: break-all;">${safeEmail}</td>
                 </tr>
                 <tr>
-                  <td style="padding: 12px 16px; border-bottom: 1px solid #E5E0D4; font-size: 12.5px; font-weight: 600; color: #64748B;">Date &amp; Time</td>
-                  <td style="padding: 12px 16px; border-bottom: 1px solid #E5E0D4; font-size: 13.5px; font-weight: 600; color: #14263E;">${formattedTime} IST</td>
+                  <td style="padding: 12px 16px; border-bottom: 1px solid #EAE4D8; font-size: 12.5px; font-weight: 600; color: #64748B;">Date &amp; Time</td>
+                  <td align="right" style="padding: 12px 16px; border-bottom: 1px solid #EAE4D8; font-size: 13px; font-weight: 600; color: #14263E;">${safeTime} IST</td>
+                </tr>${ipRow}
+                <tr>
+                  <td style="padding: 12px 16px; border-bottom: 1px solid #EAE4D8; font-size: 12.5px; font-weight: 600; color: #64748B;">Sessions</td>
+                  <td align="right" style="padding: 12px 16px; border-bottom: 1px solid #EAE4D8; font-size: 13px; font-weight: 600; color: #14263E;">Other devices signed out</td>
                 </tr>
                 <tr>
                   <td style="padding: 12px 16px; font-size: 12.5px; font-weight: 600; color: #64748B;">Status</td>
-                  <td style="padding: 12px 16px; font-size: 13.5px; font-weight: 700; color: #15803D;">Completed</td>
+                  <td align="right" style="padding: 12px 16px; font-size: 13px; font-weight: 700; color: #15803D;">Completed</td>
                 </tr>
               </table>
 
-              <p style="margin: 0; color: #64748B; font-size: 13px; line-height: 20px;">
-                If you didn&apos;t make this change, reset your password right away or contact <a href="mailto:support@malikse.com" style="color: #14263E; font-weight: 700; text-decoration: underline;">support@malikse.com</a>.
-              </p>
-            </td>
-          </tr>
+              <!-- Action Callout If Unauthorized -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #FFF9E8; border: 1px solid #F1DF9A; border-left: 3px solid #FCC61C; border-radius: 14px;">
+                <tr>
+                  <td style="padding: 16px 18px;">
+                    <p style="margin: 0 0 5px; font-size: 13.5px; font-weight: 700; color: #14263E;">Didn&apos;t make this change?</p>
+                    <p style="margin: 0 0 14px; font-size: 12.5px; line-height: 19px; color: #526174;">
+                      Reset your password immediately and let our team know so we can secure your account.
+                    </p>
+                    <a href="https://malikse.com/login" style="display: inline-block; background-color: #14263E; color: #FFFFFF; font-size: 12.5px; font-weight: 700; text-decoration: none; padding: 9px 18px; border-radius: 999px;">Secure my account &rarr;</a>
+                  </td>
+                </tr>
+              </table>`;
 
-          <!-- Footer -->
-          <tr>
-            <td style="background-color: #FBF9F4; border-top: 1px solid #ECE7DC; padding: 18px 28px; text-align: center;">
-              <p style="margin: 0 0 4px 0; color: #526174; font-size: 12px; font-weight: 600;">
-                MalikSe &middot; Verified Property Marketplace
-              </p>
-              <p style="margin: 0 0 8px 0; color: #94A3B8; font-size: 11px;">
-                4th Floor, Om Ganga Complex, Saguna Danapur Station Road, Patna 801503
-              </p>
-              <p style="margin: 0; color: #94A3B8; font-size: 11px;">
-                © ${new Date().getFullYear()} MalikSe (Devoxa Technologies). All rights reserved.
-              </p>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>
-  `.trim();
+  const cardFooterHtml = `
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td valign="middle" style="font-size: 12px; line-height: 18px; color: #64748B;">
+                    If you made this change, no further action is needed.
+                  </td>
+                  <td align="right" valign="middle" style="padding-left: 12px; white-space: nowrap;">
+                    <a href="mailto:support@malikse.com" style="font-size: 12px; font-weight: 700; color: #14263E; text-decoration: none; border-bottom: 1.5px solid #FCC61C; padding-bottom: 1px;">support@malikse.com</a>
+                  </td>
+                </tr>
+              </table>`;
 
-  const text = `Security Alert: Your MalikSe password was successfully changed\n\nHello ${displayName},\n\nThis email confirms that your MalikSe account password (${cleanEmail}) was successfully updated on ${formattedTime} IST.\n\nIf you made this change, no further action is required.\n\nIF YOU DID NOT MAKE THIS CHANGE:\nPlease immediately reset your password or contact our security team at support@malikse.com.\n\n— The MalikSe Security Team`;
+  const logoAttachment = getBrandLogoAttachment();
+
+  const html = renderBrandEmailShell({
+    pageTitle: title,
+    preheader: `Your MalikSe password was updated on ${formattedTime} IST. Older sessions were signed out.`,
+    hasLogo: Boolean(logoAttachment),
+    maxWidth: 520,
+    bodyHtml,
+    cardFooterHtml,
+  });
+
+  const text = `Security Alert: Your MalikSe password was successfully changed\n\nHello ${displayName},\n\nThis email confirms that your MalikSe account password (${cleanEmail}) was successfully updated on ${formattedTime} IST.\n\nIf you made this change, no further action is required.\n\nIF YOU DID NOT MAKE THIS CHANGE:\nPlease immediately reset your password or contact our security team at support@malikse.com.\n\n— MalikSe, Powered by AG Homes India`;
 
   const transporter = getMailTransporter();
 
@@ -291,6 +461,7 @@ export async function sendPasswordChangeConfirmationEmail(
       subject,
       text,
       html,
+      ...(logoAttachment ? { attachments: [logoAttachment] } : {}),
     });
     console.log("[Mailer] Password change confirmation email dispatched to", cleanEmail);
     return { success: true, messageId: info.messageId };
