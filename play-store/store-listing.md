@@ -18,12 +18,16 @@ Review any live custom listings, translated descriptions and screenshots for ear
 ## Release notes
 
 <en-US>
-• Clarified what MalikSe reviews and how to check official records independently.
-• Added quick access to land records and registration websites.
-• Request site visits and get notifications about listing activity.
+• Request site visits on eligible listings, receive advisor assignment updates, and view your 4-digit meetup code when confirmed.
+• Cleaner KYC verification and listing submission with smoother photo and document uploads.
+• Streamlined conversations with your assigned MalikSe advisor.
+• Clear private-marketplace disclosure with quick links to official land and registration portals for independent checks.
+• Bug fixes and performance improvements.
 </en-US>
 <hi-IN>
-• MalikSe की समीक्षा और आधिकारिक अभिलेखों की स्वतंत्र जाँच की जानकारी स्पष्ट की।
-• भूमि अभिलेख और निबंधन वेबसाइटों के लिंक आसानी से खोलें।
-• साइट विज़िट का अनुरोध करें और लिस्टिंग की सूचनाएँ पाएँ।
+• योग्य लिस्टिंग पर साइट विज़िट का अनुरोध करें, एडवाइज़र असाइन होने की सूचना पाएँ और कन्फर्म होने पर 4-अंकीय मीटअप कोड देखें।
+• बेहतर KYC सत्यापन, सरल लिस्टिंग सबमिशन और फ़ोटो व दस्तावेज़ अपलोड में सुधार।
+• असाइन किए गए MalikSe एडवाइज़र के साथ आसान और व्यवस्थित चैट अनुभव।
+• निजी प्रॉपर्टी बाज़ार की स्पष्ट जानकारी और स्वतंत्र जाँच के लिए आधिकारिक पोर्टल लिंक।
+• बग फिक्स और बेहतर प्रदर्शन।
 </hi-IN>
