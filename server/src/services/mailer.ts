@@ -153,7 +153,11 @@ export async function sendEmailOtp(
     console.log("[Mailer] OTP dispatched");
     return { success: true, messageId: info.messageId };
   } catch (error: any) {
-    console.error("[Mailer] OTP delivery failed");
+    console.error("[Mailer] OTP delivery failed", {
+      code: error?.code,
+      responseCode: error?.responseCode,
+      command: error?.command,
+    });
     throw Object.assign(
       new Error("Email OTP unavailable. Retry or contact support."),
       { status: 503 }
