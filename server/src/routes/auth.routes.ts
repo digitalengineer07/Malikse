@@ -3,6 +3,7 @@ import { cookieSession, trustedCookieOrigin, sessionPayload, refreshFromRequest,
 import { randomUUID, randomInt, randomBytes, createHash, createHmac, timingSafeEqual } from "crypto";
 import { rateLimit } from "express-rate-limit";
 import { Registration } from "../models/Registration.model";
+import { LoginOtp } from "../models/LoginOtp.model";
 import { PasswordReset } from "../models/PasswordReset.model";
 import { sendSMS, sendTwilioVerification, checkTwilioVerification, hasDedicatedTwilioPhone } from "../services/twilioSms";
 import bcrypt from "../services/passwords";
@@ -57,6 +58,32 @@ const otpDigest = (id: string, code: string) =>
 
 const resetOtpDigest = (id: string, code: string) =>
   createHmac("sha256", REFRESH_SECRET).update("password-reset-otp:" + id + ":" + String(code).replace(/\D/g, "").slice(0, 6)).digest("hex");
+
+const loginOtpDigest = (id: string, code: string) =>
+  createHmac("sha256", REFRESH_SECRET).update("login-otp:" + id + ":" + String(code).replace(/\D/g, "").slice(0, 6)).digest("hex");
+
+async function deliverLoginOtp(user: { mobile?: string; email?: string; mobileVerifiedAt?: Date; emailVerifiedAt?: Date }, channel: "email" | "mobile", code: string) {
+  if (!(channel === "email" ? user.emailVerifiedAt : user.mobileVerifiedAt)) {
+    throw Object.assign(new Error(`This ${channel === "email" ? "email address" : "mobile number"} is not verified for OTP sign-in. Sign in with your password instead.`), { status: 400 });
+  }
+  const destination = channel === "email" ? user.email : user.mobile;
+  if (!destination) {
+    throw Object.assign(new Error(`No registered ${channel === "email" ? "email address" : "mobile number"} found for this account.`), { status: 400 });
+  }
+  if (process.env.NODE_ENV === "test" && process.env.OTP_STUB_CODE) {
+    return { provider: "local" as const, channel, masked: channel === "email" ? maskEmail(destination) : maskMobile(destination), destination };
+  }
+  let provider: "local" | "twilio-verify" = "local";
+  if (channel === "email") {
+    await sendEmailOtp(destination, code, "login");
+  } else if (hasDedicatedTwilioPhone()) {
+    await sendSMS(destination, `Your MalikSe sign-in OTP is ${code}. It expires in 2 minutes. Do not share this code.`);
+  } else {
+    await sendTwilioVerification(destination);
+    provider = "twilio-verify";
+  }
+  return { provider, channel, masked: channel === "email" ? maskEmail(destination) : maskMobile(destination), destination };
+}
 
 function verifyRegistrationOtp(challengeId: string, inputCode: string, storedHash: string): boolean {
   const clean = String(inputCode || "").replace(/\D/g, "").slice(0, 6);
@@ -1106,6 +1133,268 @@ router.post(
     } finally {
       if (locked) {
         await PasswordReset.updateOne({ challengeId: rawChallengeId, lockUntil }, { $set: { lockUntil: new Date(0) } }).catch(() => {});
+      }
+    }
+  }
+);
+
+// POST /auth/login-otp/request (strictly existing verified accounts; no auto-signup)
+router.post(
+  "/login-otp/request",
+  rateLimit({ windowMs: 60000, limit: 15, standardHeaders: "draft-8", legacyHeaders: false, validate: { xForwardedForHeader: false, default: true } }),
+  async (req, res) => {
+    try {
+      const rawInput = req.body.identifier || req.body.mobile || req.body.email;
+      if (typeof rawInput !== "string" || !rawInput.trim()) {
+        return res.status(400).json({ message: "Enter your registered mobile number or email address." });
+      }
+      const input = rawInput.trim();
+      const cleanMobile = input.replace(/\D/g, "");
+      const isEmail = input.includes("@") && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.toLowerCase());
+      const isMobile = !input.includes("@") && mobilePattern.test(cleanMobile);
+      if (!isMobile && !isEmail) {
+        return res.status(400).json({ message: "Enter a valid 10-digit mobile number or email address." });
+      }
+
+      const channel: "email" | "mobile" = isEmail ? "email" : "mobile";
+      const user = await User.findOne(isEmail ? { email: input.toLowerCase() } : { mobile: cleanMobile });
+      const contactLabel = isEmail ? "email address" : "mobile number";
+      if (!user) {
+        return res.status(404).json({
+          code: "LOGIN_CONTACT_NOT_REGISTERED",
+          message: `No account is registered with this ${contactLabel}. Please create an account first.`,
+        });
+      }
+      if (!accountEnabled(user)) {
+        return res.status(403).json({ message: "This account is suspended or inactive." });
+      }
+      if (!(isEmail ? user.emailVerifiedAt : user.mobileVerifiedAt)) {
+        return res.status(400).json({
+          code: "LOGIN_CONTACT_UNVERIFIED",
+          message: `This ${contactLabel} is not verified for OTP sign-in. Sign in with your password instead.`,
+        });
+      }
+
+      const now = new Date();
+      const key = String(user._id);
+      await LoginOtp.updateOne({ _id: key }, { $setOnInsert: { deleteAt: new Date(Date.now() + 86400000) } }, { upsert: true });
+
+      const challengeId = randomUUID();
+      const pending = await LoginOtp.findOneAndUpdate(
+        {
+          _id: key,
+          $and: [
+            { $or: [{ resendAt: { $lte: now } }, { resendAt: { $exists: false } }] },
+            { $or: [{ lockUntil: { $lte: now } }, { lockUntil: { $exists: false } }] },
+          ],
+        },
+        {
+          $set: {
+            challengeId,
+            userId: user._id,
+            channel,
+            destination: isEmail ? user.email : user.mobile,
+            lockUntil: new Date(Date.now() + 30000),
+            resendAt: new Date(Date.now() + 60000),
+            expiresAt: now,
+            attempts: 0,
+          },
+        },
+        { returnDocument: "after" }
+      );
+      if (!pending) {
+        const existing = await LoginOtp.findById(key).lean();
+        const retryAfterSeconds = Math.max(
+          1,
+          Math.ceil((Math.max(existing?.resendAt?.getTime() ?? 0, existing?.lockUntil?.getTime() ?? 0) - Date.now()) / 1000)
+        );
+        return res.status(429).json({ message: "Please wait before requesting another sign-in OTP.", retryAfterSeconds });
+      }
+
+      const stubCode = process.env.NODE_ENV === "test" ? process.env.OTP_STUB_CODE?.trim() : undefined;
+      const code = stubCode || randomInt(0, 1000000).toString().padStart(6, "0");
+      try {
+        const delivery = await deliverLoginOtp(user, channel, code);
+        await LoginOtp.updateOne(
+          { _id: key, challengeId },
+          {
+            $set: {
+              otpHash: loginOtpDigest(challengeId, code),
+              provider: delivery.provider,
+              expiresAt: new Date(Date.now() + 120000),
+              resendAt: new Date(Date.now() + 60000),
+              lockUntil: new Date(0),
+              deleteAt: new Date(Date.now() + 86400000),
+            },
+          }
+        );
+        return res.status(202).json({
+          challengeId,
+          channel,
+          destination: delivery.masked,
+          expiresInSeconds: 120,
+          resendAfterSeconds: 60,
+          message: `Sign-in OTP sent to ${delivery.masked}.`,
+          ...(process.env.NODE_ENV === "test" && stubCode ? { stubCode: code } : {}),
+        });
+      } catch (err: any) {
+        await LoginOtp.updateOne({ _id: key, challengeId }, { $set: { lockUntil: new Date(0), resendAt: new Date(0), expiresAt: new Date(0) } }).catch(() => {});
+        return res.status(err?.status || 503).json({ message: err?.message || "Could not deliver sign-in OTP right now. Please try again or use your password." });
+      }
+    } catch {
+      return res.status(503).json({ message: "OTP sign-in is temporarily unavailable. Please try again or use your password." });
+    }
+  }
+);
+
+// POST /auth/login-otp/resend
+router.post(
+  "/login-otp/resend",
+  rateLimit({ windowMs: 60000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false, validate: { xForwardedForHeader: false, default: true } }),
+  async (req, res) => {
+    try {
+      const { challengeId } = req.body;
+      if (typeof challengeId !== "string" || !challengeId.trim()) {
+        return res.status(400).json({ message: "Challenge ID is required to resend OTP." });
+      }
+      const existing = await LoginOtp.findOne({ challengeId: challengeId.trim() });
+      if (!existing) {
+        return res.status(404).json({ message: "OTP session expired. Request a new sign-in OTP." });
+      }
+      const now = new Date();
+      const locked = await LoginOtp.findOneAndUpdate(
+        {
+          _id: existing._id,
+          challengeId: existing.challengeId,
+          $and: [
+            { $or: [{ resendAt: { $lte: now } }, { resendAt: { $exists: false } }] },
+            { $or: [{ lockUntil: { $lte: now } }, { lockUntil: { $exists: false } }] },
+          ],
+        },
+        { $set: { lockUntil: new Date(Date.now() + 30000), resendAt: new Date(Date.now() + 60000), attempts: 0 } },
+        { returnDocument: "after" }
+      );
+      if (!locked) {
+        const retryAfterSeconds = Math.max(1, Math.ceil(((existing.resendAt?.getTime() ?? 0) - Date.now()) / 1000));
+        return res.status(429).json({ message: "Please wait before resending the OTP.", retryAfterSeconds });
+      }
+      const user = await User.findById(existing.userId);
+      if (!user || !accountEnabled(user)) {
+        return res.status(403).json({ message: "This account is suspended or inactive." });
+      }
+      const stubCode = process.env.NODE_ENV === "test" ? process.env.OTP_STUB_CODE?.trim() : undefined;
+      const code = stubCode || randomInt(0, 1000000).toString().padStart(6, "0");
+      try {
+        const delivery = await deliverLoginOtp(user, existing.channel as "email" | "mobile", code);
+        await LoginOtp.updateOne(
+          { _id: existing._id, challengeId: existing.challengeId },
+          {
+            $set: {
+              otpHash: loginOtpDigest(existing.challengeId, code),
+              provider: delivery.provider,
+              expiresAt: new Date(Date.now() + 120000),
+              resendAt: new Date(Date.now() + 60000),
+              lockUntil: new Date(0),
+              deleteAt: new Date(Date.now() + 86400000),
+            },
+          }
+        );
+        return res.status(202).json({
+          challengeId: existing.challengeId,
+          channel: existing.channel,
+          destination: delivery.masked,
+          expiresInSeconds: 120,
+          resendAfterSeconds: 60,
+          message: `A new sign-in OTP has been sent to ${delivery.masked}.`,
+          ...(process.env.NODE_ENV === "test" && stubCode ? { stubCode: code } : {}),
+        });
+      } catch (err: any) {
+        await LoginOtp.updateOne({ _id: existing._id, challengeId: existing.challengeId }, { $set: { lockUntil: new Date(0), resendAt: new Date(0) } }).catch(() => {});
+        return res.status(err?.status || 503).json({ message: err?.message || "Could not resend sign-in OTP." });
+      }
+    } catch {
+      return res.status(503).json({ message: "OTP resend is temporarily unavailable." });
+    }
+  }
+);
+
+// POST /auth/login-otp/verify
+router.post(
+  "/login-otp/verify",
+  rateLimit({ windowMs: 60000, limit: 20, standardHeaders: "draft-8", legacyHeaders: false, validate: { xForwardedForHeader: false, default: true } }),
+  async (req, res) => {
+    const rawChallengeId = typeof req.body.challengeId === "string" ? req.body.challengeId.trim() : "";
+    const cleanCode = String(req.body.code || "").replace(/\D/g, "").slice(0, 6);
+    if (!rawChallengeId || cleanCode.length !== 6) {
+      return res.status(400).json({ message: "Enter the 6-digit sign-in OTP." });
+    }
+    const now = new Date();
+    const lockUntil = new Date(Date.now() + 30000);
+    let locked = false;
+    try {
+      const pending = await LoginOtp.findOneAndUpdate(
+        {
+          challengeId: rawChallengeId,
+          expiresAt: { $gt: now },
+          attempts: { $lt: 5 },
+          $or: [{ lockUntil: { $lte: now } }, { lockUntil: { $exists: false } }],
+        },
+        { $set: { lockUntil }, $inc: { attempts: 1 } },
+        { returnDocument: "after" }
+      );
+      if (!pending) {
+        return res.status(400).json({ message: "OTP expired or too many attempts. Request a new sign-in OTP." });
+      }
+      locked = true;
+
+      let codeValid = false;
+      if (pending.provider === "twilio-verify" && pending.channel === "mobile") {
+        try {
+          codeValid = await checkTwilioVerification(pending.destination, cleanCode);
+        } catch {
+          codeValid = false;
+        }
+      } else {
+        codeValid = timingSafeMatch(loginOtpDigest(rawChallengeId, cleanCode), pending.otpHash);
+      }
+
+      if (!codeValid) {
+        await LoginOtp.updateOne({ _id: pending._id, challengeId: rawChallengeId }, { $set: { lockUntil: new Date(0) } });
+        locked = false;
+        return res.status(400).json({ message: "Incorrect OTP. Please enter the latest 6-digit code received or click Resend." });
+      }
+
+      const consumed = await LoginOtp.findOneAndUpdate(
+        { _id: pending._id, challengeId: rawChallengeId, expiresAt: { $gt: new Date() } },
+        { $set: { expiresAt: new Date(0) } }
+      );
+      if (!consumed) {
+        return res.status(400).json({ message: "OTP expired. Please request a new sign-in OTP." });
+      }
+
+      const user = await User.findById(pending.userId);
+      if (!user) return res.status(404).json({ message: "User account not found." });
+      if (!accountEnabled(user)) return res.status(403).json({ message: "This account is suspended or inactive." });
+      if (pending.channel === "email" ? (user.email !== pending.destination || !user.emailVerifiedAt) : (user.mobile !== pending.destination || !user.mobileVerifiedAt)) {
+        return res.status(400).json({ message: "Sign-in contact changed. Start again or use your password." });
+      }
+
+      if (["buyer", "owner"].includes(user.role as string)) user.role = "user";
+      if (user.role === "advisor" && !user.advisorCode) {
+        user.advisorCode = await generateUniqueAdvisorCode();
+      }
+
+      const { accessToken, refreshToken } = generateTokens(user);
+      user.refreshTokenHash = tokenDigest(refreshToken);
+      user.refreshTokenExpiresAt = refreshExpiry(refreshToken);
+      await user.save();
+      await LoginOtp.deleteOne({ _id: pending._id, challengeId: rawChallengeId });
+      return res.status(200).json(sessionPayload(req, res, { accessToken, refreshToken }, user));
+    } catch {
+      return res.status(503).json({ message: "OTP verification unavailable. Please try again later." });
+    } finally {
+      if (locked) {
+        await LoginOtp.updateOne({ challengeId: rawChallengeId, lockUntil }, { $set: { lockUntil: new Date(0) } }).catch(() => {});
       }
     }
   }

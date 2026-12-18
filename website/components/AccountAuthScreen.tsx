@@ -1,5 +1,6 @@
 import "./AccountAuthCard.css";
 import React, { useState, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   View,
   Text,
@@ -105,9 +106,20 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
   const [successMessage, setSuccessMessage] = useState("");
   const submitting = useRef(false);
 
-  // Sign In: Mobile or Email method
+  // Sign In: Mobile or Email method (+ real Passwordless OTP login mode)
   const [loginMethod, setLoginMethod] = useState<"mobile" | "email">("mobile");
   const [loginEmail, setLoginEmail] = useState("");
+  const [loginOtpMode, setLoginOtpMode] = useState(false);
+  const [loginOtpStep, setLoginOtpStep] = useState<"request" | "verify">("request");
+  const [loginOtp, setLoginOtp] = useState("");
+  const [loginOtpChallenge, setLoginOtpChallenge] = useState<{
+    challengeId: string;
+    channel: "mobile" | "email";
+    destination: string;
+    expiresAt: number;
+    resendAt: number;
+    stubCode?: string;
+  } | null>(null);
 
   // Registration: Mobile or Email method and 2-step OTP verification flow
   const [registerMethod, setRegisterMethod] = useState<"mobile" | "email">("mobile");
@@ -146,6 +158,27 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
     return () => clearInterval(timer);
   }, []);
 
+  useEffect(() => {
+    if (!successMessage) return;
+    const timer = setTimeout(() => setSuccessMessage(""), 6000);
+    return () => clearTimeout(timer);
+  }, [successMessage]);
+
+  useEffect(() => {
+    if (!error) return;
+    const timer = setTimeout(() => setError(""), 8000);
+    return () => clearTimeout(timer);
+  }, [error]);
+
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof document === "undefined") return;
+    const open = Boolean(successMessage || error);
+    document.body.classList.toggle("malikse-toast-open", open);
+    return () => {
+      document.body.classList.remove("malikse-toast-open");
+    };
+  }, [successMessage, error]);
+
   const expireSecondsLeft = challenge ? Math.max(0, Math.ceil((challenge.expiresAt - now) / 1000)) : 0;
   const resendSecondsLeft = challenge ? Math.max(0, Math.ceil((challenge.resendAt - now) / 1000)) : 0;
 
@@ -154,6 +187,12 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
     : 0;
   const forgotResendSecondsLeft = forgotChallenge
     ? Math.max(0, Math.ceil((forgotChallenge.resendAt - now) / 1000))
+    : 0;
+  const loginOtpExpireSecondsLeft = loginOtpChallenge
+    ? Math.max(0, Math.ceil((loginOtpChallenge.expiresAt - now) / 1000))
+    : 0;
+  const loginOtpResendSecondsLeft = loginOtpChallenge
+    ? Math.max(0, Math.ceil((loginOtpChallenge.resendAt - now) / 1000))
     : 0;
 
   const [keepMeSignedIn, setKeepMeSignedIn] = useState(true);
@@ -332,6 +371,10 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
     setChallenge(null);
     setTermsAccepted(false);
     setOtp("");
+    setLoginOtpMode(false);
+    setLoginOtpStep("request");
+    setLoginOtp("");
+    setLoginOtpChallenge(null);
 
     if (tab === "register" && loginMethod === "email" && loginEmail.trim() && !email.trim()) {
       setEmail(loginEmail.trim());
@@ -395,6 +438,37 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
         label(
           "A new verification OTP has been sent.",
           "एक नया सत्यापन OTP भेज दिया गया है।"
+        )
+      );
+    } catch (cause: any) {
+      setError(
+        cause?.response?.data?.message ||
+          label("Unable to resend OTP. Please try again.", "OTP फिर से नहीं भेजा जा सका। कृपया पुनः प्रयास करें।")
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendLoginOtp = async () => {
+    if (loading || loginOtpResendSecondsLeft > 0 || !loginOtpChallenge) return;
+    setError("");
+    setLoading(true);
+    try {
+      const res = await authService.resendLoginOtp(loginOtpChallenge.challengeId);
+      const currentTime = Date.now();
+      setLoginOtpChallenge({
+        challengeId: res.challengeId,
+        channel: res.channel || loginOtpChallenge.channel,
+        destination: res.destination || loginOtpChallenge.destination,
+        expiresAt: currentTime + (res.expiresInSeconds || 120) * 1000,
+        resendAt: currentTime + (res.resendAfterSeconds || 60) * 1000,
+        stubCode: res.stubCode,
+      });
+      setSuccessMessage(
+        label(
+          `A new sign-in OTP has been sent to ${res.destination || loginOtpChallenge.destination}.`,
+          `एक नया साइन इन OTP ${res.destination || loginOtpChallenge.destination} पर भेजा गया है।`
         )
       );
     } catch (cause: any) {
@@ -622,7 +696,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
           }
         }
 
-        if (password.length < 6) {
+    if (password.length < 6) {
           setError(
             label(
               "Password must be at least 6 characters long.",
@@ -781,6 +855,76 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
         return;
       }
       identifier = loginEmail.trim().toLowerCase();
+    }
+
+    // Sign In with OTP (registered & verified accounts only)
+    if (loginOtpMode) {
+      if (loginOtpStep === "request") {
+        submitting.current = true;
+        setLoading(true);
+        try {
+          const res = await authService.requestLoginOtp(identifier);
+          const currentTime = Date.now();
+          setLoginOtpChallenge({
+            challengeId: res.challengeId,
+            channel: res.channel || loginMethod,
+            destination: res.destination || identifier,
+            expiresAt: currentTime + (res.expiresInSeconds || 120) * 1000,
+            resendAt: currentTime + (res.resendAfterSeconds || 60) * 1000,
+            stubCode: res.stubCode,
+          });
+          setLoginOtp("");
+          setLoginOtpStep("verify");
+          setSuccessMessage(
+            label(
+              `Sign-in OTP sent to ${res.destination || identifier}.`,
+              `साइन इन OTP ${res.destination || identifier} पर भेजा गया है।`
+            )
+          );
+        } catch (cause: any) {
+          setError(
+            cause?.response?.data?.message ||
+              label(
+                "Unable to send sign-in OTP. Please check your details or use your password.",
+                "साइन इन OTP नहीं भेजा जा सका। कृपया अपना विवरण जांचें या पासवर्ड से साइन इन करें।"
+              )
+          );
+        } finally {
+          submitting.current = false;
+          setLoading(false);
+        }
+        return;
+      }
+
+      // loginOtpStep === "verify"
+      const cleanLoginOtp = loginOtp.replace(/\D/g, "").slice(0, 6);
+      if (!loginOtpChallenge || cleanLoginOtp.length !== 6) {
+        setError(
+          label(
+            "Please enter the 6-digit OTP sent to your registered mobile/email.",
+            "कृपया अपने पंजीकृत मोबाइल/ईमेल पर भेजा गया 6 अंकों का OTP दर्ज करें।"
+          )
+        );
+        return;
+      }
+      submitting.current = true;
+      setLoading(true);
+      try {
+        await authService.verifyLoginOtp(loginOtpChallenge.challengeId, cleanLoginOtp);
+        router.replace(destination as any);
+      } catch (cause: any) {
+        setError(
+          cause?.response?.data?.message ||
+            label(
+              "Incorrect OTP or verification failed. Please try again.",
+              "गलत OTP या सत्यापन विफल रहा। कृपया पुनः प्रयास करें।"
+            )
+        );
+      } finally {
+        submitting.current = false;
+        setLoading(false);
+      }
+      return;
     }
 
     if (password.length < 6) {
@@ -1359,22 +1503,6 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                     </Text>
                   </View>
 
-                  {/* Success Banner */}
-                  {!!successMessage && (
-                    <View style={styles.successBox}>
-                      <MaterialIcons name="check-circle" size={18} color="#15803D" />
-                      <Text style={styles.successText}>{successMessage}</Text>
-                    </View>
-                  )}
-
-                  {/* Error Banner */}
-                  {!!error && (
-                    <View style={styles.errorBox}>
-                      <MaterialIcons name="error-outline" size={18} color="#DC2626" />
-                      <Text style={styles.errorText}>{error}</Text>
-                    </View>
-                  )}
-
                   {/* Input Fields */}
                   <View style={styles.fieldsContainer}>
                     {/* FORGOT PASSWORD FLOW */}
@@ -1627,6 +1755,86 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                           </TouchableOpacity>
                         </View>
                       )
+                    ) : /* SIGN IN STEP 2: OTP VERIFICATION */
+                    !isForgot && !isRegister && loginOtpMode && loginOtpStep === "verify" ? (
+                      <View style={styles.otpStepContainer}>
+                        <View style={styles.fieldGroup}>
+                          <Text style={styles.fieldLabel}>
+                            {label("6-Digit Sign-In OTP", "6 अंकों का साइन इन OTP")}{" "}
+                            <Text style={styles.requiredStar}>*</Text>
+                          </Text>
+                          <View style={styles.inputWrap}>
+                            <MaterialIcons name="vpn-key" size={20} color="rgba(20, 38, 62, 0.55)" style={styles.inputIcon} />
+                            <TextInput
+                              style={[styles.textInput, styles.otpTextInput]}
+                              value={loginOtp}
+                              onChangeText={(t) => setLoginOtp(t.replace(/\D/g, "").slice(0, 6))}
+                              editable={!loading && loginOtpExpireSecondsLeft > 0}
+                              placeholder="0 0 0 0 0 0"
+                              placeholderTextColor="#65748A"
+                              keyboardType="number-pad"
+                              maxLength={6}
+                              autoFocus
+                              onSubmitEditing={handleSubmit}
+                              onKeyPress={(e) => {
+                                if (e.nativeEvent.key === "Enter" && !loading) {
+                                  (e as any).preventDefault?.();
+                                  void handleSubmit();
+                                }
+                              }}
+                              returnKeyType="go"
+                            />
+                          </View>
+
+                          <View style={styles.otpMetaRow}>
+                            <Text style={styles.otpTimerText}>
+                              {loginOtpExpireSecondsLeft > 0
+                                ? label(
+                                    `Code expires in ${loginOtpExpireSecondsLeft}s`,
+                                    `सत्यापन कोड ${loginOtpExpireSecondsLeft}s में समाप्त होगा`
+                                  )
+                                : label("Code expired. Please request a new code.", "कोड समाप्त हो गया। नया कोड मांगें।")}
+                            </Text>
+
+                            <TouchableOpacity
+                              onPress={handleResendLoginOtp}
+                              disabled={loading || loginOtpResendSecondsLeft > 0}
+                              activeOpacity={0.7}
+                            >
+                              <Text
+                                style={[
+                                  styles.resendLink,
+                                  (loading || loginOtpResendSecondsLeft > 0) && styles.resendLinkDisabled,
+                                ]}
+                              >
+                                {loginOtpResendSecondsLeft > 0
+                                  ? label(`Resend in ${loginOtpResendSecondsLeft}s`, `पुनः भेजें: ${loginOtpResendSecondsLeft}s`)
+                                  : label("Resend OTP", "OTP पुनः भेजें")}
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
+                        </View>
+
+                        <TouchableOpacity
+                          style={styles.changeDetailsBtn}
+                          onPress={() => {
+                            setLoginOtpStep("request");
+                            setLoginOtp("");
+                            setLoginOtpChallenge(null);
+                            setError("");
+                            setSuccessMessage("");
+                          }}
+                          disabled={loading}
+                          activeOpacity={0.75}
+                        >
+                          <MaterialIcons name="arrow-back" size={14} color="#14263E" />
+                          <Text style={styles.changeDetailsText}>
+                            {loginMethod === "email"
+                              ? label("Change email address", "ईमेल पता बदलें")
+                              : label("Change mobile number", "मोबाइल नंबर बदलें")}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
                     ) : /* REGISTRATION STEP 2: OTP VERIFICATION */
                     isRegister && registrationStep === "otp" ? (
                       <View style={styles.otpStepContainer}>
@@ -1648,6 +1856,12 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                               maxLength={6}
                               autoFocus
                               onSubmitEditing={handleSubmit}
+                              onKeyPress={(e) => {
+                                if (e.nativeEvent.key === "Enter" && !loading) {
+                                  (e as any).preventDefault?.();
+                                  void handleSubmit();
+                                }
+                              }}
                               returnKeyType="go"
                             />
                           </View>
@@ -1831,6 +2045,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                 autoCapitalize="none"
                                 autoCorrect={false}
                                 autoComplete="email"
+                                returnKeyType="go"
+                                onSubmitEditing={handleSubmit}
                               />
                             </View>
                           </View>
@@ -1862,6 +2078,14 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                 keyboardType="phone-pad"
                                 maxLength={10}
                                 autoComplete="tel"
+                                returnKeyType="go"
+                                onSubmitEditing={handleSubmit}
+                                onKeyPress={(e) => {
+                                  if (e.nativeEvent.key === "Enter" && !loading) {
+                                    (e as any).preventDefault?.();
+                                    void handleSubmit();
+                                  }
+                                }}
                               />
                             </View>
                           </View>
@@ -1886,12 +2110,21 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                                 autoCapitalize="none"
                                 autoCorrect={false}
                                 autoComplete="email"
+                                returnKeyType="go"
+                                onSubmitEditing={handleSubmit}
+                                onKeyPress={(e) => {
+                                  if (e.nativeEvent.key === "Enter" && !loading) {
+                                    (e as any).preventDefault?.();
+                                    void handleSubmit();
+                                  }
+                                }}
                               />
                             </View>
                           </View>
                         )}
 
-                        {/* Password */}
+                        {/* Password (hidden when signing in with OTP) */}
+                        {(isRegister || !loginOtpMode) && (
                         <View style={styles.fieldGroup}>
                           <View style={styles.labelWithAction}>
                             <Text style={styles.fieldLabel}>
@@ -1929,6 +2162,12 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                               autoCapitalize="none"
                               autoCorrect={false}
                               onSubmitEditing={handleSubmit}
+                              onKeyPress={(e) => {
+                                if (e.nativeEvent.key === "Enter" && !loading) {
+                                  (e as any).preventDefault?.();
+                                  void handleSubmit();
+                                }
+                              }}
                               returnKeyType="go"
                             />
                             <TouchableOpacity
@@ -1950,6 +2189,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                             />
                           )}
                         </View>
+                        )}
 
                         {/* When Registering by Mobile: Email Address is OPTIONAL */}
                         {isRegister && registerMethod === "mobile" && (
@@ -1998,17 +2238,20 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
 
                       <TouchableOpacity
                         onPress={() => {
-                          setSuccessMessage(
-                            label(
-                              "Mobile OTP sign in mode enabled. Enter your mobile number to receive code.",
-                              "मोबाइल OTP साइन इन मोड सक्रिय। कोड प्राप्त करने के लिए अपना मोबाइल नंबर दर्ज करें।"
-                            )
-                          );
+                          const next = !loginOtpMode;
+                          setLoginOtpMode(next);
+                          setLoginOtpStep("request");
+                          setLoginOtp("");
+                          setLoginOtpChallenge(null);
+                          setError("");
+                          setSuccessMessage("");
                         }}
                         activeOpacity={0.8}
                       >
                         <Text style={styles.otpInsteadLink}>
-                          {label("Sign in with OTP instead", "Sign in with OTP instead")}
+                          {loginOtpMode
+                            ? label("Sign in with password instead", "पासवर्ड से साइन इन करें")
+                            : label("Sign in with OTP instead", "OTP से साइन इन करें")}
                         </Text>
                       </TouchableOpacity>
                     </View>
@@ -2019,6 +2262,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                     style={[
                       styles.submitBtn,
                       (loading ||
+                        (!isForgot && !isRegister && loginOtpMode && loginOtpStep === "verify" && loginOtpExpireSecondsLeft === 0) ||
                         (isRegister && registrationStep === "otp" && expireSecondsLeft === 0) ||
                         (isForgot && forgotStep === "verify" && forgotExpireSecondsLeft === 0)) &&
                         styles.submitBtnDisabled,
@@ -2026,6 +2270,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                     onPress={handleSubmit}
                     disabled={
                       loading ||
+                      (!isForgot && !isRegister && loginOtpMode && loginOtpStep === "verify" && loginOtpExpireSecondsLeft === 0) ||
                       (isRegister && registrationStep === "otp" && expireSecondsLeft === 0) ||
                       (isForgot && forgotStep === "verify" && forgotExpireSecondsLeft === 0)
                     }
@@ -2044,6 +2289,10 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                             ? registrationStep === "otp"
                               ? label("Verify & Complete Registration", "सत्यापित करें और खाता बनाएं")
                               : label("Continue & Send OTP", "आगे बढ़ें और OTP भेजें")
+                            : loginOtpMode
+                            ? loginOtpStep === "verify"
+                              ? label("Verify OTP & Sign In", "OTP सत्यापित करें और साइन इन करें")
+                              : label("Send Sign-In OTP", "साइन इन OTP भेजें")
                             : label("Sign In to MalikSe", "MalikSe में साइन इन करें")}
                         </Text>
                         <MaterialIcons name="arrow-forward" size={18} color="#14263E" />
@@ -2314,6 +2563,73 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
           <WebFooter />
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* Bottom-Right Floating Toast Alerts (portaled to body above floating controls) */}
+      {(!!successMessage || !!error) && (() => {
+        const toastNode = (
+          <View
+            style={styles.toastStack}
+            pointerEvents="box-none"
+          >
+            {!!successMessage && (
+              <View
+                style={styles.toastCard}
+                accessibilityRole="text"
+                aria-live="polite"
+              >
+                <View style={[styles.toastIconBadge, styles.toastIconSuccess]}>
+                  <MaterialIcons name="check-circle" size={18} color="#4ADE80" />
+                </View>
+                <View style={styles.toastBody}>
+                  <Text style={styles.toastTitleSuccess}>
+                    {label("Success", "सफल")}
+                  </Text>
+                  <Text style={styles.toastMessage}>{successMessage}</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => setSuccessMessage("")}
+                  accessibilityRole="button"
+                  accessibilityLabel={label("Dismiss message", "संदेश बंद करें")}
+                  style={styles.toastCloseBtn}
+                  activeOpacity={0.75}
+                >
+                  <MaterialIcons name="close" size={15} color="#CBD5E1" />
+                </TouchableOpacity>
+              </View>
+            )}
+
+            {!!error && (
+              <View
+                style={styles.toastCard}
+                accessibilityRole="alert"
+                aria-live="assertive"
+              >
+                <View style={[styles.toastIconBadge, styles.toastIconError]}>
+                  <MaterialIcons name="info-outline" size={18} color="#FCC61C" />
+                </View>
+                <View style={styles.toastBody}>
+                  <Text style={styles.toastTitleError}>
+                    {label("Notice", "सूचना")}
+                  </Text>
+                  <Text style={styles.toastMessage}>{error}</Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => setError("")}
+                  accessibilityRole="button"
+                  accessibilityLabel={label("Dismiss alert", "चेतावनी बंद करें")}
+                  style={styles.toastCloseBtn}
+                  activeOpacity={0.75}
+                >
+                  <MaterialIcons name="close" size={15} color="#CBD5E1" />
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        );
+        return Platform.OS === "web" && typeof document !== "undefined"
+          ? createPortal(toastNode, document.body)
+          : toastNode;
+      })()}
     </View>
   );
 }
@@ -2958,42 +3274,82 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
 
-  /* Success & Error Banners */
-  successBox: {
+  /* Bottom-Right Floating Toast Alerts (MalikSe Navy Pill Card) */
+  toastStack: {
+    position: (Platform.OS === "web" ? "fixed" : "absolute") as any,
+    right: 20,
+    bottom: 20,
+    zIndex: 2000,
+    gap: 10,
+    maxWidth: 380,
+    width: "90%",
+    alignItems: "flex-end",
+  },
+  toastCard: {
+    width: "100%",
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    backgroundColor: "#ECFDF5",
+    gap: 12,
+    backgroundColor: "#14263E",
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: "#A7F3D0",
-    padding: 11,
-    borderRadius: 12,
-    marginBottom: 16,
+    borderColor: "rgba(255, 255, 255, 0.14)",
+    paddingVertical: 13,
+    paddingHorizontal: 15,
+    shadowColor: "#091322",
+    shadowOpacity: 0.28,
+    shadowRadius: 26,
+    shadowOffset: { width: 0, height: 12 },
+    elevation: 12,
   },
-  successText: {
-    fontFamily: font,
-    flex: 1,
-    fontSize: 12.5,
-    color: "#065F46",
-    fontWeight: "600",
-  },
-  errorBox: {
-    flexDirection: "row",
+  toastIconBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
     alignItems: "center",
-    gap: 8,
-    backgroundColor: "#FEF2F2",
-    borderWidth: 1,
-    borderColor: "#FECACA",
-    padding: 11,
-    borderRadius: 12,
-    marginBottom: 16,
+    justifyContent: "center",
+    flexShrink: 0,
   },
-  errorText: {
-    fontFamily: font,
+  toastIconSuccess: {
+    backgroundColor: "rgba(74, 222, 128, 0.16)",
+  },
+  toastIconError: {
+    backgroundColor: "rgba(252, 198, 28, 0.16)",
+  },
+  toastBody: {
     flex: 1,
-    fontSize: 12.5,
-    color: "#DC2626",
-    fontWeight: "600",
+    gap: 2,
+    minWidth: 0,
+  },
+  toastTitleSuccess: {
+    fontFamily: font,
+    fontSize: 11.5,
+    fontWeight: "800",
+    color: "#86EFAC",
+    letterSpacing: 0.3,
+  },
+  toastTitleError: {
+    fontFamily: font,
+    fontSize: 11.5,
+    fontWeight: "800",
+    color: "#FCC61C",
+    letterSpacing: 0.3,
+  },
+  toastMessage: {
+    fontFamily: font,
+    fontSize: 13,
+    lineHeight: 18.5,
+    color: "rgba(248, 250, 252, 0.94)",
+    fontWeight: "500",
+  },
+  toastCloseBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(255, 255, 255, 0.10)",
+    flexShrink: 0,
   },
 
   /* Fields */

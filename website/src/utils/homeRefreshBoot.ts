@@ -46,8 +46,12 @@ export function shouldOpenHomeShowcasePopup(params: {
   initialPathname: string;
   navigationType: string;
   hasConsumed: boolean;
+  viewportWidth?: number;
 }): boolean {
+  const isMobileViewport =
+    typeof params.viewportWidth === "number" && params.viewportWidth < 768;
   return (
+    !isMobileViewport &&
     !params.hasConsumed &&
     params.navigationType === "reload" &&
     isHomePathname(params.initialPathname) &&

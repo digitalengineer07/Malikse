@@ -200,6 +200,7 @@ export default function AppShowcase() {
       initialPathname: boot.initialPathname,
       navigationType: boot.navigationType,
       hasConsumed: boot.hasConsumed,
+      viewportWidth: typeof window !== "undefined" ? window.innerWidth : undefined,
     });
     if (shouldOpen) {
       consumeHomeShowcasePopup();
@@ -217,6 +218,18 @@ export default function AppShowcase() {
       setPopupOpen(false);
     }
   }, [pathname]);
+
+  useEffect(() => {
+    if (!popupOpen || typeof window === "undefined") return;
+    const onResize = () => {
+      if (window.innerWidth < 768) {
+        setPopupOpen(false);
+      }
+    };
+    onResize();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [popupOpen]);
 
   useEffect(() => {
     if (!popupOpen) return;

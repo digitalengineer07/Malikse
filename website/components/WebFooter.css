@@ -20,6 +20,7 @@
 .malik-footer-jump[data-direction="up"] svg { transform: rotate(180deg); }
 .malik-footer-jump:focus-visible { outline: 3px solid #14263e; outline-offset: 2px; box-shadow: 0 0 0 6px white; }
 body.malikse-app-sheet-open .malik-footer-jump { bottom: calc(126px + env(safe-area-inset-bottom)); }
+body.malikse-toast-open .malik-footer-jump { opacity: 0; pointer-events: none; }
 @media (hover: hover) {
   .malik-footer-jump:hover { background: #ffd653; box-shadow: 0 7px 20px #14263e40; }
 }

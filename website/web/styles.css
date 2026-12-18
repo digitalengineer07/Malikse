@@ -56,6 +56,9 @@ input:autofill{
 }
 a:focus-visible,button:focus-visible,[role=button]:focus-visible{outline:2px solid #FCC61C;outline-offset:2px}
 .page-status{margin:auto;padding:32px;text-align:center}
+.page-loader{display:inline-flex;align-items:center;justify-content:center;gap:10px;color:#14263E;font-size:14px;font-weight:600}
+.page-loader-spinner{width:18px;height:18px;border-radius:50%;border:2.5px solid rgba(20,38,62,0.16);border-top-color:#FCC61C;animation:malikse-spin .75s linear infinite}
+@keyframes malikse-spin{to{transform:rotate(360deg)}}
 .leaflet-container{font-family:'Manrope',Arial,sans-serif}
 
 /* Editorial Fraunces display typography & subtle card lift */

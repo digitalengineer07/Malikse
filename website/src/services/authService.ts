@@ -38,7 +38,7 @@ api.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config;
 
-    if (error.response?.status === 401 && originalRequest && !originalRequest._retry && !["/auth/login", "/auth/register", "/auth/register/verify", "/auth/refresh", "/auth/forgot-password", "/auth/forgot-password/resend", "/auth/reset-password"].includes(originalRequest.url)) {
+    if (error.response?.status === 401 && originalRequest && !originalRequest._retry && !["/auth/login", "/auth/login-otp/request", "/auth/login-otp/resend", "/auth/login-otp/verify", "/auth/register", "/auth/register/verify", "/auth/refresh", "/auth/forgot-password", "/auth/forgot-password/resend", "/auth/reset-password"].includes(originalRequest.url)) {
 
       const requestAuthorization = originalRequest.headers?.Authorization;
       const activeToken = useAuthStore.getState().accessToken;
@@ -125,6 +125,16 @@ export interface PasswordResetChallengeResponse {
   stubCode?: string;
 }
 
+export interface LoginOtpChallengeResponse {
+  challengeId: string;
+  channel: "mobile" | "email";
+  destination: string;
+  expiresInSeconds: number;
+  resendAfterSeconds: number;
+  message?: string;
+  stubCode?: string;
+}
+
 export const authService = {
   async register(
     nameOrPayload: string | RegisterPayload,
@@ -179,6 +189,31 @@ export const authService = {
     useAuthStore.getState().setUser(user);
     useAuthStore.getState().setAuthState("AUTHENTICATED");
 
+    return user;
+  },
+
+  async requestLoginOtp(identifier: string): Promise<LoginOtpChallengeResponse> {
+    const cleanMobile = identifier.trim().replace(/\D/g, "");
+    const isMobile = !identifier.includes("@") && /^[0-9]{10}$/.test(cleanMobile);
+    const payload = isMobile
+      ? { mobile: cleanMobile, identifier: cleanMobile }
+      : { email: identifier.trim().toLowerCase(), identifier: identifier.trim().toLowerCase() };
+    const res = await api.post("/auth/login-otp/request", payload);
+    return res.data;
+  },
+
+  async resendLoginOtp(challengeId: string): Promise<LoginOtpChallengeResponse> {
+    const res = await api.post("/auth/login-otp/resend", { challengeId });
+    return res.data;
+  },
+
+  async verifyLoginOtp(challengeId: string, code: string): Promise<UserProfile> {
+    const cleanCode = String(code || "").replace(/\D/g, "").slice(0, 6);
+    const res = await api.post("/auth/login-otp/verify", { challengeId: challengeId.trim(), code: cleanCode });
+    const { accessToken, refreshToken, user } = res.data;
+    useAuthStore.getState().setTokens({ accessToken, refreshToken });
+    useAuthStore.getState().setUser(user);
+    useAuthStore.getState().setAuthState("AUTHENTICATED");
     return user;
   },
 

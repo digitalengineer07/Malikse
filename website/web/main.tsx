@@ -12,6 +12,7 @@ import AppBackground from "../components/AppBackground";
 import AppTopBar from "../components/app-promo/AppTopBar";
 import AppInstallSheet from "../components/app-promo/AppInstallSheet";
 import IosNotifyModal from "../components/app-promo/IosNotifyModal";
+import HomeScreen from "../routes/(tabs)/home";
 import "leaflet/dist/leaflet.css";
 import "./styles.css";
 
@@ -30,25 +31,34 @@ if (typeof window !== "undefined") {
     originalWarn(...args);
   };
 }
-const modules = import.meta.glob<{default: React.ComponentType}>("../routes/**/*.tsx");
-const homeRouteLoader = modules["../routes/(tabs)/home.tsx"];
+const modules = import.meta.glob<{default: React.ComponentType}>([
+  "../routes/**/*.tsx",
+  "!../routes/(tabs)/home.tsx",
+]);
+const pages = Object.entries(modules)
+  .filter(([file])=>!file.includes("_layout") && !file.endsWith("/(tabs)/home.tsx") && (!file.endsWith(".tsx") || file.endsWith(".web.tsx") || !modules[file.replace(/\.tsx$/, ".web.tsx")]))
+  .map(([file,load])=>{
+    const routePath = file.replace("../routes", "").replace(/\/\([^/]+\)/g, "").replace(/(?:\.web)?\.tsx$/, "").replace(/\[([^/]+)\]/g, ":$1").replace(/\/index$/, "") || "/";
+    return {
+      path: routePath,
+      load,
+      Component: lazy(load)
+    };
+  });
 if (typeof window !== "undefined") {
   const initialPath = window.location.pathname.replace(/\/+$/, "") || "/";
   if (initialPath === "/" || initialPath === "/home") {
-    void homeRouteLoader?.();
     prefetchHomeRecommendations(useAuthStore.getState().user?.id);
+  } else {
+    // Start downloading the active sub-route chunk immediately before React mounts <Routes>.
+    const match = pages.find(({ path }) => {
+      if (path === initialPath) return true;
+      const pattern = new RegExp("^" + path.replace(/:[^/]+/g, "[^/]+") + "$");
+      return pattern.test(initialPath);
+    });
+    void match?.load();
   }
 }
-const pages = Object.entries(modules)
-  .filter(([file])=>!file.includes("_layout") && (!file.endsWith(".tsx") || file.endsWith(".web.tsx") || !modules[file.replace(/\.tsx$/, ".web.tsx")]))
-  .map(([file,load])=>{
-    const routePath = file.replace("../routes", "").replace(/\/\([^/]+\)/g, "").replace(/(?:\.web)?\.tsx$/, "").replace(/\[([^/]+)\]/g, ":$1").replace(/\/index$/, "") || "/";
-    const loader = routePath === "/" ? homeRouteLoader : load;
-    return {
-      path: routePath,
-      Component: lazy(loader)
-    };
-  });
 function App() {
  const { pathname } = useLocation();
  useEffect(()=>{if(useAuthStore.getState().accessToken) void authService.getMe().catch(()=>{});},[]);
@@ -62,9 +72,11 @@ function App() {
    <>
      <AppBackground />
      <AppTopBar />
-     <Suspense fallback={<div className="page-status" role="status">Loading MalikSe…</div>}>
+     <Suspense fallback={<div className="page-status page-loader" role="status"><span className="page-loader-spinner" aria-hidden="true" /><span>Loading MalikSe…</span></div>}>
        <Routes>
-         {pages.map(({path,Component})=><Route key={path} path={path} element={<Component/>}/>)}
+         <Route path="/" element={<HomeScreen />} />
+         <Route path="/home" element={<HomeScreen />} />
+         {pages.filter(({ path }) => path !== "/" && path !== "/home").map(({path,Component})=><Route key={path} path={path} element={<Component/>}/>)}
          <Route path="*" element={<main className="page-status"><h1>Page not found</h1><Link to="/home">Browse properties</Link></main>}/>
        </Routes>
      </Suspense>

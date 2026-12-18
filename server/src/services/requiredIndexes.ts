@@ -10,6 +10,7 @@ import { DocumentDownload } from "../models/DocumentDownload.model";
 import { Engagement } from "../models/Engagement.model";
 import { Inquiry } from "../models/Inquiry.model";
 import { Notification } from "../models/Notification.model";
+import { LoginOtp } from "../models/LoginOtp.model";
 import { PasswordReset } from "../models/PasswordReset.model";
 import { Property } from "../models/Property.model";
 import { PushDevice } from "../models/PushDevice.model";
@@ -23,7 +24,7 @@ import { SupportTicket } from "../models/SupportTicket.model";
 import { User } from "../models/User.model";
 import SiteVisit from "../models/SiteVisit.model";
 
-export const indexedModels: mongoose.Model<any>[] = [FileCleanup,ContactChange,AccountDeletion,AssignmentCursor,Deal,PropertyDocument,DocumentDownload,Engagement,Inquiry,Notification,PasswordReset,Property,PushDevice,PushReceipt,RegionCount,RegionCountState,Registration,SearchCache,SearchPreference,SiteVisit,SupportTicket,User];
+export const indexedModels: mongoose.Model<any>[] = [FileCleanup,ContactChange,AccountDeletion,AssignmentCursor,Deal,PropertyDocument,DocumentDownload,Engagement,Inquiry,LoginOtp,Notification,PasswordReset,Property,PushDevice,PushReceipt,RegionCount,RegionCountState,Registration,SearchCache,SearchPreference,SiteVisit,SupportTicket,User];
 // Earlier releases used seller index names for staff keys. Accept those aliases
 // only when the complete key and constraint definitions match.
 function matchesIndex(model: mongoose.Model<any>, index: any, keys: any, options: any) {

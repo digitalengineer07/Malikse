@@ -68,5 +68,27 @@ describe("AppShowcase refresh popup trigger logic", () => {
         hasConsumed: true,
       })
     ).toBe(false);
+
+    // Disabled on mobile viewports (< 768px)
+    expect(
+      shouldOpenHomeShowcasePopup({
+        currentPathname: "/home",
+        initialPathname: "/home",
+        navigationType: "reload",
+        hasConsumed: false,
+        viewportWidth: 390,
+      })
+    ).toBe(false);
+
+    // Still enabled on tablet/desktop viewports (>= 768px)
+    expect(
+      shouldOpenHomeShowcasePopup({
+        currentPathname: "/home",
+        initialPathname: "/home",
+        navigationType: "reload",
+        hasConsumed: false,
+        viewportWidth: 1024,
+      })
+    ).toBe(true);
   });
 });
