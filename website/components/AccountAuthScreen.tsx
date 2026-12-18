@@ -2257,6 +2257,56 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                     </View>
                   )}
 
+                  {/* Terms & Conditions Acceptance (Create Account — above Continue button) */}
+                  {isRegister && (
+                    <TouchableOpacity
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: termsAccepted }}
+                      disabled={loading || registrationStep === "otp"}
+                      onPress={() => setTermsAccepted((v) => !v)}
+                      style={[
+                        styles.termsConsentRow,
+                        (loading || registrationStep === "otp") && { opacity: 0.7 },
+                      ]}
+                      activeOpacity={0.8}
+                    >
+                      <View
+                        style={[
+                          styles.checkboxBox,
+                          termsAccepted && styles.checkboxBoxActive,
+                          styles.termsCheckboxBox,
+                        ]}
+                      >
+                        {termsAccepted && <MaterialIcons name="check" size={12} color="#FCC61C" />}
+                      </View>
+                      <Text style={styles.termsConsentText}>
+                        {label("I accept MalikSe's ", "मैं MalikSe की ")}
+                        <Text
+                          accessibilityRole="link"
+                          style={styles.legalNoticeLink}
+                          onPress={(e: any) => {
+                            e?.stopPropagation?.();
+                            router.push("/terms-and-conditions" as any);
+                          }}
+                        >
+                          {label("Terms & Conditions", "नियम एवं शर्तें")}
+                        </Text>
+                        {label(" and ", " और ")}
+                        <Text
+                          accessibilityRole="link"
+                          style={styles.legalNoticeLink}
+                          onPress={(e: any) => {
+                            e?.stopPropagation?.();
+                            router.push("/privacy-policy" as any);
+                          }}
+                        >
+                          {label("Privacy Policy", "प्राइवेसी पॉलिसी")}
+                        </Text>
+                        {label(".", " स्वीकार करता/करती हूँ।")}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+
                   {/* Submit Button (Home Sun Gold Primary CTA) */}
                   <TouchableOpacity
                     style={[
@@ -2300,40 +2350,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                     )}
                   </TouchableOpacity>
 
-                  <View style={styles.legalNoticeRow}>
-                    {isRegister ? (
-                      <TouchableOpacity
-                        accessibilityRole="checkbox"
-                        accessibilityState={{ checked: termsAccepted }}
-                        disabled={loading || registrationStep === "otp"}
-                        onPress={() => setTermsAccepted((v) => !v)}
-                        style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}
-                        activeOpacity={0.8}
-                      >
-                        <View style={[styles.checkboxBox, termsAccepted && styles.checkboxBoxActive, { marginTop: 2 }]}>
-                          {termsAccepted && <MaterialIcons name="check" size={12} color="#FCC61C" />}
-                        </View>
-                        <Text style={[styles.legalNoticeText, { textAlign: "left", flex: 1 }]}>
-                          {label("I accept MalikSe's ", "मैं MalikSe की ")}
-                          <Text
-                            accessibilityRole="link"
-                            style={styles.legalNoticeLink}
-                            onPress={() => router.push("/terms-and-conditions" as any)}
-                          >
-                            {label("Terms & Conditions", "नियम एवं शर्तें")}
-                          </Text>
-                          {label(" and ", " और ")}
-                          <Text
-                            accessibilityRole="link"
-                            style={styles.legalNoticeLink}
-                            onPress={() => router.push("/privacy-policy" as any)}
-                          >
-                            {label("Privacy Policy", "प्राइवेसी पॉलिसी")}
-                          </Text>
-                          {label(".", " स्वीकार करता/करती हूँ।")}
-                        </Text>
-                      </TouchableOpacity>
-                    ) : (
+                  {!isRegister && (
+                    <View style={styles.legalNoticeRow}>
                       <Text style={styles.legalNoticeText}>
                         {label("Review our ", "हमारी ")}
                         <Text
@@ -2353,8 +2371,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                         </Text>
                         {label(".", " पढ़ें।")}
                       </Text>
-                    )}
-                  </View>
+                    </View>
+                  )}
 
                   {/* OR FAST CONNECT Divider and Social Buttons */}
                   {!isForgot && (
@@ -3697,6 +3715,36 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     color: "rgba(20, 38, 62, 0.48)",
     fontWeight: "600",
+  },
+
+  /* Terms Acceptance Row (Create Account) */
+  termsConsentRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    marginTop: 6,
+    marginBottom: 14,
+    paddingHorizontal: 2,
+    width: "100%",
+    ...Platform.select({
+      web: {
+        cursor: "pointer",
+      },
+    }),
+  },
+  termsCheckboxBox: {
+    flexShrink: 0,
+    marginTop: 0,
+  },
+  termsConsentText: {
+    flex: 1,
+    flexShrink: 1,
+    minWidth: 0,
+    fontFamily: font,
+    fontSize: 12.5,
+    lineHeight: 18,
+    color: "rgba(20, 38, 62, 0.72)",
+    textAlign: "left",
   },
 
   /* Legal Notice Row */
