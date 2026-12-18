@@ -82,7 +82,7 @@ function PropertyRow({ item, status }: { item: Listing; status: string }) {
   const [failed, setFailed] = useState(false);
   const photo = item.media?.photos?.find(Boolean);
   const area = item.sellableArea || item.totalArea;
-  const stage = item.status === "pending" && item.assignedVerifierId ? "Pending verifier" : status;
+  const stage = item.status === "advisor_verified" || (item.status === "pending" && item.assignedVerifierId) ? "Pending verifier" : status;
   const title = item.title?.trim() || [item.type, item.location?.district].filter(Boolean).join(" in ") || "Untitled property";
   return <article className="card vq-row">
     <div className="vq-info">

@@ -98,7 +98,20 @@ async function main() {
     await request(`/properties/${id}/submit`, seller, { consent: true });
     const results = await Promise.all([1, 2].map(() => fetch(`${base}/verification/${id}/report`, { method: "POST", headers: { Authorization: `Bearer ${advisor}`, "Content-Type": "application/json" }, body: JSON.stringify(approval) })));
     assert.deepEqual(results.map(result => result.status).sort(), [200, 409]);
-    await request(`/verification/${id}/report`, verifier, approval, 403);
+    // Advisor approval MUST forward to Verifier ("advisor_verified") and MUST NOT publish publicly.
+    const forwarded = await request(`/properties/${id}/workspace`, advisor);
+    assert.equal(forwarded.status, "advisor_verified");
+    assert.equal(forwarded.badges.fullyVerified, false);
+    assert.ok(forwarded.assignedVerifierId, "Expected an active verifier to be assigned after advisor approval");
+    await request(`/properties/${id}`, undefined, undefined, 404);
+    assert.equal((await request("/properties/search")).length, 0);
+    await request(`/verification/${id}/report`, advisor, approval, 409);
+    const verifierQueue = await request("/verification/my-tasks?limit=10", verifier);
+    assert.equal(verifierQueue.some((row: any) => row._id === id), true);
+    // Stage 2: Verifier reviews and publishes.
+    const verifierApproval = { ...approval, signature: "Test Verifier", notes: "Documents and advisor report verified" };
+    await request(`/verification/${id}/report`, verifier, verifierApproval, 200);
+    await request(`/verification/${id}/report`, verifier, verifierApproval, 409);
     const published = await request(`/properties/${id}`);
     assert.equal(published.status, "verified"); assert.equal(published.badges.fullyVerified, true);
     for (const field of ["ownerId", "documents", "verificationHistory", "advisorReview", "verifierReview", "khata"]) assert.equal(published[field], undefined);
@@ -113,6 +126,7 @@ async function main() {
     await request(`/admin/properties/${id}/assign`, admin, { staffId: advisorAccount.id });
     const tracked = await request(`/properties/${id}/workspace`, admin);
     assert.ok(tracked.verificationHistory.some((event: any) => event.report?.decision === "correction"));
+    assert.equal(tracked.verificationHistory.filter((event: any) => event.toStatus === "advisor_verified" && event.action === "approve").length, 1);
     assert.equal(tracked.verificationHistory.filter((event: any) => event.toStatus === "verified" && event.action === "approve").length, 1);
 
     const second = await request("/properties", seller, { ...input, media: { photos: ["https://example.test/property.jpg"], videos: [] } }, 201);

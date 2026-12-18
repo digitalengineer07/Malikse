@@ -340,7 +340,8 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
 
   const canReview = !publicView && property && (
     (user?.role === "advisor" && property.status === "pending" && actorId(property.assignedAdvisorId) === user.id) ||
-    (user?.role === "verifier" && property.status === "pending" && actorId(property.assignedVerifierId) === user.id)
+    (user?.role === "verifier" && actorId(property.assignedVerifierId) === user.id &&
+      (property.status === "advisor_verified" || (property.status === "pending" && !actorId(property.assignedAdvisorId))))
   );
   const keys = reviewCheckKeys;
 
@@ -858,7 +859,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
                       return (
                         <Text style={styles.helperText}>
                           {missing.length > 0
-                            ? `${tx("To approve:", "मंज़ूर करने के लिए:")} ${missing.join(" · ")}.`
+                            ? `${user?.role === "advisor" ? tx("To forward to Verifier:", "वेरिफायर को भेजने के लिए:") : tx("To approve:", "मंज़ूर करने के लिए:")} ${missing.join(" · ")}.`
                             : tx("All set: pick an action below.", "सब तैयार है: नीचे से एक विकल्प चुनें।")}
                         </Text>
                       );
@@ -888,7 +889,9 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
                           >
                             <Text style={[isApprove ? styles.primaryButtonText : isReject ? styles.rejectButtonText : styles.secondaryButtonText]}>
                               {isApprove
-                                ? tx("Approve and publish", "मंज़ूर करें और प्रकाशित करें")
+                                ? (user?.role === "advisor"
+                                  ? tx("Verify & forward to Verifier", "जांच कर वेरिफायर को भेजें")
+                                  : tx("Approve and publish", "मंज़ूर करें और प्रकाशित करें"))
                                 : decision === "correction"
                                   ? tx("Request corrections", "सुधार के लिए कहें")
                                   : tx("Reject listing", "लिस्टिंग अस्वीकार करें")}

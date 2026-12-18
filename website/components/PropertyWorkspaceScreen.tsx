@@ -247,7 +247,8 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
 
   const canReview = !publicView && !!property && (
     (user?.role === "advisor" && property.status === "pending" && actorId(property.assignedAdvisorId) === user.id) ||
-    (user?.role === "verifier" && property.status === "pending" && actorId(property.assignedVerifierId) === user.id)
+    (user?.role === "verifier" && actorId(property.assignedVerifierId) === user.id &&
+      (property.status === "advisor_verified" || (property.status === "pending" && !actorId(property.assignedAdvisorId))))
   );
   const keys = Object.keys(checks).filter(key => key !== "advisorReport");
 
@@ -431,7 +432,9 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
           className="vw-card--inspection"
           icon="fact-check"
           title={user?.role === "advisor" ? "Advisor inspection workbench" : "Inspection checklist"}
-          subtitle="Complete every check, record notes, and submit your signed verification decision"
+          subtitle={user?.role === "advisor"
+            ? "Complete every check, record notes, and forward to a Verifier for final document verification"
+            : "Complete every check, review documents and advisor findings, and submit your signed final decision"}
           badge={
             <span className={`vw-pill ${checkedCount === keys.length ? "vw-pill--ok" : "vw-pill--gold"}`}>
               {checkedCount} / {keys.length} checked
@@ -517,8 +520,10 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
             />
             <span>
               {missingForApproval.length > 0
-                ? `To approve: ${missingForApproval.join(" · ")}.`
-                : "All checks and signature complete — choose an action below."}
+                ? `${user?.role === "advisor" ? "To forward to Verifier" : "To approve"}: ${missingForApproval.join(" · ")}.`
+                : user?.role === "advisor"
+                  ? "All checks and signature complete — forward to Verifier or return feedback below."
+                  : "All checks and signature complete — choose an action below."}
             </span>
           </div>
 
@@ -563,7 +568,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
                   <MaterialIcons name={icon} size={17} color="currentColor" />
                   <span>
                     {decision === "approve"
-                      ? "Approve and publish"
+                      ? (user?.role === "advisor" ? "Verify & forward to Verifier" : "Approve and publish")
                       : decision === "correction"
                         ? "Request corrections"
                         : "Reject"}

@@ -12,15 +12,7 @@ export const publishedFilter = {
   reservedDealId: null,
   "badges.fullyVerified": true,
   "advisorReview.decision": { $ne: "reject" as const },
-  "verifierReview.decision": { $ne: "reject" as const },
-  $and: [
-    {
-      $or: [
-        { "advisorReview.decision": "approve" as const },
-        { "verifierReview.decision": "approve" as const },
-      ],
-    },
-  ],
+  "verifierReview.decision": "approve" as const,
 };
 export function enabledOwnerStages(populateOwner: boolean | "name" = false): PipelineStage[] {
   return [
@@ -69,7 +61,7 @@ export async function offerProperty(
   const property = await Property.findById(propertyId);
   if (!property) throw new OfferError(404, "Property not found");
   const seller = await User.findById(property.ownerId);
-  if (property.status !== "verified" || !property.badges.fullyVerified || (property.advisorReview?.decision !== "approve" && property.verifierReview?.decision !== "approve") || !seller || !accountEnabled(seller)) throw new OfferError(409, "Offers are available only for fully approved published properties");
+  if (property.status !== "verified" || !property.badges.fullyVerified || property.verifierReview?.decision !== "approve" || property.advisorReview?.decision === "reject" || !seller || !accountEnabled(seller)) throw new OfferError(409, "Offers are available only for fully approved published properties");
   if (property.ownerId.toString() === actorId) throw new OfferError(400, "You cannot make an offer on your own property");
   if (amount !== undefined && (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0)) throw new OfferError(400, "Enter a positive offer amount");
   if (property.reservedDealId) throw new OfferError(409, "This property is reserved");

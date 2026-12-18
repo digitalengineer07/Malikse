@@ -44,7 +44,23 @@ router.post("/properties/:id/assign", authGuard, roleGuard("admin"), async (req:
     const staff = await User.findOne({ _id: req.body.staffId, role: { $in: ["advisor", "verifier"] }, ...activeStaffFilter });
     if (!staff) return res.status(400).json({ message: "Choose an active advisor or verifier account" });
     const field = staff.role === "advisor" ? "assignedAdvisorId" : "assignedVerifierId";
-    const updated = await transition(property, { assignedAdvisorId: null, assignedVerifierId: null, [field]: staff._id, ...(property.status === "advisor_verified" ? { status: "pending" } : {}) }, historyEvent(req.user, property.status, property.status, "assigned", { staffId: staff._id, assignedRole: staff.role }));
+    let nextStatus = property.status;
+    const assignChanges: Record<string, unknown> = { [field]: staff._id };
+    if (staff.role === "advisor") {
+      assignChanges.assignedVerifierId = null;
+      if (property.status === "advisor_verified") nextStatus = "pending";
+    } else if (staff.role === "verifier") {
+      if (property.status === "pending") {
+        assignChanges.assignedAdvisorId = null;
+      } else if (property.status === "verified" && property.verifierReview?.decision !== "approve") {
+        // Re-route listings that skipped final verifier approval back into Stage 2 review.
+        nextStatus = "advisor_verified";
+        assignChanges["badges.fullyVerified"] = false;
+      }
+      // When status is "advisor_verified", preserve assignedAdvisorId and status so Stage 1 audit stays intact.
+    }
+    if (nextStatus !== property.status) assignChanges.status = nextStatus;
+    const updated = await transition(property, assignChanges, historyEvent(req.user, property.status, nextStatus, "assigned", { staffId: staff._id, assignedRole: staff.role }));
     if (!updated) return res.status(409).json({ message: "Property changed. Refresh and try again" });
 
     // Notify both the seller and the assigned staff member
@@ -112,7 +128,16 @@ router.get("/staff", authGuard, roleGuard("admin"), async (req, res) => {
         { $match: { status: { $in: ["pending", "advisor_verified"] }, $or: [
           { assignedAdvisorId: { $in: ids } }, { assignedVerifierId: { $in: ids } },
         ] } },
-        { $project: { staff: { $setIntersection: [["$assignedAdvisorId", "$assignedVerifierId"], ids] } } },
+        { $project: {
+          activeStaff: {
+            $cond: [
+              { $eq: ["$status", "advisor_verified"] },
+              ["$assignedVerifierId"],
+              { $cond: [{ $ne: ["$assignedAdvisorId", null] }, ["$assignedAdvisorId"], ["$assignedVerifierId"]] },
+            ],
+          },
+        } },
+        { $project: { staff: { $setIntersection: ["$activeStaff", ids] } } },
         { $unwind: "$staff" },
         { $group: { _id: "$staff", count: { $sum: 1 } } },
       ]).option({ maxTimeMS: 5000 }),

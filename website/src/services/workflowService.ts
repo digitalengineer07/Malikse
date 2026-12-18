@@ -38,7 +38,7 @@ export type Listing = {
   disclosures?: { hasLoan: boolean; hasDispute: boolean; possessionStatus: string };
 };
 export type Review = { actorId: string; role: string; decision: string; notes: string; signature: string; submittedAt: string; checklist: Record<string, boolean>; gpsCheckIn?: { lat: number; lng: number; timestamp: string } };
-export const statusLabels: Record<string, string> = { draft: "Draft", queued: "Submission queued for processing", pending: "Pending assigned staff verification", advisor_verified: "Legacy review pending", correction_required: "Corrections required", rejected: "Rejected", verified: "Fully verified · Published", sold: "Sold" };
+export const statusLabels: Record<string, string> = { draft: "Draft", queued: "Submission queued for processing", pending: "Pending advisor verification", advisor_verified: "Advisor verified · Awaiting verifier", correction_required: "Corrections required", rejected: "Rejected", verified: "Fully verified · Published", sold: "Sold" };
 export const actorId = (actor: Listing["assignedAdvisorId"]) => typeof actor === "string" ? actor : actor?._id;
 type QueuePage = { items: Listing[]; total: number; legacyItems?: Listing[] };
 
