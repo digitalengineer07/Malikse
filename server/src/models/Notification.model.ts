@@ -31,4 +31,10 @@ schema.index({ eventVersion: 1, readRealtimeAt: 1, readAt: 1, _id: 1 });
 schema.index({ recipient: 1, readAt: 1, _id: -1 });
 schema.index({ recipient: 1, _id: -1 });
 schema.index({ recipient: 1, readAt: 1 });
+// Auto-delete stored notifications after 7 days (604,800 seconds) to keep MongoDB bounded.
+export const NOTIFICATION_TTL_SECONDS = 7 * 24 * 60 * 60;
+schema.index(
+  { createdAt: 1 },
+  { name: "notification_created_at_ttl", expireAfterSeconds: NOTIFICATION_TTL_SECONDS },
+);
 export const Notification = mongoose.model("Notification", schema);
