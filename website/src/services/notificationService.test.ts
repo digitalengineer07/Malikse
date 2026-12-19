@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import {
+  formatNotificationTime,
+  notificationInitials,
+  resolveNotificationRoute,
+} from "./notificationService";
+
+describe("notificationService helpers", () => {
+  it("maps every notification target kind to the matching website route", () => {
+    expect(resolveNotificationRoute({ kind: "inquiry", id: "inq123" }, "user")).toBe(
+      "/messages?inquiryId=inq123"
+    );
+    expect(resolveNotificationRoute({ kind: "deal", id: "deal456" }, "user")).toBe(
+      "/deal/deal456"
+    );
+    expect(resolveNotificationRoute({ kind: "property", id: "prop789" }, "user")).toBe(
+      "/property/prop789"
+    );
+    expect(resolveNotificationRoute({ kind: "site_visit", id: "vis001" }, "advisor")).toBe(
+      "/visits/vis001"
+    );
+    expect(resolveNotificationRoute({ kind: "listings", id: "lst002" }, "user")).toBe(
+      "/my-properties"
+    );
+    expect(resolveNotificationRoute({ kind: "listings", id: "lst002" }, "advisor")).toBe(
+      "/verification/lst002"
+    );
+    expect(resolveNotificationRoute({ kind: "listings", id: "lst002" }, "verifier")).toBe(
+      "/verification/lst002"
+    );
+    expect(resolveNotificationRoute({ kind: "listings", id: "lst002" }, "admin")).toBe(
+      "/verification/lst002"
+    );
+    expect(resolveNotificationRoute(null, "user")).toBeNull();
+  });
+
+  it("extracts up to two uppercase initials", () => {
+    expect(notificationInitials("Ravi Verma")).toBe("RV");
+    expect(notificationInitials("Anita")).toBe("A");
+    expect(notificationInitials("  Suresh   Kumar  Patel ")).toBe("SK");
+    expect(notificationInitials("")).toBe("");
+    expect(notificationInitials(undefined)).toBe("");
+  });
+
+  it("formats recent timestamps in English and Hindi", () => {
+    const now = Date.UTC(2026, 11, 19, 10, 0, 0);
+    expect(formatNotificationTime(new Date(now - 20_000).toISOString(), "en", now)).toBe(
+      "Just now"
+    );
+    expect(formatNotificationTime(new Date(now - 20_000).toISOString(), "hi", now)).toBe(
+      "अभी"
+    );
+    expect(formatNotificationTime(new Date(now - 5 * 60_000).toISOString(), "en", now)).toMatch(
+      /5/
+    );
+    expect(formatNotificationTime(new Date(now - 2 * 60 * 60_000).toISOString(), "en", now)).toMatch(
+      /2/
+    );
+    expect(formatNotificationTime("not-a-date", "en", now)).toBe("");
+  });
+});

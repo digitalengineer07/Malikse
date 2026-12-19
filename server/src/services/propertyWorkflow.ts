@@ -220,6 +220,81 @@ export function historyEvent(actor: { id: string; role: string }, from: string, 
   return { actorId: actor.id, role: actor.role, fromStatus: from, toStatus: to, action, at: new Date(), ...extra };
 }
 
+export type PhotoEditState = {
+  canReplacePhotos: boolean;
+  claimed: boolean;
+  lockReason: string;
+};
+
+const CYCLE_BOUNDARY_ACTIONS = new Set([
+  "draft_created",
+  "submission_queued",
+  "submitted",
+  "resubmitted",
+]);
+
+const CLAIM_OR_DECISION_ACTIONS = new Set([
+  "claimed",
+  "approve",
+  "reject",
+  "correction",
+]);
+
+export function hasActiveReviewClaim(property: Partial<IProperty> & { verificationHistory?: any[] }): boolean {
+  const history = Array.isArray(property.verificationHistory) ? property.verificationHistory : [];
+  for (let i = history.length - 1; i >= 0; i--) {
+    const action = history[i]?.action;
+    if (CLAIM_OR_DECISION_ACTIONS.has(action)) return true;
+    if (CYCLE_BOUNDARY_ACTIONS.has(action)) break;
+  }
+  return false;
+}
+
+export function photoEditState(property: Partial<IProperty> & { verificationHistory?: any[] }): PhotoEditState {
+  const status = property.status || "draft";
+  if (status === "draft" || status === "correction_required") {
+    return { canReplacePhotos: true, claimed: false, lockReason: "" };
+  }
+  if (status === "pending") {
+    const advisorSubmitted = Boolean(property.advisorReview && typeof property.advisorReview === "object" && (property.advisorReview as any).submittedAt);
+    const verifierSubmitted = Boolean(property.verifierReview && typeof property.verifierReview === "object" && (property.verifierReview as any).submittedAt);
+    if (advisorSubmitted || verifierSubmitted || hasActiveReviewClaim(property)) {
+      return {
+        canReplacePhotos: false,
+        claimed: true,
+        lockReason: "A reviewer has claimed this listing. Photo replacement is locked.",
+      };
+    }
+    return { canReplacePhotos: true, claimed: false, lockReason: "" };
+  }
+  if (status === "queued") {
+    return {
+      canReplacePhotos: false,
+      claimed: false,
+      lockReason: "Your submission is being processed. Please wait a moment.",
+    };
+  }
+  if (status === "advisor_verified") {
+    return {
+      canReplacePhotos: false,
+      claimed: true,
+      lockReason: "Advisor verification is complete. Photos are locked for final document check.",
+    };
+  }
+  if (status === "verified") {
+    return {
+      canReplacePhotos: false,
+      claimed: true,
+      lockReason: "This listing is verified and live. Photos are locked.",
+    };
+  }
+  return {
+    canReplacePhotos: false,
+    claimed: true,
+    lockReason: "Photos cannot be changed in the current listing status.",
+  };
+}
+
 // Version checks prevent simultaneous reviewers or edits from overwriting decisions.
 export async function transition(property: IProperty, changes: object, event: object, session?: import("mongoose").ClientSession) {
   const updated = await Property.findOneAndUpdate({ _id: property._id, __v: property.__v, status: property.status }, {

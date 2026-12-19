@@ -7,7 +7,7 @@ import { Property } from "../models/Property.model";
 import { User } from "../models/User.model";
 import { listFields, readPage } from "../services/pagination";
 import { discardPropertyPhoto, storePropertyPhoto } from "../services/propertyPhotos";
-import { activeStaffFilter, canReadProperty, historyEvent, listingFields, maskPropertyLocationsForAdvisor, mediaInputError, publicFields, transition, validateListing } from "../services/propertyWorkflow";
+import { activeStaffFilter, canReadProperty, historyEvent, listingFields, maskPropertyLocationsForAdvisor, mediaInputError, photoEditState, publicFields, transition, validateListing } from "../services/propertyWorkflow";
 import { identityApproved } from "../services/security";
 import { workspaceResponse } from "../services/workspaceResponse";
 
@@ -74,7 +74,9 @@ router.get("/search", async (req, res) => {
 });
 
 router.get("/mine", authGuard, roleGuard("user"), async (req: any, res) => {
-  try { res.json(await readPage(Property.find({ ownerId: req.user.id }).select(listFields).read(replicaReadPreference()), req, res)); }
+  // Always read seller-owned listings from primary so newly posted/submitted
+  // listings appear immediately without read-replica lag.
+  try { res.json(await readPage(Property.find({ ownerId: req.user.id }).select(listFields).read("primary"), req, res)); }
   catch (error: any) { res.status(500).json({ message: "An unexpected server error occurred" }); }
 });
 
@@ -296,4 +298,108 @@ router.post("/:id/photos", authGuard, roleGuard("user"), uploadCapacity, async (
     }
   });
 });
+router.put("/:id/photos/:index", authGuard, roleGuard("user"), uploadCapacity, async (req: any, res, next) => {
+  try {
+    const index = Number(req.params.index);
+    if (!Number.isInteger(index) || index < 0 || index > 9 || String(index) !== String(req.params.index)) {
+      return res.status(400).json({ message: "Invalid photo index" });
+    }
+    const property = await Property.findOne({ _id: req.params.id, ownerId: req.user.id });
+    if (!property) return res.status(404).json({ message: "Property not found" });
+    const editState = photoEditState(property);
+    if (!editState.canReplacePhotos) {
+      return res.status(409).json({
+        code: "PHOTO_REPLACE_LOCKED",
+        claimed: editState.claimed,
+        message: editState.lockReason || "Photo replacement is locked for this listing",
+      });
+    }
+    const currentUrl = property.media?.photos?.[index];
+    if (!currentUrl) return res.status(404).json({ message: "Photo not found at that position" });
+    req.replacePhotoContext = { index, property, currentUrl };
+    next();
+  } catch {
+    res.status(500).json({ message: "Could not check property access" });
+  }
+}, (req: any, res) => {
+  photoUpload.single("file")(req, res, async error => {
+    if (error) return res.status(400).json({ message: "Choose one image under 25 MB" });
+    const { index, property, currentUrl } = req.replacePhotoContext as { index: number; property: any; currentUrl: string };
+    let filename: string | undefined;
+    let retained = false;
+    try {
+      if (!req.file) return res.status(400).json({ message: "Select a replacement image to upload" });
+      const expectedUrl = typeof req.body?.expectedUrl === "string" ? req.body.expectedUrl.trim() : "";
+      if (expectedUrl && expectedUrl !== currentUrl) {
+        return res.status(409).json({ message: "Photos changed. Reload this page and try again." });
+      }
+      filename = await storePropertyPhoto(req.file.buffer, req.params.id);
+      const origin = apiOrigin(req);
+      const newUrl = `${origin.replace(/\/$/, "")}/property-photos/${filename}`;
+      const fieldPath = `media.photos.${index}`;
+      const updated = await Property.findOneAndUpdate(
+        {
+          _id: property._id,
+          ownerId: req.user.id,
+          __v: property.__v,
+          status: property.status,
+          [fieldPath]: currentUrl,
+        },
+        {
+          $set: { [fieldPath]: newUrl },
+          $inc: { __v: 1 },
+          $push: {
+            verificationHistory: historyEvent(req.user, property.status, property.status, "photo_replaced", { photoIndex: index }),
+          },
+        },
+        { returnDocument: "after" }
+      );
+      if (!updated) {
+        return res.status(409).json({
+          code: "PHOTO_REPLACE_LOCKED",
+          message: "This listing was updated or claimed by a reviewer. Reload and check status before trying again.",
+        });
+      }
+      retained = true;
+
+      // Safely discard the replaced file only if no other listing still references it.
+      const oldMatch = String(currentUrl).match(/\/property-photos\/([a-f0-9-]+\.(?:jpg|png|webp))(?:\?|$)/i);
+      if (oldMatch?.[1]) {
+        const oldName = oldMatch[1];
+        void (async () => {
+          try {
+            const stillReferenced = await Property.exists({
+              "media.photos": { $regex: `/property-photos/${oldName.replace(/\./g, "\\.")}(?:\\?|$)` },
+            });
+            if (!stillReferenced) await discardPropertyPhoto(oldName);
+          } catch {
+            // Keep file intact if reference check fails.
+          }
+        })();
+      }
+
+      res.status(200).json({
+        url: newUrl,
+        index,
+        photos: updated.media?.photos || [],
+        photoEditState: photoEditState(updated),
+      });
+    } catch (cause: any) {
+      res.status(400).json({ message: cause.message || "Could not replace photo" });
+    } finally {
+      if (filename && !retained) {
+        try {
+          const attached = await Property.exists({
+            _id: req.params.id,
+            "media.photos": { $regex: `/${filename.replace(/\./g, "\\.")}$` },
+          });
+          if (!attached) await discardPropertyPhoto(filename);
+        } catch {
+          // Leave uncertain files intact for recovery.
+        }
+      }
+    }
+  });
+});
+
 export default router;

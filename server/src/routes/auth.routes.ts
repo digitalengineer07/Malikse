@@ -15,6 +15,7 @@ import { User } from "../models/User.model";
 import { REFRESH_SECRET, accountEnabled, generateTokens, kycDemoMode, publicUser, tokenDigest, refreshExpiry } from "../services/security";
 import { sendEmailOtp, sendPasswordChangeConfirmationEmail } from "../services/mailer";
 import { generateUniqueAdvisorCode } from "../services/advisorCodeService";
+import { validateNewPassword } from "../services/passwordPolicy";
 
 const router = Router();
 router.use((req, res, next) => {
@@ -529,7 +530,7 @@ router.post("/login", async (req, res) => {
 
     const user = await User.findOne(query);
 
-    if (!user || !user.passwordHash) {
+    if (!user || typeof user.passwordHash !== "string" || !/^\$2[aby]\$/.test(user.passwordHash)) {
       return res.status(401).json({ message: "Invalid mobile number/email or password" });
     }
 
@@ -700,6 +701,7 @@ router.post(
   rateLimit({
     windowMs: 15 * 60 * 1000,
     limit: 15,
+    keyGenerator: (req: any) => (req.user?.id ? `pwchange:${req.user.id}` : "pwchange:anonymous"),
     standardHeaders: "draft-8",
     legacyHeaders: false,
     validate: { xForwardedForHeader: false, default: true },
@@ -742,9 +744,10 @@ router.post(
         }
       }
 
-      // Validate new password format and length
-      if (typeof newPassword !== "string" || newPassword.length < 6 || Buffer.byteLength(newPassword, "utf8") > 72) {
-        return res.status(400).json({ message: "New password must contain at least 6 characters and at most 72 UTF-8 bytes." });
+      // Validate new password format and role-based minimum length (8 for staff, 6 for users)
+      const passwordPolicyError = validateNewPassword(newPassword, user.role);
+      if (passwordPolicyError) {
+        return res.status(400).json({ message: passwordPolicyError });
       }
 
       // Check confirm password if provided
@@ -770,25 +773,45 @@ router.post(
         return res.status(400).json({ message: weakReason });
       }
 
-      // Hash new password and update user
+      // Hash new password and update atomically on sessionVersion to avoid concurrent races
+      const currentVersion = user.sessionVersion ?? 0;
+      const nextVersion = currentVersion + 1;
       const passwordHash = await bcrypt.hash(newPassword, 10);
-      user.passwordHash = passwordHash;
-      user.sessionVersion = (user.sessionVersion ?? 0) + 1;
-
-      // Invalidate old refresh tokens and issue fresh login tokens
-      const { accessToken, refreshToken } = generateTokens(user);
-      user.refreshTokenHash = tokenDigest(refreshToken);
-      user.refreshTokenExpiresAt = refreshExpiry(refreshToken);
-      await user.save();
+      const { accessToken, refreshToken } = generateTokens({
+        _id: user._id,
+        role: user.role,
+        sessionVersion: nextVersion,
+      });
+      const updatedUser = await User.findOneAndUpdate(
+        {
+          _id: user._id,
+          ...(currentVersion === 0
+            ? { $or: [{ sessionVersion: 0 }, { sessionVersion: { $exists: false } }] }
+            : { sessionVersion: currentVersion }),
+        },
+        {
+          $set: {
+            passwordHash,
+            sessionVersion: nextVersion,
+            refreshTokenHash: tokenDigest(refreshToken),
+            refreshTokenExpiresAt: refreshExpiry(refreshToken),
+          },
+        },
+        { returnDocument: "after" }
+      );
+      if (!updatedUser) {
+        return res.status(409).json({ message: "Your session or password changed in another request. Please try again." });
+      }
 
       // Dispatch confirmation email if user has a registered email address
       let emailSent = false;
-      const targetEmail = user.email?.trim().toLowerCase();
+      const targetEmail = updatedUser.email?.trim().toLowerCase();
       if (targetEmail) {
         try {
           const mailResult = await sendPasswordChangeConfirmationEmail(
             targetEmail,
-            user.name
+            updatedUser.name,
+            { ip: req.ip, reason: "changed" }
           );
           emailSent = Boolean(mailResult.success);
         } catch (mailError: any) {
@@ -800,7 +823,7 @@ router.post(
         message: "Password changed successfully.",
         emailSent,
         email: targetEmail || null,
-        ...sessionPayload(req, res, { accessToken, refreshToken }, user),
+        ...sessionPayload(req, res, { accessToken, refreshToken }, updatedUser),
       });
     } catch (error: any) {
       console.error("[Auth] Change password failed:", error?.message || error);
@@ -832,18 +855,8 @@ router.post(
       }
 
       const user = await User.findOne(isEmail ? { email: input.toLowerCase() } : { mobile: cleanMobile });
-      const contact = isEmail ? "email address" : "mobile number";
-      if (!user) {
-        return res.status(404).json({
-          code: "RECOVERY_CONTACT_NOT_REGISTERED",
-          message: `No account is registered with this ${contact}.`,
-        });
-      }
-      if (!accountEnabled(user) || !(isEmail ? user.emailVerifiedAt : user.mobileVerifiedAt)) {
-        return res.status(404).json({
-          code: "RECOVERY_CONTACT_UNAVAILABLE",
-          message: `This ${contact} is registered but can't be used for recovery.`,
-        });
+      if (!user || !accountEnabled(user) || !(isEmail ? user.emailVerifiedAt : user.mobileVerifiedAt)) {
+        return res.json(resetResponse());
       }
 
       const now = new Date();
@@ -1066,28 +1079,51 @@ router.post(
         { returnDocument: "after" }
       );
 
-      if (!pending || !pending.otpHash) {
+      if (!pending || (!usingGrant && pending.provider !== "twilio-verify" && !pending.otpHash)) {
         return res
           .status(400)
           .json({ message: "OTP expired, invalid session, or maximum attempts exceeded. Please request a new OTP." });
       }
       locked = true;
 
-      const mobileWeak = isWeakPassword(newPassword, { mobile: pending.mobile || undefined });
-      if (mobileWeak) {
-        return res.status(400).json({ message: mobileWeak });
-      }
-
       let codeValid = usingGrant;
 
       if (!usingGrant && pending.provider === "twilio-verify" && pending.mobile) {
         codeValid = await checkTwilioVerification(pending.mobile, cleanCode);
       } else if (!usingGrant && pending.provider === "local") {
-        codeValid = verifyPasswordResetOtp(rawChallengeId, cleanCode, pending.otpHash);
+        codeValid = verifyPasswordResetOtp(rawChallengeId, cleanCode, pending.otpHash!);
       }
 
       if (!codeValid) {
         return res.status(400).json({ message: "Incorrect verification code. Please try again." });
+      }
+
+      // Find user BEFORE consuming the challenge so role-based policy or weak-password errors
+      // never burn a verified reset OTP or resetToken.
+      const user = await User.findById(pending.userId);
+      if (!user) {
+        return res.status(404).json({ message: "User account not found." });
+      }
+      if (!accountEnabled(user)) {
+        return res.status(403).json({ message: "This account is suspended or inactive." });
+      }
+
+      if ((pending.identifier.includes("@") ? user.email !== pending.email || !user.emailVerifiedAt : user.mobile !== pending.mobile || !user.mobileVerifiedAt)) {
+        return res.status(400).json({ message: "Recovery contact changed. Start again or contact support." });
+      }
+
+      const rolePasswordError = validateNewPassword(newPassword, user.role);
+      if (rolePasswordError) {
+        return res.status(400).json({ message: rolePasswordError });
+      }
+
+      const contextWeak = isWeakPassword(newPassword, {
+        name: user.name,
+        mobile: user.mobile || pending.mobile || undefined,
+        email: user.email || pending.email || undefined,
+      });
+      if (contextWeak) {
+        return res.status(400).json({ message: contextWeak });
       }
 
       // Consume challenge atomically
@@ -1099,17 +1135,6 @@ router.post(
         return res.status(400).json({ message: "OTP expired. Please request a new code." });
       }
 
-      // Find user
-      const user = await User.findById(pending.userId);
-      if (!user) {
-        return res.status(404).json({ message: "User account not found." });
-      }
-      if (!accountEnabled(user)) {
-        return res.status(403).json({ message: "This account is suspended or inactive." });
-      }
-
-      if ((pending.identifier.includes("@") ? user.email !== pending.email || !user.emailVerifiedAt : user.mobile !== pending.mobile || !user.mobileVerifiedAt)) return res.status(400).json({ message: "Recovery contact changed. Start again or contact support." });
-
       // Hash new password and save
       const passwordHash = await bcrypt.hash(newPassword, 10);
       user.passwordHash = passwordHash;
@@ -1118,14 +1143,32 @@ router.post(
       // Invalidate old refresh tokens and issue fresh login tokens
       const { accessToken, refreshToken } = generateTokens(user);
       user.refreshTokenHash = tokenDigest(refreshToken);
-    user.refreshTokenExpiresAt = refreshExpiry(refreshToken);
+      user.refreshTokenExpiresAt = refreshExpiry(refreshToken);
       await user.save();
 
       // Delete password reset record
       await PasswordReset.deleteOne({ _id: pending._id });
 
+      // Send security alert email if user has a registered email address (never fail the reset response)
+      let emailSent = false;
+      const targetEmail = user.email?.trim().toLowerCase();
+      if (targetEmail) {
+        try {
+          const mailResult = await sendPasswordChangeConfirmationEmail(
+            targetEmail,
+            user.name,
+            { ip: req.ip, reason: "reset" }
+          );
+          emailSent = Boolean(mailResult.success);
+        } catch (mailError: any) {
+          console.error("[Auth] Reset confirmation email delivery failed:", mailError?.message || mailError);
+        }
+      }
+
       return res.status(200).json({
         message: "Password reset successfully.",
+        emailSent,
+        email: targetEmail || null,
         ...sessionPayload(req, res, { accessToken, refreshToken }, user),
       });
     } catch (error: any) {

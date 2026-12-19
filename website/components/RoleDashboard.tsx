@@ -83,6 +83,7 @@ export default function RoleDashboard({
   const [listings, setListings] = useState<any[]>([]);
   const [wishlist, setWishlist] = useState<any[]>([]);
   const [inquiries, setInquiries] = useState<any[]>([]);
+  const [visits, setVisits] = useState<any[]>([]);
   const [loadingStats, setLoadingStats] = useState(true);
   const [listingsFailed, setListingsFailed] = useState(false);
 
@@ -91,14 +92,16 @@ export default function RoleDashboard({
     let active = true;
     setLoadingStats(true);
     setListings([]);
+    setVisits([]);
     setListingsFailed(false);
 
     Promise.allSettled([
       api.get("/properties/mine"),
       api.get("/users/wishlist"),
       api.get("/inquiries"),
+      ...(role === "user" ? [api.get("/visits")] : []),
     ])
-      .then(([listingsRes, wishlistRes, inquiriesRes]) => {
+      .then(([listingsRes, wishlistRes, inquiriesRes, visitsRes]) => {
         if (!active) return;
         if (listingsRes.status === "fulfilled" && Array.isArray(listingsRes.value.data)) {
           setListings(listingsRes.value.data);
@@ -110,6 +113,9 @@ export default function RoleDashboard({
         }
         if (inquiriesRes.status === "fulfilled" && Array.isArray(inquiriesRes.value.data)) {
           setInquiries(inquiriesRes.value.data);
+        }
+        if (visitsRes && visitsRes.status === "fulfilled" && Array.isArray(visitsRes.value.data)) {
+          setVisits(visitsRes.value.data);
         }
       })
       .catch(() => {
@@ -330,13 +336,88 @@ export default function RoleDashboard({
           },
         ];
 
-  const toolCols = isMobile
-    ? 1
-    : isTablet
-      ? 2
-      : displaySections.length % 3 === 0
-        ? 3
-        : 2;
+  const liveListingsCount = listings.filter((item: any) => item.status === "verified").length;
+  const inReviewCount = listings.filter((item: any) =>
+    ["queued", "pending", "advisor_verified"].includes(item.status)
+  ).length;
+  const draftOrActionCount = listings.filter((item: any) =>
+    ["draft", "correction_required"].includes(item.status)
+  ).length;
+  const listingSubtext = loadingStats
+    ? "Loading portfolio…"
+    : listings.length === 0
+      ? "Post your first property"
+      : [
+          liveListingsCount > 0 ? `${liveListingsCount} live` : null,
+          inReviewCount > 0 ? `${inReviewCount} in review` : null,
+          draftOrActionCount > 0 ? `${draftOrActionCount} draft` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ") || "Portfolio overview";
+
+  const toolCols = isMobile ? 1 : isTablet ? 2 : 3;
+  const hasOddTrailingCard =
+    !isMobile &&
+    displaySections.length > 0 &&
+    displaySections.length % toolCols === 1;
+  const gridSections = hasOddTrailingCard
+    ? displaySections.slice(0, displaySections.length - 1)
+    : displaySections;
+  const trailingSection = hasOddTrailingCard
+    ? displaySections[displaySections.length - 1]
+    : null;
+
+  const titleCaseText = (value?: string) =>
+    String(value || "")
+      .trim()
+      .split(/\s+/)
+      .map((part) => (part ? part[0].toUpperCase() + part.slice(1).toLowerCase() : ""))
+      .join(" ");
+
+  const portfolioStatusMeta = (status?: string) => {
+    switch (status) {
+      case "verified":
+        return { label: "Verified & live", icon: "verified" as const, color: C.green, bg: "rgba(236, 253, 245, 0.96)", border: "#A7F3D0" };
+      case "advisor_verified":
+        return { label: "In verifier review", icon: "fact-check" as const, color: "#1D4ED8", bg: "rgba(239, 246, 255, 0.96)", border: "#BFDBFE" };
+      case "pending":
+      case "queued":
+        return { label: "Under review", icon: "access-time" as const, color: C.amber, bg: "rgba(255, 246, 214, 0.96)", border: "#F2D26E" };
+      case "correction_required":
+        return { label: "Action needed", icon: "error-outline" as const, color: "#BE123C", bg: "rgba(255, 241, 242, 0.96)", border: "#FECDD3" };
+      case "rejected":
+        return { label: "Rejected", icon: "cancel" as const, color: "#B91C1C", bg: "rgba(254, 242, 242, 0.96)", border: "#FECACA" };
+      case "sold":
+        return { label: "Sold", icon: "check-circle" as const, color: C.navy, bg: "rgba(241, 245, 249, 0.96)", border: "#CBD5E1" };
+      default:
+        return { label: "Draft", icon: "edit-note" as const, color: "#475569", bg: "rgba(241, 245, 249, 0.96)", border: "#CBD5E1" };
+    }
+  };
+
+  const quickToolBadge = (route?: Href): { label: string; tone: "neutral" | "gold" | "green" | "amber" } | null => {
+    if (role !== "user" || !route) return null;
+    const path = String(route);
+    if (path === "/my-properties" && !loadingStats) {
+      return { label: `${listings.length} listed`, tone: listings.length > 0 ? "gold" : "neutral" };
+    }
+    if (path === "/saved" && !loadingStats && wishlist.length > 0) {
+      return { label: `${wishlist.length} saved`, tone: "neutral" };
+    }
+    if (path === "/kyc") {
+      return isKycDone
+        ? { label: "Verified", tone: "green" }
+        : user?.kycStatus === "pending"
+          ? { label: "In review", tone: "amber" }
+          : { label: "Required", tone: "amber" };
+    }
+    if (path === "/visits" && !loadingStats && visits.length > 0) {
+      return { label: `${visits.length} visits`, tone: "gold" };
+    }
+    if (path === "/messages" && !loadingStats && inquiries.length > 0) {
+      return { label: `${inquiries.length} chats`, tone: "neutral" };
+    }
+    return null;
+  };
 
   const portfolioCols = isMobile ? 1 : isTablet ? 2 : 3;
 
@@ -360,7 +441,8 @@ export default function RoleDashboard({
       key: "listings",
       icon: "domain" as const,
       value: loadingStats ? "…" : String(listings.length),
-      label: "Active Listings",
+      label: "Total Listings",
+      hint: listingSubtext,
       route: "/my-properties" as Href,
       iconBg: C.goldBg,
       iconBorder: C.goldBorder,
@@ -371,6 +453,7 @@ export default function RoleDashboard({
       icon: "favorite-border" as const,
       value: loadingStats ? "…" : String(wishlist.length),
       label: "Saved Properties",
+      hint: wishlist.length > 0 ? "Bookmarked spaces" : "Browse & bookmark",
       route: "/saved" as Href,
       iconBg: C.goldBg,
       iconBorder: C.goldBorder,
@@ -379,8 +462,9 @@ export default function RoleDashboard({
     {
       key: "kyc",
       icon: (isKycDone ? "verified-user" : "pending-actions") as React.ComponentProps<typeof MaterialIcons>["name"],
-      value: isKycDone ? "Verified" : "Pending",
+      value: isKycDone ? "Verified" : user?.kycStatus === "pending" ? "In Review" : "Pending",
       label: "Identity & KYC",
+      hint: isKycDone ? "Ready to list & offer" : "Complete to unlock posting",
       route: "/kyc" as Href,
       iconBg: isKycDone ? C.greenBg : C.amberBg,
       iconBorder: isKycDone ? "rgba(11, 138, 62, 0.22)" : "rgba(180, 83, 9, 0.25)",
@@ -390,7 +474,8 @@ export default function RoleDashboard({
       key: "messages",
       icon: "chat-bubble-outline" as const,
       value: loadingStats ? "…" : String(inquiries.length),
-      label: "Deal Conversations",
+      label: "Conversations",
+      hint: inquiries.length > 0 ? "Active chats & offers" : "No messages yet",
       route: "/messages" as Href,
       iconBg: C.goldBg,
       iconBorder: C.goldBorder,
@@ -578,13 +663,27 @@ export default function RoleDashboard({
                       style={{
                         fontFamily: FONT_BODY,
                         fontSize: 12.5,
-                        fontWeight: "600",
-                        color: C.muted,
+                        fontWeight: "700",
+                        color: C.navy,
                         textAlign: isMobile ? "center" : "left",
                       }}
                     >
                       {item.label}
                     </Text>
+                    {!isMobile && item.hint ? (
+                      <Text
+                        numberOfLines={1}
+                        style={{
+                          fontFamily: FONT_BODY,
+                          fontSize: 11.5,
+                          fontWeight: "500",
+                          color: C.muted,
+                          marginTop: 1,
+                        }}
+                      >
+                        {item.hint}
+                      </Text>
+                    ) : null}
                   </View>
                 </Pressable>
               ))}
@@ -606,14 +705,16 @@ export default function RoleDashboard({
             {role === "admin" && <NotificationFailures />}
 
             {role !== "advisor" && <>
-            {/* Workspace Tools Grid (Simple, Symmetrical & Zero Badge Clutter) */}
+            {/* Workspace Tools Grid (Balanced 3-column bento + full-width trailing strip) */}
             <View style={{ gap: 14 }}>
-              <Text accessibilityRole="header" style={styles.sectionTitle}>
-                {isStaff ? "Workspace tools" : "Quick tools"}
-              </Text>
+              <View style={styles.portfolioHeader}>
+                <Text accessibilityRole="header" style={styles.sectionTitle}>
+                  {isStaff ? "Workspace tools" : "Quick tools"}
+                </Text>
+              </View>
 
               <View style={[styles.grid, { gap: gridGap }]}>
-                {displaySections.map((section, index) => {
+                {gridSections.map((section, index) => {
                   const isEnabled = Boolean(section.route);
                   const fallbackIcons: React.ComponentProps<typeof MaterialIcons>["name"][] = [
                     "badge",
@@ -623,6 +724,7 @@ export default function RoleDashboard({
                   ];
                   const iconName =
                     section.icon || fallbackIcons[index % fallbackIcons.length] || "space-dashboard";
+                  const badge = quickToolBadge(section.route);
 
                   return (
                     <Pressable
@@ -639,9 +741,9 @@ export default function RoleDashboard({
                         Platform.OS === "web" &&
                           hovered &&
                           isEnabled && {
-                            borderColor: "rgba(232, 174, 0, 0.7)",
+                            borderColor: "rgba(232, 174, 0, 0.72)",
                             transform: [{ translateY: -2 }],
-                            boxShadow: "0 16px 32px -18px rgba(20, 38, 62, 0.28)",
+                            boxShadow: "0 18px 34px -18px rgba(20, 38, 62, 0.28)",
                           },
                       ]}
                     >
@@ -649,12 +751,34 @@ export default function RoleDashboard({
                         <View style={styles.goldIconTile}>
                           <MaterialIcons name={iconName} size={22} color={C.navy} />
                         </View>
-                        <View style={styles.arrowCircle}>
-                          <MaterialIcons
-                            name={isEnabled ? "arrow-forward" : "schedule"}
-                            size={16}
-                            color={C.navy}
-                          />
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                          {badge && (
+                            <View
+                              style={[
+                                styles.toolBadge,
+                                badge.tone === "gold" && styles.toolBadgeGold,
+                                badge.tone === "green" && styles.toolBadgeGreen,
+                                badge.tone === "amber" && styles.toolBadgeAmber,
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.toolBadgeText,
+                                  badge.tone === "green" && { color: C.green },
+                                  badge.tone === "amber" && { color: C.amber },
+                                ]}
+                              >
+                                {badge.label}
+                              </Text>
+                            </View>
+                          )}
+                          <View style={styles.arrowCircle}>
+                            <MaterialIcons
+                              name={isEnabled ? "arrow-forward" : "schedule"}
+                              size={16}
+                              color={C.navy}
+                            />
+                          </View>
                         </View>
                       </View>
 
@@ -666,6 +790,37 @@ export default function RoleDashboard({
                   );
                 })}
               </View>
+
+              {trailingSection && (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={!trailingSection.route}
+                  onPress={() => trailingSection.route && router.push(trailingSection.route)}
+                  style={({ hovered }: any) => [
+                    styles.trailingToolStrip,
+                    Platform.OS === "web" &&
+                      hovered && {
+                        borderColor: "rgba(232, 174, 0, 0.75)",
+                        transform: [{ translateY: -1 }],
+                        boxShadow: "0 14px 28px -18px rgba(20, 38, 62, 0.25)",
+                      },
+                  ]}
+                >
+                  <View style={styles.goldIconTile}>
+                    <MaterialIcons name={trailingSection.icon || "insights"} size={22} color={C.navy} />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 180, gap: 2 }}>
+                    <Text style={styles.cardTitle}>{trailingSection.title}</Text>
+                    <Text style={styles.cardDescription}>{trailingSection.description}</Text>
+                  </View>
+                  <View style={styles.trailingToolBtn}>
+                    <Text style={styles.trailingToolBtnText}>
+                      {trailingSection.actionLabel || "Open"}
+                    </Text>
+                    <MaterialIcons name="arrow-forward" size={15} color={C.navy} />
+                  </View>
+                </Pressable>
+              )}
             </View>
 
             </>}
@@ -690,8 +845,21 @@ export default function RoleDashboard({
                   {listings.slice(0, 3).map((item: any) => {
                     const photo = item.media?.photos?.[0];
                     const price = formatPrice(item.price);
-                    const district = item.location?.city || item.location?.district || "Bihar";
-                    const isVerified = item.verificationStatus === "approved" || item.isVerified;
+                    const districtRaw = item.location?.city || item.location?.district || "Bihar";
+                    const district = titleCaseText(districtRaw) || "Bihar";
+                    const state = titleCaseText(item.location?.state || "Bihar") || "Bihar";
+                    const locationLabel = district.toLowerCase() === state.toLowerCase()
+                      ? district
+                      : `${district}, ${state}`;
+                    const statusInfo = portfolioStatusMeta(item.status);
+                    const isLive = item.status === "verified";
+                    const typeName = item.type === "land" ? "Plot" : titleCaseText(item.type || "Property");
+                    const areaSqft = Number(item.totalArea || 0);
+                    const ratePerSqft = areaSqft > 0 && Number(item.price) > 0
+                      ? Math.round(Number(item.price) / areaSqft)
+                      : 0;
+                    const refChip = item.referenceCode || `#${String(item._id || item.id || "").slice(-6).toUpperCase()}`;
+                    const targetRoute = (isLive ? `/property/${item._id || item.id}` : `/verification/${item._id || item.id}`) as Href;
 
                     return (
                       <TouchableOpacity
@@ -700,7 +868,7 @@ export default function RoleDashboard({
                           styles.portfolioCard,
                           { width: colWidth(portfolioCols, gridGap) },
                         ]}
-                        onPress={() => router.push("/my-properties")}
+                        onPress={() => router.push(targetRoute)}
                         activeOpacity={0.88}
                       >
                         <View style={styles.portfolioImageWrap}>
@@ -709,7 +877,7 @@ export default function RoleDashboard({
                               source={{ uri: photo }}
                               style={styles.portfolioImage}
                               resizeMode="cover"
-                              isPublic={item.status === "verified"}
+                              isPublic={isLive}
                               thumbnailWidth={600}
                             />
                           ) : (
@@ -718,33 +886,52 @@ export default function RoleDashboard({
                             </View>
                           )}
                           <View style={styles.portfolioBadgeWrap}>
-                            <View style={styles.statusPill}>
+                            <View style={[styles.statusPill, { backgroundColor: statusInfo.bg, borderWidth: 1, borderColor: statusInfo.border }]}>
                               <MaterialIcons
-                                name={isVerified ? "check-circle" : "access-time"}
+                                name={statusInfo.icon}
                                 size={12}
-                                color={isVerified ? C.green : C.amber}
+                                color={statusInfo.color}
                               />
-                              <Text
-                                style={[
-                                  styles.statusPillText,
-                                  { color: isVerified ? C.green : C.amber },
-                                ]}
-                              >
-                                {isVerified ? "Verified" : "Under Review"}
+                              <Text style={[styles.statusPillText, { color: statusInfo.color }]}>
+                                {statusInfo.label}
                               </Text>
                             </View>
+                            <View style={styles.typePill}>
+                              <Text style={styles.typePillText}>{typeName}</Text>
+                            </View>
+                          </View>
+                          <View style={styles.refPillWrap}>
+                            <Text style={styles.refPillText}>{refChip}</Text>
                           </View>
                         </View>
                         <View style={styles.portfolioBody}>
-                          <Text style={styles.portfolioPrice}>{price}</Text>
+                          <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
+                            <Text style={styles.portfolioPrice}>{price}</Text>
+                            {ratePerSqft > 0 && (
+                              <Text style={styles.portfolioRate}>
+                                ₹{ratePerSqft.toLocaleString("en-IN")}/sq ft
+                              </Text>
+                            )}
+                          </View>
                           <Text style={styles.portfolioTitle} numberOfLines={1}>
-                            {item.title || `${item.type || "Property"} in ${district}`}
+                            {item.title ? titleCaseText(item.title) : `${typeName} in ${district}`}
                           </Text>
                           <View style={styles.portfolioLocRow}>
                             <MaterialIcons name="location-on" size={13} color={C.muted} />
                             <Text style={styles.portfolioLocText} numberOfLines={1}>
-                              {district}, Bihar
+                              {locationLabel}
                             </Text>
+                          </View>
+                          <View style={styles.portfolioFoot}>
+                            <Text style={styles.portfolioAreaText}>
+                              {areaSqft > 0 ? `${areaSqft.toLocaleString("en-IN")} sq ft` : "Area pending"}
+                            </Text>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
+                              <Text style={styles.portfolioLinkText}>
+                                {isLive ? "View live" : "Track"}
+                              </Text>
+                              <MaterialIcons name="arrow-forward" size={13} color={C.navy} />
+                            </View>
                           </View>
                         </View>
                       </TouchableOpacity>
@@ -783,11 +970,14 @@ export default function RoleDashboard({
                   </Text>
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={styles.accountTitle} numberOfLines={1}>
-                    {user.name || "MalikSe Member"}
-                  </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <Text style={styles.accountTitle} numberOfLines={1}>
+                      {user.name || "MalikSe Member"}
+                    </Text>
+                    {isKycDone && <MaterialIcons name="verified" size={15} color={C.green} />}
+                  </View>
                   <Text style={styles.accountDescription} numberOfLines={1}>
-                    {user.mobile ? `+91 ${user.mobile}` : user.email || "Registered account"} · {user.role}
+                    {user.mobile ? `+91 ${user.mobile}` : user.email || "Registered account"} · {user.role === "user" ? "Member Account" : titleCaseText(user.role)}
                   </Text>
                 </View>
               </View>
@@ -1016,6 +1206,68 @@ const styles = premiumStyles({
     alignItems: "center",
     justifyContent: "space-between",
   },
+  toolBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: C.bg,
+    borderWidth: 1,
+    borderColor: C.border,
+  },
+  toolBadgeGold: {
+    backgroundColor: C.goldBg,
+    borderColor: C.goldBorder,
+  },
+  toolBadgeGreen: {
+    backgroundColor: C.greenBg,
+    borderColor: "rgba(11, 138, 62, 0.24)",
+  },
+  toolBadgeAmber: {
+    backgroundColor: C.amberBg,
+    borderColor: "rgba(180, 83, 9, 0.24)",
+  },
+  toolBadgeText: {
+    fontFamily: FONT_BODY,
+    fontSize: 11.5,
+    fontWeight: "700",
+    color: C.navy,
+  },
+  trailingToolStrip: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 16,
+    padding: 18,
+    paddingHorizontal: 20,
+    borderRadius: 18,
+    backgroundColor: C.white,
+    borderWidth: 1,
+    borderColor: C.border,
+    cursor: "pointer",
+    ...Platform.select({
+      web: {
+        transition: "transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease",
+        boxShadow: "0 10px 24px -18px rgba(20, 38, 62, 0.22)",
+      } as any,
+    }),
+  },
+  trailingToolBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 15,
+    paddingVertical: 9,
+    borderRadius: 999,
+    backgroundColor: C.goldBg,
+    borderWidth: 1,
+    borderColor: C.goldBorder,
+  },
+  trailingToolBtnText: {
+    fontFamily: FONT_BODY,
+    fontSize: 13,
+    fontWeight: "800",
+    color: C.navy,
+  },
   goldIconTile: {
     width: 44,
     height: 44,
@@ -1091,7 +1343,7 @@ const styles = premiumStyles({
   },
   portfolioImageWrap: {
     width: "100%",
-    height: 136,
+    height: 176,
     backgroundColor: "#EFECE2",
     position: "relative",
   },
@@ -1110,12 +1362,45 @@ const styles = premiumStyles({
     position: "absolute",
     top: 10,
     left: 10,
+    right: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  typePill: {
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
+    backgroundColor: "rgba(20, 38, 62, 0.84)",
+  },
+  typePillText: {
+    fontFamily: FONT_BODY,
+    fontSize: 10.5,
+    fontWeight: "700",
+    color: C.white,
+  },
+  refPillWrap: {
+    position: "absolute",
+    left: 10,
+    bottom: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 7,
+    backgroundColor: "rgba(255, 255, 255, 0.94)",
+  },
+  refPillText: {
+    fontFamily: FONT_NUMERIC,
+    fontSize: 10.5,
+    fontWeight: "800",
+    color: C.navy,
+    letterSpacing: 0.4,
   },
   statusPill: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    paddingHorizontal: 8,
+    paddingHorizontal: 9,
     paddingVertical: 3,
     borderRadius: 999,
     backgroundColor: "rgba(255, 255, 255, 0.96)",
@@ -1126,19 +1411,25 @@ const styles = premiumStyles({
     fontWeight: "700",
   },
   portfolioBody: {
-    padding: 14,
-    gap: 2,
+    padding: 15,
+    gap: 3,
   },
   portfolioPrice: {
     fontFamily: FONT_NUMERIC,
-    fontSize: 18,
+    fontSize: 19,
     fontWeight: "800",
     color: C.navy,
     letterSpacing: -0.3,
   },
+  portfolioRate: {
+    fontFamily: FONT_BODY,
+    fontSize: 11.5,
+    fontWeight: "700",
+    color: C.muted,
+  },
   portfolioTitle: {
     fontFamily: FONT_BODY,
-    fontSize: 13.5,
+    fontSize: 14.5,
     fontWeight: "700",
     color: C.navy,
     marginTop: 2,
@@ -1147,13 +1438,35 @@ const styles = premiumStyles({
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    marginTop: 4,
+    marginTop: 2,
   },
   portfolioLocText: {
     fontFamily: FONT_BODY,
-    fontSize: 12,
+    fontSize: 12.5,
     color: C.muted,
     fontWeight: "600",
+    flex: 1,
+  },
+  portfolioFoot: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: "rgba(20, 38, 62, 0.08)",
+  },
+  portfolioAreaText: {
+    fontFamily: FONT_BODY,
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#475569",
+  },
+  portfolioLinkText: {
+    fontFamily: FONT_BODY,
+    fontSize: 12.5,
+    fontWeight: "800",
+    color: C.navy,
   },
 
   // Consumer 0-Listing Prompt

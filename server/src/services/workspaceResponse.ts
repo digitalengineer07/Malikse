@@ -1,3 +1,5 @@
+import { photoEditState } from "./propertyWorkflow";
+
 // Preserve compatibility with installed clients that cannot render populated
 // null owners or older review records without a checklist. Never mutate storage.
 export function workspaceResponse(property: { toJSON(): any }) {
@@ -9,5 +11,6 @@ export function workspaceResponse(property: { toJSON(): any }) {
       data[key] = { ...report, checklist: report.checklist || {} };
     }
   }
+  data.photoEditState = photoEditState(data);
   return data;
 }

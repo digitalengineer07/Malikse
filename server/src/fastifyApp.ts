@@ -275,11 +275,16 @@ export function createFastifyApp(isReady?: () => boolean, waitForStartup?: () =>
       if (auth.user!.role !== "user") return reply.code(403).send({ message: "Forbidden: insufficient role" });
       try {
         const { limit, filter } = pageInput(request.query);
+        // Always read seller-owned listings from primary so newly posted/submitted
+        // listings appear immediately without read-replica lag.
         const rows = await Property.find({ ownerId: auth.user!.id }).select(listFields).and([filter])
-          .sort({ createdAt: -1, _id: -1 }).limit(limit + 1).read(replicaReadPreference()).maxTimeMS(5000).lean();
+          .sort({ createdAt: -1, _id: -1 }).limit(limit + 1).read("primary").maxTimeMS(5000).lean();
         reply.header("X-Next-Cursor", rows.length > limit ? cursorFor(rows[limit - 1]) : "");
         return reply.send(rows.slice(0, limit));
-      } catch { return reply.code(500).send({ message: "An unexpected server error occurred" }); }
+      } catch (error: any) {
+        const invalid = /limit|cursor/i.test(error?.message || "");
+        return reply.code(invalid ? 400 : 500).send({ message: invalid ? error.message : "An unexpected server error occurred" });
+      }
     });
     native.get<{ Params: { id: string } }>("/properties/:id/workspace", { config: { nativePropertyRead: true } }, async (request, reply) => {
       if (!isValidObjectId(request.params.id)) return reply.code(400).send({ message: "Invalid property ID" });

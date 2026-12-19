@@ -29,6 +29,7 @@ export type Listing = {
   rejectionReason?: string;
   documents?: string[];
   media?: { photos: string[]; videos: string[] };
+  photoEditState?: { canReplacePhotos: boolean; claimed: boolean; lockReason: string };
   khata?: string;
   khesra?: string;
   holdingNumber?: string;
@@ -78,6 +79,15 @@ export const workflowService = {
   },
   async detail(id: string, publicView = false, signal?: AbortSignal): Promise<Listing> { return (await api.get(`/properties/${id}${publicView ? "" : "/workspace"}`, { signal })).data; },
   async claim(id: string) { return (await api.post(`/verification/${id}/claim`)).data; },
+  async replacePhoto(id: string, index: number, file: File, expectedUrl?: string) {
+    const body = new FormData();
+    body.append("file", file, file.name || `photo-${index + 1}.jpg`);
+    if (expectedUrl) body.append("expectedUrl", expectedUrl);
+    return (await api.put(`/properties/${id}/photos/${index}`, body, {
+      headers: { "Content-Type": "multipart/form-data" },
+      timeout: 120000,
+    })).data as { url: string; index: number; photos: string[]; photoEditState?: { canReplacePhotos: boolean; claimed: boolean; lockReason: string } };
+  },
   async review(id: string, body: object) { return (await api.post(`/verification/${id}/report`, body)).data; },
   async submit(id: string) { return (await api.post(`/properties/${id}/submit`, { consent: true })).data; },
   async assign(id: string, staffId: string) { return (await api.post(`/admin/properties/${id}/assign`, { staffId })).data; },

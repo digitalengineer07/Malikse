@@ -6,7 +6,7 @@ import mongoose, { isValidObjectId, Types } from "mongoose";
 import { Property } from "../models/Property.model";
 import { User } from "../models/User.model";
 import { authGuard, roleGuard } from "../middleware/auth.middleware";
-import { availableStaff, historyEvent, maskPropertyLocationsForAdvisor, transition } from "../services/propertyWorkflow";
+import { availableStaff, hasActiveReviewClaim, historyEvent, maskPropertyLocationsForAdvisor, transition } from "../services/propertyWorkflow";
 
 const router = Router();
 router.use(authGuard, roleGuard("advisor", "verifier"));
@@ -53,41 +53,57 @@ router.post("/:propertyId/claim", async (req: any, res) => {
     const advisor = req.user.role === "advisor";
     const field = advisor ? "assignedAdvisorId" : "assignedVerifierId";
     const claimFilter: Record<string, unknown> = advisor
-      ? { _id: req.params.propertyId, status: "pending", assignedAdvisorId: null, assignedVerifierId: null, requestedAdvisorId: req.user.id }
+      ? {
+          _id: req.params.propertyId,
+          status: "pending",
+          $or: [
+            { assignedAdvisorId: null, assignedVerifierId: null, requestedAdvisorId: req.user.id },
+            { assignedAdvisorId: req.user.id },
+          ],
+        }
       : {
           _id: req.params.propertyId,
           $or: [
             { status: "advisor_verified", assignedVerifierId: null },
+            { status: "advisor_verified", assignedVerifierId: req.user.id },
             { status: "pending", assignedAdvisorId: null, assignedVerifierId: null, requestedAdvisorId: { $in: [null, ""] } },
+            { status: "pending", assignedAdvisorId: null, assignedVerifierId: req.user.id },
           ],
         };
-    const existing = await Property.findOne(claimFilter).select("status");
-    const status = existing?.status || (advisor ? "pending" : "advisor_verified");
+    const existing = await Property.findOne(claimFilter).select("status __v verificationHistory assignedAdvisorId assignedVerifierId");
+    if (!existing) return res.status(409).json({ message: "This property was assigned or has moved to another stage. Refresh the queue" });
+    const wasAlreadyAssignedToMe = String((existing as any)[field] || "") === req.user.id;
+    if (wasAlreadyAssignedToMe && hasActiveReviewClaim(existing as any)) {
+      return res.status(409).json({ message: "This property has already been claimed for review" });
+    }
+    const status = existing.status || (advisor ? "pending" : "advisor_verified");
     const property = await Property.findOneAndUpdate(
-      claimFilter,
+      { ...claimFilter, __v: existing.__v },
       { $set: { [field]: req.user.id }, $inc: { __v: 1 }, $push: { verificationHistory: historyEvent(req.user, status, status, "claimed") } },
       { returnDocument: "after" }
     );
     if (!property) return res.status(409).json({ message: "This property was assigned or has moved to another stage. Refresh the queue" });
 
-    // Notify seller that their property has been assigned/claimed by staff
-    try {
-      const propertyTitle = Array.from(property.title || "Your Property").slice(0, 100).join("");
-      const staffUser = await User.findById(req.user.id).select("name advisorCode").lean();
-      const staffLabel = advisor && staffUser?.advisorCode
-        ? `Advisor ${staffUser.name || ""} (${staffUser.advisorCode})`.trim()
-        : (advisor ? "an Advisor" : (staffUser?.name ? `Verifier ${staffUser.name}`.trim() : "a Verifier"));
-      void sendNotifications([
-        {
-          recipient: property.ownerId,
-          title: advisor ? "Advisor Assigned to Your Property" : "Verifier Assigned to Your Property",
-          body: advisor
-            ? `Your listing "${propertyTitle}" is being verified by ${staffLabel}.`
-            : `Your listing "${propertyTitle}" is under final document verification by ${staffLabel}.`,
-          data: { kind: "listings", id: property._id.toString() },
-        },
-      ]).catch(() => {});
-    } catch {}
+    // Notify seller only when first assigned/claimed (avoid duplicate ping if already auto-assigned)
+    if (!wasAlreadyAssignedToMe) {
+      try {
+        const propertyTitle = Array.from(property.title || "Your Property").slice(0, 100).join("");
+        const staffUser = await User.findById(req.user.id).select("name advisorCode").lean();
+        const staffLabel = advisor && staffUser?.advisorCode
+          ? `Advisor ${staffUser.name || ""} (${staffUser.advisorCode})`.trim()
+          : (advisor ? "an Advisor" : (staffUser?.name ? `Verifier ${staffUser.name}`.trim() : "a Verifier"));
+        void sendNotifications([
+          {
+            recipient: property.ownerId,
+            title: advisor ? "Advisor Assigned to Your Property" : "Verifier Assigned to Your Property",
+            body: advisor
+              ? `Your listing "${propertyTitle}" is being verified by ${staffLabel}.`
+              : `Your listing "${propertyTitle}" is under final document verification by ${staffLabel}.`,
+            data: { kind: "listings", id: property._id.toString() },
+          },
+        ]).catch(() => {});
+      } catch {}
+    }
 
     res.json(property);
   } catch (error: any) { res.status(400).json({ message: error.message }); }

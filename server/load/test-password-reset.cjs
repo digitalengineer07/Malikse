@@ -26,9 +26,11 @@ const passwords = require('../dist/services/passwords').default;
     const request = () => post('forgot-password', { identifier: user.email });
     for (const identifier of ['unknown@example.test', '9000000001']) {
       const unavailable = await post('forgot-password', { identifier });
-      assert.equal(unavailable.status, 404);
-      assert.equal(unavailable.data.code, 'RECOVERY_CONTACT_NOT_REGISTERED');
-      assert.equal(unavailable.data.challengeId, undefined);
+      assert.equal(unavailable.status, 200);
+      assert.equal(unavailable.data.code, undefined);
+      assert.equal(unavailable.data.destination, 'your verified contact');
+      assert.equal(unavailable.data.stubCode, undefined);
+      assert.ok(unavailable.data.challengeId);
     }
     let result = await request(); assert.equal(result.status, 200);
     const first = result.data.challengeId;

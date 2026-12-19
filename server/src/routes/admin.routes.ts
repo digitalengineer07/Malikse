@@ -15,6 +15,7 @@ import { activeStaffFilter, historyEvent, transition } from "../services/propert
 import { performanceMetrics } from "../services/performanceMetrics";
 import { AccountDeletion } from "../models/AccountDeletion.model";
 import { generateUniqueAdvisorCode } from "../services/advisorCodeService";
+import { validateNewPassword } from "../services/passwordPolicy";
 import { invalidatePublicResponses } from "../services/publicCacheGeneration";
 import { markRegionCountsDirty } from "../services/regionCountStore";
 
@@ -214,8 +215,9 @@ router.post("/staff", authGuard, roleGuard("admin"), async (req, res) => {
     if (cleanEmail.length > 254 || (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail))) {
       return res.status(400).json({ message: "Enter a valid email address" });
     }
-    if (typeof password !== "string" || password.length < 8 || Buffer.byteLength(password, "utf8") > 72) {
-      return res.status(400).json({ message: "Staff password must contain at least 8 characters and at most 72 UTF-8 bytes" });
+    const passwordError = validateNewPassword(password, role);
+    if (passwordError) {
+      return res.status(400).json({ message: passwordError });
     }
     if (await User.exists({ mobile: cleanMobile })) {
       return res.status(409).json({ message: "Mobile number already registered" });
@@ -564,8 +566,9 @@ router.patch("/staff/:staffId", authGuard, roleGuard("admin"), updateStaffStatus
 router.post("/staff/:staffId/reset-password", authGuard, roleGuard("admin"), async (req, res, next) => {
   try {
     const password = req.body?.password;
-    if (typeof password !== "string" || password.length < 8 || Buffer.byteLength(password, "utf8") > 72) {
-      return res.status(400).json({ message: "Use at least 8 characters and at most 72 UTF-8 bytes." });
+    const passwordError = validateNewPassword(password, "advisor");
+    if (passwordError) {
+      return res.status(400).json({ message: passwordError });
     }
     const result = await User.updateOne({ _id: req.params.staffId, ...staffAccountFilter }, {
       $set: { passwordHash: await bcrypt.hash(password, 10) },

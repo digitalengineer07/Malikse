@@ -57,6 +57,7 @@ import {
 import { fetchRegionCounts } from "../src/services/regionService";
 import { userService } from "../src/services/userService";
 import { useAuthStore } from "../src/store/authStore";
+import { useUserListingsStore } from "../src/store/userListingsStore";
 import type { Deal } from "../src/types/deal.types";
 import { dashboardRoutes } from "../src/utils/accountRoutes";
 import { validMapPoint, type MapFocus, type MapPoint } from "../src/utils/nativeMapHtml";
@@ -66,6 +67,7 @@ import SellerCommissionNotice from "./SellerCommissionNotice";
 import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import MapParcelPicker, { LatLngPoint } from "./MapParcelPicker";
 import PropertyImage from "./PropertyImage";
+import MyListingsView from "./MyListingsView";
 import SearchAddressDropdown from "./SearchAddressDropdown";
 import { UserProfileModal } from "./UserProfileModal";
 import VerifiedPropertyMap from "./VerifiedPropertyMap";
@@ -6015,6 +6017,23 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
     setExpandedSection((prev) => (prev === section ? null : section));
   };
 
+  const isVerifierRole = user?.role === "verifier";
+  const activeProfileModal =
+    !isVerifierRole && (expandedSection === "personal_info" || expandedSection === "security")
+      ? expandedSection
+      : null;
+
+  useEffect(() => {
+    if (!activeProfileModal || typeof window === "undefined") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !action.busy && !passwordBusy) {
+        setExpandedSection(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeProfileModal, action.busy, passwordBusy]);
+
   const handleSaveProfile = () => {
     action.run(async () => {
       await userService.updateProfile({ name, email });
@@ -6030,6 +6049,8 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
   const isGoogleAccount = Boolean(user?.isGoogleUser || (user as any)?.googleId);
   const hasExistingPassword = isGoogleAccount ? Boolean(user?.hasPassword) : user?.hasPassword !== false;
 
+  const minPasswordLength = ["admin", "advisor", "verifier"].includes(user?.role || "") ? 8 : 6;
+
   const handleChangePassword = async () => {
     setPasswordError("");
     if (hasExistingPassword && !oldPassword.trim()) {
@@ -6040,8 +6061,12 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
       setPasswordError("Please enter your new password.");
       return;
     }
-    if (newPassword.length < 6) {
-      setPasswordError("New password must be at least 6 characters long.");
+    if (newPassword.length < minPasswordLength) {
+      setPasswordError(
+        minPasswordLength === 8
+          ? "Staff passwords must be at least 8 characters long."
+          : "New password must be at least 6 characters long."
+      );
       return;
     }
     if (new TextEncoder().encode(newPassword).length > 72) {
@@ -6164,14 +6189,8 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
                 {/* 1. Personal Information Option */}
                 <View style={{ gap: 10, display: isVerifier && expandedSection !== "personal_info" ? "none" : undefined }}>
                   {!isVerifier && <TouchableOpacity
-                    style={[
-                      optionCardStyle,
-
-                      expandedSection === "personal_info" && profileStyles.optionCardActive,
-
-                    ]}
+                    style={optionCardStyle}
                     accessibilityRole="button"
-                    accessibilityState={{ expanded: expandedSection === "personal_info" }}
                     onPress={() => toggleSection("personal_info")}
                     activeOpacity={0.8}
                   >
@@ -6182,15 +6201,11 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
                       <Text style={profileStyles.optionTitle}>Personal information</Text>
                       <Text style={profileStyles.optionSubtitle}>Update your name, email, and contact details</Text>
                     </View>
-                    <MaterialIcons
-                      name={expandedSection === "personal_info" ? "keyboard-arrow-up" : "keyboard-arrow-down"}
-                      size={24}
-                      color={expandedSection === "personal_info" ? "#0A45B5" : "#94A3B8"}
-                    />
+                    <MaterialIcons name="chevron-right" size={22} color="#94A3B8" />
                   </TouchableOpacity>}
 
-                  {expandedSection === "personal_info" && (
-                    <View style={profileStyles.expandableBox} nativeID={isVerifier ? "verifier-setting-" + "personal_info" : undefined}>
+                  {isVerifier && expandedSection === "personal_info" && (
+                    <View style={profileStyles.expandableBox} nativeID="verifier-setting-personal_info">
                       <View style={profileStyles.expandableHeader}>
                         <Text style={profileStyles.expandableTitle}>Update Personal Information</Text>
                         <TouchableOpacity onPress={() => setExpandedSection(null)}>
@@ -6254,9 +6269,9 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
                           activeOpacity={0.8}
                         >
                           {action.busy ? (
-                            <ActivityIndicator size="small" color="#FFFFFF" />
+                            <ActivityIndicator size="small" color="#FCC61C" />
                           ) : (
-                            <MaterialIcons name="check" size={18} color="#FFFFFF" />
+                            <MaterialIcons name="check" size={18} color="#FCC61C" />
                           )}
                           <Text style={[profileStyles.saveBtnText, isVerifier && { color: "#fcc61c" }]}>
                             {action.busy ? "Saving Changes..." : "Save Changes"}
@@ -6278,14 +6293,8 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
                 {/* 2. Security & Password Option */}
                 <View style={{ gap: 10, display: isVerifier && expandedSection !== "security" ? "none" : undefined }}>
                   {!isVerifier && <TouchableOpacity
-                    style={[
-                      optionCardStyle,
-
-                      expandedSection === "security" && profileStyles.optionCardActive,
-
-                    ]}
+                    style={optionCardStyle}
                     accessibilityRole="button"
-                    accessibilityState={{ expanded: expandedSection === "security" }}
                     onPress={() => toggleSection("security")}
                     activeOpacity={0.8}
                   >
@@ -6302,15 +6311,11 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
                           : "Create a password for direct email sign-in"}
                       </Text>
                     </View>
-                    <MaterialIcons
-                      name={expandedSection === "security" ? "keyboard-arrow-up" : "keyboard-arrow-down"}
-                      size={24}
-                      color={expandedSection === "security" ? "#0A45B5" : "#94A3B8"}
-                    />
+                    <MaterialIcons name="chevron-right" size={22} color="#94A3B8" />
                   </TouchableOpacity>}
 
-                  {expandedSection === "security" && (
-                    <View style={profileStyles.expandableBox} nativeID={isVerifier ? "verifier-setting-" + "security" : undefined}>
+                  {isVerifier && expandedSection === "security" && (
+                    <View style={profileStyles.expandableBox} nativeID="verifier-setting-security">
                       <View style={profileStyles.expandableHeader}>
                         <View style={{ gap: 2 }}>
                           <Text style={profileStyles.expandableTitle}>
@@ -6388,7 +6393,7 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
                             style={[profileStyles.formTextInput, { paddingRight: 45 }]}
                             value={newPassword}
                             onChangeText={setNewPassword}
-                            placeholder="At least 6 characters"
+                            placeholder={`At least ${minPasswordLength} characters`}
                             placeholderTextColor="#94A3B8"
                             secureTextEntry={!showNewPassword}
                             autoCapitalize="none"
@@ -6407,7 +6412,7 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
                           </TouchableOpacity>
                         </View>
                         <Text style={{ fontSize: 11, color: "#64748B" }}>
-                          Must be at least 6 characters. Avoid common words or sequential numbers.
+                          Must be at least {minPasswordLength} characters. Avoid common words or sequential numbers.
                         </Text>
                       </View>
 
@@ -6464,7 +6469,7 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
                         <MaterialIcons name="mail-outline" size={18} color="#64748B" />
                         <Text style={{ fontSize: 12, color: "#475569", flex: 1 }}>
                           {user.email ? (
-                            <>Confirmation alert will be sent to <Text style={{ fontWeight: "700", color: "#0A45B5" }}>{user.email}</Text></>
+                            <>Confirmation alert will be sent to <Text style={{ fontWeight: "700", color: "#14263E" }}>{user.email}</Text></>
                           ) : (
                             "No email on file. You can add your email under Personal Information to receive security receipts."
                           )}
@@ -6484,9 +6489,9 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
                           activeOpacity={0.8}
                         >
                           {passwordBusy ? (
-                            <ActivityIndicator size="small" color="#FFFFFF" />
+                            <ActivityIndicator size="small" color="#FCC61C" />
                           ) : (
-                            <MaterialIcons name={hasExistingPassword ? "lock-reset" : "add-moderator"} size={18} color="#FFFFFF" />
+                            <MaterialIcons name={hasExistingPassword ? "lock-reset" : "add-moderator"} size={18} color="#FCC61C" />
                           )}
                           <Text style={[profileStyles.saveBtnText, isVerifier && { color: "#fcc61c" }]}>
                             {passwordBusy
@@ -6542,7 +6547,7 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
                     <MaterialIcons
                       name={expandedSection === "kyc" ? "keyboard-arrow-up" : "keyboard-arrow-down"}
                       size={24}
-                      color={expandedSection === "kyc" ? "#0A45B5" : "#94A3B8"}
+                      color={expandedSection === "kyc" ? "#14263E" : "#94A3B8"}
                     />
                   </TouchableOpacity>
 
@@ -6575,28 +6580,40 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
                         style={profileStyles.editProfileBtn}
                         onPress={() => router.push("/kyc")}
                       >
-                        <MaterialIcons name="open-in-new" size={16} color="#0A45B5" />
+                        <MaterialIcons name="open-in-new" size={16} color="#14263E" />
                         <Text style={profileStyles.editProfileBtnText}>Open KYC Document Center</Text>
                       </TouchableOpacity>
                     </View>
                   )}
                 </View>}
+
+                {/* 5. Help & Support (balances 4-4 grid with Marketplace activity) */}
+                {!isVerifier && (
+                  <TouchableOpacity
+                    style={optionCardStyle}
+                    onPress={() => router.push("/support" as any)}
+                    activeOpacity={0.8}
+                  >
+                    <View style={[profileStyles.optionIconBox, { backgroundColor: "#fff2c4" }]}>
+                      <MaterialIcons name="support-agent" size={22} color="#14263e" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={profileStyles.optionTitle}>Help &amp; support</Text>
+                      <Text style={profileStyles.optionSubtitle}>Get assistance with listings, KYC, or site visits</Text>
+                    </View>
+                    <MaterialIcons name="chevron-right" size={22} color="#94A3B8" />
+                  </TouchableOpacity>
+                )}
                 </div>
               </section>
               {!isVerifier && <section className="profile-settings-group" id="profile-activity-panel" aria-labelledby="profile-activity-title">
                 <h2 id="profile-activity-title">{"Marketplace activity"}</h2>
-                {/* 3. My Posted Properties Option */}
-                <div style={{ display: "grid", gap: 10 }}>
+                {/* 3. My Posted Properties — Direct Redirect to My Listings */}
+                <div style={{ display: "contents" }}>
                   <TouchableOpacity
-                    style={[
-                      optionCardStyle,
-
-                      expandedSection === "my_properties" && profileStyles.optionCardActive,
-
-                    ]}
+                    style={optionCardStyle}
                     accessibilityRole="button"
-                    accessibilityState={{ expanded: expandedSection === "my_properties" }}
-                    onPress={() => toggleSection("my_properties")}
+                    onPress={() => router.push("/my-properties")}
                     activeOpacity={0.8}
                   >
                     <View style={[profileStyles.optionIconBox, { backgroundColor: "#fff2c4" }]}>
@@ -6609,113 +6626,8 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
                     <View style={profileStyles.countPill}>
                       <Text style={profileStyles.countPillText}>{myListings.data?.length ?? 0} Listed</Text>
                     </View>
-                    <MaterialIcons
-                      name={expandedSection === "my_properties" ? "keyboard-arrow-up" : "keyboard-arrow-down"}
-                      size={24}
-                      color={expandedSection === "my_properties" ? "#0A45B5" : "#94A3B8"}
-                    />
+                    <MaterialIcons name="chevron-right" size={22} color="#94A3B8" />
                   </TouchableOpacity>
-
-                  {expandedSection === "my_properties" && (
-                    <View style={profileStyles.expandableBox}>
-                      <View style={profileStyles.expandableHeader}>
-                        <View style={{ gap: 2 }}>
-                          <Text style={profileStyles.expandableTitle}>Your Property Portfolio</Text>
-                          <Text style={{ fontSize: 13, color: "#64748B" }}>
-                            {myListings.data?.length || 0} active listing(s) associated with this account
-                          </Text>
-                        </View>
-                        <TouchableOpacity
-                          style={profileStyles.postNewBtn}
-                          onPress={() => router.push("/post")}
-                          activeOpacity={0.8}
-                        >
-                          <MaterialIcons name="add" size={16} color="#FFFFFF" />
-                          <Text style={profileStyles.postNewBtnText}>Post New</Text>
-                        </TouchableOpacity>
-                      </View>
-
-                      {myListings.loading && (
-                        <View style={{ padding: 20, alignItems: "center" }}>
-                          <ActivityIndicator size="small" color="#0A45B5" />
-                        </View>
-                      )}
-
-                      {!myListings.loading && myListings.data?.length > 0 && (
-                        <View style={{ gap: 12 }}>
-                          {myListings.data.map((p: any) => (
-                            <View key={p._id} style={profileStyles.listingCardRow}>
-                              <PropertyImage
-                                source={{ uri: resolvePropertyPhotoUrl(p) }}
-                                fallbackUri={getFallbackPropertyPhotoUrl(p)}
-                                thumbnailWidth={400}
-                                style={profileStyles.listingThumbnail}
-                                resizeMode="cover"
-                              />
-                              <View style={{ flex: 1, minWidth: 160, gap: 3 }}>
-                                <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                                  <Text style={{ fontSize: 15, fontWeight: "700", color: "#0B1B3F" }}>
-                                    {label(p)}
-                                  </Text>
-                                  <View style={[
-                                    profileStyles.approvedBadge,
-                                    { backgroundColor: p.status === "verified" ? "#ECFDF5" : "#EFF6FF", borderColor: p.status === "verified" ? "#A7F3D0" : "#DBEAFE" }
-                                  ]}>
-                                    <Text style={{ fontSize: 11, fontWeight: "700", color: p.status === "verified" ? "#059669" : "#0A45B5" }}>
-                                      {p.status?.replaceAll("_", " ")?.toUpperCase()}
-                                    </Text>
-                                  </View>
-                                </View>
-                                <Text style={{ fontSize: 12, color: "#64748B" }}>
-                                  {p.location?.district || "Bihar"} · {p.totalArea || "N/A"} sq ft
-                                </Text>
-                                <Text style={{ fontSize: 14, fontWeight: "800", color: "#0A45B5" }}>
-                                  {money(p.price)}
-                                </Text>
-                              </View>
-                              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                                {["draft", "correction_required"].includes(p.status) && (
-                                  <TouchableOpacity
-                                    style={profileStyles.cancelBtn}
-                                    onPress={() => router.push({ pathname: "/post", params: { id: p._id } } as any)}
-                                  >
-                                    <MaterialIcons name="edit" size={14} color="#64748B" />
-                                    <Text style={profileStyles.cancelBtnText}>Edit</Text>
-                                  </TouchableOpacity>
-                                )}
-                                <TouchableOpacity
-                                  style={profileStyles.editProfileBtn}
-                                  onPress={() => router.push(`/verification/${p._id}` as any)}
-                                >
-                                  <MaterialIcons name="timeline" size={14} color="#0A45B5" />
-                                  <Text style={profileStyles.editProfileBtnText}>Track</Text>
-                                </TouchableOpacity>
-                              </View>
-                            </View>
-                          ))}
-                        </View>
-                      )}
-
-                      {!myListings.loading && (!myListings.data || myListings.data.length === 0) && (
-                        <View style={{ alignItems: "center", padding: 24, gap: 10 }}>
-                          <MaterialIcons name="roofing" size={40} color="#94A3B8" />
-                          <Text style={{ fontSize: 15, fontWeight: "700", color: "#0B1B3F" }}>
-                            No properties listed yet
-                          </Text>
-                          <Text style={{ fontSize: 13, color: "#64748B", textAlign: "center", maxWidth: 360 }}>
-                            List your plot, apartment, or commercial space with map boundary pinning and platform document review.
-                          </Text>
-                          <TouchableOpacity
-                            style={[profileStyles.saveBtn, { marginTop: 6 }]}
-                            onPress={() => router.push("/post")}
-                          >
-                            <MaterialIcons name="add" size={18} color="#FFFFFF" />
-                            <Text style={profileStyles.saveBtnText}>Post Property Now</Text>
-                          </TouchableOpacity>
-                        </View>
-                      )}
-                    </View>
-                  )}
                 </div>
 
                 <div style={{ display: "contents" }}>
@@ -6732,8 +6644,8 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
                     <Text style={profileStyles.optionTitle}>Wishlist</Text>
                     <Text style={profileStyles.optionSubtitle}>Your saved properties and inspection shortlist</Text>
                   </View>
-                  <View style={[profileStyles.countPill, { backgroundColor: "#FDF2F8", borderColor: "#FCE7F3" }]}>
-                    <Text style={[profileStyles.countPillText, { color: "#DB2777" }]}>
+                  <View style={[profileStyles.countPill, { backgroundColor: "#F7F4EC", borderColor: "#E5DFD0" }]}>
+                    <Text style={[profileStyles.countPillText, { color: "#14263E" }]}>
                       {mySaved.data?.length ?? 0} Saved
                     </Text>
                   </View>
@@ -6752,8 +6664,8 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
                     <Text style={profileStyles.optionTitle}>Site visits</Text>
                     <Text style={profileStyles.optionSubtitle}>{user.role === "verifier" ? "Review requests and assign advisors" : "View all site visit requests & 4-digit codes"}</Text>
                   </View>
-                  <View style={[profileStyles.countPill, { backgroundColor: "#EFF6FF", borderColor: "#DBEAFE" }]}>
-                    <Text style={[profileStyles.countPillText, { color: "#0A45B5" }]}>
+                  <View style={[profileStyles.countPill, { backgroundColor: "#FFF6D6", borderColor: "#F2D26E" }]}>
+                    <Text style={[profileStyles.countPillText, { color: "#14263E" }]}>
                       {Array.isArray(myVisits.data) ? myVisits.data.length : 0} Visits
                     </Text>
                   </View>
@@ -6804,12 +6716,12 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
                   {/* Mail Confirmation Box */}
                   {passwordSuccessModal?.emailSent ? (
                     <View style={profileStyles.modalMailBox}>
-                      <MaterialIcons name="mark-email-read" size={24} color="#0A45B5" />
+                      <MaterialIcons name="mark-email-read" size={24} color="#14263E" />
                       <View style={{ flex: 1 }}>
                         <Text style={profileStyles.modalMailTitle}>Confirmation Email Sent</Text>
                         <Text style={profileStyles.modalMailSubtitle}>
                           A security confirmation has been dispatched to{"\n"}
-                          <Text style={{ fontWeight: "700", color: "#0A45B5" }}>{passwordSuccessModal.email}</Text>
+                          <Text style={{ fontWeight: "700", color: "#14263E" }}>{passwordSuccessModal.email}</Text>
                         </Text>
                       </View>
                     </View>
@@ -6824,8 +6736,8 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
                       </View>
                     </View>
                   ) : (
-                    <View style={[profileStyles.modalMailBox, { backgroundColor: "#EFF6FF", borderColor: "#DBEAFE" }]}>
-                      <MaterialIcons name="security" size={24} color="#0A45B5" />
+                    <View style={profileStyles.modalMailBox}>
+                      <MaterialIcons name="security" size={24} color="#14263E" />
                       <View style={{ flex: 1 }}>
                         <Text style={profileStyles.modalMailTitle}>Account Protected</Text>
                         <Text style={profileStyles.modalMailSubtitle}>
@@ -6857,12 +6769,307 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
     ) : null;
   }
 
+  const accountEditModal = (
+    <Modal
+      visible={Boolean(activeProfileModal)}
+      transparent
+      animationType="fade"
+      onRequestClose={() => {
+        if (!action.busy && !passwordBusy) setExpandedSection(null);
+      }}
+    >
+      <Pressable
+        style={profileStyles.modalBackdrop}
+        onPress={() => {
+          if (!action.busy && !passwordBusy) setExpandedSection(null);
+        }}
+      >
+        <Pressable
+          style={profileStyles.profilePopupCard}
+          onPress={(e: any) => e?.stopPropagation?.()}
+        >
+          {/* Deep Navy Modal Header */}
+          <View style={profileStyles.profilePopupHeader}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12, flex: 1, minWidth: 0 }}>
+              <View style={profileStyles.profilePopupIcon}>
+                <MaterialIcons
+                  name={activeProfileModal === "personal_info" ? "manage-accounts" : "lock-outline"}
+                  size={20}
+                  color="#14263E"
+                />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={profileStyles.profilePopupTitle}>
+                  {activeProfileModal === "personal_info"
+                    ? "Personal information"
+                    : hasExistingPassword
+                      ? "Security & password"
+                      : "Set account password"}
+                </Text>
+                <Text style={profileStyles.profilePopupSubtitle}>
+                  {activeProfileModal === "personal_info"
+                    ? "Update your name, email, and contact details"
+                    : hasExistingPassword
+                      ? "Keep your account protected with a strong password"
+                      : "Add a password for direct email sign-in"}
+                </Text>
+              </View>
+            </View>
+            <TouchableOpacity
+              style={profileStyles.profilePopupClose}
+              onPress={() => {
+                if (!action.busy && !passwordBusy) setExpandedSection(null);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Close dialog"
+            >
+              <MaterialIcons name="close" size={19} color="#FFFFFF" />
+            </TouchableOpacity>
+          </View>
+
+          <ScrollView style={{ maxHeight: "70vh" as any }} contentContainerStyle={profileStyles.profilePopupBody}>
+            {activeProfileModal === "personal_info" && (
+              <>
+                {saveSuccess && (
+                  <View style={profileStyles.successBanner}>
+                    <MaterialIcons name="check-circle" size={18} color="#0B8A3E" />
+                    <Text style={profileStyles.successBannerText}>Profile updated successfully!</Text>
+                  </View>
+                )}
+
+                {action.error ? <ErrorBox text={action.error} /> : null}
+
+                <View style={profileStyles.formInputWrap}>
+                  <Text style={profileStyles.formInputLabel}>Full Name *</Text>
+                  <TextInput
+                    style={profileStyles.formTextInput}
+                    value={name}
+                    onChangeText={setName}
+                    placeholder="Enter your full name"
+                    placeholderTextColor="#94A3B8"
+                  />
+                </View>
+
+                <View style={profileStyles.formInputWrap}>
+                  <Text style={profileStyles.formInputLabel}>Email Address</Text>
+                  <TextInput
+                    style={profileStyles.formTextInput}
+                    value={email}
+                    onChangeText={setEmail}
+                    placeholder="e.g. name@example.com"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                  />
+                </View>
+
+                <View style={profileStyles.formInputWrap}>
+                  <Text style={profileStyles.formInputLabel}>Registered Mobile Number</Text>
+                  <View style={{ position: "relative", justifyContent: "center" }}>
+                    <TextInput
+                      style={[profileStyles.formTextInput, { backgroundColor: "#F7F4EC", color: "#526174", paddingRight: user.mobile ? 110 : 14 }]}
+                      value={user.mobile ? `+91 ${user.mobile}` : "Not added yet"}
+                      editable={false}
+                    />
+                    {user.mobile ? (
+                      <View style={{ position: "absolute", right: 12, flexDirection: "row", alignItems: "center", gap: 4 }}>
+                        <MaterialIcons name="verified" size={14} color="#0B8A3E" />
+                        <Text style={{ fontSize: 11, fontWeight: "700", color: "#0B8A3E" }}>Verified</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
+
+                <View style={profileStyles.formActionsRow}>
+                  <TouchableOpacity
+                    style={profileStyles.saveBtn}
+                    onPress={handleSaveProfile}
+                    disabled={action.busy}
+                    activeOpacity={0.85}
+                  >
+                    {action.busy ? (
+                      <ActivityIndicator size="small" color="#FCC61C" />
+                    ) : (
+                      <MaterialIcons name="check" size={18} color="#FCC61C" />
+                    )}
+                    <Text style={profileStyles.saveBtnText}>
+                      {action.busy ? "Saving..." : "Save Changes"}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={profileStyles.cancelBtn}
+                    onPress={() => setExpandedSection(null)}
+                    disabled={action.busy}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={profileStyles.cancelBtnText}>Cancel</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
+
+            {activeProfileModal === "security" && (
+              <>
+                <View style={[profileStyles.successBanner, { backgroundColor: "#F7F4EC", borderColor: "#E5DFD0" }]}>
+                  <MaterialIcons name="shield" size={18} color="#14263E" />
+                  <Text style={[profileStyles.successBannerText, { color: "#14263E", fontWeight: "600", flex: 1 }]}>
+                    {user.email
+                      ? `Confirmation alert will be sent to ${user.email} after updating your password.`
+                      : "Encrypted credentials. Add an email address in Personal information to receive security alerts."}
+                  </Text>
+                </View>
+
+                {passwordError ? <ErrorBox text={passwordError} onRetry={handleChangePassword} /> : null}
+
+                {hasExistingPassword ? (
+                  <View style={profileStyles.formInputWrap}>
+                    <Text style={profileStyles.formInputLabel}>Current Password *</Text>
+                    <View style={{ position: "relative", justifyContent: "center" }}>
+                      <TextInput
+                        style={[profileStyles.formTextInput, { paddingRight: 45 }]}
+                        value={oldPassword}
+                        onChangeText={setOldPassword}
+                        placeholder="Enter your current password"
+                        placeholderTextColor="#94A3B8"
+                        secureTextEntry={!showOldPassword}
+                        autoCapitalize="none"
+                      />
+                      <TouchableOpacity
+                        onPress={() => setShowOldPassword((prev) => !prev)}
+                        style={profileStyles.eyeBtn}
+                        accessibilityRole="button"
+                      >
+                        <MaterialIcons name={showOldPassword ? "visibility-off" : "visibility"} size={20} color="#64748B" />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ) : (
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "#FFF6D6", padding: 12, borderRadius: 12, borderWidth: 1, borderColor: "#F2D26E" }}>
+                    <MaterialIcons name="info-outline" size={18} color="#805400" />
+                    <Text style={{ fontSize: 12.5, color: "#14263E", flex: 1, fontWeight: "600" }}>
+                      Signed in with Google. Setting a password lets you sign in with your email directly too.
+                    </Text>
+                  </View>
+                )}
+
+                <View style={profileStyles.formInputWrap}>
+                  <Text style={profileStyles.formInputLabel}>New Password *</Text>
+                  <View style={{ position: "relative", justifyContent: "center" }}>
+                    <TextInput
+                      style={[profileStyles.formTextInput, { paddingRight: 45 }]}
+                      value={newPassword}
+                      onChangeText={setNewPassword}
+                      placeholder={`At least ${minPasswordLength} characters`}
+                      placeholderTextColor="#94A3B8"
+                      secureTextEntry={!showNewPassword}
+                      autoCapitalize="none"
+                    />
+                    <TouchableOpacity
+                      onPress={() => setShowNewPassword((prev) => !prev)}
+                      style={profileStyles.eyeBtn}
+                      accessibilityRole="button"
+                    >
+                      <MaterialIcons name={showNewPassword ? "visibility-off" : "visibility"} size={20} color="#64748B" />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                <View style={profileStyles.formInputWrap}>
+                  <Text style={profileStyles.formInputLabel}>Confirm New Password *</Text>
+                  <View style={{ position: "relative", justifyContent: "center" }}>
+                    <TextInput
+                      style={[profileStyles.formTextInput, { paddingRight: 45 }]}
+                      value={confirmPassword}
+                      onChangeText={setConfirmPassword}
+                      placeholder="Re-enter your new password"
+                      placeholderTextColor="#94A3B8"
+                      secureTextEntry={!showConfirmPassword}
+                      autoCapitalize="none"
+                    />
+                    <TouchableOpacity
+                      onPress={() => setShowConfirmPassword((prev) => !prev)}
+                      style={profileStyles.eyeBtn}
+                      accessibilityRole="button"
+                    >
+                      <MaterialIcons name={showConfirmPassword ? "visibility-off" : "visibility"} size={20} color="#64748B" />
+                    </TouchableOpacity>
+                  </View>
+                  {confirmPassword.length > 0 && (
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 }}>
+                      <MaterialIcons
+                        name={newPassword === confirmPassword ? "check-circle" : "cancel"}
+                        size={14}
+                        color={newPassword === confirmPassword ? "#0B8A3E" : "#DC2626"}
+                      />
+                      <Text style={{ fontSize: 12, fontWeight: "600", color: newPassword === confirmPassword ? "#0B8A3E" : "#DC2626" }}>
+                        {newPassword === confirmPassword ? "Passwords match" : "Passwords do not match"}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+
+                <View style={profileStyles.formActionsRow}>
+                  <TouchableOpacity
+                    style={[
+                      profileStyles.saveBtn,
+                      ((hasExistingPassword && !oldPassword) || !newPassword || !confirmPassword || passwordBusy) && { opacity: 0.65 },
+                    ]}
+                    onPress={handleChangePassword}
+                    disabled={passwordBusy || (hasExistingPassword && !oldPassword) || !newPassword || !confirmPassword}
+                    activeOpacity={0.85}
+                  >
+                    {passwordBusy ? (
+                      <ActivityIndicator size="small" color="#FCC61C" />
+                    ) : (
+                      <MaterialIcons name={hasExistingPassword ? "lock-reset" : "add-moderator"} size={18} color="#FCC61C" />
+                    )}
+                    <Text style={profileStyles.saveBtnText}>
+                      {passwordBusy
+                        ? hasExistingPassword ? "Updating..." : "Setting..."
+                        : hasExistingPassword ? "Update Password" : "Set Password"}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={profileStyles.cancelBtn}
+                    onPress={() => {
+                      setPasswordError("");
+                      setOldPassword("");
+                      setNewPassword("");
+                      setConfirmPassword("");
+                      setExpandedSection(null);
+                    }}
+                    disabled={passwordBusy}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={profileStyles.cancelBtnText}>Cancel</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
+          </ScrollView>
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
+
   return (
-    <MarketplaceShell title="Your account">
+    <MarketplaceShell>
       <Protected>
         {user && (
-          <View style={{ gap: 20 }}>
-            {/* Top Profile Header Card */}
+          <View style={{ gap: 18 }}>
+            {/* Clear Editorial Page Heading */}
+            <header className="ml-header">
+              <div className="ml-header-copy">
+                <h1 className="ml-title" style={{ fontFamily: fontDisplay }}>
+                  My Profile
+                </h1>
+                <p className="ml-subtitle">
+                  Manage your personal details, security, and marketplace activity.
+                </p>
+              </div>
+            </header>
+
+            {/* Top Profile Hero Section — Deep Navy Member Summary Card */}
             <View style={profileStyles.profileHeaderCard}>
               <View style={profileStyles.profileHeaderRow}>
                 <View style={profileStyles.profileUserGroup}>
@@ -6874,28 +7081,39 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
                   <View style={profileStyles.profileInfo}>
                     <Text style={profileStyles.userName}>{user.name}</Text>
                     <View style={profileStyles.contactRow}>
-                      <View style={profileStyles.contactItem}>
-                        <MaterialIcons name="phone" size={15} color={"#64748B"} />
-                        <Text style={profileStyles.contactText}>
-                          {user.mobile ? `+91 ${user.mobile}` : "No mobile"}
-                        </Text>
-                      </View>
+                      {user.mobile ? (
+                        <View style={profileStyles.contactItem}>
+                          <MaterialIcons name="phone" size={14} color="#FCC61C" />
+                          <Text style={profileStyles.contactText}>+91 {user.mobile}</Text>
+                        </View>
+                      ) : (
+                        <TouchableOpacity
+                          style={profileStyles.contactItem}
+                          onPress={() => toggleSection("personal_info")}
+                          activeOpacity={0.8}
+                        >
+                          <MaterialIcons name="phone" size={14} color="#FCC61C" />
+                          <Text style={[profileStyles.contactText, { textDecorationLine: "underline" }]}>
+                            No mobile linked
+                          </Text>
+                        </TouchableOpacity>
+                      )}
                       {!!user.email && (
                         <View style={profileStyles.contactItem}>
-                          <MaterialIcons name="email" size={15} color={"#64748B"} />
+                          <MaterialIcons name="email" size={14} color="#FCC61C" />
                           <Text style={profileStyles.contactText}>{user.email}</Text>
                         </View>
                       )}
                     </View>
                     <View style={profileStyles.badgeRow}>
-                      <View style={isApproved ? profileStyles.approvedBadge : profileStyles.pendingBadge}>
+                      <View style={isApproved ? profileStyles.heroApprovedBadge : profileStyles.heroPendingBadge}>
                         <MaterialIcons
                           name={isApproved ? "verified" : "schedule"}
-                          size={14}
-                          color={isApproved ? "#059669" : "#D97706"}
+                          size={13}
+                          color={isApproved ? "#4ADE80" : "#FCC61C"}
                         />
-                        <Text style={isApproved ? profileStyles.approvedBadgeText : profileStyles.pendingBadgeText}>
-                          {isApproved ? "Identity approved" : "Identity Verification Pending"}
+                        <Text style={isApproved ? profileStyles.heroApprovedBadgeText : profileStyles.heroPendingBadgeText}>
+                          {isApproved ? "Identity approved" : "Verification pending"}
                         </Text>
                       </View>
                       <View style={profileStyles.roleBadge}>
@@ -6910,44 +7128,57 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
                 {/* Right side stats & action */}
                 <View style={profileStyles.statsRow}>
                   <>
-                      <TouchableOpacity
-                        style={profileStyles.statTile}
-                        onPress={() => toggleSection("my_properties")}
-                        activeOpacity={0.8}
-                      >
-                        <View style={[profileStyles.statTileIconWrap, { backgroundColor: "#EFF6FF" }]}>
-                          <MaterialIcons name="apartment" size={20} color="#0A45B5" />
-                        </View>
-                        <View>
-                          <Text style={profileStyles.statTileVal}>{myListings.data?.length ?? 0}</Text>
-                          <Text style={profileStyles.statTileLabel}>Properties</Text>
-                        </View>
-                      </TouchableOpacity>
+                    <TouchableOpacity
+                      style={profileStyles.statTile}
+                      onPress={() => router.push("/my-properties")}
+                      activeOpacity={0.8}
+                    >
+                      <View style={profileStyles.statTileIconWrap}>
+                        <MaterialIcons name="apartment" size={19} color="#FCC61C" />
+                      </View>
+                      <View>
+                        <Text style={profileStyles.statTileVal}>{myListings.data?.length ?? 0}</Text>
+                        <Text style={profileStyles.statTileLabel}>Properties</Text>
+                      </View>
+                    </TouchableOpacity>
 
-                      <TouchableOpacity
-                        style={profileStyles.statTile}
-                        onPress={() => router.push("/saved")}
-                        activeOpacity={0.8}
-                      >
-                        <View style={[profileStyles.statTileIconWrap, { backgroundColor: "#FDF2F8" }]}>
-                          <MaterialIcons name="favorite" size={20} color="#DB2777" />
-                        </View>
-                        <View>
-                          <Text style={profileStyles.statTileVal}>{mySaved.data?.length ?? 0}</Text>
-                          <Text style={profileStyles.statTileLabel}>Wishlist</Text>
-                        </View>
-                      </TouchableOpacity>
-                    </>
+                    <TouchableOpacity
+                      style={profileStyles.statTile}
+                      onPress={() => router.push("/saved")}
+                      activeOpacity={0.8}
+                    >
+                      <View style={profileStyles.statTileIconWrap}>
+                        <MaterialIcons name="favorite" size={18} color="#FCC61C" />
+                      </View>
+                      <View>
+                        <Text style={profileStyles.statTileVal}>{mySaved.data?.length ?? 0}</Text>
+                        <Text style={profileStyles.statTileLabel}>Wishlist</Text>
+                      </View>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={profileStyles.statTile}
+                      onPress={() => router.push("/visits" as any)}
+                      activeOpacity={0.8}
+                    >
+                      <View style={profileStyles.statTileIconWrap}>
+                        <MaterialIcons name="event-available" size={18} color="#FCC61C" />
+                      </View>
+                      <View>
+                        <Text style={profileStyles.statTileVal}>{Array.isArray(myVisits.data) ? myVisits.data.length : 0}</Text>
+                        <Text style={profileStyles.statTileLabel}>Visits</Text>
+                      </View>
+                    </TouchableOpacity>
+                  </>
 
                   <TouchableOpacity
                     style={profileStyles.editProfileBtn}
                     onPress={() => toggleSection("personal_info")}
-                    activeOpacity={0.8}
+                    activeOpacity={0.85}
                   >
-                    <MaterialIcons name="edit" size={16} color={"#0A45B5"} />
+                    <MaterialIcons name="edit" size={16} color="#14263E" />
                     <Text style={profileStyles.editProfileBtnText}>Edit profile</Text>
                   </TouchableOpacity>
-
                 </View>
               </View>
             </View>
@@ -6972,21 +7203,39 @@ function AccountProfile({ embedded = false }: { embedded?: boolean }) {
               </TouchableOpacity>
             )}
 
-            {/* Log out Button */}
-            <TouchableOpacity
-              style={profileStyles.logoutBtn}
-              onPress={() =>
-                action.run(async () => {
-                  await authService.logout();
-                  router.replace("/home");
-                })
-              }
-              activeOpacity={0.8}
-            >
-              <MaterialIcons name="logout" size={18} color="#E11D48" />
-              <Text style={profileStyles.logoutBtnText}>{"Log out of MalikSe"}</Text>
-            </TouchableOpacity>
+            {/* Session Footer Bar */}
+            <View style={profileStyles.sessionStrip}>
+              <View style={{ flex: 1, minWidth: 200 }}>
+                <Text style={profileStyles.sessionTitle}>Account session</Text>
+                <Text style={profileStyles.sessionSubtitle} numberOfLines={1}>
+                  Signed in as {user.email || (user.mobile ? `+91 ${user.mobile}` : user.name)}
+                </Text>
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <TouchableOpacity
+                  style={profileStyles.deleteAccountLink}
+                  onPress={() => router.push("/delete-account" as any)}
+                  activeOpacity={0.8}
+                >
+                  <Text style={profileStyles.deleteAccountLinkText}>Delete account</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={profileStyles.logoutBtn}
+                  onPress={() =>
+                    action.run(async () => {
+                      await authService.logout();
+                      router.replace("/home");
+                    })
+                  }
+                  activeOpacity={0.8}
+                >
+                  <MaterialIcons name="logout" size={16} color="#BE123C" />
+                  <Text style={profileStyles.logoutBtnText}>Log out</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
 
+            {accountEditModal}
             {passwordConfirmation}
           </View>
         )}
@@ -6998,6 +7247,23 @@ export function ListingsScreen() {
   const user = useAuthStore((x) => x.user),
     router = useRouter(),
     feed = useData(user?.role === "user" ? "/properties/mine" : null, [user?.id, user?.role]);
+
+  useEffect(() => {
+    if (user?.role === "user" && Array.isArray(feed.data)) {
+      useUserListingsStore.getState().setListingsCount(feed.data.length);
+    }
+  }, [user?.role, feed.data]);
+
+  const hasQueuedListing = Array.isArray(feed.data) && feed.data.some((p: any) => p.status === "queued");
+  const refreshListingsRef = useRef(feed.refresh);
+  refreshListingsRef.current = feed.refresh;
+  useEffect(() => {
+    if (!hasQueuedListing) return;
+    const timer = setTimeout(() => {
+      void refreshListingsRef.current();
+    }, 3000);
+    return () => clearTimeout(timer);
+  }, [hasQueuedListing, feed.data]);
 
   if (user && user.role !== "user") {
     return (
@@ -7011,78 +7277,25 @@ export function ListingsScreen() {
     );
   }
   return (
-    <MarketplaceShell
-      title="Your Listings"
-      subtitle="Manage your portfolio"
-      back
-    >
+    <MarketplaceShell>
       <Protected>
-        <View style={s.between}>
-          {feed.data && <Tag>{feed.data.length} listings</Tag>}
-          <Button
-            title="Post new"
-            icon="add"
-            onPress={() => router.push("/post")}
-          />
-        </View>
-        {feed.error && (
-          <Empty
-            title="We could not load your listings"
-            text="Please try again in a moment."
-            action={<Button title="Try again" onPress={feed.refresh} disabled={feed.loading} />}
-          />
-        )}
-        {feed.loading && <ActivityIndicator />}
-        {feed.data?.map((p: any) => (
-          <View key={p._id} style={s.panel}>
-            <View style={s.between}>
-              <Tag green={p.status === "verified"}>
-                {p.status.replaceAll("_", " ")}
-              </Tag>
-              <Text style={s.small}>ID: {p._id.slice(-8)}</Text>
-            </View>
-            <Text style={s.h2}>{label(p)}</Text>
-            <Text style={s.muted}>
-              {p.location.district} · {p.totalArea} sq ft
-            </Text>
-            <Text style={s.price}>{money(p.price)}</Text>
-            {!!p.rejectionReason && <ErrorBox text={p.rejectionReason} />}
-            <View style={s.wrap}>
-              {["draft", "correction_required"].includes(p.status) && (
-                <Button
-                  secondary
-                  title="Edit listing"
-                  icon="edit"
-                  onPress={() =>
-                    router.push({
-                      pathname: "/post",
-                      params: { id: p._id },
-                    } as any)
-                  }
-                />
-              )}
-              <Button
-                secondary
-                title="Track verification"
-                onPress={() => router.push(`/verification/${p._id}` as any)}
-              />
-            </View>
-          </View>
-        ))}
-        {!!feed.nextCursor && (
-          <Button
-            title="Load more properties"
-            secondary
-            disabled={feed.loading}
-            onPress={feed.loadMore}
-          />
-        )}
-        {!feed.error && !feed.loading && feed.data?.length === 0 && (
-          <Empty
-            title="Your first listing starts here"
-            text="Create a draft, add details, and submit it to your assigned reviewer."
-          />
-        )}
+        <MyListingsView
+          listings={feed.data}
+          loading={feed.loading}
+          error={feed.error}
+          nextCursor={feed.nextCursor}
+          onRefresh={feed.refresh}
+          onLoadMore={feed.loadMore}
+          onPostNew={() => router.push("/post")}
+          onEdit={(id) =>
+            router.push({
+              pathname: "/post",
+              params: { id },
+            } as any)
+          }
+          onTrack={(id) => router.push(`/verification/${id}` as any)}
+          onViewLive={(id) => router.push(`/property/${id}` as any)}
+        />
       </Protected>
     </MarketplaceShell>
   );
@@ -10438,6 +10651,9 @@ export function PostScreen() {
       }
 
       await api.post(`/properties/${id}/submit`, { consent: true });
+      if (user?.id) {
+        void useUserListingsStore.getState().checkUserListings(user.id, user.role, true);
+      }
       uploadKeys.current.clear();
       setDone(true);
     });
@@ -12220,16 +12436,18 @@ const profileStyles = StyleSheet.create({
     elevation: 0,
   },
   profileHeaderCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 20,
-    borderWidth: 1.5,
-    borderColor: "#E2E8F0",
-    padding: 24,
-    shadowColor: "#0B1B3F",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.04,
-    shadowRadius: 12,
-    elevation: 2,
+    backgroundColor: "#14263E",
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: "rgba(255, 255, 255, 0.08)",
+    borderBottomWidth: 3,
+    borderBottomColor: "#FCC61C",
+    padding: 26,
+    shadowColor: "#14263E",
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.16,
+    shadowRadius: 24,
+    elevation: 4,
     gap: 20,
   },
   profileHeaderRow: {
@@ -12247,35 +12465,95 @@ const profileStyles = StyleSheet.create({
     flexWrap: "wrap",
   },
   avatarCircle: {
-    width: 74,
-    height: 74,
-    borderRadius: 37,
-    backgroundColor: "#0A45B5",
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    backgroundColor: "#FCC61C",
+    borderWidth: 3,
+    borderColor: "rgba(252, 198, 28, 0.35)",
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#0A45B5",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 8,
-    elevation: 3,
   },
   avatarInitial: {
     fontSize: 30,
     fontWeight: "800",
-    color: "#FFFFFF",
-    fontFamily: font,
+    color: "#14263E",
+    fontFamily: fontDisplay,
   },
   profileInfo: {
     maxWidth: "100%",
     flexShrink: 1,
-    gap: 6,
+    gap: 5,
+  },
+  heroEyebrow: {
+    fontSize: 10.5,
+    fontWeight: "800",
+    letterSpacing: 1.4,
+    color: "#FCC61C",
+    fontFamily: font,
   },
   userName: {
-    fontSize: 22,
-    fontWeight: "800",
-    color: "#0B1B3F",
-    letterSpacing: -0.4,
+    fontSize: 30,
+    lineHeight: 36,
+    fontWeight: "700",
+    color: "#FFFFFF",
+    letterSpacing: -0.5,
+    fontFamily: fontDisplay,
+  },
+  profilePopupCard: {
+    width: "100%",
+    maxWidth: 480,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 22,
+    overflow: "hidden",
+    shadowColor: "#0E1D31",
+    shadowOffset: { width: 0, height: 18 },
+    shadowOpacity: 0.28,
+    shadowRadius: 36,
+    elevation: 10,
+  },
+  profilePopupHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    backgroundColor: "#14263E",
+    borderBottomWidth: 3,
+    borderBottomColor: "#FCC61C",
+    paddingHorizontal: 22,
+    paddingVertical: 18,
+  },
+  profilePopupIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: "#FCC61C",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  profilePopupTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#FFFFFF",
+    fontFamily: fontDisplay,
+  },
+  profilePopupSubtitle: {
+    fontSize: 12,
+    color: "rgba(255, 255, 255, 0.72)",
+    marginTop: 2,
     fontFamily: font,
+  },
+  profilePopupClose: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "rgba(255, 255, 255, 0.12)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  profilePopupBody: {
+    padding: 22,
+    gap: 14,
   },
   contactRow: {
     flexDirection: "row",
@@ -12290,7 +12568,7 @@ const profileStyles = StyleSheet.create({
   },
   contactText: {
     fontSize: 13,
-    color: "#64748B",
+    color: "rgba(255, 255, 255, 0.8)",
     fontWeight: "500",
     fontFamily: font,
   },
@@ -12298,8 +12576,42 @@ const profileStyles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    marginTop: 2,
+    marginTop: 4,
     flexWrap: "wrap",
+  },
+  heroApprovedBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "rgba(34, 197, 94, 0.16)",
+    borderWidth: 1,
+    borderColor: "rgba(74, 222, 128, 0.38)",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  heroApprovedBadgeText: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    color: "#86EFAC",
+    fontFamily: font,
+  },
+  heroPendingBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "rgba(252, 198, 28, 0.15)",
+    borderWidth: 1,
+    borderColor: "rgba(252, 198, 28, 0.42)",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  heroPendingBadgeText: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    color: "#FCC61C",
+    fontFamily: font,
   },
   approvedBadge: {
     flexDirection: "row",
@@ -12310,102 +12622,101 @@ const profileStyles = StyleSheet.create({
     borderColor: "#A7F3D0",
     paddingHorizontal: 10,
     paddingVertical: 3,
-    borderRadius: 14,
+    borderRadius: 999,
   },
   approvedBadgeText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: "700",
-    color: "#059669",
+    color: "#0B8A3E",
     fontFamily: font,
   },
   pendingBadge: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    backgroundColor: "#FFFBEB",
+    backgroundColor: "#FFF6D6",
     borderWidth: 1,
-    borderColor: "#FDE68A",
+    borderColor: "#F2D26E",
     paddingHorizontal: 10,
     paddingVertical: 3,
-    borderRadius: 14,
+    borderRadius: 999,
   },
   pendingBadgeText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: "700",
-    color: "#D97706",
+    color: "#805400",
     fontFamily: font,
   },
   roleBadge: {
-    backgroundColor: "#EFF6FF",
+    backgroundColor: "rgba(255, 255, 255, 0.1)",
     borderWidth: 1,
-    borderColor: "#DBEAFE",
+    borderColor: "rgba(255, 255, 255, 0.2)",
     paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 14,
+    paddingVertical: 4,
+    borderRadius: 999,
   },
   roleBadgeText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: "600",
-    color: "#0A45B5",
+    color: "#E2E8F0",
     fontFamily: font,
   },
   statsRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 10,
     flexWrap: "wrap",
   },
   statTile: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    backgroundColor: "#F8FAFC",
+    backgroundColor: "rgba(255, 255, 255, 0.08)",
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: "rgba(255, 255, 255, 0.14)",
     borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
   },
   statTileIconWrap: {
-    width: 36,
-    height: 36,
+    width: 34,
+    height: 34,
     borderRadius: 10,
+    backgroundColor: "rgba(252, 198, 28, 0.14)",
     alignItems: "center",
     justifyContent: "center",
   },
   statTileVal: {
     fontSize: 16,
     fontWeight: "800",
-    color: "#0B1B3F",
-    fontFamily: font,
+    color: "#FFFFFF",
+    fontFamily: fontNumeric,
   },
   statTileLabel: {
     fontSize: 11,
-    color: "#64748B",
-    fontWeight: "500",
+    color: "rgba(255, 255, 255, 0.68)",
+    fontWeight: "600",
     fontFamily: font,
   },
   editProfileBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#EFF6FF",
-    borderWidth: 1.5,
-    borderColor: "#0A45B5",
+    backgroundColor: "#FCC61C",
     paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: 12,
+    paddingVertical: 11,
+    borderRadius: 999,
   },
   editProfileBtnText: {
     fontSize: 13,
-    fontWeight: "700",
-    color: "#0A45B5",
+    fontWeight: "800",
+    color: "#14263E",
     fontFamily: font,
   },
   sectionTitle: {
     fontSize: 18,
     fontWeight: "800",
-    color: "#0B1B3F",
+    color: "#14263E",
     letterSpacing: -0.3,
     marginTop: 10,
     marginBottom: 4,
@@ -12414,66 +12725,66 @@ const profileStyles = StyleSheet.create({
   optionCard: {
     backgroundColor: "#FFFFFF",
     borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: "#E2E8F0",
+    borderWidth: 1,
+    borderColor: "rgba(20, 38, 62, 0.1)",
     padding: 16,
     flexDirection: "row",
     alignItems: "center",
     gap: 14,
-    shadowColor: "#0B1B3F",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.03,
-    shadowRadius: 6,
+    shadowColor: "#14263E",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.04,
+    shadowRadius: 12,
     elevation: 1,
   },
   optionCardActive: {
-    borderColor: "#0A45B5",
-    backgroundColor: "#FAFCFF",
+    borderColor: "#14263E",
+    backgroundColor: "#FFFDF7",
   },
   optionIconBox: {
     width: 44,
     height: 44,
-    borderRadius: 12,
+    borderRadius: 13,
     alignItems: "center",
     justifyContent: "center",
   },
   optionTitle: {
     fontSize: 15,
     fontWeight: "700",
-    color: "#0B1B3F",
+    color: "#14263E",
     fontFamily: font,
   },
   optionSubtitle: {
-    fontSize: 12,
-    color: "#64748B",
+    fontSize: 12.5,
+    color: "#526174",
     marginTop: 2,
     fontFamily: font,
   },
   countPill: {
-    backgroundColor: "#EFF6FF",
+    backgroundColor: "#FFF6D6",
     paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 12,
+    paddingVertical: 4,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: "#DBEAFE",
+    borderColor: "#F2D26E",
   },
   countPillText: {
     fontSize: 11,
-    fontWeight: "700",
-    color: "#0A45B5",
+    fontWeight: "800",
+    color: "#14263E",
     fontFamily: font,
   },
   expandableBox: {
     backgroundColor: "#FFFFFF",
     borderRadius: 18,
     borderWidth: 1.5,
-    borderColor: "#0A45B5",
+    borderColor: "#14263E",
     padding: 20,
     gap: 16,
-    shadowColor: "#0A45B5",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.06,
-    shadowRadius: 10,
+    shadowColor: "#14263E",
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
     elevation: 2,
   },
   expandableHeader: {
@@ -12522,15 +12833,15 @@ const profileStyles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    backgroundColor: "#0A45B5",
+    backgroundColor: "#14263E",
     paddingHorizontal: 20,
     paddingVertical: 11,
-    borderRadius: 12,
+    borderRadius: 999,
   },
   saveBtnText: {
     fontSize: 14,
     fontWeight: "700",
-    color: "#FFFFFF",
+    color: "#FCC61C",
     fontFamily: font,
   },
   cancelBtn: {
@@ -12538,16 +12849,16 @@ const profileStyles = StyleSheet.create({
     alignItems: "center",
     gap: 6,
     backgroundColor: "#FFFFFF",
-    borderWidth: 1.5,
-    borderColor: "#E2E8F0",
+    borderWidth: 1,
+    borderColor: "rgba(20, 38, 62, 0.16)",
     paddingHorizontal: 18,
     paddingVertical: 11,
-    borderRadius: 12,
+    borderRadius: 999,
   },
   cancelBtnText: {
     fontSize: 14,
     fontWeight: "700",
-    color: "#64748B",
+    color: "#526174",
     fontFamily: font,
   },
   successBanner: {
@@ -12563,16 +12874,16 @@ const profileStyles = StyleSheet.create({
   successBannerText: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#059669",
+    color: "#0B8A3E",
     fontFamily: font,
   },
   listingCardRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 14,
-    backgroundColor: "#F8FAFC",
+    backgroundColor: "#FBF9F4",
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: "#E8E2D5",
     borderRadius: 14,
     padding: 14,
     flexWrap: "wrap",
@@ -12581,40 +12892,79 @@ const profileStyles = StyleSheet.create({
     width: 64,
     height: 64,
     borderRadius: 10,
-    backgroundColor: "#E2E8F0",
+    backgroundColor: "#E8E2D5",
   },
   postNewBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    backgroundColor: "#0A45B5",
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 10,
+    backgroundColor: "#FCC61C",
+    paddingHorizontal: 15,
+    paddingVertical: 9,
+    borderRadius: 999,
   },
   postNewBtnText: {
     fontSize: 13,
+    fontWeight: "800",
+    color: "#14263E",
+    fontFamily: font,
+  },
+  sessionStrip: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 14,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "rgba(20, 38, 62, 0.1)",
+    borderRadius: 18,
+    paddingVertical: 14,
+    paddingHorizontal: 20,
+    marginTop: 4,
+  },
+  sessionTitle: {
+    fontSize: 14,
+    fontWeight: "800",
+    color: "#14263E",
+    fontFamily: font,
+  },
+  sessionSubtitle: {
+    fontSize: 12.5,
+    color: "#526174",
+    marginTop: 2,
+    fontFamily: font,
+  },
+  deleteAccountLink: {
+    paddingVertical: 9,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "rgba(20, 38, 62, 0.14)",
+    backgroundColor: "#FBF9F4",
+  },
+  deleteAccountLinkText: {
+    fontSize: 13,
     fontWeight: "700",
-    color: "#FFFFFF",
+    color: "#526174",
     fontFamily: font,
   },
   logoutBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
+    gap: 6,
     backgroundColor: "#FFF1F2",
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: "#FECDD3",
-    borderRadius: 16,
-    paddingVertical: 14,
-    paddingHorizontal: 20,
-    marginTop: 8,
+    borderRadius: 999,
+    paddingVertical: 9,
+    paddingHorizontal: 18,
   },
   logoutBtnText: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: "700",
-    color: "#E11D48",
+    color: "#BE123C",
     fontFamily: font,
   },
   modalBackdrop: {
@@ -12666,9 +13016,9 @@ const profileStyles = StyleSheet.create({
   modalMailBox: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#EFF6FF",
-    borderWidth: 1.5,
-    borderColor: "#BFDBFE",
+    backgroundColor: "#FBF9F4",
+    borderWidth: 1,
+    borderColor: "#E7E1D4",
     borderRadius: 14,
     padding: 14,
     gap: 12,
@@ -12677,29 +13027,29 @@ const profileStyles = StyleSheet.create({
   modalMailTitle: {
     fontSize: 13,
     fontWeight: "700",
-    color: "#1E3A8A",
+    color: "#14263E",
     fontFamily: font,
   },
   modalMailSubtitle: {
     fontSize: 12,
-    color: "#3B82F6",
+    color: "#526174",
     marginTop: 2,
     fontFamily: font,
     lineHeight: 16,
   },
   modalOkayBtn: {
-    backgroundColor: "#0A45B5",
+    backgroundColor: "#14263E",
     width: "100%",
     paddingVertical: 13,
-    borderRadius: 14,
+    borderRadius: 999,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 4,
   },
   modalOkayBtnText: {
-    color: "#FFFFFF",
+    color: "#FCC61C",
     fontSize: 15,
-    fontWeight: "700",
+    fontWeight: "800",
     fontFamily: font,
   },
   eyeBtn: {

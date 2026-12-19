@@ -176,14 +176,36 @@ function KeyValueList({ items, columns = 2 }: { items: KeyValueRow[]; columns?: 
   );
 }
 
-function HeroGallery({ photos, title }: { photos: string[]; title: string }) {
+export type GalleryEditOptions = {
+  canReplace: boolean;
+  replacingIndex: number | null;
+  lockedReason?: string;
+  feedback?: { tone: "ok" | "error"; text: string } | null;
+  onReplace: (index: number, file?: File | null) => void;
+};
+
+function HeroGallery({
+  photos,
+  title,
+  galleryEdit,
+}: {
+  photos: string[];
+  title: string;
+  galleryEdit?: GalleryEditOptions;
+}) {
   const [index, setIndex] = useState(0);
   const [failed, setFailed] = useState<string[]>([]);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [zoomed, setZoomed] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const safeIndex = Math.min(index, Math.max(photos.length - 1, 0));
   const url = photos[safeIndex];
+  const isReplacingCurrent = galleryEdit?.replacingIndex === safeIndex;
+  const triggerReplace = () => {
+    if (!galleryEdit?.canReplace || galleryEdit.replacingIndex !== null) return;
+    fileInputRef.current?.click();
+  };
 
   useEffect(() => {
     setZoomed(false);
@@ -253,18 +275,59 @@ function HeroGallery({ photos, title }: { photos: string[]; title: string }) {
             <MaterialIcons name="photo-camera" size={14} color="currentColor" />
             {safeIndex + 1} / {photos.length}
           </span>
-          {!failed.includes(url) && (
-            <button
-              type="button"
-              className="vw-gallery-expand"
-              onClick={() => setLightboxOpen(true)}
-              aria-label="Open photo in full screen"
-            >
-              <MaterialIcons name="fullscreen" size={18} color="currentColor" />
-              <span>Expand</span>
-            </button>
-          )}
+          <div className="vw-gallery-top-actions">
+            {galleryEdit?.canReplace && (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  style={{ display: "none" }}
+                  onChange={e => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    galleryEdit.onReplace(safeIndex, file);
+                  }}
+                />
+                <button
+                  type="button"
+                  className="vw-gallery-replace"
+                  disabled={galleryEdit.replacingIndex !== null}
+                  onClick={triggerReplace}
+                  aria-label={`Replace photo ${safeIndex + 1}`}
+                  title={`Replace photo ${safeIndex + 1}`}
+                >
+                  <MaterialIcons name="swap-horiz" size={16} color="currentColor" />
+                  <span>{isReplacingCurrent ? "Replacing…" : "Replace"}</span>
+                </button>
+              </>
+            )}
+            {galleryEdit && !galleryEdit.canReplace && galleryEdit.lockedReason && (
+              <span className="vw-gallery-locked" title={galleryEdit.lockedReason}>
+                <MaterialIcons name="lock" size={13} color="currentColor" />
+                <span>Locked</span>
+              </span>
+            )}
+            {!failed.includes(url) && (
+              <button
+                type="button"
+                className="vw-gallery-expand"
+                onClick={() => setLightboxOpen(true)}
+                aria-label="Open photo in full screen"
+              >
+                <MaterialIcons name="fullscreen" size={18} color="currentColor" />
+                <span>Expand</span>
+              </button>
+            )}
+          </div>
         </div>
+
+        {isReplacingCurrent && (
+          <div className="vw-gallery-uploading" role="status" aria-live="polite">
+            <span className="vw-gallery-spinner" aria-hidden="true" />
+            <span>Replacing photo {safeIndex + 1}…</span>
+          </div>
+        )}
 
         {photos.length > 1 && (
           <figcaption className="vw-gallery-nav">
@@ -322,6 +385,21 @@ function HeroGallery({ photos, title }: { photos: string[]; title: string }) {
         </div>
       )}
 
+      {galleryEdit?.feedback && (
+        <div
+          className={`vw-gallery-feedback ${galleryEdit.feedback.tone === "ok" ? "is-ok" : "is-error"}`}
+          role="status"
+          aria-live="polite"
+        >
+          <MaterialIcons
+            name={galleryEdit.feedback.tone === "ok" ? "check-circle" : "error-outline"}
+            size={14}
+            color="currentColor"
+          />
+          <span>{galleryEdit.feedback.text}</span>
+        </div>
+      )}
+
       {lightboxOpen &&
         typeof document !== "undefined" &&
         createPortal(
@@ -351,6 +429,17 @@ function HeroGallery({ photos, title }: { photos: string[]; title: string }) {
                   </div>
                 </div>
                 <div className="vw-lightbox-actions">
+                  {galleryEdit?.canReplace && (
+                    <button
+                      type="button"
+                      className="vw-lightbox-tool is-active"
+                      disabled={galleryEdit.replacingIndex !== null}
+                      onClick={triggerReplace}
+                    >
+                      <MaterialIcons name="swap-horiz" size={17} color="currentColor" />
+                      <span>{isReplacingCurrent ? "Replacing…" : "Replace"}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={`vw-lightbox-tool ${zoomed ? "is-active" : ""}`}
@@ -780,6 +869,7 @@ export function WorkspaceLayout({
   refresh,
   navItems = [],
   docsCount = 0,
+  galleryEdit,
   children,
 }: React.PropsWithChildren<{
   role: UserRole;
@@ -791,6 +881,7 @@ export function WorkspaceLayout({
   refresh: () => void;
   navItems?: NavSectionItem[];
   docsCount?: number;
+  galleryEdit?: GalleryEditOptions;
 }>) {
   const formattedType = capitalize(property?.type);
   const title =
@@ -957,7 +1048,7 @@ export function WorkspaceLayout({
                 )}
               </div>
 
-              <HeroGallery key={property?._id || "empty"} photos={photos} title={title} />
+              <HeroGallery key={property?._id || "empty"} photos={photos} title={title} galleryEdit={galleryEdit} />
             </div>
           </div>
         </header>

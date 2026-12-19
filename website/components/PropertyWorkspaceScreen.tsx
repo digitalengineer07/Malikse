@@ -71,6 +71,7 @@ const historyActionLabel: Record<string, string> = {
   reject: "Listing rejected",
   submitted: "Submitted for review",
   resubmitted: "Resubmitted after edits",
+  photo_replaced: "Photo replaced by owner",
 };
 
 function formatFileSize(bytes?: number) {
@@ -118,6 +119,8 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
   const [isSaved, setIsSaved] = useState(false);
   const [staffFilter, setStaffFilter] = useState<"all" | "advisor" | "verifier">("all");
   const [staffQuery, setStaffQuery] = useState("");
+  const [replacingPhotoIndex, setReplacingPhotoIndex] = useState<number | null>(null);
+  const [photoFeedback, setPhotoFeedback] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
 
   useFocusEffect(useCallback(() => {
     let active = true;
@@ -250,6 +253,61 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
     (user?.role === "verifier" && actorId(property.assignedVerifierId) === user.id &&
       (property.status === "advisor_verified" || (property.status === "pending" && !actorId(property.assignedAdvisorId))))
   );
+  const isOwner = !publicView && !!property && user?.role === "user" && actorId(property.ownerId) === user.id;
+  const photos = property?.media?.photos || [];
+  const serverPhotoState = property?.photoEditState;
+  const hasClaimedEvent = useMemo(() => {
+    const history = property?.verificationHistory || [];
+    for (let i = history.length - 1; i >= 0; i--) {
+      const action = history[i]?.action;
+      if (["claimed", "approve", "reject", "correction"].includes(action)) return true;
+      if (["draft_created", "submission_queued", "submitted", "resubmitted"].includes(action)) break;
+    }
+    return false;
+  }, [property?.verificationHistory]);
+  const fallbackCanReplace = !!property && (
+    ["draft", "correction_required"].includes(property.status) ||
+    (property.status === "pending" && !hasClaimedEvent && !property.advisorReview?.submittedAt && !property.verifierReview?.submittedAt)
+  );
+  const canReplacePhotos = serverPhotoState ? serverPhotoState.canReplacePhotos : fallbackCanReplace;
+  const isReviewClaimed = serverPhotoState ? serverPhotoState.claimed : hasClaimedEvent;
+  const photoLockReason = serverPhotoState?.lockReason || (isReviewClaimed
+    ? "A reviewer has claimed this listing. Photo replacement is locked."
+    : "Photos cannot be changed in the current listing status.");
+  const canStaffClaimLock = canReview && property?.status === "pending" && !isReviewClaimed;
+
+  const handleReplacePhoto = async (index: number, file?: File | null) => {
+    if (!file || !property || !id) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setPhotoFeedback({ tone: "error", text: "Please select a JPEG, PNG, or WebP image." });
+      return;
+    }
+    if (file.size > 25 * 1024 * 1024) {
+      setPhotoFeedback({ tone: "error", text: "Image must be smaller than 25 MB." });
+      return;
+    }
+    setReplacingPhotoIndex(index);
+    setPhotoFeedback(null);
+    setError("");
+    try {
+      const result = await workflowService.replacePhoto(id, index, file, photos[index]);
+      setProperty(prev => prev ? {
+        ...prev,
+        media: { videos: prev.media?.videos || [], photos: result.photos },
+        photoEditState: result.photoEditState || prev.photoEditState,
+      } : prev);
+      setPhotoFeedback({ tone: "ok", text: `Photo #${index + 1} updated successfully.` });
+      setRevision(value => value + 1);
+    } catch (cause: any) {
+      const message = cause?.response?.data?.message || cause?.message || "Could not replace photo.";
+      setPhotoFeedback({ tone: "error", text: message });
+      if (cause?.response?.status === 409) {
+        setRevision(value => value + 1);
+      }
+    } finally {
+      setReplacingPhotoIndex(null);
+    }
+  };
   const keys = Object.keys(checks).filter(key => key !== "advisorReport");
 
   if (publicView && !loading && property) {
@@ -441,6 +499,26 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
             </span>
           }
         >
+          {canStaffClaimLock && (
+            <div className="vw-claim-lock-banner" role="region" aria-label="Claim review to lock photos">
+              <div className="vw-claim-lock-copy">
+                <MaterialIcons name="lock-open" size={19} color="currentColor" />
+                <div>
+                  <strong>Owner can still replace photos</strong>
+                  <span>Claim this review to lock uploaded images before inspecting.</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="vw-btn vw-btn--primary"
+                disabled={busy}
+                onClick={() => void run(() => workflowService.claim(id!))}
+              >
+                <MaterialIcons name="lock" size={15} color="currentColor" />
+                <span>{busy ? "Claiming…" : "Claim & lock photos"}</span>
+              </button>
+            </div>
+          )}
           {verifierReview && <progress className="vw-inspection-progress" aria-label="Inspection progress" value={checkedCount} max={keys.length} />}
           <div className="vw-check-grid" role="group" aria-label="Inspection checklist">
             {keys.map(key => {
@@ -847,6 +925,17 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
       refresh={() => setRevision(value => value + 1)}
       navItems={navItems}
       docsCount={docs.length}
+      galleryEdit={
+        isOwner && photos.length > 0
+          ? {
+              canReplace: canReplacePhotos && !busy,
+              replacingIndex: replacingPhotoIndex,
+              lockedReason: property?.status === "pending" && !canReplacePhotos ? photoLockReason : undefined,
+              feedback: photoFeedback,
+              onReplace: (index, file) => void handleReplacePhoto(index, file),
+            }
+          : undefined
+      }
     >
       {!loading && property && (
         <>

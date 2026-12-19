@@ -6,6 +6,7 @@ import { MaterialIcons } from "@/web/icons";
 import { useLanguageStore } from "../src/store/languageStore";
 import { useAuthStore } from "../src/store/authStore";
 import { useUserListingsStore } from "../src/store/userListingsStore";
+import NotificationBell from "./NotificationBell";
 import { getAppStoreUrl, getPlayStoreUrl, IOS_APP_STORE_URL, IOS_STATUS } from "../src/config/appPromo";
 import { useAppPromo } from "../src/hooks/useAppPromo";
 import { dashboardRoutes } from "../src/utils/accountRoutes";
@@ -41,10 +42,12 @@ export default function AppHeader(props: AppHeaderProps) {
   const isCompactDesktop = isDesktop && width < 960;
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   const [accountOpen, setAccountOpen] = React.useState(false);
+  const [notificationsOpen, setNotificationsOpen] = React.useState(false);
   const [signingOut, setSigningOut] = React.useState(false);
   const accountMenu = React.useRef<HTMLDivElement>(null);
   const accountMenuId = React.useId();
   const showVerifierMenu = authState === "AUTHENTICATED" && user?.role === "verifier";
+  const showAccountMenu = authState === "AUTHENTICATED";
 
   React.useEffect(() => {
     if (!accountOpen) return;
@@ -75,6 +78,7 @@ export default function AppHeader(props: AppHeaderProps) {
   React.useEffect(() => {
     setMobileMenuOpen(false);
     setAccountOpen(false);
+    setNotificationsOpen(false);
   }, [pathname, isDesktop, showVerifierMenu]);
 
   const cleanPath = (pathname || "/").replace(/\/+$/, "") || "/";
@@ -83,7 +87,10 @@ export default function AppHeader(props: AppHeaderProps) {
   const isInsightsActive = cleanPath === "/insights";
   const isMessagesActive = cleanPath === "/messages" || cleanPath.startsWith("/messages/");
   const isSavedActive = cleanPath === "/saved";
-  const isMyListingsActive = cleanPath === "/my-properties" || cleanPath.startsWith("/my-properties/");
+  const isMyListingsActive =
+    cleanPath === "/my-properties" ||
+    cleanPath.startsWith("/my-properties/") ||
+    (user?.role === "user" && (cleanPath === "/verification" || cleanPath.startsWith("/verification/")));
   const dashboardPath = user?.role ? dashboardRoutes[user.role] : "/dashboard";
   const isDashboardActive = cleanPath === dashboardPath || cleanPath.startsWith(dashboardPath + "/");
   const isProfileActive = user?.role === "verifier" ? isDashboardActive : cleanPath === "/profile";
@@ -278,23 +285,37 @@ export default function AppHeader(props: AppHeaderProps) {
             </TouchableOpacity>
           )}
 
+          {showAccountMenu && (
+            <NotificationBell
+              open={notificationsOpen}
+              onOpenChange={(next) => {
+                setNotificationsOpen(next);
+                if (next) {
+                  setAccountOpen(false);
+                  setMobileMenuOpen(false);
+                }
+              }}
+            />
+          )}
+
           <div ref={accountMenu} className="header-account-menu">
           <TouchableOpacity
             accessibilityRole="button"
-            accessibilityLabel={showVerifierMenu ? "Verifier account" : undefined}
-            aria-controls={showVerifierMenu && accountOpen ? accountMenuId : undefined}
-            accessibilityState={showVerifierMenu ? { expanded: accountOpen } : undefined}
+            accessibilityLabel={showAccountMenu ? (showVerifierMenu ? "Verifier account" : "Account menu") : undefined}
+            aria-controls={showAccountMenu && accountOpen ? accountMenuId : undefined}
+            accessibilityState={showAccountMenu ? { expanded: accountOpen } : undefined}
             style={[
               styles.topProfileBtn,
               !isDesktop && width < 400 && styles.topProfileBtnCompact,
               isProfileActive && styles.topProfileBtnActive,
             ]}
             onPress={() => {
-              if (showVerifierMenu) {
+              if (showAccountMenu) {
                 setMobileMenuOpen(false);
+                setNotificationsOpen(false);
                 setAccountOpen(open => !open);
               } else {
-                navigateTo(authState === "AUTHENTICATED" ? "/profile" : "/login");
+                navigateTo("/login");
               }
             }}
             activeOpacity={0.85}
@@ -313,7 +334,7 @@ export default function AppHeader(props: AppHeaderProps) {
                 </Text>
                 {isDesktop && (
                   <MaterialIcons
-                    name={showVerifierMenu && accountOpen ? "keyboard-arrow-up" : "keyboard-arrow-down"}
+                    name={showAccountMenu && accountOpen ? "keyboard-arrow-up" : "keyboard-arrow-down"}
                     size={16}
                     color={isProfileActive ? "#14263E" : "rgba(255,255,255,0.7)"}
                   />
@@ -322,16 +343,25 @@ export default function AppHeader(props: AppHeaderProps) {
             )}
           </TouchableOpacity>
 
-            {showVerifierMenu && accountOpen && (
-              <div id={accountMenuId} className="header-account-popover" role="group" aria-label="Verifier account actions">
-                <button type="button" onClick={() => {
-                  setAccountOpen(false);
-                  navigateTo(dashboardPath);
-                }}>
-                  <span aria-hidden="true"><MaterialIcons name="space-dashboard" size={18} color="currentColor" /></span> Dashboard
-                </button>
+            {showAccountMenu && accountOpen && (
+              <div id={accountMenuId} className="header-account-popover" role="group" aria-label={showVerifierMenu ? "Verifier account actions" : "Account actions"}>
+                {showVerifierMenu ? (
+                  <button type="button" onClick={() => {
+                    setAccountOpen(false);
+                    navigateTo(dashboardPath);
+                  }}>
+                    <span aria-hidden="true"><MaterialIcons name="space-dashboard" size={18} color="currentColor" /></span> Dashboard
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => {
+                    setAccountOpen(false);
+                    navigateTo("/profile");
+                  }}>
+                    <span aria-hidden="true"><MaterialIcons name="person-outline" size={18} color="currentColor" /></span> {language === "hi" ? "प्रोफ़ाइल" : "Profile"}
+                  </button>
+                )}
                 <button type="button" className="header-account-signout" disabled={signingOut} onClick={signOut}>
-                  <span aria-hidden="true"><MaterialIcons name="logout" size={18} color="currentColor" /></span> {signingOut ? "Signing out…" : "Sign out"}
+                  <span aria-hidden="true"><MaterialIcons name="logout" size={18} color="currentColor" /></span> {signingOut ? (language === "hi" ? "लॉग आउट…" : "Signing out…") : (language === "hi" ? "लॉग आउट" : "Log out")}
                 </button>
               </div>
             )}
@@ -342,7 +372,11 @@ export default function AppHeader(props: AppHeaderProps) {
               accessibilityRole="button"
               accessibilityLabel={mobileMenuOpen ? "Close website navigation" : "Open website navigation"}
               accessibilityState={{ expanded: mobileMenuOpen }}
-              onPress={() => setMobileMenuOpen((prev) => !prev)}
+              onPress={() => {
+                setNotificationsOpen(false);
+                setAccountOpen(false);
+                setMobileMenuOpen((prev) => !prev);
+              }}
               style={[styles.menuToggleBtn, mobileMenuOpen && styles.menuToggleBtnActive]}
               activeOpacity={0.8}
             >
@@ -380,23 +414,27 @@ export default function AppHeader(props: AppHeaderProps) {
             ]}
           >
             <ScrollView showsVerticalScrollIndicator={false} bounces={false} contentContainerStyle={styles.mobilePopoverScroll}>
-              <TouchableOpacity
-                style={styles.mobilePostCta}
-                onPress={() =>
+              <button
+                type="button"
+                className="mobile-post-cta"
+                onClick={() =>
                   navigateTo(
                     authState === "AUTHENTICATED"
                       ? "/post"
                       : ({ pathname: "/login", params: { returnTo: "/post" } } as any)
                   )
                 }
-                activeOpacity={0.85}
               >
-                <MaterialIcons name="add-business" size={17} color="#14263E" />
-                <Text style={styles.mobilePostCtaText} numberOfLines={1}>
+                <span className="mobile-post-cta-icon" aria-hidden="true">
+                  <MaterialIcons name="add-business" size={17} color="currentColor" />
+                </span>
+                <span className="mobile-post-cta-text">
                   {language === "hi" ? "प्रॉपर्टी पोस्ट करें" : "Post Property Free"}
-                </Text>
-                <MaterialIcons name="arrow-forward" size={15} color="#14263E" />
-              </TouchableOpacity>
+                </span>
+                <span className="mobile-post-cta-icon" aria-hidden="true">
+                  <MaterialIcons name="arrow-forward" size={15} color="currentColor" />
+                </span>
+              </button>
 
               <View style={styles.mobileListGroup}>
                 <TouchableOpacity
@@ -449,18 +487,6 @@ export default function AppHeader(props: AppHeaderProps) {
                   </Text>
                 </TouchableOpacity>
 
-                {authState === "AUTHENTICATED" && (
-                  <TouchableOpacity
-                    style={[styles.mobileListItem, isDashboardActive && styles.mobileListItemActive]}
-                    onPress={() => navigateTo(user?.role ? (dashboardRoutes[user.role] as any) : "/dashboard")}
-                  >
-                    <MaterialIcons name="space-dashboard" size={17} color={isDashboardActive ? "#14263E" : "#FCC61C"} />
-                    <Text style={[styles.mobileListText, isDashboardActive && styles.mobileListTextActive]}>
-                      {language === "hi" ? "डैशबोर्ड" : "Dashboard"}
-                    </Text>
-                  </TouchableOpacity>
-                )}
-
                 {authState === "AUTHENTICATED" && user?.role === "user" && hasListings && (
                   <TouchableOpacity
                     style={[styles.mobileListItem, isMyListingsActive && styles.mobileListItemActive]}
@@ -481,6 +507,18 @@ export default function AppHeader(props: AppHeaderProps) {
                     <MaterialIcons name="verified-user" size={17} color={isKycActive ? "#14263E" : "#FCC61C"} />
                     <Text style={[styles.mobileListText, isKycActive && styles.mobileListTextActive]}>
                       {language === "hi" ? "KYC सत्यापन" : "KYC Verification"}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+
+                {authState === "AUTHENTICATED" && (
+                  <TouchableOpacity
+                    style={[styles.mobileListItem, isDashboardActive && styles.mobileListItemActive]}
+                    onPress={() => navigateTo(user?.role ? (dashboardRoutes[user.role] as any) : "/dashboard")}
+                  >
+                    <MaterialIcons name="space-dashboard" size={17} color={isDashboardActive ? "#14263E" : "#FCC61C"} />
+                    <Text style={[styles.mobileListText, isDashboardActive && styles.mobileListTextActive]}>
+                      {language === "hi" ? "डैशबोर्ड" : "Dashboard"}
                     </Text>
                   </TouchableOpacity>
                 )}

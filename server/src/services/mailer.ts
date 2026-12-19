@@ -340,7 +340,7 @@ export async function sendEmailOtp(
 export async function sendPasswordChangeConfirmationEmail(
   to: string,
   userName?: string,
-  metadata?: { time?: string; ip?: string; userAgent?: string }
+  metadata?: { time?: string; ip?: string; userAgent?: string; reason?: "changed" | "reset" }
 ): Promise<{ success: boolean; messageId?: string }> {
   const cleanEmail = to.trim().toLowerCase();
 
@@ -354,8 +354,15 @@ export async function sendPasswordChangeConfirmationEmail(
     return { success: false };
   }
 
-  const subject = "Security Alert: Your MalikSe password was successfully changed";
-  const title = "Your password was changed";
+  const isReset = metadata?.reason === "reset";
+  const subject = isReset
+    ? "Security Alert: Your MalikSe password was reset"
+    : "Security Alert: Your MalikSe password was successfully changed";
+  const title = isReset ? "Your password was reset" : "Your password was changed";
+  const pillLabel = isReset ? "Password Reset" : "Password Updated";
+  const introText = isReset
+    ? "This confirms that the password for your MalikSe account was reset using password recovery. For your protection, older sessions on other devices have been signed out."
+    : "This confirms that the password for your MalikSe account was updated. For your protection, older sessions on other devices have been signed out.";
   const formattedTime = metadata?.time || new Date().toLocaleString("en-IN", {
     timeZone: "Asia/Kolkata",
     dateStyle: "medium",
@@ -384,14 +391,14 @@ export async function sendPasswordChangeConfirmationEmail(
 
   const bodyHtml = `
               <span style="display: inline-block; background-color: #EDF7F1; color: #15803D; border: 1px solid #CBEAD7; border-radius: 999px; padding: 5px 12px; font-size: 11px; font-weight: 700; margin-bottom: 14px;">
-                <span style="display: inline-block; width: 6px; height: 6px; border-radius: 999px; background-color: #15803D; margin-right: 6px; vertical-align: middle;"></span>Password Updated
+                <span style="display: inline-block; width: 6px; height: 6px; border-radius: 999px; background-color: #15803D; margin-right: 6px; vertical-align: middle;"></span>${escapeHtml(pillLabel)}
               </span>
               <h1 class="ms-heading" style="margin: 0 0 12px; font-family: Georgia, 'Times New Roman', serif; font-size: 25px; line-height: 31px; font-weight: 700; color: #14263E;">${escapeHtml(title)}</h1>
               <p style="margin: 0 0 12px; font-size: 14.5px; line-height: 22px; color: #526174;">
                 Hello <strong style="color: #14263E;">${safeName}</strong>,
               </p>
               <p style="margin: 0 0 22px; font-size: 14.5px; line-height: 22px; color: #526174;">
-                This confirms that the password for your MalikSe account was updated. For your protection, older sessions on other devices have been signed out.
+                ${escapeHtml(introText)}
               </p>
 
               <!-- Activity Details Card -->
@@ -443,14 +450,16 @@ export async function sendPasswordChangeConfirmationEmail(
 
   const html = renderBrandEmailShell({
     pageTitle: title,
-    preheader: `Your MalikSe password was updated on ${formattedTime} IST. Older sessions were signed out.`,
+    preheader: isReset
+      ? `Your MalikSe password was reset on ${formattedTime} IST. Older sessions were signed out.`
+      : `Your MalikSe password was updated on ${formattedTime} IST. Older sessions were signed out.`,
     hasLogo: Boolean(logoAttachment),
     maxWidth: 520,
     bodyHtml,
     cardFooterHtml,
   });
 
-  const text = `Security Alert: Your MalikSe password was successfully changed\n\nHello ${displayName},\n\nThis email confirms that your MalikSe account password (${cleanEmail}) was successfully updated on ${formattedTime} IST.\n\nIf you made this change, no further action is required.\n\nIF YOU DID NOT MAKE THIS CHANGE:\nPlease immediately reset your password or contact our security team at support@malikse.com.\n\n— MalikSe, Powered by AG Homes India`;
+  const text = `${subject}\n\nHello ${displayName},\n\n${introText}\n\nDate & Time: ${formattedTime} IST\nAccount: ${cleanEmail}\n\nIf you made this change, no further action is required.\n\nIF YOU DID NOT MAKE THIS CHANGE:\nPlease immediately reset your password or contact our security team at support@malikse.com.\n\n— MalikSe, Powered by AG Homes India`;
 
   const transporter = getMailTransporter();
 

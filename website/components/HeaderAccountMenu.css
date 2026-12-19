@@ -1,11 +1,12 @@
 .header-account-menu { position: relative; }
 .header-account-popover {
   position: absolute;
-  z-index: 2;
+  z-index: 40;
   inset: calc(100% + 10px) 0 auto auto;
   display: grid;
   gap: 4px;
-  width: 100%;
+  min-width: 152px;
+  width: max-content;
   box-sizing: border-box;
   padding: 5px;
   border: 1px solid #14263e20;
@@ -16,14 +17,15 @@
 .header-account-popover button {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-height: 44px;
-  padding: 5px 8px;
+  padding: 5px 14px;
   border: 0;
   border-radius: 999px;
   background: #f5f1e7;
   color: #14263e;
   font: 750 14px Manrope, system-ui, sans-serif;
+  white-space: nowrap;
   cursor: pointer;
 }
 .header-account-popover button:hover { background: #ffedb1; }
@@ -38,6 +40,51 @@
 @media (max-width: 399px) {
   .header-account-popover { min-width: 132px; }
 }
+
+.mobile-post-cta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 9px 12px;
+  border: 1px solid rgba(252, 198, 28, 0.42);
+  border-radius: 10px;
+  background: transparent;
+  color: #ffffff;
+  font: 800 13px/1.2 Manrope, system-ui, sans-serif;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 120ms ease;
+}
+.mobile-post-cta-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-post-cta-icon {
+  display: inline-flex;
+  align-items: center;
+  color: #fcc61c;
+  transition: color 160ms ease;
+}
+.mobile-post-cta:hover,
+.mobile-post-cta:focus-visible,
+.mobile-post-cta:active {
+  background: #fcc61c;
+  border-color: #fcc61c;
+  color: #14263e;
+}
+.mobile-post-cta:hover .mobile-post-cta-icon,
+.mobile-post-cta:focus-visible .mobile-post-cta-icon,
+.mobile-post-cta:active .mobile-post-cta-icon {
+  color: #14263e;
+}
+.mobile-post-cta:focus-visible { outline: 2px solid #fff1c0; outline-offset: 2px; }
+.mobile-post-cta:active { transform: translateY(1px); }
 
 .mobile-menu-signout {
   display: flex;
