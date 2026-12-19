@@ -18,7 +18,15 @@ import {
   refreshNotificationCount,
   useNotificationStore,
 } from "../src/store/notificationStore";
+import {
+  NOTIFICATION_HISTORY_DAYS,
+  isNotificationCategoryAllowed,
+  isWithinNotificationWindow,
+  useNotificationPrefsStore,
+} from "../src/utils/notificationPrefs";
 import "./Notifications.css";
+
+const POPOVER_MAX_ITEMS = 8;
 
 const targetIcons: Record<NotificationTargetKind, string> = {
   inquiry: "chat-bubble-outline",
@@ -28,9 +36,41 @@ const targetIcons: Record<NotificationTargetKind, string> = {
   site_visit: "event-available",
 };
 
+type IconTone = "green" | "blue" | "amber" | "indigo" | "neutral";
+
+function resolveRowVisual(item: NotificationItem): { icon: string; tone: IconTone } {
+  const title = (item.title || "").toLowerCase();
+
+  if (title.includes("code") || title.includes("otp") || title.includes("pin") || title.includes("key")) {
+    return { icon: "vpn-key", tone: "amber" };
+  }
+  if (title.includes("completed") || title.includes("closed") || title.includes("sold")) {
+    return { icon: item.target ? targetIcons[item.target.kind] : "check-circle-outline", tone: "blue" };
+  }
+  if (title.includes("confirmed") || title.includes("assigned") || title.includes("approved")) {
+    return { icon: item.target ? targetIcons[item.target.kind] : "event-available", tone: "green" };
+  }
+  switch (item.target?.kind) {
+    case "inquiry":
+      return { icon: "chat-bubble-outline", tone: "indigo" };
+    case "deal":
+      return { icon: "handshake", tone: "blue" };
+    case "property":
+      return { icon: "home-work", tone: "green" };
+    case "listings":
+      return { icon: "assignment", tone: "amber" };
+    case "site_visit":
+      return { icon: "event-available", tone: "green" };
+    default:
+      return { icon: "notifications-none", tone: "amber" };
+  }
+}
+
 interface NotificationInboxProps {
   unreadOnly: boolean;
   revision: number;
+  markAllSignal?: number;
+  onMarkingAllChange?: (busy: boolean) => void;
   compact?: boolean;
   onNavigate?: () => void;
   onRetry?: () => void;
@@ -40,6 +80,8 @@ interface NotificationInboxProps {
 export default function NotificationInbox({
   unreadOnly,
   revision,
+  markAllSignal = 0,
+  onMarkingAllChange,
   compact = false,
   onNavigate,
   onRetry,
@@ -49,12 +91,14 @@ export default function NotificationInbox({
   const user = useAuthStore((state) => state.user);
   const language = useLanguageStore((state) => state.language);
   const lastReadEvent = useNotificationStore((state) => state.lastReadEvent);
+  const prefs = useNotificationPrefsStore((state) => state.prefs);
   const tx = (en: string, hi: string) => (language === "hi" ? hi : en);
 
   const [page, setPage] = React.useState<NotificationPage | null>(null);
   const [loadingOlder, setLoadingOlder] = React.useState(false);
   const [openingId, setOpeningId] = React.useState<string | null>(null);
   const [error, setError] = React.useState("");
+  const lastHandledMarkAll = React.useRef(markAllSignal);
 
   React.useEffect(() => {
     if (!user?.id) return;
@@ -95,6 +139,82 @@ export default function NotificationInbox({
     });
   }, [lastReadEvent]);
 
+  // Handle "Mark all as read" action triggered from popover header.
+  React.useEffect(() => {
+    if (markAllSignal === lastHandledMarkAll.current) return;
+    lastHandledMarkAll.current = markAllSignal;
+    if (!user?.id) return;
+
+    let cancelled = false;
+    const run = async () => {
+      onMarkingAllChange?.(true);
+      try {
+        const unreadPage = await notificationService.list({ unread: true });
+        const idsToMark = new Set<string>(
+          unreadPage.items
+            .filter(
+              (row) =>
+                (!compact || isWithinNotificationWindow(row.createdAt)) &&
+                isNotificationCategoryAllowed(row, prefs)
+            )
+            .map((row) => row.id)
+        );
+        if (page) {
+          for (const row of page.items) {
+            if (
+              !row.readAt &&
+              (!compact || isWithinNotificationWindow(row.createdAt)) &&
+              isNotificationCategoryAllowed(row, prefs)
+            ) {
+              idsToMark.add(row.id);
+            }
+          }
+        }
+        const ids = Array.from(idsToMark);
+        if (ids.length === 0) {
+          void refreshNotificationCount({ force: true, detectToasts: false });
+          return;
+        }
+        const results = await Promise.allSettled(
+          ids.map((id) => notificationService.markRead(id))
+        );
+        if (cancelled) return;
+        const readAt = new Date().toISOString();
+        const succeeded = new Set<string>();
+        results.forEach((res, idx) => {
+          if (res.status === "fulfilled") {
+            const id = ids[idx];
+            succeeded.add(id);
+            markNotificationReadLocally(id, user.id);
+          }
+        });
+        if (succeeded.size > 0) {
+          setPage((current) => {
+            if (!current) return current;
+            return {
+              ...current,
+              items: current.items.map((row) =>
+                succeeded.has(row.id) && !row.readAt ? { ...row, readAt } : row
+              ),
+            };
+          });
+        }
+        void refreshNotificationCount({ force: true, detectToasts: false });
+      } catch {
+        if (!cancelled) {
+          setError(tx("Couldn’t mark notifications as read.", "सूचनाएं पढ़ी हुई मार्क नहीं हो सकीं।"));
+        }
+      } finally {
+        if (!cancelled) onMarkingAllChange?.(false);
+      }
+    };
+
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [markAllSignal, user?.id]);
+
   const loadOlder = async (before: string) => {
     if (loadingOlder) return;
     setLoadingOlder(true);
@@ -130,7 +250,7 @@ export default function NotificationInbox({
         await notificationService.markRead(item.id);
         const readAt = new Date().toISOString();
         markNotificationReadLocally(item.id, user?.id);
-        // Keep the clicked item visible in its read form instead of removing it abruptly.
+        // Keep clicked item visible in read state right in place.
         setPage((current) => {
           if (!current) return current;
           return {
@@ -184,9 +304,16 @@ export default function NotificationInbox({
     );
   }
 
-  const visibleItems = page.items;
+  const filteredItems = page.items.filter(
+    (item) =>
+      isWithinNotificationWindow(item.createdAt) &&
+      isNotificationCategoryAllowed(item, prefs)
+  );
+  const visibleItems = compact
+    ? filteredItems.slice(0, POPOVER_MAX_ITEMS)
+    : filteredItems;
 
-  if (visibleItems.length === 0 && !page.nextCursor) {
+  if (visibleItems.length === 0 && (compact || !page.nextCursor)) {
     return (
       <div className="notif-state-box" role="status">
         <span className="notif-state-icon" aria-hidden="true">
@@ -195,14 +322,17 @@ export default function NotificationInbox({
         <p className="notif-state-title">
           {unreadOnly
             ? tx("You’re all caught up.", "सभी सूचनाएं पढ़ ली गई हैं।")
-            : tx("No notifications yet.", "अभी कोई सूचना नहीं है।")}
+            : tx(
+                `No notifications in the last ${NOTIFICATION_HISTORY_DAYS} days.`,
+                `पिछले ${NOTIFICATION_HISTORY_DAYS} दिनों में कोई सूचना नहीं है।`
+              )}
         </p>
         {!compact && (
           <span>
             {unreadOnly
               ? tx(
-                  "Switch to View all to review earlier updates.",
-                  "पुरानी सूचनाएं देखने के लिए 'सभी देखें' चुनें।"
+                  "Switch to All to review earlier updates.",
+                  "पुरानी सूचनाएं देखने के लिए 'सभी' चुनें।"
                 )
               : tx(
                   "Updates about chats, site visits, deals, and listings appear here.",
@@ -232,7 +362,7 @@ export default function NotificationInbox({
           const initials = notificationInitials(item.senderName);
           const timestamp = formatNotificationTime(item.createdAt, language);
           const targetRoute = resolveNotificationRoute(item.target, user?.role);
-          const iconName = item.target ? targetIcons[item.target.kind] : "notifications-none";
+          const { icon, tone } = resolveRowVisual(item);
           return (
             <button
               key={item.id}
@@ -250,40 +380,24 @@ export default function NotificationInbox({
                 .filter(Boolean)
                 .join(", ")}
             >
-              <span className="notif-row-icon" aria-hidden="true">
+              <span className={`notif-row-icon is-tone-${tone}`} aria-hidden="true">
                 {initials ? (
                   initials
                 ) : (
-                  <MaterialIcons
-                    name={iconName as any}
-                    size={19}
-                    color={isUnread ? "#14263E" : "#5D6B7E"}
-                  />
+                  <MaterialIcons name={icon as any} size={19} color="currentColor" />
                 )}
               </span>
               <span className="notif-row-content">
-                <span className="notif-row-title-line">
-                  <span className="notif-row-title">{item.title}</span>
-                  {isUnread && <span className="notif-unread-dot" aria-hidden="true" />}
-                </span>
+                <span className="notif-row-title">{item.title}</span>
                 <span className="notif-row-body">{item.body}</span>
-                <span className="notif-row-meta">
-                  {timestamp && <span className="notif-row-time">{timestamp}</span>}
-                  {!isUnread && (
-                    <span className="notif-read-label">{tx("Read", "पढ़ा")}</span>
-                  )}
-                </span>
+                {timestamp && <span className="notif-row-time">{timestamp}</span>}
               </span>
-              {targetRoute && (
-                <span className="notif-row-chevron" aria-hidden="true">
-                  <MaterialIcons name="chevron-right" size={18} color="currentColor" />
-                </span>
-              )}
+              {isUnread && <span className="notif-unread-dot" aria-hidden="true" />}
             </button>
           );
         })}
       </div>
-      {page.nextCursor && (
+      {!compact && page.nextCursor && (
         <div className="notif-load-more-wrap">
           <button
             type="button"

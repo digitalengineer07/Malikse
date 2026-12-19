@@ -1,8 +1,13 @@
 import { create } from "zustand";
 import {
   notificationService,
+  resolveNotificationRoute,
   type NotificationItem,
 } from "../services/notificationService";
+import {
+  isNotificationCategoryAllowed,
+  useNotificationPrefsStore,
+} from "../utils/notificationPrefs";
 import { useAuthStore } from "./authStore";
 
 interface NotificationStoreState {
@@ -95,10 +100,44 @@ async function checkForNewUnreadToasts(targetUserId: string, isInitialBaseline: 
     }
 
     if (freshItems.length > 0) {
+      const prefs = useNotificationPrefsStore.getState().prefs;
+      if (!prefs.push) return;
+      const allowedItems = freshItems.filter((item) =>
+        isNotificationCategoryAllowed(item, prefs)
+      );
+      if (allowedItems.length === 0) return;
+
+      // Also surface a native browser notification when the tab is in the background.
+      if (
+        typeof window !== "undefined" &&
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden" &&
+        "Notification" in window &&
+        window.Notification.permission === "granted"
+      ) {
+        const userRole = useAuthStore.getState().user?.role;
+        for (const item of allowedItems.slice(0, 2)) {
+          try {
+            const browserNotif = new window.Notification(item.title, {
+              body: item.body,
+              tag: `malikse-${item.id}`,
+            });
+            browserNotif.onclick = () => {
+              window.focus();
+              const target = resolveNotificationRoute(item.target, userRole);
+              if (target) window.location.assign(target);
+              browserNotif.close();
+            };
+          } catch {
+            // Browser denied or blocked notification popup.
+          }
+        }
+      }
+
       useNotificationStore.setState((state) => {
         if (state.userId !== targetUserId) return state;
         const existing = new Set(state.toasts.map((t) => t.id));
-        const additions = freshItems.filter((t) => !existing.has(t.id));
+        const additions = allowedItems.filter((t) => !existing.has(t.id));
         if (additions.length === 0) return state;
         return {
           toasts: [...additions, ...state.toasts].slice(0, MAX_ACTIVE_TOASTS),

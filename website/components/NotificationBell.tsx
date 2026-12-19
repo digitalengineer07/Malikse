@@ -23,7 +23,10 @@ export default function NotificationBell({ open, onOpenChange }: NotificationBel
   );
   const tx = (en: string, hi: string) => (language === "hi" ? hi : en);
 
+  const [tab, setTab] = React.useState<"all" | "unread">("all");
   const [revision, setRevision] = React.useState(0);
+  const [markAllSignal, setMarkAllSignal] = React.useState(0);
+  const [markingAll, setMarkingAll] = React.useState(false);
   const [refreshing, setRefreshing] = React.useState(false);
   const wrapRef = React.useRef<HTMLDivElement>(null);
   const popoverId = React.useId();
@@ -109,48 +112,63 @@ export default function NotificationBell({ open, onOpenChange }: NotificationBel
           role="dialog"
           aria-label={tx("Notifications", "सूचनाएं")}
         >
-          <div className="notif-popover-head">
-            <div className="notif-popover-head-left">
-              <span className="notif-popover-head-icon" aria-hidden="true">
-                <MaterialIcons name="notifications-none" size={18} color="#14263E" />
-              </span>
-              <div className="notif-popover-title-col">
-                <div className="notif-popover-title-wrap">
-                  <h2 className="notif-popover-title">{tx("Notifications", "सूचनाएं")}</h2>
-                  {unread > 0 && (
-                    <span
-                      className="notif-count-pill"
-                      aria-label={tx(`${unread} unread`, `${unread} अनपढ़ी`)}
-                    >
-                      {badgeLabel}
-                    </span>
-                  )}
-                </div>
-                <p className="notif-popover-subtitle">
-                  {unread > 0
-                    ? tx(
-                        `${unread} unread ${unread === 1 ? "alert" : "alerts"}`,
-                        `${unread} अनपढ़ी सूचनाएं`
-                      )
-                    : tx("All caught up", "सभी सूचनाएं पढ़ ली गई हैं")}
-                </p>
+          <div className="notif-popover-top">
+            <div className="notif-popover-head">
+              <div className="notif-popover-title-wrap">
+                <h2 className="notif-popover-title">{tx("Notifications", "सूचनाएं")}</h2>
               </div>
+              <button
+                type="button"
+                className={`notif-refresh-btn${refreshing ? " is-spinning" : ""}`}
+                aria-label={tx("Refresh notifications", "सूचनाएं रीफ्रेश करें")}
+                onClick={handleRefresh}
+              >
+                <MaterialIcons name="refresh" size={18} color="#14263E" />
+              </button>
             </div>
-            <button
-              type="button"
-              className={`notif-icon-btn${refreshing ? " is-spinning" : ""}`}
-              aria-label={tx("Refresh notifications", "सूचनाएं रीफ्रेश करें")}
-              onClick={handleRefresh}
-            >
-              <MaterialIcons name="refresh" size={18} color="#FCC61C" />
-            </button>
+
+            <div className="notif-popover-toolbar">
+              <div className="notif-segmented" role="tablist" aria-label={tx("Filter notifications", "सूचनाएं फ़िल्टर करें")}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === "all"}
+                  className={`notif-seg-btn${tab === "all" ? " is-active" : ""}`}
+                  onClick={() => setTab("all")}
+                >
+                  {tx("All", "सभी")}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === "unread"}
+                  className={`notif-seg-btn${tab === "unread" ? " is-active" : ""}`}
+                  onClick={() => setTab("unread")}
+                >
+                  {tx("Unread", "अनपढ़ी")}
+                </button>
+              </div>
+
+              <button
+                type="button"
+                className="notif-mark-all-btn"
+                disabled={unread === 0 || markingAll}
+                onClick={() => setMarkAllSignal((value) => value + 1)}
+              >
+                {markingAll
+                  ? tx("Marking…", "अपडेट हो रहा है…")
+                  : tx("Mark all as read", "सभी पढ़ी मार्क करें")}
+              </button>
+            </div>
           </div>
 
-          <div className="notif-popover-scroll site-scrollbar">
+          <div className="notif-popover-scroll">
             <NotificationInbox
-              key={`${userId}-popover`}
-              unreadOnly={false}
+              key={`${userId}-${tab}`}
+              unreadOnly={tab === "unread"}
               revision={revision}
+              markAllSignal={markAllSignal}
+              onMarkingAllChange={setMarkingAll}
               compact
               onRetry={handleRefresh}
               onLoaded={() => setRefreshing(false)}
