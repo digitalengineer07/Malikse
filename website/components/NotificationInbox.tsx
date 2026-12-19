@@ -13,8 +13,10 @@ import {
   type NotificationTargetKind,
 } from "../src/services/notificationService";
 import {
-  decrementNotificationUnread,
+  markNotificationReadLocally,
+  recordKnownNotifications,
   refreshNotificationCount,
+  useNotificationStore,
 } from "../src/store/notificationStore";
 import "./Notifications.css";
 
@@ -32,6 +34,7 @@ interface NotificationInboxProps {
   compact?: boolean;
   onNavigate?: () => void;
   onRetry?: () => void;
+  onLoaded?: () => void;
 }
 
 export default function NotificationInbox({
@@ -40,10 +43,12 @@ export default function NotificationInbox({
   compact = false,
   onNavigate,
   onRetry,
+  onLoaded,
 }: NotificationInboxProps) {
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
   const language = useLanguageStore((state) => state.language);
+  const lastReadEvent = useNotificationStore((state) => state.lastReadEvent);
   const tx = (en: string, hi: string) => (language === "hi" ? hi : en);
 
   const [page, setPage] = React.useState<NotificationPage | null>(null);
@@ -59,16 +64,36 @@ export default function NotificationInbox({
       .list({ unread: unreadOnly, signal: controller.signal })
       .then((data) => {
         if (controller.signal.aborted) return;
+        recordKnownNotifications(data.items);
         setPage(data);
         setError("");
+        onLoaded?.();
       })
       .catch(() => {
         if (!controller.signal.aborted) {
           setError(tx("Couldn’t load notifications.", "सूचनाएं लोड नहीं हो सकीं।"));
+          onLoaded?.();
         }
       });
     return () => controller.abort();
   }, [user?.id, unreadOnly, revision, language]);
+
+  // Reflect read transitions initiated elsewhere (e.g. clicking a bottom-right toast).
+  React.useEffect(() => {
+    if (!lastReadEvent) return;
+    setPage((current) => {
+      if (!current) return current;
+      if (!current.items.some((row) => row.id === lastReadEvent.id && !row.readAt)) {
+        return current;
+      }
+      return {
+        ...current,
+        items: current.items.map((row) =>
+          row.id === lastReadEvent.id ? { ...row, readAt: lastReadEvent.readAt } : row
+        ),
+      };
+    });
+  }, [lastReadEvent]);
 
   const loadOlder = async (before: string) => {
     if (loadingOlder) return;
@@ -76,6 +101,7 @@ export default function NotificationInbox({
     setError("");
     try {
       const data = await notificationService.list({ unread: unreadOnly, before });
+      recordKnownNotifications(data.items);
       setPage((current) => {
         if (!current || current.nextCursor !== before) return current;
         const existingIds = new Set(current.items.map((row) => row.id));
@@ -103,15 +129,18 @@ export default function NotificationInbox({
       if (isUnread) {
         await notificationService.markRead(item.id);
         const readAt = new Date().toISOString();
-        decrementNotificationUnread(user?.id);
+        markNotificationReadLocally(item.id, user?.id);
+        // Keep the clicked item visible in its read form instead of removing it abruptly.
         setPage((current) => {
           if (!current) return current;
-          const items = current.items
-            .map((row) => (row.id === item.id ? { ...row, readAt } : row))
-            .filter((row) => !unreadOnly || !row.readAt);
-          return { ...current, items };
+          return {
+            ...current,
+            items: current.items.map((row) =>
+              row.id === item.id ? { ...row, readAt } : row
+            ),
+          };
         });
-        void refreshNotificationCount({ force: true });
+        void refreshNotificationCount({ force: true, detectToasts: false });
       }
       if (targetRoute) {
         onNavigate?.();
@@ -155,7 +184,7 @@ export default function NotificationInbox({
     );
   }
 
-  const visibleItems = page.items.filter((item) => !unreadOnly || !item.readAt);
+  const visibleItems = page.items;
 
   if (visibleItems.length === 0 && !page.nextCursor) {
     return (
@@ -172,8 +201,8 @@ export default function NotificationInbox({
           <span>
             {unreadOnly
               ? tx(
-                  "Switch to All to review earlier updates.",
-                  "पुरानी सूचनाएं देखने के लिए 'सभी' चुनें।"
+                  "Switch to View all to review earlier updates.",
+                  "पुरानी सूचनाएं देखने के लिए 'सभी देखें' चुनें।"
                 )
               : tx(
                   "Updates about chats, site visits, deals, and listings appear here.",
@@ -209,14 +238,14 @@ export default function NotificationInbox({
               key={item.id}
               type="button"
               role="listitem"
-              className={`notif-row${isUnread ? " is-unread" : ""}`}
+              className={`notif-row${isUnread ? " is-unread" : " is-read"}`}
               disabled={openingId === item.id || (!isUnread && !targetRoute)}
               onClick={() => void handleOpen(item)}
               aria-label={[
                 item.title,
                 item.body,
                 timestamp,
-                isUnread ? tx("Unread", "अनपढ़ी") : "",
+                isUnread ? tx("Unread", "अनपढ़ी") : tx("Read", "पढ़ी गई"),
               ]
                 .filter(Boolean)
                 .join(", ")}
@@ -225,15 +254,31 @@ export default function NotificationInbox({
                 {initials ? (
                   initials
                 ) : (
-                  <MaterialIcons name={iconName as any} size={19} color="#14263E" />
+                  <MaterialIcons
+                    name={iconName as any}
+                    size={19}
+                    color={isUnread ? "#14263E" : "#5D6B7E"}
+                  />
                 )}
               </span>
               <span className="notif-row-content">
-                <span className="notif-row-title">{item.title}</span>
+                <span className="notif-row-title-line">
+                  <span className="notif-row-title">{item.title}</span>
+                  {isUnread && <span className="notif-unread-dot" aria-hidden="true" />}
+                </span>
                 <span className="notif-row-body">{item.body}</span>
-                {timestamp && <span className="notif-row-time">{timestamp}</span>}
+                <span className="notif-row-meta">
+                  {timestamp && <span className="notif-row-time">{timestamp}</span>}
+                  {!isUnread && (
+                    <span className="notif-read-label">{tx("Read", "पढ़ा")}</span>
+                  )}
+                </span>
               </span>
-              {isUnread && <span className="notif-unread-dot" aria-hidden="true" />}
+              {targetRoute && (
+                <span className="notif-row-chevron" aria-hidden="true">
+                  <MaterialIcons name="chevron-right" size={18} color="currentColor" />
+                </span>
+              )}
             </button>
           );
         })}

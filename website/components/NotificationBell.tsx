@@ -12,8 +12,6 @@ interface NotificationBellProps {
   onOpenChange: (open: boolean) => void;
 }
 
-const POLL_INTERVAL_MS = 30_000;
-
 export default function NotificationBell({ open, onOpenChange }: NotificationBellProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -25,44 +23,14 @@ export default function NotificationBell({ open, onOpenChange }: NotificationBel
   );
   const tx = (en: string, hi: string) => (language === "hi" ? hi : en);
 
-  const [showAll, setShowAll] = React.useState(false);
   const [revision, setRevision] = React.useState(0);
+  const [refreshing, setRefreshing] = React.useState(false);
   const wrapRef = React.useRef<HTMLDivElement>(null);
   const popoverId = React.useId();
 
   const isNotificationsPage =
     (pathname || "/").replace(/\/+$/, "") === "/notifications";
   const isAuthenticated = authState === "AUTHENTICATED" && Boolean(userId);
-
-  // Fetch unread count on mount, route changes, tab focus, and gently every 30s while visible.
-  React.useEffect(() => {
-    if (!isAuthenticated) return;
-    void refreshNotificationCount();
-
-    const onVisibilityOrFocus = () => {
-      if (document.visibilityState === "visible") {
-        void refreshNotificationCount();
-      }
-    };
-    const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        void refreshNotificationCount({ force: true });
-      }
-    }, POLL_INTERVAL_MS);
-
-    window.addEventListener("focus", onVisibilityOrFocus);
-    document.addEventListener("visibilitychange", onVisibilityOrFocus);
-    return () => {
-      window.clearInterval(interval);
-      window.removeEventListener("focus", onVisibilityOrFocus);
-      document.removeEventListener("visibilitychange", onVisibilityOrFocus);
-    };
-  }, [isAuthenticated, userId]);
-
-  // Refresh badge count softly when navigating between screens.
-  React.useEffect(() => {
-    if (isAuthenticated) void refreshNotificationCount();
-  }, [pathname, isAuthenticated]);
 
   // Close popover on outside click or Escape key.
   React.useEffect(() => {
@@ -91,7 +59,8 @@ export default function NotificationBell({ open, onOpenChange }: NotificationBel
 
   const badgeLabel = unread > 99 ? "99+" : String(unread);
   const handleRefresh = () => {
-    void refreshNotificationCount({ force: true });
+    setRefreshing(true);
+    void refreshNotificationCount({ force: true, detectToasts: false });
     setRevision((value) => value + 1);
   };
 
@@ -111,14 +80,18 @@ export default function NotificationBell({ open, onOpenChange }: NotificationBel
         onClick={() => {
           const next = !open;
           if (next) {
-            void refreshNotificationCount({ force: true });
+            void refreshNotificationCount({ force: true, detectToasts: false });
             setRevision((value) => value + 1);
           }
           onOpenChange(next);
         }}
       >
         <MaterialIcons
-          name={unread > 0 && !open && !isNotificationsPage ? "notifications-active" : "notifications-none"}
+          name={
+            unread > 0 && !open && !isNotificationsPage
+              ? "notifications-active"
+              : "notifications-none"
+          }
           size={21}
           color="currentColor"
         />
@@ -137,40 +110,50 @@ export default function NotificationBell({ open, onOpenChange }: NotificationBel
           aria-label={tx("Notifications", "सूचनाएं")}
         >
           <div className="notif-popover-head">
-            <div className="notif-popover-title-wrap">
-              <h2 className="notif-popover-title">{tx("Notifications", "सूचनाएं")}</h2>
-              {unread > 0 && (
-                <span className="notif-count-pill" aria-label={tx(`${unread} unread`, `${unread} अनपढ़ी`)}>
-                  {badgeLabel}
-                </span>
-              )}
+            <div className="notif-popover-head-left">
+              <span className="notif-popover-head-icon" aria-hidden="true">
+                <MaterialIcons name="notifications-none" size={18} color="#14263E" />
+              </span>
+              <div className="notif-popover-title-col">
+                <div className="notif-popover-title-wrap">
+                  <h2 className="notif-popover-title">{tx("Notifications", "सूचनाएं")}</h2>
+                  {unread > 0 && (
+                    <span
+                      className="notif-count-pill"
+                      aria-label={tx(`${unread} unread`, `${unread} अनपढ़ी`)}
+                    >
+                      {badgeLabel}
+                    </span>
+                  )}
+                </div>
+                <p className="notif-popover-subtitle">
+                  {unread > 0
+                    ? tx(
+                        `${unread} unread ${unread === 1 ? "alert" : "alerts"}`,
+                        `${unread} अनपढ़ी सूचनाएं`
+                      )
+                    : tx("All caught up", "सभी सूचनाएं पढ़ ली गई हैं")}
+                </p>
+              </div>
             </div>
-            <div className="notif-popover-actions">
-              <button
-                type="button"
-                className={`notif-filter-pill${showAll ? " is-solid" : ""}`}
-                onClick={() => setShowAll((current) => !current)}
-              >
-                {showAll ? tx("Unread", "अनपढ़ी") : tx("View all", "सभी देखें")}
-              </button>
-              <button
-                type="button"
-                className="notif-icon-btn"
-                aria-label={tx("Refresh notifications", "सूचनाएं रीफ्रेश करें")}
-                onClick={handleRefresh}
-              >
-                <MaterialIcons name="refresh" size={17} color="#FCC61C" />
-              </button>
-            </div>
+            <button
+              type="button"
+              className={`notif-icon-btn${refreshing ? " is-spinning" : ""}`}
+              aria-label={tx("Refresh notifications", "सूचनाएं रीफ्रेश करें")}
+              onClick={handleRefresh}
+            >
+              <MaterialIcons name="refresh" size={18} color="#FCC61C" />
+            </button>
           </div>
 
-          <div className="notif-popover-scroll">
+          <div className="notif-popover-scroll site-scrollbar">
             <NotificationInbox
-              key={`${userId}-${showAll ? "all" : "unread"}`}
-              unreadOnly={!showAll}
+              key={`${userId}-popover`}
+              unreadOnly={false}
               revision={revision}
               compact
               onRetry={handleRefresh}
+              onLoaded={() => setRefreshing(false)}
               onNavigate={() => onOpenChange(false)}
             />
           </div>

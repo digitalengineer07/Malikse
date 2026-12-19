@@ -21,7 +21,7 @@ export default function NotificationsPage() {
   );
   const tx = (en: string, hi: string) => (language === "hi" ? hi : en);
 
-  const [showAll, setShowAll] = React.useState(false);
+  const [showAll, setShowAll] = React.useState(true);
   const [revision, setRevision] = React.useState(0);
 
   const isAuthenticated = authState === "AUTHENTICATED" && Boolean(user?.id);

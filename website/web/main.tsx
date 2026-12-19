@@ -12,6 +12,7 @@ import AppBackground from "../components/AppBackground";
 import AppTopBar from "../components/app-promo/AppTopBar";
 import AppInstallSheet from "../components/app-promo/AppInstallSheet";
 import IosNotifyModal from "../components/app-promo/IosNotifyModal";
+import NotificationToastHost from "../components/NotificationToastHost";
 import HomeScreen from "../routes/(tabs)/home";
 import "leaflet/dist/leaflet.css";
 import "./styles.css";
@@ -82,6 +83,7 @@ function App() {
      </Suspense>
      <AppInstallSheet />
      <IosNotifyModal />
+     <NotificationToastHost />
    </>
  );
 }
