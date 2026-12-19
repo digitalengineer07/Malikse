@@ -1,24 +1,17 @@
 import ManageVisit from "../../components/ManageVisit";
+import "../../components/ManageVisit.css";
+import "./VisitDetail.css";
 import { MaterialIcons } from "@/web/icons";
 import * as Location from "@/web/location";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "@/web/navigation";
-import React, { useCallback, useState } from "react";
-import {
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from "react-native";
+import React, { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import AppHeader from "../../components/AppHeader";
 import AssignVisitAdvisorModal from "../../components/AssignVisitAdvisorModal";
+import PropertyImage from "../../components/PropertyImage";
 import VerifiedPropertyMap from "../../components/VerifiedPropertyMap";
 import WebFooter from "../../components/WebFooter";
-import { FONT_BODY, FONT_DISPLAY } from "../../constants/typography";
+import { ist, slot, steps, visitState } from "../../components/visitState";
 import {
   extractSiteVisitError,
   siteVisitService,
@@ -27,17 +20,10 @@ import { useAuthStore } from "../../src/store/authStore";
 import { useLanguageStore } from "../../src/store/languageStore";
 import type {
   SiteVisit,
-  SiteVisitStatus,
   SiteVisitVerificationOutcome,
   VisitAvailabilitySlot,
 } from "../../src/types/siteVisit.types";
 
-const NAVY = "#14263E";
-const SUN = "#FCC61C";
-const SUN_SOFT = "#FFF1C0";
-const CREAM = "#F7F4EC";
-const MUTED = "#536174";
-const OK = "#0B8A3E";
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
 function istDateKey(daysFromNow = 0): string {
@@ -46,35 +32,6 @@ function istDateKey(daysFromNow = 0): string {
   const m = String(d.getUTCMonth() + 1).padStart(2, "0");
   const day = String(d.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
-}
-
-function statusColors(status: SiteVisitStatus) {
-  switch (status) {
-    case "confirmed":
-      return { bg: "#ECFDF3", fg: OK };
-    case "checked_in":
-      return { bg: "#E7EDF8", fg: "#0A45B5" };
-    case "completed":
-      return { bg: "#DCFCE7", fg: "#065F46" };
-    case "rescheduled":
-      return { bg: "#FEF3C7", fg: "#B45309" };
-    case "cancelled":
-    case "no_show":
-      return { bg: "#FEE2E2", fg: "#B42318" };
-    default:
-      return { bg: SUN_SOFT, fg: NAVY };
-  }
-}
-
-function formatVisitDate(dateStr: string) {
-  const parsed = new Date(`${dateStr}T12:00:00+05:30`);
-  if (!Number.isFinite(parsed.getTime())) return dateStr;
-  return parsed.toLocaleDateString("en-IN", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
 }
 
 function formatTimelineAction(
@@ -91,9 +48,14 @@ function formatTimelineAction(
     case "confirmed":
       return tx("Visit confirmed", "विज़िट पुष्ट हुई");
     case "rescheduled":
-      return tx("Rescheduled", "समय बदला गया");
+      return tx("Visit rescheduled", "समय बदला गया");
     case "code_verified":
+    case "buyer_code_verified":
       return tx("4-digit code verified", "4-अंकीय कोड सत्यापित");
+    case "code_reset":
+      return tx("Verification code reset", "सत्यापन कोड रीसेट");
+    case "code_locked":
+      return tx("Verification code locked", "सत्यापन कोड लॉक");
     case "buyer_checked_in":
       return tx("Buyer GPS check-in", "खरीदार GPS चेक-इन");
     case "staff_checked_in":
@@ -111,14 +73,16 @@ function formatTimelineAction(
 
 export default function SiteVisitDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const user = useAuthStore(s => s.user);
-  const authenticated = useAuthStore(s => s.authState === "AUTHENTICATED");
+  const user = useAuthStore((s) => s.user);
+  const authenticated = useAuthStore((s) => s.authState === "AUTHENTICATED");
   if (authenticated && (user?.role === "verifier" || user?.role === "admin")) {
-    return <div>
-      <AppHeader showBack={false} />
-      <ManageVisit key={String(id) + user.id} id={String(id)} />
-      <WebFooter />
-    </div>;
+    return (
+      <div>
+        <AppHeader showBack={false} />
+        <ManageVisit key={String(id) + user.id} id={String(id)} />
+        <WebFooter />
+      </div>
+    );
   }
   return <ParticipantVisit />;
 }
@@ -141,6 +105,7 @@ function ParticipantVisit() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
+  const [copiedCode, setCopiedCode] = useState(false);
 
   const [codeInput, setCodeInput] = useState("");
   const [outcome, setOutcome] =
@@ -188,6 +153,21 @@ function ParticipantVisit() {
       void loadVisit(false);
     }, [loadVisit])
   );
+
+  useEffect(() => {
+    if (!copiedCode) return;
+    const t = window.setTimeout(() => setCopiedCode(false), 2000);
+    return () => window.clearTimeout(t);
+  }, [copiedCode]);
+
+  useEffect(() => {
+    if (!rescheduleOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setRescheduleOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [rescheduleOpen]);
 
   const runAction = async (fn: () => Promise<SiteVisit>, successMsg: string) => {
     if (busy) return;
@@ -384,6 +364,12 @@ function ParticipantVisit() {
     }
   };
 
+  const copyMeetupCode = (code: string) => {
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      void navigator.clipboard.writeText(code).then(() => setCopiedCode(true)).catch(() => {});
+    }
+  };
+
   const actorId = user?.id || (user as any)?._id || "";
   const isBuyer = Boolean(
     visit && actorId && visit.buyerId?._id && String(visit.buyerId._id) === actorId
@@ -417,763 +403,919 @@ function ParticipantVisit() {
       (Boolean(lastResched) && String(lastResched?.by) !== actorId));
 
   const prop = visit?.propertyId;
-  const lat = Number(prop?.location?.lat);
-  const lng = Number(prop?.location?.lng);
+  const loc = prop?.location;
+  const lat = Number(loc?.lat);
+  const lng = Number(loc?.lng);
   const hasMapCoords =
     locationUnlocked &&
     Number.isFinite(lat) &&
     Number.isFinite(lng) &&
     (Math.abs(lat) > 0.001 || Math.abs(lng) > 0.001);
 
-  return (
-    <View style={styles.screen}>
-      <AppHeader showBack fallbackRoute="/visits" />
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        <View style={styles.container}>
-          <View style={styles.topActionsBar}>
-            <TouchableOpacity
-              style={styles.backToListBtn}
-              onPress={() => router.push("/visits" as any)}
-            >
-              <MaterialIcons name="list" size={18} color={NAVY} />
-              <Text style={styles.backToListText}>
-                {tx("All Site Visits", "सभी साइट विज़िट")}
-              </Text>
-            </TouchableOpacity>
-            {authenticated && (
-              <TouchableOpacity
-                style={styles.refreshBtn}
-                disabled={refreshing || loading}
-                onPress={() => void loadVisit(true)}
-              >
-                <MaterialIcons name="refresh" size={18} color={NAVY} />
-                <Text style={styles.refreshBtnText}>
-                  {refreshing ? tx("Refreshing...", "रीफ्रेश...") : tx("Refresh", "रीफ्रेश")}
-                </Text>
-              </TouchableOpacity>
-            )}
-          </View>
+  const history = [...(visit?.history || [])]
+    .reverse()
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 
+  const state = visit ? visitState(visit, Date.now()) : null;
+  const hasReport = Boolean(
+    visit?.verificationReport?.outcome || visit?.verificationReport?.completedAt
+  );
+  const closedAt =
+    state?.closed &&
+    (visit?.verificationReport?.completedAt ||
+      [...(visit?.history || [])].reverse().find((h) => h.action === visit?.status)?.at);
+
+  const guideHeading = !visit || !state
+    ? ""
+    : state.stopped
+      ? visit.status === "no_show"
+        ? tx("No-show recorded", "अनुपस्थित दर्ज")
+        : tx("Visit cancelled", "विज़िट रद्द")
+      : state.closed
+        ? tx("Visit completed", "विज़िट पूर्ण हुई")
+        : !visit.staffId?._id
+          ? tx(
+              "Awaiting advisor assignment",
+              "एडवाइज़र असाइनमेंट लंबित है"
+            )
+          : state.locked
+            ? tx(
+                "Verification code locked",
+                "सत्यापन कोड लॉक हो गया है"
+              )
+            : isCodeVerified
+              ? isStaff && !isBuyer
+                ? tx(
+                    "Code verified — complete your report",
+                    "कोड सत्यापित — अपनी रिपोर्ट पूरी करें"
+                  )
+                : tx(
+                    "Meetup code verified",
+                    "मीटअप कोड सत्यापित हो गया"
+                  )
+              : isBuyer
+                ? tx(
+                    "Your site visit is confirmed",
+                    "आपकी साइट विज़िट पुष्ट हो गई है"
+                  )
+                : tx(
+                    "Meet the buyer to unlock location",
+                    "लोकेशन खोलने के लिए खरीदार से मिलें"
+                  );
+
+  const guideSub = !visit || !state
+    ? ""
+    : state.closed
+      ? closedAt
+        ? ist(closedAt)
+        : tx("This visit is closed.", "यह विज़िट बंद हो चुकी है।")
+      : !visit.staffId?._id
+        ? tx(
+            "You will receive a notification once an available advisor is assigned.",
+            "उपलब्ध एडवाइज़र असाइन होते ही आपको सूचना मिलेगी।"
+          )
+        : state.locked
+          ? tx(
+              "Please ask an admin or verifier to reset the verification code.",
+              "कृपया एडमिन या वेरिफायर से कोड रीसेट करवाएं।"
+            )
+          : isCodeVerified
+            ? isStaff && !isBuyer
+              ? tx(
+                  "Location & Google Maps are unlocked. Submit your verification report when done.",
+                  "लोकेशन और Google Maps अनलॉक हैं। विज़िट के बाद रिपोर्ट सबमिट करें।"
+                )
+              : tx(
+                  "Your advisor verified the 4-digit code and is guiding the property visit.",
+                  "आपके एडवाइज़र ने 4-अंकीय कोड सत्यापित कर लिया है।"
+                )
+            : isBuyer
+              ? tx(
+                  "Share your 4-digit meetup code only when you meet your advisor in person.",
+                  "अपना 4-अंकीय कोड केवल एडवाइज़र से आमने-सामने मिलने पर साझा करें।"
+                )
+              : tx(
+                  "Chat with the buyer to meet, then enter their 4-digit code below to unlock Google Maps.",
+                  "खरीदार से मिलकर नीचे 4-अंकीय कोड दर्ज करें और Google Maps खोलें।"
+                );
+
+  return (
+    <div style={{ background: "#f5f1ea" }}>
+      <AppHeader showBack={false} />
+      <main className="mv vd-main">
+        <div className="wrap">
           {!authenticated ? (
-            <View style={styles.card}>
-              <Text style={styles.sectionTitle}>
+            <section className="card vd-guest-card">
+              <span className="vd-locked-map-ic" aria-hidden="true">
+                <MaterialIcons name="lock-outline" size={24} color="#14213D" />
+              </span>
+              <h2 style={{ margin: 0 }}>
                 {tx("Sign in to view this site visit pass", "साइट विज़िट पास देखने के लिए साइन इन करें")}
-              </Text>
-              <Text style={styles.mutedText}>
+              </h2>
+              <p className="sub" style={{ margin: 0 }}>
                 {tx(
-                  "Sign in with your MalikSe account to view your schedule, 4-digit code, or advisor tools.",
+                  "Sign in with your MalikSe account to view your schedule, 4-digit meetup code, or advisor tools.",
                   "अपनी विज़िट और 4-अंकीय कोड देखने के लिए साइन इन करें।"
                 )}
-              </Text>
-              <TouchableOpacity
-                style={styles.primaryBtn}
-                onPress={() =>
+              </p>
+              <button
+                type="button"
+                className="btn"
+                onClick={() =>
                   router.push({
                     pathname: "/login",
                     params: { returnTo: `/visits/${String(id || "")}` },
                   } as any)
                 }
               >
-                <Text style={styles.primaryBtnText}>{tx("Go to sign in", "साइन इन करें")}</Text>
-              </TouchableOpacity>
-            </View>
+                {tx("Go to sign in", "साइन इन करें")}
+              </button>
+            </section>
           ) : loading ? (
-            <View style={styles.loaderBox}>
-              <ActivityIndicator size="large" color={NAVY} />
-            </View>
-          ) : !visit ? (
-            <View style={styles.card}>
-              <Text style={styles.errorText}>
+            <div role="status">
+              <Link className="btn" to="/visits">
+                ← {tx("All site visits", "सभी साइट विज़िट")}
+              </Link>
+              <div className="skeleton" />
+              <div className="skeleton" />
+            </div>
+          ) : !visit || !state ? (
+            <section className="card vd-guest-card">
+              <Link className="btn ghost sm" to="/visits">
+                ← {tx("All site visits", "सभी साइट विज़िट")}
+              </Link>
+              <h2 style={{ margin: 0 }}>
                 {error || tx("Site visit not found.", "साइट विज़िट नहीं मिली।")}
-              </Text>
-            </View>
+              </h2>
+            </section>
           ) : (
-            <View style={{ gap: 14 }}>
+            <>
+              {/* Staff-style Deep Navy Hero with Progress Stepper */}
+              <section className="hero">
+                <div className="ht">
+                  <Link
+                    className="back"
+                    aria-label={tx("Back to site visits", "सभी साइट विज़िट पर लौटें")}
+                    to="/visits"
+                  >
+                    <MaterialIcons name="arrow-back" size={20} color="#14213D" />
+                  </Link>
+                  <div>
+                    <div className="role">
+                      {isAssignedAdvisor && !isBuyer
+                        ? tx("Advisor workspace", "एडवाइज़र कार्यक्षेत्र")
+                        : tx("Site visit pass", "साइट विज़िट पास")}
+                    </div>
+                    <h1>{prop?.title || tx("Site Visit", "साइट विज़िट")}</h1>
+                  </div>
+                  <span className="sp" />
+                  <span className={"chip " + state.tone}>{state.label}</span>
+                  <button
+                    type="button"
+                    disabled={refreshing || busy}
+                    className="btn"
+                    onClick={() => void loadVisit(true)}
+                  >
+                    <span className="vd-btn-row">
+                      <MaterialIcons name="refresh" size={16} color="#14213D" />
+                      {refreshing ? tx("Refreshing…", "रीफ्रेश…") : tx("Refresh", "रीफ्रेश")}
+                    </span>
+                  </button>
+                </div>
+
+                <ol className="steps">
+                  {steps.map((s, i) => (
+                    <li
+                      key={s}
+                      aria-label={s}
+                      aria-current={i === state.step ? "step" : undefined}
+                      className={
+                        "step " +
+                        (i < state.step
+                          ? "done"
+                          : i === state.step
+                            ? state.stopped
+                              ? "now bad"
+                              : "now"
+                            : "")
+                      }
+                    >
+                      <i>{i + 1}</i>
+                      <span>{s}</span>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+
+              {/* Status Guide Banner */}
+              <div
+                className={"guide " + (state.stopped ? "bad" : state.closed ? "ok" : "")}
+                role="status"
+              >
+                <span className="guide-icon" aria-hidden="true">
+                  <MaterialIcons
+                    name={state.stopped ? "close" : state.closed || isCodeVerified ? "check" : "info-outline"}
+                    size={21}
+                    color="currentColor"
+                  />
+                </span>
+                <div className="guide-copy">
+                  <strong>{guideHeading}</strong>
+                  <small>{guideSub}</small>
+                </div>
+                {state.closed && hasReport && (
+                  <a className="guide-link" href="#visit-report">
+                    {tx("View report", "रिपोर्ट देखें")} <span aria-hidden="true">↓</span>
+                  </a>
+                )}
+              </div>
+
               {Boolean(error) && (
-                <View style={styles.errorBox}>
-                  <MaterialIcons name="error-outline" size={18} color="#B42318" />
-                  <Text style={styles.errorText}>{error}</Text>
-                </View>
+                <div className="vd-banner is-bad" role="alert">
+                  <MaterialIcons name="error-outline" size={18} color="currentColor" />
+                  <span>{error}</span>
+                </div>
               )}
               {Boolean(feedback) && (
-                <View style={styles.successBox}>
-                  <MaterialIcons name="check-circle" size={18} color={OK} />
-                  <Text style={styles.successText}>{feedback}</Text>
-                </View>
+                <div className="vd-banner is-ok" role="status">
+                  <MaterialIcons name="check-circle" size={18} color="currentColor" />
+                  <span>{feedback}</span>
+                </div>
               )}
 
-              {/* Status & Pass Card */}
-              <View style={styles.card}>
-                <View style={styles.rowBetween}>
-                  <View
-                    style={[
-                      styles.statusPill,
-                      { backgroundColor: statusColors(visit.status).bg },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.statusText,
-                        { color: statusColors(visit.status).fg },
-                      ]}
-                    >
-                      {visit.status.replace(/_/g, " ").toUpperCase()}
-                    </Text>
-                  </View>
-                  {Boolean(visit.checkInCode) && isBuyer && (
-                    <View style={styles.codeBox}>
-                      <Text style={styles.codeLabel}>{tx("CODE", "कोड")}</Text>
-                      <Text style={styles.codeDigits}>{visit.checkInCode}</Text>
-                    </View>
-                  )}
-                </View>
-
-                <View style={{ gap: 3 }}>
-                  <Text style={styles.propTitle}>
-                    {prop?.title || tx("Verified Property", "सत्यापित प्रॉपर्टी")}
-                  </Text>
-                  {Boolean(prop?.location?.district) && (
-                    <View style={styles.inlineMeta}>
-                      <MaterialIcons name="location-on" size={15} color={MUTED} />
-                      <Text style={styles.mutedText}>
-                        {prop?.location?.district}
-                        {prop?.location?.state ? `, ${prop.location.state}` : ""}
-                      </Text>
-                    </View>
-                  )}
-                </View>
-
-                <View style={styles.detailList}>
-                  <View style={styles.detailRow}>
-                    <MaterialIcons name="event" size={17} color={NAVY} />
-                    <Text style={styles.detailValue}>
-                      {formatVisitDate(visit.scheduledDate)}
-                    </Text>
-                    <Text style={styles.detailDot}>·</Text>
-                    <Text style={styles.detailValue}>{visit.slotLabel}</Text>
-                  </View>
-
-                  <View style={styles.detailRow}>
-                    <MaterialIcons name="group" size={17} color={NAVY} />
-                    <Text style={styles.detailValue}>
-                      {visit.visitorsCount}{" "}
-                      {visit.visitorsCount === 1
-                        ? tx("visitor", "आगंतुक")
-                        : tx("visitors", "आगंतुक")}
-                    </Text>
-                    <Text style={styles.detailDot}>·</Text>
-                    <MaterialIcons name="support-agent" size={17} color={NAVY} />
-                    <Text style={styles.detailValue}>
-                      {visit.staffId?.name
-                        ? `${visit.staffId.name}${visit.staffId.advisorCode ? ` (${visit.staffId.advisorCode})` : ""}`
-                        : tx("Pending assignment", "एडवाइज़र असाइनमेंट लंबित")}
-                    </Text>
-                  </View>
-
-                  {visit.status === "pending" && !visit.staffId?.name && (
-                    <Text style={styles.mutedText}>
-                      {tx(
-                        "Your request is pending advisor assignment. You will receive a notification once an advisor is assigned.",
-                        "आपका अनुरोध एडवाइज़र असाइन होने तक लंबित है। एडवाइज़र असाइन होते ही आपको सूचना मिलेगी।"
-                      )}
-                    </Text>
-                  )}
-
-                  {(isStaff || canAssignAdvisor) && (
-                    <View style={styles.detailRow}>
-                      <MaterialIcons name="person" size={17} color={NAVY} />
-                      <Text style={styles.smallLabel}>{tx("Buyer", "खरीदार")}:</Text>
-                      <Text style={styles.detailValue}>
-                        {visit.buyerId?.name || tx("Verified Buyer", "सत्यापित खरीदार")}
-                      </Text>
-                    </View>
-                  )}
-                </View>
-
-                {Boolean(visit.buyerNote) && (
-                  <Text style={styles.noteLine}>
-                    <Text style={styles.smallLabel}>{tx("Note", "नोट")}: </Text>
-                    {visit.buyerNote}
-                  </Text>
-                )}
-                {Boolean(visit.staffNote) && (
-                  <Text style={styles.noteLine}>
-                    <Text style={styles.smallLabel}>
-                      {tx("Advisor note", "एडवाइज़र नोट")}:{" "}
-                    </Text>
-                    {visit.staffNote}
-                  </Text>
-                )}
-
-                <View style={styles.linkRow}>
-                  {Boolean(prop?._id) && (
-                    <TouchableOpacity
-                      style={styles.secondaryBtn}
-                      onPress={() => router.push(`/property/${prop!._id}` as any)}
-                    >
-                      <MaterialIcons name="home-work" size={17} color={NAVY} />
-                      <Text style={styles.secondaryBtnText}>
-                        {tx("Open Listing", "प्रॉपर्टी खोलें")}
-                      </Text>
-                    </TouchableOpacity>
-                  )}
-                  {Boolean(visit.inquiryId) && (isBuyer || isAssignedAdvisor) && (
-                    <TouchableOpacity
-                      style={styles.secondaryBtn}
-                      onPress={() =>
-                        router.push({
-                          pathname: "/messages",
-                          params: { inquiryId: visit.inquiryId },
-                        } as any)
-                      }
-                    >
-                      <MaterialIcons name="chat-bubble-outline" size={17} color={NAVY} />
-                      <Text style={styles.secondaryBtnText}>
-                        {tx("Open Chat", "चैट खोलें")}
-                      </Text>
-                    </TouchableOpacity>
-                  )}
-                </View>
-              </View>
-
-              {/* Map & Directions */}
-              {prop && !locationUnlocked ? (
-                <View style={styles.lockedMapCard}>
-                  <View style={styles.lockedMapIcon}>
-                    <MaterialIcons name="lock-outline" size={24} color={NAVY} />
-                  </View>
-                  <Text style={styles.boldValue}>
-                    {tx(
-                      "Property location locked until meetup code is verified",
-                      "4-अंकीय कोड सत्यापित होने तक प्रॉपर्टी लोकेशन लॉक है"
-                    )}
-                  </Text>
-                  <Text style={[styles.mutedText, { textAlign: "center", maxWidth: 460 }]}>
-                    {tx(
-                      "Chat with the buyer to meet, enter their 4-digit code below to unlock the exact property pin and Open in Google Maps button.",
-                      "खरीदार से मिलने के लिए चैट करें और नीचे 4-अंकीय कोड दर्ज कर प्रॉपर्टी लोकेशन व Google Maps खोलें।"
-                    )}
-                  </Text>
-                </View>
-              ) : hasMapCoords && prop ? (
-                <View style={styles.mapCard}>
-                  <View style={styles.mapWrap}>
-                    <VerifiedPropertyMap
-                      properties={[prop as any]}
-                      onSelect={() => {}}
-                      mapLayer="satellite"
-                      showControls
-                    />
-                  </View>
-                  <TouchableOpacity
-                    style={styles.mapFooterBtn}
-                    onPress={() => {
-                      const url = `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
-                      window.open(url, "_blank", "noopener,noreferrer");
-                    }}
-                  >
-                    <MaterialIcons name="directions" size={18} color="#0A45B5" />
-                    <Text style={styles.mapFooterText}>
-                      {tx("Open in Google Maps", "Google Maps में खोलें")}
-                    </Text>
-                    <MaterialIcons name="open-in-new" size={16} color="#0A45B5" />
-                  </TouchableOpacity>
-                </View>
-              ) : null}
-
-              {/* Actions */}
-              {isActive && (isBuyer || isStaff || canAssignAdvisor) && (
-                <View style={styles.card}>
-                  {canAssignAdvisor &&
-                    ["pending", "requested", "confirmed", "rescheduled"].includes(
-                      visit.status
-                    ) && (
-                      <TouchableOpacity
-                        disabled={busy}
-                        style={styles.primaryBtn}
-                        onPress={() => setAssignModalOpen(true)}
-                      >
-                        <MaterialIcons name="person-add-alt-1" size={19} color={NAVY} />
-                        <Text style={styles.primaryBtnText}>
-                          {visit.staffId?.name
-                            ? tx("Change Assigned Advisor", "असाइन एडवाइज़र बदलें")
-                            : tx("Assign Available Advisor", "उपलब्ध एडवाइज़र असाइन करें")}
-                        </Text>
-                      </TouchableOpacity>
-                    )}
-
-                  {((visit.status === "requested" && isStaff) || canConfirmReschedule) && (
-                    <TouchableOpacity
-                      disabled={busy}
-                      style={[styles.primaryBtn, { backgroundColor: SUN }]}
-                      onPress={() =>
-                        void runAction(
-                          () => siteVisitService.confirmVisit(visit._id),
-                          tx(
-                            "Site visit confirmed. Both parties notified.",
-                            "साइट विज़िट पुष्ट हो गई।"
-                          )
-                        )
-                      }
-                    >
-                      <MaterialIcons name="event-available" size={19} color={NAVY} />
-                      <Text style={styles.primaryBtnText}>
-                        {visit.status === "rescheduled"
-                          ? tx("Confirm Rescheduled Slot", "बदला हुआ समय पुष्ट करें")
-                          : tx("Confirm Site Visit", "साइट विज़िट पुष्ट करें")}
-                      </Text>
-                    </TouchableOpacity>
-                  )}
-
-                  {/* Buyer Meetup Code & GPS Check-In */}
-                  {["confirmed", "rescheduled", "checked_in"].includes(visit.status) && (
-                    <View style={styles.gpsSection}>
-                      {isStaff && !isBuyer && !isCodeVerified ? (
-                        <>
-                          <Text style={styles.boldValue}>
-                            {tx(
-                              "Verify Buyer 4-Digit Code",
-                              "खरीदार का 4-अंकीय कोड सत्यापित करें"
-                            )}
-                          </Text>
-                          <Text style={styles.mutedText}>
-                            {tx(
-                              "Enter the 4-digit code shared by the buyer to unlock the property map pin and Open in Google Maps navigation.",
-                              "प्रॉपर्टी लोकेशन और Google Maps नेविगेशन खोलने के लिए खरीदार का 4-अंकीय कोड दर्ज करें।"
-                            )}
-                          </Text>
-                          <TextInput
-                            value={codeInput}
-                            onChangeText={(t) => {
-                              setError("");
-                              setCodeInput(t.replace(/\D/g, "").slice(0, 4));
-                            }}
-                            keyboardType="number-pad"
-                            maxLength={4}
-                            placeholder={tx(
-                              "Enter buyer 4-digit code",
-                              "खरीदार का 4-अंकीय कोड दर्ज करें"
-                            )}
-                            placeholderTextColor="#8B96A5"
-                            style={styles.input}
+              {/* 2-Column Staff-Panel Grid */}
+              <div className="grid">
+                <div>
+                  {/* Property Overview Card */}
+                  <section className="card vd-prop-card">
+                    <div className="prop">
+                      <div className="thumb">
+                        {prop?.media?.photos?.[0] ? (
+                          <PropertyImage
+                            source={{ uri: prop.media.photos[0] }}
+                            thumbnailWidth={360}
+                            resizeMode="cover"
+                            style={{ width: "100%", height: "100%" }}
                           />
-                          <TouchableOpacity
-                            disabled={busy}
-                            style={[styles.primaryBtn, { backgroundColor: NAVY }]}
-                            onPress={() => void verifyBuyerCodeAndUnlock()}
-                          >
-                            {busy ? (
-                              <ActivityIndicator color={SUN} />
-                            ) : (
-                              <>
-                                <MaterialIcons name="lock-open" size={19} color={SUN} />
-                                <Text style={[styles.primaryBtnText, { color: "#FFF" }]}>
-                                  {tx(
-                                    "Verify Code & Unlock Location",
-                                    "कोड सत्यापित करें व लोकेशन खोलें"
-                                  )}
-                                </Text>
-                              </>
+                        ) : (
+                          <div className="vd-thumb-fallback" aria-hidden="true">
+                            <MaterialIcons name="home-work" size={30} color="#14213D" />
+                          </div>
+                        )}
+                      </div>
+                      <div className="pi">
+                        <span className="vd-prop-kicker">
+                          <MaterialIcons name="verified" size={13} color="#1c7c4d" />
+                          {tx("Verified listing", "सत्यापित प्रॉपर्टी")}
+                        </span>
+                        <h2>{prop?.title || tx("Verified Property", "सत्यापित प्रॉपर्टी")}</h2>
+                        <div className="sub">
+                          {[loc?.block, loc?.district, loc?.state, loc?.pincode]
+                            .filter(Boolean)
+                            .join(", ") || tx("Location available after confirmation", "पुष्टि के बाद लोकेशन उपलब्ध")}
+                        </div>
+                        {Boolean(prop?._id) && (
+                          <Link className="btn dark sm" to={`/property/${prop!._id}`}>
+                            {tx("View property ↗", "प्रॉपर्टी देखें ↗")}
+                          </Link>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="vd-tiles">
+                      <div className="tile">
+                        <small>{tx("Visit date", "विज़िट तिथि")}</small>
+                        <b>{ist(visit.scheduledDate, true)}</b>
+                      </div>
+                      <div className="tile">
+                        <small>{tx("Time slot (IST)", "समय स्लॉट (IST)")}</small>
+                        <b className="vd-slot-value">
+                          {slot(visit).replace(/\s*IST$/i, "")}
+                        </b>
+                      </div>
+                      <div className="tile">
+                        <small>{tx("Visitors", "आगंतुक")}</small>
+                        <b>
+                          {visit.visitorsCount}{" "}
+                          {visit.visitorsCount === 1
+                            ? tx("person", "व्यक्ति")
+                            : tx("people", "लोग")}
+                        </b>
+                      </div>
+                      <div className="tile">
+                        <small>{tx("Assigned advisor", "असाइन एडवाइज़र")}</small>
+                        <b>{visit.staffId?.name || tx("Pending", "लंबित")}</b>
+                        {Boolean(visit.staffId?.advisorCode) && (
+                          <span className="vd-advisor-code">{visit.staffId!.advisorCode}</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {Boolean(visit.buyerNote) && (
+                      <div className="note">
+                        <small>{tx("Buyer note", "खरीदार नोट")}</small>
+                        {visit.buyerNote}
+                      </div>
+                    )}
+                    {Boolean(visit.staffNote) && (
+                      <div className="note">
+                        <small>{tx("Advisor note", "एडवाइज़र नोट")}</small>
+                        {visit.staffNote}
+                      </div>
+                    )}
+                    {Boolean(visit.rescheduleReason) && (
+                      <div className="note">
+                        <small>{tx("Reschedule reason", "समय बदलने का कारण")}</small>
+                        {visit.rescheduleReason}
+                      </div>
+                    )}
+                    {Boolean(visit.cancelReason) && (
+                      <div className="note">
+                        <small>{tx("Closure reason", "बंद करने का कारण")}</small>
+                        {visit.cancelReason}
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Check-in & Verification Tools (Advisor / Buyer Active Visits) */}
+                  {isActive && ["confirmed", "rescheduled", "checked_in"].includes(visit.status) && (
+                    <section className="card">
+                      <h2>{tx("Visit progress & check-in", "विज़िट प्रगति एवं चेक-इन")}</h2>
+
+                      <div className="three" style={{ marginBottom: 14 }}>
+                        <div className="vd-mon-card">
+                          <div className="vd-mon-head">
+                            <h3>{tx("Buyer check-in", "खरीदार चेक-इन")}</h3>
+                            <span className={"chip " + (visit.buyerCheckIn?.checkedInAt ? "ok" : "mute")}>
+                              {visit.buyerCheckIn?.checkedInAt
+                                ? tx("Recorded", "दर्ज")
+                                : tx("Pending", "लंबित")}
+                            </span>
+                          </div>
+                          <p className={"vd-mon-note" + (visit.buyerCheckIn?.checkedInAt ? " is-strong" : "")}>
+                            {visit.buyerCheckIn?.checkedInAt
+                              ? visit.buyerCheckIn.distanceMeters != null
+                                ? `${visit.buyerCheckIn.distanceMeters} m ${tx("from property", "दूरी पर")}`
+                                : tx("Checked in at site", "साइट पर दर्ज")
+                              : tx("Not recorded yet", "अभी दर्ज नहीं")}
+                          </p>
+                        </div>
+
+                        <div className="vd-mon-card">
+                          <div className="vd-mon-head">
+                            <h3>{tx("Advisor check-in", "एडवाइज़र चेक-इन")}</h3>
+                            <span className={"chip " + (visit.staffCheckIn?.checkedInAt ? "ok" : "mute")}>
+                              {visit.staffCheckIn?.checkedInAt
+                                ? tx("Recorded", "दर्ज")
+                                : tx("Pending", "लंबित")}
+                            </span>
+                          </div>
+                          <p className={"vd-mon-note" + (visit.staffCheckIn?.checkedInAt ? " is-strong" : "")}>
+                            {visit.staffCheckIn?.checkedInAt
+                              ? visit.staffCheckIn.distanceMeters != null
+                                ? `${visit.staffCheckIn.distanceMeters} m ${tx("from property", "दूरी पर")}`
+                                : tx("Checked in at site", "साइट पर दर्ज")
+                              : tx("Not recorded yet", "अभी दर्ज नहीं")}
+                          </p>
+                        </div>
+
+                        <div className="vd-mon-card">
+                          <div className="vd-mon-head">
+                            <h3>{tx("Meetup code", "मीटअप कोड")}</h3>
+                            <span className={"chip " + (isCodeVerified ? "ok" : state.locked ? "bad" : "mute")}>
+                              {isCodeVerified
+                                ? tx("Verified", "सत्यापित")
+                                : state.locked
+                                  ? tx("Locked", "लॉक")
+                                  : tx("Ready", "तैयार")}
+                            </span>
+                          </div>
+                          <p className="vd-mon-note is-strong">
+                            {isCodeVerified
+                              ? tx("Confirmed at site", "साइट पर सत्यापित")
+                              : isBuyer
+                                ? tx("Shown in pass card", "पास कार्ड में देखें")
+                                : tx("Ask buyer at meetup", "खरीदार से कोड लें")}
+                          </p>
+                        </div>
+                      </div>
+
+                      {isStaff && !isBuyer && !isCodeVerified ? (
+                        <div className="vd-panel-box">
+                          <h3>{tx("Verify Buyer 4-Digit Code", "खरीदार का 4-अंकीय कोड सत्यापित करें")}</h3>
+                          <p>
+                            {tx(
+                              "Enter the 4-digit code shared by the buyer to unlock the exact property pin and Google Maps navigation.",
+                              "प्रॉपर्टी लोकेशन और Google Maps खोलने के लिए खरीदार का 4-अंकीय कोड दर्ज करें।"
                             )}
-                          </TouchableOpacity>
-                        </>
+                          </p>
+                          <div className="vd-code-input-row">
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              maxLength={4}
+                              value={codeInput}
+                              onChange={(e) => {
+                                setError("");
+                                setCodeInput(e.target.value.replace(/\D/g, "").slice(0, 4));
+                              }}
+                              placeholder="0000"
+                              aria-label={tx("Buyer 4-digit meetup code", "खरीदार का 4-अंकीय कोड")}
+                              className="vd-code-input"
+                            />
+                            <button
+                              type="button"
+                              disabled={busy}
+                              className="btn dark"
+                              onClick={() => void verifyBuyerCodeAndUnlock()}
+                            >
+                              <span className="vd-btn-row">
+                                <MaterialIcons name="lock-open" size={18} color="#FFC21A" />
+                                {busy
+                                  ? tx("Verifying…", "सत्यापन…")
+                                  : tx("Verify & Unlock", "सत्यापित करें व खोलें")}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
                       ) : (
-                        <>
-                          {isStaff && !isBuyer && isCodeVerified && (
-                            <View style={styles.codeVerifiedPill}>
-                              <MaterialIcons name="verified" size={17} color={OK} />
-                              <Text style={styles.codeVerifiedText}>
+                        ["confirmed", "checked_in"].includes(visit.status) && (
+                          <div className="vd-panel-box vd-gps-bar">
+                            <div className="vd-gps-copy">
+                              <h3>{tx("On-Site GPS Check-In", "मौके पर GPS चेक-इन")}</h3>
+                              <p>
                                 {tx(
-                                  "Buyer 4-digit code verified · Location unlocked",
-                                  "4-अंकीय कोड सत्यापित · लोकेशन अनलॉक है"
-                                )}
-                              </Text>
-                            </View>
-                          )}
-                          {["confirmed", "checked_in"].includes(visit.status) && (
-                            <>
-                              <Text style={styles.boldValue}>
-                                {tx(
-                                  "On-Site GPS Location Check-In",
-                                  "मौके पर GPS लोकेशन चेक-इन"
-                                )}
-                              </Text>
-                              <Text style={styles.mutedText}>
-                                {tx(
-                                  "Records your live browser/device GPS coordinates against the property pin & parcel boundary.",
+                                  "Records your live location against the property pin & parcel boundary.",
                                   "प्रॉपर्टी पिन के पास आपकी मौजूदा GPS लोकेशन दर्ज करता है।"
                                 )}
-                              </Text>
-                              <TouchableOpacity
-                                disabled={busy}
-                                style={[styles.primaryBtn, { backgroundColor: NAVY }]}
-                                onPress={() => void captureGpsAndCheckIn()}
-                              >
-                                {busy ? (
-                                  <ActivityIndicator color={SUN} />
-                                ) : (
-                                  <>
-                                    <MaterialIcons name="my-location" size={19} color={SUN} />
-                                    <Text style={[styles.primaryBtnText, { color: "#FFF" }]}>
-                                      {tx(
-                                        "Record On-Site GPS Check-In",
-                                        "साइट पर GPS चेक-इन दर्ज करें"
-                                      )}
-                                    </Text>
-                                  </>
-                                )}
-                              </TouchableOpacity>
-                            </>
-                          )}
-                        </>
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              className="btn dark vd-gps-btn"
+                              onClick={() => void captureGpsAndCheckIn()}
+                            >
+                              <span className="vd-btn-row">
+                                <MaterialIcons name="my-location" size={18} color="#FFC21A" />
+                                {busy
+                                  ? tx("Capturing GPS…", "GPS लिया जा रहा है…")
+                                  : tx("Record On-Site GPS Check-In", "साइट पर GPS चेक-इन दर्ज करें")}
+                              </span>
+                            </button>
+                          </div>
+                        )
                       )}
-                    </View>
-                  )}
 
-                  {(visit.buyerCheckIn?.checkedInAt || visit.staffCheckIn?.checkedInAt) && (
-                    <View style={styles.checkInSummary}>
-                      {visit.buyerCheckIn?.checkedInAt && (
-                        <Text style={styles.checkInRow}>
-                          • {tx("Buyer checked in", "खरीदार चेक-इन")}:{" "}
-                          {visit.buyerCheckIn.distanceMeters != null
-                            ? `${visit.buyerCheckIn.distanceMeters}m ${
-                                visit.buyerCheckIn.withinRange
-                                  ? tx("(On site)", "(स्थल पर)")
-                                  : tx("(Away from pin)", "(पिन से दूर)")
-                              }`
-                            : tx("Recorded", "दर्ज")}
-                        </Text>
-                      )}
-                      {visit.staffCheckIn?.checkedInAt && (
-                        <Text style={styles.checkInRow}>
-                          • {tx("Advisor checked in", "एडवाइज़र चेक-इन")}:{" "}
-                          {visit.staffCheckIn.distanceMeters != null
-                            ? `${visit.staffCheckIn.distanceMeters}m ${
-                                visit.staffCheckIn.withinRange
-                                  ? tx("(On site)", "(स्थल पर)")
-                                  : tx("(Away from pin)", "(पिन से दूर)")
-                              }`
-                            : tx("Recorded", "दर्ज")}
-                          {visit.staffCheckIn.codeVerified
-                            ? ` · ✓ ${tx("4-digit code verified", "4-अंकीय कोड सत्यापित")}`
-                            : ""}
-                        </Text>
-                      )}
-                    </View>
-                  )}
-
-                  {/* Advisor / Admin Complete & Close */}
-                  {isStaff &&
-                    ["confirmed", "checked_in"].includes(visit.status) &&
-                    (isCodeVerified || user?.role === "admin") && (
-                      <View style={styles.completeBox}>
-                        <Text style={styles.boldValue}>
-                          {tx(
-                            "Close & Complete Site Visit",
-                            "साइट विज़िट पूरी कर बंद करें"
-                          )}
-                        </Text>
-                        <View style={styles.outcomeRow}>
-                          {(
-                            [
-                              ["location_matched", tx("Location Matched", "लोकेशन मेल खाई")],
-                              ["boundary_clarified", tx("Boundary Clarified", "सीमा स्पष्ट की")],
-                              ["discrepancy_noted", tx("Discrepancy Noted", "अंतर दर्ज")],
-                            ] as const
-                          ).map(([key, label]) => {
-                            const active = outcome === key;
-                            return (
-                              <TouchableOpacity
-                                key={key}
-                                style={[
-                                  styles.outcomeChip,
-                                  active && styles.outcomeChipActive,
-                                ]}
-                                onPress={() => setOutcome(key)}
-                              >
-                                <Text
-                                  style={[
-                                    styles.outcomeText,
-                                    active && { color: "#FFF" },
-                                  ]}
+                      {isStaff &&
+                        ["confirmed", "checked_in"].includes(visit.status) &&
+                        (isCodeVerified || user?.role === "admin") && (
+                          <div className="vd-panel-box is-ok">
+                            <h3>{tx("Close & Complete Site Visit", "साइट विज़िट पूरी कर बंद करें")}</h3>
+                            <p>
+                              {tx(
+                                "Select the outcome and record your observations from the physical visit.",
+                                "विज़िट का परिणाम चुनें और अपनी टिप्पणी दर्ज करें।"
+                              )}
+                            </p>
+                            <div className="vd-outcome-group">
+                              {(
+                                [
+                                  ["location_matched", tx("Location Matched", "लोकेशन मेल खाई")],
+                                  ["boundary_clarified", tx("Boundary Clarified", "सीमा स्पष्ट की")],
+                                  ["discrepancy_noted", tx("Discrepancy Noted", "अंतर दर्ज")],
+                                ] as const
+                              ).map(([key, label]) => (
+                                <button
+                                  key={key}
+                                  type="button"
+                                  className={`vd-outcome-chip${outcome === key ? " is-on" : ""}`}
+                                  onClick={() => setOutcome(key)}
                                 >
                                   {label}
-                                </Text>
-                              </TouchableOpacity>
-                            );
-                          })}
-                        </View>
-                        <TextInput
-                          value={reportNotes}
-                          onChangeText={setReportNotes}
-                          multiline
-                          placeholder={tx(
-                            "Verification observations (landmarks, road access, boundary status...)",
-                            "सत्यापन विवरण (सड़क पहुंच, सीमा स्थिति आदि...)"
-                          )}
-                          placeholderTextColor="#8B96A5"
-                          style={[styles.input, { minHeight: 74, textAlignVertical: "top" }]}
-                        />
-                        <TouchableOpacity
-                          disabled={busy}
-                          style={[styles.primaryBtn, { backgroundColor: OK }]}
-                          onPress={() => {
-                            const trimmedCode = codeInput.trim();
-                            if (trimmedCode && !/^\d{4}$/.test(trimmedCode)) {
-                              setError(
-                                tx(
-                                  "Enter the full 4-digit buyer check-in code.",
-                                  "खरीदार का पूरा 4-अंकीय चेक-इन कोड दर्ज करें।"
-                                )
-                              );
-                              return;
-                            }
-                            void runAction(
-                              async () => {
-                                const updated = await siteVisitService.completeVisit(
-                                  visit._id,
-                                  {
-                                    outcome,
-                                    notes: reportNotes.trim() || undefined,
-                                    ...(trimmedCode ? { checkInCode: trimmedCode } : {}),
-                                  }
+                                </button>
+                              ))}
+                            </div>
+                            <textarea
+                              className="vd-textarea"
+                              value={reportNotes}
+                              onChange={(e) => setReportNotes(e.target.value)}
+                              placeholder={tx(
+                                "Verification observations (landmarks, road access, boundary status...)",
+                                "सत्यापन विवरण (सड़क पहुंच, सीमा स्थिति आदि...)"
+                              )}
+                            />
+                            <button
+                              type="button"
+                              disabled={busy}
+                              className="btn"
+                              style={{ background: "#1c7c4d", color: "#fff" }}
+                              onClick={() => {
+                                const trimmedCode = codeInput.trim();
+                                if (trimmedCode && !/^\d{4}$/.test(trimmedCode)) {
+                                  setError(
+                                    tx(
+                                      "Enter the full 4-digit buyer check-in code.",
+                                      "खरीदार का पूरा 4-अंकीय चेक-इन कोड दर्ज करें।"
+                                    )
+                                  );
+                                  return;
+                                }
+                                void runAction(
+                                  async () => {
+                                    const updated = await siteVisitService.completeVisit(
+                                      visit._id,
+                                      {
+                                        outcome,
+                                        notes: reportNotes.trim() || undefined,
+                                        ...(trimmedCode ? { checkInCode: trimmedCode } : {}),
+                                      }
+                                    );
+                                    if (trimmedCode) setCodeInput("");
+                                    return updated;
+                                  },
+                                  tx(
+                                    "Site visit verification completed.",
+                                    "साइट विज़िट सत्यापन पूरा हुआ।"
+                                  )
                                 );
-                                if (trimmedCode) setCodeInput("");
-                                return updated;
-                              },
-                              tx(
-                                "Site visit verification completed.",
-                                "साइट विज़िट सत्यापन पूरा हुआ।"
-                              )
-                            );
-                          }}
+                              }}
+                            >
+                              <span className="vd-btn-row">
+                                <MaterialIcons name="verified" size={18} color="#FFFFFF" />
+                                {tx("Complete & Close Visit", "विज़िट पूरी व बंद करें")}
+                              </span>
+                            </button>
+                          </div>
+                        )}
+                    </section>
+                  )}
+
+                  {/* Completed Verification Report */}
+                  {visit.status === "completed" && visit.verificationReport && (
+                    <section className="card" id="visit-report" tabIndex={-1}>
+                      <h2>{tx("Final verification report", "अंतिम सत्यापन रिपोर्ट")}</h2>
+                      <div className="note" style={{ marginTop: 0 }}>
+                        <span
+                          className={
+                            "chip " +
+                            (visit.verificationReport.outcome === "discrepancy_noted" ? "bad" : "ok")
+                          }
                         >
-                          <MaterialIcons name="verified" size={19} color="#FFF" />
-                          <Text style={[styles.primaryBtnText, { color: "#FFF" }]}>
-                            {tx("Complete & Close Visit", "विज़िट पूरी व बंद करें")}
-                          </Text>
-                        </TouchableOpacity>
-                      </View>
+                          {visit.verificationReport.outcome?.replace(/_/g, " ")}
+                        </span>
+                        {Boolean(visit.verificationReport.notes) && (
+                          <p style={{ margin: "10px 0 6px" }}>{visit.verificationReport.notes}</p>
+                        )}
+                        {visit.verificationReport.distanceMeters != null && (
+                          <small>
+                            {tx("Verified GPS distance", "सत्यापित GPS दूरी")} ·{" "}
+                            {visit.verificationReport.distanceMeters} m
+                          </small>
+                        )}
+                        {Boolean(visit.verificationReport.codeVerified) && (
+                          <small style={{ color: "#1c7c4d", fontWeight: 700, marginTop: 4 }}>
+                            ✓ {tx("Buyer 4-digit code verified", "खरीदार का 4-अंकीय कोड सत्यापित")}
+                          </small>
+                        )}
+                      </div>
+                    </section>
+                  )}
+
+                  {/* Map & Directions Card */}
+                  <section className="card">
+                    <h2>{tx("Property location", "प्रॉपर्टी लोकेशन")}</h2>
+                    {prop && !locationUnlocked ? (
+                      <div className="vd-locked-map">
+                        <span className="vd-locked-map-ic" aria-hidden="true">
+                          <MaterialIcons name="lock-outline" size={24} color="#14213D" />
+                        </span>
+                        <b>
+                          {tx(
+                            "Property location locked until meetup code is verified",
+                            "4-अंकीय कोड सत्यापित होने तक प्रॉपर्टी लोकेशन लॉक है"
+                          )}
+                        </b>
+                        <p>
+                          {tx(
+                            "Chat with the buyer to meet, enter their 4-digit code above to unlock the exact property pin and Open in Google Maps directions.",
+                            "खरीदार से मिलकर ऊपर 4-अंकीय कोड दर्ज करें और Google Maps नेविगेशन अनलॉक करें।"
+                          )}
+                        </p>
+                      </div>
+                    ) : hasMapCoords && prop ? (
+                      <>
+                        <div className="visit-map">
+                          <VerifiedPropertyMap
+                            properties={[prop as any]}
+                            onSelect={() => {}}
+                            mapLayer="satellite"
+                            showControls
+                          />
+                        </div>
+                        <div className="mapbar">
+                          <span className="sub">
+                            {lat.toFixed(5)}, {lng.toFixed(5)}
+                          </span>
+                          <span className="sp" />
+                          <a
+                            className="btn"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`}
+                          >
+                            <span className="vd-btn-row">
+                              <MaterialIcons name="directions" size={17} color="#14213D" />
+                              {tx("Open in Google Maps ↗", "Google Maps में खोलें ↗")}
+                            </span>
+                          </a>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="tile">
+                        {tx("Property coordinates unavailable.", "प्रॉपर्टी निर्देशांक उपलब्ध नहीं हैं।")}
+                      </div>
                     )}
+                  </section>
+                </div>
 
-                  {/* Reschedule / Cancel */}
-                  {(isBuyer || isStaff) && (
-                    <View style={styles.linkRow}>
-                      {["pending", "requested", "confirmed", "rescheduled"].includes(
-                        visit.status
-                      ) && (
-                        <TouchableOpacity
-                          disabled={busy}
-                          style={styles.secondaryBtn}
-                          onPress={() => void openReschedule()}
+                {/* Sticky Right Sidebar */}
+                <aside className="side">
+                  {/* Buyer-only 4-digit meetup code pass */}
+                  {Boolean(visit.checkInCode) && isBuyer && (
+                    <section className="vd-code-card" aria-label={tx("Meetup code", "मीटअप कोड")}>
+                      <div className="vd-code-head">
+                        <span className="vd-code-kicker">
+                          {tx("Meetup check-in code", "मीटअप चेक-इन कोड")}
+                        </span>
+                        <button
+                          type="button"
+                          className="vd-copy-btn"
+                          onClick={() => copyMeetupCode(visit.checkInCode!)}
                         >
-                          <MaterialIcons name="edit-calendar" size={17} color={NAVY} />
-                          <Text style={styles.secondaryBtnText}>
-                            {tx("Reschedule", "समय बदलें")}
-                          </Text>
-                        </TouchableOpacity>
-                      )}
-                      <TouchableOpacity
-                        disabled={busy}
-                        style={[styles.secondaryBtn, { borderColor: "#FCA5A5" }]}
-                        onPress={() =>
-                          void runAction(
-                            () =>
-                              siteVisitService.cancelVisit(visit._id, {
-                                reason: tx(
-                                  "Cancelled from Site Visit screen",
-                                  "साइट विज़िट स्क्रीन से रद्द"
-                                ),
-                              }),
-                            tx("Site visit cancelled.", "साइट विज़िट रद्द कर दी गई।")
-                          )
-                        }
-                      >
-                        <MaterialIcons name="cancel" size={17} color="#B42318" />
-                        <Text style={[styles.secondaryBtnText, { color: "#B42318" }]}>
-                          {tx("Cancel Visit", "विज़िट रद्द करें")}
-                        </Text>
-                      </TouchableOpacity>
-                    </View>
+                          <MaterialIcons
+                            name={copiedCode ? "check" : "content-copy"}
+                            size={13}
+                            color="#FFF3CC"
+                          />
+                          {copiedCode ? tx("Copied", "कॉपी हो गया") : tx("Copy", "कॉपी")}
+                        </button>
+                      </div>
+                      <div className="vd-code-digits">{visit.checkInCode}</div>
+                      <p className="vd-code-note">
+                        {tx(
+                          "Share this 4-digit code with your assigned advisor only when you meet in person at the site.",
+                          "यह 4-अंकीय कोड केवल मौके पर अपने एडवाइज़र से मिलने पर ही साझा करें।"
+                        )}
+                      </p>
+                    </section>
                   )}
-                </View>
-              )}
 
-              {/* Completed Verification Report */}
-              {visit.status === "completed" && visit.verificationReport && (
-                <View style={[styles.card, { borderColor: OK }]}>
-                  <View style={styles.rowBetween}>
-                    <Text style={[styles.sectionTitle, { color: OK }]}>
-                      {tx("Verification Report", "सत्यापन रिपोर्ट")}
-                    </Text>
-                    <MaterialIcons name="verified" size={22} color={OK} />
-                  </View>
-                  <Text style={styles.boldValue}>
-                    {visit.verificationReport.outcome?.replace(/_/g, " ").toUpperCase()}
-                  </Text>
-                  {visit.verificationReport.distanceMeters != null && (
-                    <Text style={styles.mutedText}>
-                      {tx("Verified GPS distance", "सत्यापित GPS दूरी")}:{" "}
-                      {visit.verificationReport.distanceMeters}m
-                    </Text>
-                  )}
-                  {Boolean(visit.verificationReport.codeVerified) && (
-                    <Text style={[styles.checkInRow, { color: OK }]}>
-                      ✓ {tx("Buyer 4-digit code verified", "खरीदार का 4-अंकीय कोड सत्यापित")}
-                    </Text>
-                  )}
-                  {Boolean(visit.verificationReport.notes) && (
-                    <Text style={styles.noteBody}>{visit.verificationReport.notes}</Text>
-                  )}
-                </View>
-              )}
-
-              {/* Activity Timeline */}
-              <View style={styles.card}>
-                <Text style={styles.sectionTitle}>
-                  {tx("Visit Timeline", "विज़िट टाइमलाइन")}
-                </Text>
-                {(visit.history || []).map((entry, idx) => (
-                  <View key={`${entry.action}-${idx}`} style={styles.timelineRow}>
-                    <View style={styles.timelineDot} />
-                    <View style={{ flex: 1, gap: 2 }}>
-                      <Text style={styles.timelineAction}>
-                        {formatTimelineAction(entry.action, tx)}
-                      </Text>
-                      <Text style={styles.smallLabel}>
-                        {new Date(entry.at).toLocaleString()}
-                      </Text>
-                      {Boolean(entry.note) && (
-                        <Text style={styles.noteBody}>{entry.note}</Text>
+                  {/* Quick Actions Card */}
+                  <section className="card">
+                    <h3>{tx("Quick actions", "त्वरित विकल्प")}</h3>
+                    <div className="vd-actions-grid">
+                      {Boolean(prop?._id) && (
+                        <Link className="btn ghost" to={`/property/${prop!._id}`}>
+                          <MaterialIcons name="home-work" size={16} color="#14213D" />
+                          <span>{tx("Open listing", "प्रॉपर्टी खोलें")}</span>
+                        </Link>
                       )}
-                    </View>
-                  </View>
-                ))}
-              </View>
-            </View>
+
+                      {Boolean(visit.inquiryId) && (isBuyer || isAssignedAdvisor) && (
+                        <button
+                          type="button"
+                          className="btn dark"
+                          onClick={() =>
+                            router.push({
+                              pathname: "/messages",
+                              params: { inquiryId: visit.inquiryId },
+                            } as any)
+                          }
+                        >
+                          <MaterialIcons name="chat-bubble-outline" size={16} color="#FFC21A" />
+                          <span>{tx("Open chat", "चैट खोलें")}</span>
+                        </button>
+                      )}
+
+                      {isActive && canAssignAdvisor && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          className="btn"
+                          onClick={() => setAssignModalOpen(true)}
+                        >
+                          <MaterialIcons name="person-add-alt-1" size={16} color="#14213D" />
+                          <span>
+                            {visit.staffId?.name
+                              ? tx("Change advisor", "एडवाइज़र बदलें")
+                              : tx("Assign advisor", "असाइन करें")}
+                          </span>
+                        </button>
+                      )}
+
+                      {isActive && ((visit.status === "requested" && isStaff) || canConfirmReschedule) && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          className="btn"
+                          onClick={() =>
+                            void runAction(
+                              () => siteVisitService.confirmVisit(visit._id),
+                              tx(
+                                "Site visit confirmed. Both parties notified.",
+                                "साइट विज़िट पुष्ट हो गई।"
+                              )
+                            )
+                          }
+                        >
+                          <MaterialIcons name="event-available" size={16} color="#14213D" />
+                          <span>
+                            {visit.status === "rescheduled"
+                              ? tx("Confirm slot", "समय पुष्ट करें")
+                              : tx("Confirm visit", "पुष्ट करें")}
+                          </span>
+                        </button>
+                      )}
+
+                      {isActive &&
+                        (isBuyer || isStaff) &&
+                        ["pending", "requested", "confirmed", "rescheduled"].includes(
+                          visit.status
+                        ) && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            className="btn ghost"
+                            onClick={() => void openReschedule()}
+                          >
+                            <MaterialIcons name="edit-calendar" size={16} color="#14213D" />
+                            <span>{tx("Reschedule", "समय बदलें")}</span>
+                          </button>
+                        )}
+
+                      {isActive && (isBuyer || isStaff) && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          className="btn danger"
+                          onClick={() =>
+                            void runAction(
+                              () =>
+                                siteVisitService.cancelVisit(visit._id, {
+                                  reason: tx(
+                                    "Cancelled from Site Visit screen",
+                                    "साइट विज़िट स्क्रीन से रद्द"
+                                  ),
+                                }),
+                              tx("Site visit cancelled.", "साइट विज़िट रद्द कर दी गई।")
+                            )
+                          }
+                        >
+                          <MaterialIcons name="cancel" size={16} color="currentColor" />
+                          <span>{tx("Cancel visit", "रद्द करें")}</span>
+                        </button>
+                      )}
+                    </div>
+                  </section>
+
+                  {/* Staff-style Activity Timeline */}
+                  <section className="card">
+                    <h3>{tx("Visit activity", "विज़िट गतिविधि")}</h3>
+                    <div className="sub">
+                      {tx("Latest first", "नवीनतम पहले")} · {history.length}{" "}
+                      {history.length === 1 ? tx("event", "इवेंट") : tx("events", "इवेंट")}
+                    </div>
+                    <ul className="tl">
+                      {history.map((entry, idx) => {
+                        const dotClass = ["cancelled", "no_show", "code_locked"].includes(
+                          entry.action
+                        )
+                          ? "r"
+                          : ["confirmed", "completed", "code_verified", "buyer_code_verified"].includes(
+                                entry.action
+                              )
+                            ? "g"
+                            : "b";
+                        return (
+                          <li key={`${entry.action}-${idx}`} className={dotClass}>
+                            <div className="activity-head">
+                              <b>{formatTimelineAction(entry.action, tx)}</b>
+                              <time dateTime={entry.at}>{ist(entry.at)}</time>
+                            </div>
+                            {Boolean(entry.note) && <div>{entry.note}</div>}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                </aside>
+              </div>
+            </>
           )}
-        </View>
-        <WebFooter />
-      </ScrollView>
+        </div>
+      </main>
+      <WebFooter />
 
       {/* Reschedule Modal */}
-      <Modal
-        visible={rescheduleOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setRescheduleOpen(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setRescheduleOpen(false)}
-          />
-          <View style={styles.modalSheet}>
-            <View style={styles.rowBetween}>
-              <Text style={styles.sectionTitle}>
-                {tx("Reschedule Site Visit (IST)", "विज़िट का समय बदलें (IST)")}
-              </Text>
-              <TouchableOpacity
-                onPress={() => setRescheduleOpen(false)}
-                style={styles.closeIconBtn}
-              >
-                <MaterialIcons name="close" size={20} color={NAVY} />
-              </TouchableOpacity>
-            </View>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8, paddingVertical: 8 }}
-            >
-              {Array.from({ length: 10 }, (_, i) => istDateKey(i)).map((d) => (
-                <TouchableOpacity
-                  key={d}
-                  style={[
-                    styles.dateChip,
-                    newDate === d && { backgroundColor: NAVY, borderColor: NAVY },
-                  ]}
-                  onPress={() => void refreshSlotsForDate(d)}
+      {rescheduleOpen && (
+        <div
+          className="mv"
+          style={{ minHeight: 0, background: "transparent" }}
+        >
+          <div
+            className="vd-modal-backdrop"
+            role="presentation"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setRescheduleOpen(false);
+            }}
+          >
+            <div className="vd-modal-sheet" role="dialog" aria-modal="true">
+              <div className="vd-modal-head">
+                <h2>{tx("Reschedule Site Visit (IST)", "विज़िट का समय बदलें (IST)")}</h2>
+                <button
+                  type="button"
+                  className="vd-close-btn"
+                  aria-label={tx("Close", "बंद करें")}
+                  onClick={() => setRescheduleOpen(false)}
                 >
-                  <Text
-                    style={[
-                      styles.dateChipTxt,
-                      newDate === d && { color: "#FFF" },
-                    ]}
+                  <MaterialIcons name="close" size={18} color="#14213D" />
+                </button>
+              </div>
+
+              <div className="vd-date-strip">
+                {Array.from({ length: 10 }, (_, i) => istDateKey(i)).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    className={`vd-date-chip${newDate === d ? " is-on" : ""}`}
+                    onClick={() => void refreshSlotsForDate(d)}
                   >
                     {d.slice(5)}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-            {loadingSlots ? (
-              <ActivityIndicator color={NAVY} style={{ marginVertical: 14 }} />
-            ) : slotError ? (
-              <View style={styles.errorBox}>
-                <MaterialIcons name="error-outline" size={18} color="#B42318" />
-                <Text style={styles.errorText}>{slotError}</Text>
-              </View>
-            ) : (
-              <View style={styles.outcomeRow}>
-                {slots.map((s) => (
-                  <TouchableOpacity
-                    key={s.slotStart}
-                    disabled={!s.available}
-                    style={[
-                      styles.outcomeChip,
-                      newSlot === s.slotStart &&
-                        s.available &&
-                        styles.outcomeChipActive,
-                      !s.available && { opacity: 0.4 },
-                    ]}
-                    onPress={() => setNewSlot(s.slotStart)}
-                  >
-                    <Text
-                      style={[
-                        styles.outcomeText,
-                        newSlot === s.slotStart &&
-                          s.available && { color: "#FFF" },
-                      ]}
+                  </button>
+                ))}
+              </div>
+
+              {loadingSlots ? (
+                <div className="sub" style={{ textAlign: "center", padding: 14 }}>
+                  {tx("Loading available slots…", "उपलब्ध स्लॉट लोड हो रहे हैं…")}
+                </div>
+              ) : slotError ? (
+                <div className="vd-banner is-bad" style={{ marginTop: 0 }}>
+                  <MaterialIcons name="error-outline" size={18} color="currentColor" />
+                  <span>{slotError}</span>
+                </div>
+              ) : (
+                <div className="vd-outcome-group" style={{ margin: 0 }}>
+                  {slots.map((s) => (
+                    <button
+                      key={s.slotStart}
+                      type="button"
+                      disabled={!s.available}
+                      style={!s.available ? { opacity: 0.4, cursor: "not-allowed" } : undefined}
+                      className={`vd-outcome-chip${newSlot === s.slotStart && s.available ? " is-on" : ""}`}
+                      onClick={() => setNewSlot(s.slotStart)}
                     >
                       {s.label.replace(" IST", "")}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            )}
-            <TextInput
-              value={rescheduleReason}
-              onChangeText={setRescheduleReason}
-              placeholder={tx(
-                "Reason for rescheduling (optional)",
-                "समय बदलने का कारण (वैकल्पिक)"
+                    </button>
+                  ))}
+                </div>
               )}
-              placeholderTextColor="#8B96A5"
-              style={styles.input}
-            />
-            <TouchableOpacity
-              disabled={busy || !newSlot}
-              style={[styles.primaryBtn, (busy || !newSlot) && { opacity: 0.55 }]}
-              onPress={() => {
-                if (!visit) return;
-                setRescheduleOpen(false);
-                void runAction(
-                  () =>
-                    siteVisitService.rescheduleVisit(visit._id, {
-                      scheduledDate: newDate,
-                      slotStart: newSlot,
-                      reason: rescheduleReason.trim() || undefined,
-                    }),
-                  tx("Site visit rescheduled.", "साइट विज़िट का समय बदल दिया गया।")
-                );
-              }}
-            >
-              <Text style={styles.primaryBtnText}>
+
+              <input
+                type="text"
+                value={rescheduleReason}
+                onChange={(e) => setRescheduleReason(e.target.value)}
+                placeholder={tx(
+                  "Reason for rescheduling (optional)",
+                  "समय बदलने का कारण (वैकल्पिक)"
+                )}
+              />
+
+              <button
+                type="button"
+                disabled={busy || !newSlot}
+                className="btn"
+                onClick={() => {
+                  if (!visit) return;
+                  setRescheduleOpen(false);
+                  void runAction(
+                    () =>
+                      siteVisitService.rescheduleVisit(visit._id, {
+                        scheduledDate: newDate,
+                        slotStart: newSlot,
+                        reason: rescheduleReason.trim() || undefined,
+                      }),
+                    tx("Site visit rescheduled.", "साइट विज़िट का समय बदल दिया गया।")
+                  );
+                }}
+              >
                 {tx("Save New Time Slot", "नया समय सहेजें")}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <AssignVisitAdvisorModal
         visit={visit}
@@ -1189,433 +1331,6 @@ function ParticipantVisit() {
           );
         }}
       />
-    </View>
+    </div>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    minHeight: "100%" as any,
-    backgroundColor: CREAM,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    justifyContent: "space-between",
-  },
-  container: {
-    width: "100%",
-    maxWidth: 960,
-    alignSelf: "center",
-    paddingHorizontal: 18,
-    paddingVertical: 20,
-    gap: 14,
-  },
-  topActionsBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  backToListBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "#FFFFFF",
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.12)",
-  },
-  backToListText: {
-    fontFamily: FONT_BODY,
-    fontWeight: "800",
-    fontSize: 13,
-    color: NAVY,
-  },
-  refreshBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: SUN_SOFT,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: SUN,
-  },
-  refreshBtnText: {
-    fontFamily: FONT_BODY,
-    fontWeight: "800",
-    fontSize: 13,
-    color: NAVY,
-  },
-  loaderBox: {
-    paddingVertical: 60,
-    alignItems: "center",
-  },
-  card: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 18,
-    padding: 20,
-    gap: 12,
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.08)",
-  },
-  rowBetween: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-  },
-  statusPill: {
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    borderRadius: 999,
-  },
-  statusText: {
-    fontFamily: FONT_BODY,
-    fontWeight: "800",
-    fontSize: 11.5,
-  },
-  codeBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: NAVY,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 999,
-  },
-  codeLabel: {
-    fontFamily: FONT_BODY,
-    fontWeight: "700",
-    fontSize: 10.5,
-    color: "#CBD5E1",
-  },
-  codeDigits: {
-    fontFamily: FONT_BODY,
-    fontWeight: "800",
-    fontSize: 14,
-    letterSpacing: 1.5,
-    color: SUN,
-  },
-  propTitle: {
-    fontFamily: FONT_DISPLAY,
-    fontWeight: "700",
-    fontSize: 22,
-    lineHeight: 28,
-    color: NAVY,
-  },
-  inlineMeta: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  mutedText: {
-    fontFamily: FONT_BODY,
-    fontSize: 13,
-    lineHeight: 19,
-    color: MUTED,
-  },
-  detailList: {
-    gap: 8,
-    backgroundColor: CREAM,
-    borderRadius: 14,
-    padding: 14,
-  },
-  detailRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  detailValue: {
-    fontFamily: FONT_BODY,
-    fontWeight: "700",
-    fontSize: 13.5,
-    color: NAVY,
-  },
-  detailDot: {
-    color: MUTED,
-    fontWeight: "800",
-  },
-  smallLabel: {
-    fontFamily: FONT_BODY,
-    fontWeight: "700",
-    fontSize: 12.5,
-    color: MUTED,
-  },
-  noteLine: {
-    fontFamily: FONT_BODY,
-    fontSize: 13,
-    color: NAVY,
-  },
-  noteBody: {
-    fontFamily: FONT_BODY,
-    fontSize: 13,
-    lineHeight: 18,
-    color: NAVY,
-  },
-  linkRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-    paddingTop: 4,
-  },
-  secondaryBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-    backgroundColor: CREAM,
-    borderRadius: 999,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.14)",
-  },
-  secondaryBtnText: {
-    fontFamily: FONT_BODY,
-    fontWeight: "800",
-    fontSize: 13,
-    color: NAVY,
-  },
-  lockedMapCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 18,
-    padding: 26,
-    alignItems: "center",
-    gap: 10,
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.10)",
-  },
-  lockedMapIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: CREAM,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  mapCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 18,
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.08)",
-  },
-  mapWrap: {
-    height: 300,
-    width: "100%",
-  },
-  mapFooterBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingVertical: 13,
-    borderTopWidth: 1,
-    borderTopColor: "rgba(20, 38, 62, 0.08)",
-    backgroundColor: "#FFFFFF",
-  },
-  mapFooterText: {
-    fontFamily: FONT_BODY,
-    fontWeight: "800",
-    fontSize: 13.5,
-    color: "#0A45B5",
-  },
-  gpsSection: {
-    gap: 10,
-    backgroundColor: CREAM,
-    borderRadius: 14,
-    padding: 14,
-  },
-  boldValue: {
-    fontFamily: FONT_BODY,
-    fontWeight: "800",
-    fontSize: 15,
-    color: NAVY,
-  },
-  input: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.14)",
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    fontFamily: FONT_BODY,
-    fontSize: 14,
-    color: NAVY,
-  },
-  primaryBtn: {
-    minHeight: 46,
-    borderRadius: 999,
-    backgroundColor: SUN,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingHorizontal: 18,
-  },
-  primaryBtnText: {
-    fontFamily: FONT_BODY,
-    fontWeight: "800",
-    fontSize: 14,
-    color: NAVY,
-  },
-  codeVerifiedPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-    backgroundColor: "#ECFDF3",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
-  },
-  codeVerifiedText: {
-    fontFamily: FONT_BODY,
-    fontWeight: "800",
-    fontSize: 13,
-    color: OK,
-  },
-  checkInSummary: {
-    gap: 4,
-    backgroundColor: "#F8FAFC",
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.08)",
-  },
-  checkInRow: {
-    fontFamily: FONT_BODY,
-    fontWeight: "600",
-    fontSize: 13,
-    color: NAVY,
-  },
-  completeBox: {
-    gap: 10,
-    backgroundColor: "#ECFDF3",
-    borderRadius: 14,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: "#A7F3D0",
-  },
-  outcomeRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  outcomeChip: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 999,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.14)",
-  },
-  outcomeChipActive: {
-    backgroundColor: NAVY,
-    borderColor: NAVY,
-  },
-  outcomeText: {
-    fontFamily: FONT_BODY,
-    fontWeight: "700",
-    fontSize: 12.5,
-    color: NAVY,
-  },
-  sectionTitle: {
-    fontFamily: FONT_DISPLAY,
-    fontWeight: "700",
-    fontSize: 17,
-    color: NAVY,
-  },
-  timelineRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-    paddingVertical: 4,
-  },
-  timelineDot: {
-    width: 9,
-    height: 9,
-    borderRadius: 4.5,
-    backgroundColor: SUN,
-    borderWidth: 2,
-    borderColor: NAVY,
-    marginTop: 5,
-  },
-  timelineAction: {
-    fontFamily: FONT_BODY,
-    fontWeight: "700",
-    fontSize: 13.5,
-    color: NAVY,
-  },
-  errorBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: "#FEF3F2",
-    borderRadius: 12,
-    padding: 12,
-  },
-  errorText: {
-    flex: 1,
-    fontFamily: FONT_BODY,
-    fontWeight: "700",
-    fontSize: 13,
-    color: "#B42318",
-  },
-  successBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: "#ECFDF3",
-    borderRadius: 12,
-    padding: 12,
-  },
-  successText: {
-    flex: 1,
-    fontFamily: FONT_BODY,
-    fontWeight: "700",
-    fontSize: 13,
-    color: OK,
-  },
-  modalBackdrop: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 16,
-    backgroundColor: "rgba(16, 35, 52, 0.54)",
-  },
-  modalSheet: {
-    width: "100%",
-    maxWidth: 560,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 22,
-    padding: 20,
-    gap: 12,
-  },
-  closeIconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: CREAM,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  dateChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: CREAM,
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.12)",
-  },
-  dateChipTxt: {
-    fontFamily: FONT_BODY,
-    fontWeight: "700",
-    fontSize: 13,
-    color: NAVY,
-  },
-});
