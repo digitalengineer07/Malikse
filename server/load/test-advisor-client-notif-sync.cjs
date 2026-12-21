@@ -110,6 +110,13 @@ describe("Advisor (Website) <-> Client (Mobile App) Notification Sync", () => {
           body: "Skip me",
           data: { kind: "inquiry", id: inquiryId, actorId: String(clientId) },
         },
+        // Invalid recipient ID must be safely skipped without throwing
+        {
+          recipient: "not-an-object-id",
+          title: "Bad",
+          body: "Skip me too",
+          data: { kind: "inquiry", id: inquiryId },
+        },
         // Listing broadcast must NOT be persisted as single inbox row
         {
           recipient: advisorId,

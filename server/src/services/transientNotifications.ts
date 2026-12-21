@@ -2,6 +2,7 @@ import { Queue } from "bullmq";
 import Redis from "ioredis";
 import mongoose, { Types, type ClientSession } from "mongoose";
 import { Notification } from "../models/Notification.model";
+import { invalidateUnreadCache } from "./realtime";
 
 export type NotificationInput = {
   recipient: string | Types.ObjectId;
@@ -41,14 +42,23 @@ let warnedMissingQueueUrl = false;
  * strictly in sync with identical notification IDs and read state, even if a client
  * is offline or Redis/BullMQ is unavailable.
  */
-async function persistInboxNotifications(items: NotificationInput[]): Promise<Map<number, string>> {
+async function persistInboxNotifications(items: NotificationInput[]): Promise<{ assignedIds: Map<number, string>; recipientsToInvalidate: Set<string> }> {
   const assignedIds = new Map<number, string>();
-  const toInsert: Array<{ index: number; doc: Record<string, unknown>; id: Types.ObjectId }> = [];
+  const recipientsToInvalidate = new Set<string>();
+  const toInsert: Array<{ index: number; doc: Record<string, unknown>; recipientStr: string }> = [];
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
-    if (item.persistedId) {
+    const recipientStr = String(item.recipient || "");
+    if (!Types.ObjectId.isValid(recipientStr)) {
+      continue;
+    }
+    if (item.data?.actorId && recipientStr === String(item.data.actorId)) {
+      continue;
+    }
+    if (item.persistedId && Types.ObjectId.isValid(String(item.persistedId))) {
       assignedIds.set(i, String(item.persistedId));
+      recipientsToInvalidate.add(recipientStr);
       continue;
     }
     if (item.listingBroadcast) {
@@ -57,19 +67,13 @@ async function persistInboxNotifications(items: NotificationInput[]): Promise<Ma
     }
     const id = new Types.ObjectId();
     assignedIds.set(i, String(id));
-    if (
-      item.data?.actorId &&
-      String(item.recipient) === String(item.data.actorId)
-    ) {
-      continue;
-    }
     toInsert.push({
       index: i,
-      id,
+      recipientStr,
       doc: {
         _id: id,
         eventVersion: 1,
-        recipient: new Types.ObjectId(String(item.recipient)),
+        recipient: new Types.ObjectId(recipientStr),
         title: item.title,
         body: item.body,
         data: item.data,
@@ -89,6 +93,7 @@ async function persistInboxNotifications(items: NotificationInput[]): Promise<Ma
         toInsert.map((entry) => entry.doc),
         { ordered: false }
       );
+      for (const entry of toInsert) recipientsToInvalidate.add(entry.recipientStr);
     } catch (error) {
       console.error(
         "[Notifications] Could not persist inbox notifications",
@@ -97,12 +102,15 @@ async function persistInboxNotifications(items: NotificationInput[]): Promise<Ma
     }
   }
 
-  return assignedIds;
+  return { assignedIds, recipientsToInvalidate };
 }
 
 export async function sendNotifications(items: NotificationInput[]) {
   if (!items.length) return;
-  const assignedIds = await persistInboxNotifications(items);
+  const { assignedIds, recipientsToInvalidate } = await persistInboxNotifications(items);
+  if (recipientsToInvalidate.size > 0) {
+    await Promise.all([...recipientsToInvalidate].map((uid) => invalidateUnreadCache(uid)));
+  }
 
   const url = process.env.QUEUE_REDIS_URL;
   if (!url) {
@@ -129,17 +137,21 @@ export async function sendNotifications(items: NotificationInput[]) {
       queue.on("error", () => {});
     }
     const jobs = items.flatMap((item, index) => {
-      if (item.data?.actorId && String(item.recipient) === String(item.data.actorId)) {
+      const recipientStr = String(item.recipient || "");
+      if (!Types.ObjectId.isValid(recipientStr)) {
         return [];
       }
-      const { recipient, messageId, messageCreatedAt, persistedId: _persistedId, ...rest } = item;
+      if (item.data?.actorId && recipientStr === String(item.data.actorId)) {
+        return [];
+      }
+      const { recipient: _recipient, messageId, messageCreatedAt, persistedId: _persistedId, ...rest } = item;
       const id = assignedIds.get(index) || String(new Types.ObjectId());
       return [
         {
           name: "deliver",
           data: {
             ...rest,
-            recipient: String(recipient),
+            recipient: recipientStr,
             id,
             messageId: messageId?.toString(),
             createdAt: messageCreatedAt?.getTime() ?? Date.now(),

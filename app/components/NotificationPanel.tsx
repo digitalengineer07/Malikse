@@ -237,8 +237,6 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language, p
     try {
       if (item.transient) {
         readLiveNotification(item.id);
-        void api.patch(`/push/notifications/${item.id}/read`).catch(() => {});
-        void refreshNotificationCount();
       } else if (!item.readAt) {
         await api.patch(`/push/notifications/${item.id}/read`);
         const readAt = new Date().toISOString();

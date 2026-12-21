@@ -17,6 +17,13 @@ export function liveRedis() {
   }
   return publisher;
 }
+export async function invalidateUnreadCache(userId: string) {
+  if (!process.env.REALTIME_REDIS_URL) return;
+  try {
+    await liveRedis().set(`inbox:version:${userId}`, randomUUID(), "EX", 86400);
+  } catch { /* Non-fatal: cache expires naturally after 30s. */ }
+}
+
 export async function publishLive(event: LiveEvent) {
   const redis = liveRedis();
   // A generation key prevents an in-flight count from repopulating stale cache data.
