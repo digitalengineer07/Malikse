@@ -6,7 +6,32 @@ import { isObjectIdOrHexString, Types } from "mongoose";
 import { authGuard, AuthRequest } from "../middleware/auth.middleware";
 import { Notification } from "../models/Notification.model";
 import { PushDevice } from "../models/PushDevice.model";
+import { User, type INotificationPreferences } from "../models/User.model";
 import { genericChatTitle } from "../services/notificationMessage";
+
+export const DEFAULT_NOTIFICATION_PREFERENCES: INotificationPreferences = {
+  visits: true,
+  messages: true,
+  deals: true,
+  kyc: true,
+  push: true,
+};
+
+const PREFERENCE_KEYS = Object.keys(
+  DEFAULT_NOTIFICATION_PREFERENCES
+) as Array<keyof INotificationPreferences>;
+
+export function normalizeNotificationPreferences(
+  raw?: Partial<INotificationPreferences> | null
+): INotificationPreferences {
+  return {
+    visits: typeof raw?.visits === "boolean" ? raw.visits : true,
+    messages: typeof raw?.messages === "boolean" ? raw.messages : true,
+    deals: typeof raw?.deals === "boolean" ? raw.deals : true,
+    kyc: typeof raw?.kyc === "boolean" ? raw.kyc : true,
+    push: typeof raw?.push === "boolean" ? raw.push : true,
+  };
+}
 
 
 
@@ -67,6 +92,54 @@ router.patch("/notifications/:id/read", async (req: AuthRequest, res, next) => {
     res.sendStatus(204);
   } catch (error) {
     next(error);
+  }
+});
+
+router.get("/preferences", async (req: AuthRequest, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  try {
+    const user = await User.findById(req.user!.id)
+      .select("notificationPreferences")
+      .lean();
+    if (!user) return res.status(404).json({ message: "User not found" });
+    return res.json(normalizeNotificationPreferences(user.notificationPreferences));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.patch("/preferences", async (req: AuthRequest, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  const body = req.body;
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return res.status(400).json({ message: "Invalid notification preferences payload" });
+  }
+  const entries = Object.entries(body);
+  if (entries.length === 0) {
+    return res.status(400).json({ message: "Provide at least one preference to update" });
+  }
+  const update: Record<string, boolean> = {};
+  for (const [key, value] of entries) {
+    if (!PREFERENCE_KEYS.includes(key as keyof INotificationPreferences)) {
+      return res.status(400).json({ message: `Unknown notification preference: ${key}` });
+    }
+    if (typeof value !== "boolean") {
+      return res.status(400).json({ message: `Preference "${key}" must be a boolean` });
+    }
+    update[`notificationPreferences.${key}`] = value;
+  }
+  try {
+    const updated = await User.findByIdAndUpdate(
+      req.user!.id,
+      { $set: update },
+      { returnDocument: "after" }
+    )
+      .select("notificationPreferences")
+      .lean();
+    if (!updated) return res.status(404).json({ message: "User not found" });
+    return res.json(normalizeNotificationPreferences(updated.notificationPreferences));
+  } catch (error) {
+    return next(error);
   }
 });
 const validDeviceToken = (value: unknown): value is string =>

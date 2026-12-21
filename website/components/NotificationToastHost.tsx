@@ -16,6 +16,7 @@ import {
   refreshNotificationCount,
   useNotificationStore,
 } from "../src/store/notificationStore";
+import { useNotificationPrefsStore } from "../src/utils/notificationPrefs";
 import "./Notifications.css";
 
 const TOAST_POLL_INTERVAL_MS = 15_000;
@@ -96,9 +97,13 @@ export default function NotificationToastHost() {
   const toasts = useNotificationStore((state) => state.toasts);
   const isAuthenticated = authState === "AUTHENTICATED" && Boolean(user?.id);
 
-  // Single global poller for unread count + new incoming toast alerts.
+  // Single global poller for unread count + new incoming toast alerts + synced alert preferences.
   React.useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || !user?.id) {
+      useNotificationPrefsStore.getState().resetForLogout();
+      return;
+    }
+    void useNotificationPrefsStore.getState().hydrateFromServer(user.id);
     void refreshNotificationCount({ force: true, detectToasts: true });
 
     const onVisibilityOrFocus = () => {

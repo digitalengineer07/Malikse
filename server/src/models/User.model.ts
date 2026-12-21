@@ -34,6 +34,14 @@ export interface IKycHistoryEvent {
   at: Date;
 }
 
+export interface INotificationPreferences {
+  visits: boolean;
+  messages: boolean;
+  deals: boolean;
+  kyc: boolean;
+  push: boolean;
+}
+
 export interface IUser extends Document {
   role: "user" | "advisor" | "verifier" | "admin";
   name: string;
@@ -75,6 +83,7 @@ export interface IUser extends Document {
   refreshTokenExpiresAt?: Date;
   wishlist: mongoose.Types.ObjectId[];
   blockedUsers: mongoose.Types.ObjectId[];
+  notificationPreferences?: INotificationPreferences;
   termsAcceptedAt?: Date;
   isSuspended: boolean;
   isActive: boolean;
@@ -158,6 +167,23 @@ const UserSchema = new Schema<IUser>(
     refreshTokenExpiresAt: { type: Date },
     wishlist: { type: [Schema.Types.ObjectId], ref: "Property", default: [] },
     blockedUsers: { type: [Schema.Types.ObjectId], ref: "User", default: [] },
+    notificationPreferences: {
+      type: {
+        visits: { type: Boolean, default: true },
+        messages: { type: Boolean, default: true },
+        deals: { type: Boolean, default: true },
+        kyc: { type: Boolean, default: true },
+        push: { type: Boolean, default: true },
+      },
+      _id: false,
+      default: () => ({
+        visits: true,
+        messages: true,
+        deals: true,
+        kyc: true,
+        push: true,
+      }),
+    },
     termsAcceptedAt: { type: Date },
     isSuspended: { type: Boolean, default: false },
     isActive: { type: Boolean, default: true },

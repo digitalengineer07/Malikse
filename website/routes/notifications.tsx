@@ -109,6 +109,15 @@ export default function NotificationsPage() {
   const lastReadEvent = useNotificationStore((state) => state.lastReadEvent);
   const prefs = useNotificationPrefsStore((state) => state.prefs);
   const togglePref = useNotificationPrefsStore((state) => state.togglePref);
+  const prefsSyncing = useNotificationPrefsStore((state) => state.syncing);
+  const prefsSyncError = useNotificationPrefsStore((state) => state.syncError);
+  const hydratePrefs = useNotificationPrefsStore((state) => state.hydrateFromServer);
+
+  React.useEffect(() => {
+    if (user?.id) {
+      void hydratePrefs(user.id);
+    }
+  }, [user?.id, hydratePrefs]);
   const tx = (en: string, hi: string) => (language === "hi" ? hi : en);
 
   const [category, setCategory] = React.useState<FilterCategory>("all");
@@ -656,6 +665,13 @@ export default function NotificationsPage() {
 
               <section className="notif-pg-card notif-pg-side-card">
                 <h3>{tx("Alert preferences", "अलर्ट प्राथमिकताएं")}</h3>
+                <p style={{ margin: "4px 0 10px", fontSize: 12, color: prefsSyncError ? "#B91C1C" : "#64748B" }}>
+                  {prefsSyncError
+                    ? tx("Could not save to your account. Please retry.", "खाते में सहेजा नहीं जा सका। पुनः प्रयास करें।")
+                    : prefsSyncing
+                      ? tx("Syncing with your account…", "आपके खाते में सहेजा जा रहा है…")
+                      : tx("Synced across all your devices.", "आपके सभी डिवाइस पर सिंक रहता है।")}
+                </p>
                 {([
                   ["visits", tx("Site visit updates", "साइट विज़िट अपडेट")],
                   ["messages", tx("Messages", "संदेश")],

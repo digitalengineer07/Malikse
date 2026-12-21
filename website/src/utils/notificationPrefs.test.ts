@@ -1,11 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_ALERT_PREFS,
   classifyNotificationCategory,
   isNotificationCategoryAllowed,
   isWithinNotificationWindow,
+  normalizeAlertPrefs,
+  useNotificationPrefsStore,
 } from "./notificationPrefs";
-import type { NotificationItem } from "../services/notificationService";
+import { notificationService, type NotificationItem } from "../services/notificationService";
 
 function makeItem(overrides: Partial<NotificationItem>): NotificationItem {
   return {
@@ -19,6 +21,11 @@ function makeItem(overrides: Partial<NotificationItem>): NotificationItem {
 }
 
 describe("notificationPrefs helpers", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    useNotificationPrefsStore.getState().resetForLogout();
+  });
+
   it("classifies notifications into visits, messages, deals, and kyc", () => {
     expect(
       classifyNotificationCategory(
@@ -62,5 +69,53 @@ describe("notificationPrefs helpers", () => {
     expect(isWithinNotificationWindow(fiveDaysExact, now)).toBe(true);
     expect(isWithinNotificationWindow(sixDaysAgo, now)).toBe(false);
     expect(isWithinNotificationWindow("invalid-date", now)).toBe(false);
+  });
+
+  it("normalizes partial or invalid preference objects to safe boolean defaults", () => {
+    expect(normalizeAlertPrefs({ messages: false, push: "yes" as unknown as boolean })).toEqual({
+      visits: true,
+      messages: false,
+      deals: true,
+      kyc: true,
+      push: true,
+    });
+  });
+
+  it("hydrates preferences from backend, saves optimistically, and rolls back on failure", async () => {
+    vi.spyOn(notificationService, "getPreferences").mockResolvedValue({
+      visits: true,
+      messages: false,
+      deals: true,
+      kyc: true,
+      push: true,
+    });
+
+    await useNotificationPrefsStore.getState().hydrateFromServer("user-1");
+    expect(useNotificationPrefsStore.getState().prefs.messages).toBe(false);
+    expect(useNotificationPrefsStore.getState().hydratedForUser).toBe("user-1");
+
+    const updateSpy = vi.spyOn(notificationService, "updatePreferences").mockResolvedValue({
+      visits: true,
+      messages: false,
+      deals: false,
+      kyc: true,
+      push: true,
+    });
+    useNotificationPrefsStore.getState().setPref("deals", false);
+    expect(useNotificationPrefsStore.getState().prefs.deals).toBe(false);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(updateSpy).toHaveBeenCalledWith({ deals: false });
+
+    updateSpy.mockRejectedValueOnce(new Error("network down"));
+    useNotificationPrefsStore.getState().setPref("kyc", false);
+    expect(useNotificationPrefsStore.getState().prefs.kyc).toBe(false);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(useNotificationPrefsStore.getState().prefs.kyc).toBe(true);
+    expect(useNotificationPrefsStore.getState().syncError).toBeTruthy();
+
+    useNotificationPrefsStore.getState().resetForLogout();
+    expect(useNotificationPrefsStore.getState().prefs).toEqual(DEFAULT_ALERT_PREFS);
+    expect(useNotificationPrefsStore.getState().hydratedForUser).toBeUndefined();
   });
 });

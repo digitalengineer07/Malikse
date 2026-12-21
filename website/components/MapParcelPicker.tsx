@@ -149,10 +149,26 @@ export default function MapParcelPicker({
     lat: number;
     lng: number;
   } | null>(null);
-  const searchTimeoutRef = useRef<any>(null);
+  const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
   const searchContainerRef = useRef<any>(null);
   const lastSearchPinRef = useRef<{ lat: number; lng: number; zoom?: number } | null>(null);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (searchTimeoutRef.current) {
+        clearTimeout(searchTimeoutRef.current);
+        searchTimeoutRef.current = null;
+      }
+      if (searchAbortRef.current) {
+        searchAbortRef.current.abort();
+        searchAbortRef.current = null;
+      }
+    };
+  }, []);
 
   // Layer Mode: satellite (default) or street
   const [mapLayerMode, setMapLayerMode] = useState<"satellite" | "street">("satellite");
@@ -1045,7 +1061,7 @@ export default function MapParcelPicker({
           includeGooglePlaces: true,
           signal: controller.signal,
         });
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || !isMountedRef.current) return;
 
         // If user typed a 6-digit Indian pincode and no exact pincode row came back, keep a clean pin action ready
         if (/^\d{6}$/.test(trimmed) && !results.some((r) => r.pincode === trimmed || r.mainText === trimmed)) {
@@ -1073,12 +1089,12 @@ export default function MapParcelPicker({
         }
         setShowSuggestions(true);
       } catch {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && isMountedRef.current) {
           setSuggestions([]);
           setShowSuggestions(false);
         }
       } finally {
-        if (!controller.signal.aborted) setIsSuggesting(false);
+        if (!controller.signal.aborted && isMountedRef.current) setIsSuggesting(false);
       }
     }, 220);
   };
@@ -1106,6 +1122,7 @@ export default function MapParcelPicker({
 
       if (item.id.startsWith("pincode:") && item.pincode) {
         const pinGeo = await geocodeAddress(item.pincode);
+        if (!isMountedRef.current) return;
         if (pinGeo) {
           displaySearchPin(pinGeo.lat, pinGeo.lng, pinGeo.formattedAddress || `PIN ${item.pincode}`, {
             zoom: 15,
@@ -1118,6 +1135,7 @@ export default function MapParcelPicker({
 
       if (item.placeId) {
         const sdkGeo = await geocodePlaceId(item.placeId);
+        if (!isMountedRef.current) return;
         if (sdkGeo) {
           displaySearchPin(sdkGeo.lat, sdkGeo.lng, sdkGeo.formattedAddress || item.fullLabel, {
             zoom:
@@ -1142,6 +1160,7 @@ export default function MapParcelPicker({
       }
 
       const resolved = await ensureCandidateCoordinates(item);
+      if (!isMountedRef.current) return;
       if (hasValidCoords(resolved)) {
         displaySearchPin(resolved.lat, resolved.lng, resolved.fullLabel || resolved.mainText, {
           zoom: zoomForKind(resolved.kind, resolved.id),
@@ -1151,6 +1170,7 @@ export default function MapParcelPicker({
       }
 
       const addrGeocoded = await geocodeAddress(item.fullLabel || item.mainText);
+      if (!isMountedRef.current) return;
       if (addrGeocoded) {
         displaySearchPin(
           addrGeocoded.lat,
@@ -1176,6 +1196,7 @@ export default function MapParcelPicker({
           : "Could not pinpoint that address. Try adding a landmark, pincode, or GPS coordinates."
       );
     } catch (e) {
+      if (!isMountedRef.current) return;
       console.warn("Geocoding failed for suggestion:", e);
       setSearchError(
         language === "hi"
@@ -1183,7 +1204,7 @@ export default function MapParcelPicker({
           : "Unable to resolve this location right now. Please try again."
       );
     } finally {
-      setIsSearching(false);
+      if (isMountedRef.current) setIsSearching(false);
     }
   };
 
@@ -1216,6 +1237,7 @@ export default function MapParcelPicker({
     try {
       // 2. Google Maps Geocoder & Places Text Search (handles full addresses, landmarks, buildings, pincodes)
       const googleRes = await geocodeAddress(rawQuery);
+      if (!isMountedRef.current) return;
       if (googleRes) {
         displaySearchPin(
           googleRes.lat,
@@ -1237,8 +1259,10 @@ export default function MapParcelPicker({
 
       // 3. Multi-source Address Availability (Places V1 + Gazetteer + Photon + Nominatim)
       const candidates = await fetchAddressAvailability(rawQuery, { includeGooglePlaces: true });
+      if (!isMountedRef.current) return;
       if (candidates[0]) {
         const resolved = await ensureCandidateCoordinates(candidates[0]);
+        if (!isMountedRef.current) return;
         if (hasValidCoords(resolved)) {
           displaySearchPin(
             resolved.lat,
@@ -1266,6 +1290,7 @@ export default function MapParcelPicker({
           )}&countrycodes=in&addressdetails=1&limit=1`;
       const res = await fetch(nominatimUrl);
       const data = await res.json();
+      if (!isMountedRef.current) return;
       if (data && data[0]) {
         const lat = parseFloat(data[0].lat);
         const lon = parseFloat(data[0].lon);
@@ -1285,6 +1310,7 @@ export default function MapParcelPicker({
           : "No exact match found. Try a full address, 6-digit pincode (e.g. 801503), or GPS coordinates."
       );
     } catch (err) {
+      if (!isMountedRef.current) return;
       console.warn("Location search error:", err);
       setSearchError(
         language === "hi"
@@ -1292,7 +1318,7 @@ export default function MapParcelPicker({
           : "Network issue while searching. Please try again."
       );
     } finally {
-      setIsSearching(false);
+      if (isMountedRef.current) setIsSearching(false);
     }
   };
 

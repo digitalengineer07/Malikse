@@ -51,6 +51,60 @@ export const notificationService = {
   async markRead(id: string): Promise<void> {
     await api.patch(`/push/notifications/${encodeURIComponent(id)}/read`);
   },
+
+  async getPreferences(signal?: AbortSignal): Promise<{
+    visits: boolean;
+    messages: boolean;
+    deals: boolean;
+    kyc: boolean;
+    push: boolean;
+  }> {
+    const { data } = await api.get<{
+      visits?: boolean;
+      messages?: boolean;
+      deals?: boolean;
+      kyc?: boolean;
+      push?: boolean;
+    }>("/push/preferences", { signal });
+    return {
+      visits: typeof data?.visits === "boolean" ? data.visits : true,
+      messages: typeof data?.messages === "boolean" ? data.messages : true,
+      deals: typeof data?.deals === "boolean" ? data.deals : true,
+      kyc: typeof data?.kyc === "boolean" ? data.kyc : true,
+      push: typeof data?.push === "boolean" ? data.push : true,
+    };
+  },
+
+  async updatePreferences(
+    patch: Partial<{
+      visits: boolean;
+      messages: boolean;
+      deals: boolean;
+      kyc: boolean;
+      push: boolean;
+    }>
+  ): Promise<{
+    visits: boolean;
+    messages: boolean;
+    deals: boolean;
+    kyc: boolean;
+    push: boolean;
+  }> {
+    const { data } = await api.patch<{
+      visits?: boolean;
+      messages?: boolean;
+      deals?: boolean;
+      kyc?: boolean;
+      push?: boolean;
+    }>("/push/preferences", patch);
+    return {
+      visits: typeof data?.visits === "boolean" ? data.visits : true,
+      messages: typeof data?.messages === "boolean" ? data.messages : true,
+      deals: typeof data?.deals === "boolean" ? data.deals : true,
+      kyc: typeof data?.kyc === "boolean" ? data.kyc : true,
+      push: typeof data?.push === "boolean" ? data.push : true,
+    };
+  },
 };
 
 export function resolveNotificationRoute(

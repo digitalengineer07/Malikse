@@ -4,7 +4,48 @@ import { isObjectIdOrHexString } from "mongoose";
 import { Notification } from "../models/Notification.model";
 import { PushDevice } from "../models/PushDevice.model";
 import { PushReceipt } from "../models/PushReceipt.model";
-import { User } from "../models/User.model";
+import { User, type INotificationPreferences } from "../models/User.model";
+
+function classifyAlertCategory(
+  kind?: string | null,
+  title?: string | null
+): Exclude<keyof INotificationPreferences, "push"> {
+  const normalizedTitle = (title || "").toLowerCase();
+  if (
+    kind === "site_visit" ||
+    normalizedTitle.includes("visit") ||
+    normalizedTitle.includes("advisor assigned")
+  ) {
+    return "visits";
+  }
+  if (
+    kind === "inquiry" ||
+    normalizedTitle.includes("message") ||
+    normalizedTitle.includes("chat")
+  ) {
+    return "messages";
+  }
+  if (
+    kind === "deal" ||
+    normalizedTitle.includes("offer") ||
+    normalizedTitle.includes("deal") ||
+    normalizedTitle.includes("sold")
+  ) {
+    return "deals";
+  }
+  return "kyc";
+}
+
+function isDeviceAlertAllowedByPrefs(
+  prefs: Partial<INotificationPreferences> | undefined,
+  kind?: string | null,
+  title?: string | null
+): boolean {
+  if (!prefs) return true;
+  if (prefs.push === false) return false;
+  const category = classifyAlertCategory(kind, title);
+  return prefs[category] !== false;
+}
 
 type Ticket = { status: "ok" | "error"; id?: string; details?: { error?: string } };
 const lifetime = 60 * 60;
@@ -41,8 +82,9 @@ export async function deliverDeviceAlert(
     || typeof target.id !== "string" || !isObjectIdOrHexString(target.id)
     || target.listingAnnouncement || job.readAt || Date.now() - job.createdAt.getTime() >= lifetime * 1000) return;
   const user = await User.findOne({ _id: job.recipient, isActive: { $ne: false }, isSuspended: { $ne: true },
-    deletionRequestedAt: { $exists: false } }).select("sessionVersion").lean();
+    deletionRequestedAt: { $exists: false } }).select("sessionVersion notificationPreferences").lean();
   if (!user) return;
+  if (!isDeviceAlertAllowedByPrefs(user.notificationPreferences, target.kind, job.title)) return;
 
   const allDevices = await PushDevice.find({
     userId: job.recipient, sessionVersion: user.sessionVersion ?? 0,
