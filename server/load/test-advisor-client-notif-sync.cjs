@@ -1,0 +1,173 @@
+process.env.JWT_ACCESS_SECRET = "sync-test-access-secret-long-2026";
+process.env.JWT_REFRESH_SECRET = "sync-test-refresh-secret-long-2026";
+process.env.NODE_ENV = "test";
+process.env.REQUEST_LOGS = "false";
+delete process.env.QUEUE_REDIS_URL;
+
+const assert = require("node:assert/strict");
+const { describe, test } = require("node:test");
+const express = require("express");
+const jwt = require("jsonwebtoken");
+const mongoose = require("mongoose");
+
+const pushRoutes = require("../dist/routes/push.routes").default;
+const { Notification } = require("../dist/models/Notification.model");
+const { User } = require("../dist/models/User.model");
+const { sendNotifications } = require("../dist/services/transientNotifications");
+
+const makeId = () => new mongoose.Types.ObjectId();
+
+function mockQuery(doc) {
+  const query = {
+    select: () => query,
+    sort: () => query,
+    limit: () => query,
+    maxTimeMS: () => query,
+    read: () => query,
+    lean: () => query,
+    exec: async () => doc,
+    then: (res, rej) => Promise.resolve(doc).then(res, rej),
+  };
+  return query;
+}
+
+function makeToken(user) {
+  return jwt.sign({ id: String(user._id), role: user.role, sessionVersion: 0 }, process.env.JWT_ACCESS_SECRET, {
+    expiresIn: "15m",
+  });
+}
+
+async function withServer(fn) {
+  const app = express();
+  app.use(express.json());
+  app.use("/push", pushRoutes);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  const { port } = server.address();
+  try {
+    await fn(`http://127.0.0.1:${port}`);
+  } finally {
+    await new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
+  }
+}
+
+describe("Advisor (Website) <-> Client (Mobile App) Notification Sync", () => {
+  test("sendNotifications persists non-broadcast alerts to MongoDB for both polling & realtime clients, skips broadcasts and self-alerts", async () => {
+    const advisorId = makeId();
+    const clientId = makeId();
+    const inquiryId = String(makeId());
+    const savedDocs = [];
+
+    const origReadyState = Object.getOwnPropertyDescriptor(mongoose.connection, "readyState");
+    const origInsertMany = Notification.insertMany;
+    const origFind = Notification.find;
+    const origUpdateOne = Notification.updateOne;
+    const origUserFindById = User.findById;
+
+    Object.defineProperty(mongoose.connection, "readyState", { configurable: true, get: () => 1 });
+    Notification.insertMany = async (docs) => {
+      for (const d of docs) savedDocs.push({ ...d, createdAt: new Date(), readAt: null });
+      return savedDocs;
+    };
+    Notification.find = (filter) => {
+      const rows = savedDocs
+        .filter((d) => String(d.recipient) === String(filter.recipient) && (!filter.readAt || d.readAt === null))
+        .sort((a, b) => String(b._id).localeCompare(String(a._id)));
+      return mockQuery(rows);
+    };
+    Notification.updateOne = async (filter, update) => {
+      const match = savedDocs.find(
+        (d) =>
+          String(d._id) === String(filter._id) &&
+          String(d.recipient) === String(filter.recipient) &&
+          d.readAt === null
+      );
+      if (match) match.readAt = update.$set.readAt;
+      return { modifiedCount: match ? 1 : 0 };
+    };
+
+    const users = new Map([
+      [String(advisorId), { _id: advisorId, role: "advisor", advisorCode: "ADV-100001", name: "Adv Web", passwordHash: "h", sessionVersion: 0, isActive: true, isSuspended: false }],
+      [String(clientId), { _id: clientId, role: "user", name: "Client App", passwordHash: "h", sessionVersion: 0, isActive: true, isSuspended: false }],
+    ]);
+    User.findById = (id) => mockQuery(users.get(String(id)) || null);
+
+    try {
+      // 1. Client (App) sends chat message -> Advisor (Web) must get a persisted notification
+      await sendNotifications([
+        {
+          recipient: advisorId,
+          title: "Client App",
+          body: "You have a new property message.",
+          messageId: makeId(),
+          messageCreatedAt: new Date(),
+          data: { kind: "inquiry", id: inquiryId, actorId: String(clientId), eventType: "chat.message.created" },
+        },
+        // Self-alert must be skipped
+        {
+          recipient: clientId,
+          title: "Self",
+          body: "Skip me",
+          data: { kind: "inquiry", id: inquiryId, actorId: String(clientId) },
+        },
+        // Listing broadcast must NOT be persisted as single inbox row
+        {
+          recipient: advisorId,
+          title: "New listing",
+          body: "Broadcast",
+          listingBroadcast: true,
+          data: { kind: "property", id: String(makeId()) },
+        },
+      ]);
+
+      assert.equal(savedDocs.length, 1);
+      assert.equal(String(savedDocs[0].recipient), String(advisorId));
+      assert.equal(savedDocs[0].data.kind, "inquiry");
+      assert.ok(savedDocs[0].realtimeAt);
+      assert.ok(savedDocs[0].deliveredAt);
+
+      // 2. Advisor (Web) replies -> Client (App) must get a persisted notification
+      await sendNotifications([
+        {
+          recipient: clientId,
+          title: "Adv Web",
+          body: "You have a new property message.",
+          messageId: makeId(),
+          messageCreatedAt: new Date(),
+          data: { kind: "inquiry", id: inquiryId, actorId: String(advisorId), eventType: "chat.message.created" },
+        },
+      ]);
+
+      assert.equal(savedDocs.length, 2);
+
+      // 3. Both accounts read their synced inbox via /push/notifications, and marking read persists cleanly
+      await withServer(async (base) => {
+        const advHeaders = { Authorization: `Bearer ${makeToken(users.get(String(advisorId)))}` };
+        const cliHeaders = { Authorization: `Bearer ${makeToken(users.get(String(clientId)))}` };
+
+        const advInbox = await (await fetch(`${base}/push/notifications?unread=true`, { headers: advHeaders })).json();
+        assert.equal(advInbox.items.length, 1);
+        assert.equal(advInbox.items[0].target.kind, "inquiry");
+        assert.equal(advInbox.items[0].target.id, inquiryId);
+
+        const cliInbox = await (await fetch(`${base}/push/notifications?unread=true`, { headers: cliHeaders })).json();
+        assert.equal(cliInbox.items.length, 1);
+        assert.equal(cliInbox.items[0].target.kind, "inquiry");
+
+        // Advisor marks message read -> no longer in unread list
+        const markRes = await fetch(`${base}/push/notifications/${advInbox.items[0].id}/read`, {
+          method: "PATCH",
+          headers: advHeaders,
+        });
+        assert.equal(markRes.status, 204);
+        assert.ok(savedDocs[0].readAt);
+      });
+    } finally {
+      if (origReadyState) Object.defineProperty(mongoose.connection, "readyState", origReadyState);
+      Notification.insertMany = origInsertMany;
+      Notification.find = origFind;
+      Notification.updateOne = origUpdateOne;
+      User.findById = origUserFindById;
+    }
+  });
+});

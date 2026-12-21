@@ -1,6 +1,7 @@
 import { Queue } from "bullmq";
 import Redis from "ioredis";
-import { Types, type ClientSession } from "mongoose";
+import mongoose, { Types, type ClientSession } from "mongoose";
+import { Notification } from "../models/Notification.model";
 
 export type NotificationInput = {
   recipient: string | Types.ObjectId;
@@ -10,6 +11,8 @@ export type NotificationInput = {
   messageId?: Types.ObjectId;
   messageCreatedAt?: Date;
   listingBroadcast?: boolean;
+  /** When the caller already persisted this document in MongoDB (e.g. inside a transaction), pass its _id. */
+  persistedId?: string | Types.ObjectId;
 };
 
 export type DeliveryJob = {
@@ -32,13 +35,80 @@ let queue: Queue<DeliveryJob> | undefined;
 let producer: Redis | undefined;
 let warnedMissingQueueUrl = false;
 
+/**
+ * Persists non-broadcast notifications to MongoDB (bounded by the 7-day TTL index)
+ * so BOTH polling clients (Website) and realtime/push clients (Mobile App) stay
+ * strictly in sync with identical notification IDs and read state, even if a client
+ * is offline or Redis/BullMQ is unavailable.
+ */
+async function persistInboxNotifications(items: NotificationInput[]): Promise<Map<number, string>> {
+  const assignedIds = new Map<number, string>();
+  const toInsert: Array<{ index: number; doc: Record<string, unknown>; id: Types.ObjectId }> = [];
+
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (item.persistedId) {
+      assignedIds.set(i, String(item.persistedId));
+      continue;
+    }
+    if (item.listingBroadcast) {
+      assignedIds.set(i, String(new Types.ObjectId()));
+      continue;
+    }
+    const id = new Types.ObjectId();
+    assignedIds.set(i, String(id));
+    if (
+      item.data?.actorId &&
+      String(item.recipient) === String(item.data.actorId)
+    ) {
+      continue;
+    }
+    toInsert.push({
+      index: i,
+      id,
+      doc: {
+        _id: id,
+        eventVersion: 1,
+        recipient: new Types.ObjectId(String(item.recipient)),
+        title: item.title,
+        body: item.body,
+        data: item.data,
+        ...(item.messageId ? { messageId: item.messageId } : {}),
+        ...(item.messageCreatedAt ? { messageCreatedAt: item.messageCreatedAt } : {}),
+        // Mark outbox fields complete so the legacy notificationJobs recovery scanner
+        // does not re-emit the same alert a second time.
+        realtimeAt: new Date(),
+        deliveredAt: new Date(),
+      },
+    });
+  }
+
+  if (toInsert.length > 0 && mongoose.connection.readyState === 1) {
+    try {
+      await Notification.insertMany(
+        toInsert.map((entry) => entry.doc),
+        { ordered: false }
+      );
+    } catch (error) {
+      console.error(
+        "[Notifications] Could not persist inbox notifications",
+        error instanceof Error ? error.message : ""
+      );
+    }
+  }
+
+  return assignedIds;
+}
+
 export async function sendNotifications(items: NotificationInput[]) {
   if (!items.length) return;
+  const assignedIds = await persistInboxNotifications(items);
+
   const url = process.env.QUEUE_REDIS_URL;
   if (!url) {
     if (process.env.NODE_ENV === "production" && !warnedMissingQueueUrl) {
       warnedMissingQueueUrl = true;
-      console.warn("[Notifications] QUEUE_REDIS_URL not configured; transient push delivery skipped");
+      console.warn("[Notifications] QUEUE_REDIS_URL not configured; live/push delivery skipped (inbox saved to MongoDB)");
     }
     return;
   }
@@ -46,16 +116,39 @@ export async function sendNotifications(items: NotificationInput[]) {
     if (!queue) {
       producer = new Redis(url, { maxRetriesPerRequest: 1, connectTimeout: 3000, commandTimeout: 3000 });
       producer.on("error", () => {});
-      queue = new Queue(transientQueueName, { connection: producer, prefix: notificationQueuePrefix,
-        defaultJobOptions: { attempts: 8, backoff: { type: "exponential", delay: 2000 },
-          removeOnComplete: true, removeOnFail: true } });
+      queue = new Queue(transientQueueName, {
+        connection: producer,
+        prefix: notificationQueuePrefix,
+        defaultJobOptions: {
+          attempts: 8,
+          backoff: { type: "exponential", delay: 2000 },
+          removeOnComplete: true,
+          removeOnFail: true,
+        },
+      });
       queue.on("error", () => {});
     }
-    await queue.addBulk(items.map(({ recipient, messageId, messageCreatedAt, ...item }) => {
-      const id = String(new Types.ObjectId());
-      return { name: "deliver", data: { ...item, recipient: String(recipient), id,
-        messageId: messageId?.toString(), createdAt: messageCreatedAt?.getTime() ?? Date.now() }, opts: { jobId: id } };
-    }));
+    const jobs = items.flatMap((item, index) => {
+      if (item.data?.actorId && String(item.recipient) === String(item.data.actorId)) {
+        return [];
+      }
+      const { recipient, messageId, messageCreatedAt, persistedId: _persistedId, ...rest } = item;
+      const id = assignedIds.get(index) || String(new Types.ObjectId());
+      return [
+        {
+          name: "deliver",
+          data: {
+            ...rest,
+            recipient: String(recipient),
+            id,
+            messageId: messageId?.toString(),
+            createdAt: messageCreatedAt?.getTime() ?? Date.now(),
+          },
+          opts: { jobId: id },
+        },
+      ];
+    });
+    if (jobs.length) await queue.addBulk(jobs);
   } catch (error) {
     console.error("[Notifications] Could not enqueue delivery", error instanceof Error ? error.message : "");
   }

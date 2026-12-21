@@ -51,17 +51,23 @@ async function dispatchVisitNotifications(
   }
   const alerts = [...recipients.values()];
   if (!alerts.length) return;
-  await Notification.create(
+  const created = await Notification.create(
     alerts.map((item) => ({
       recipient: item.recipient,
       title: item.title,
       body: item.body,
       data: item.data,
+      realtimeAt: new Date(),
       deliveredAt: new Date(),
     })),
     { session, ordered: true }
   );
-  notify(alerts);
+  notify(
+    alerts.map((item, idx) => ({
+      ...item,
+      persistedId: created[idx]?._id ? String(created[idx]._id) : undefined,
+    }))
+  );
 }
 
 export interface VisitSlotDef {

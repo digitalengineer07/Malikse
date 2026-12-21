@@ -237,6 +237,8 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language, p
     try {
       if (item.transient) {
         readLiveNotification(item.id);
+        void api.patch(`/push/notifications/${item.id}/read`).catch(() => {});
+        void refreshNotificationCount();
       } else if (!item.readAt) {
         await api.patch(`/push/notifications/${item.id}/read`);
         const readAt = new Date().toISOString();
@@ -262,7 +264,12 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language, p
     }
   }
 
-  const recentItems: NotificationItem[] = [...transientItems, ...(page?.items ?? [])]
+  const dedupedById = new Map<string, NotificationItem>();
+  // Insert transient items first, then overwrite with persisted rows so readAt & metadata stay authoritative.
+  for (const item of transientItems) dedupedById.set(item.id, item);
+  for (const item of page?.items ?? []) dedupedById.set(item.id, item);
+  const recentItems: NotificationItem[] = [...dedupedById.values()]
+    .sort((a, b) => b.id.localeCompare(a.id))
     .filter(item => isWithinNotificationWindow(item.createdAt))
     .filter(item => !unreadOnly || !item.readAt);
   const visibleItems = recentItems.filter(item => isNotificationCategoryAllowed(item, prefs));

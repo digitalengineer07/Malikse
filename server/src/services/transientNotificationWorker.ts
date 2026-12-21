@@ -17,10 +17,11 @@ export function startTransientNotificationWorker(connection: Redis) {
     if (Date.now() - item.createdAt >= 3600_000) return;
     const target = { kind: item.data.kind, id: item.data.id };
     const inboxTarget = ["inquiry", "deal", "listings", "property", "site_visit"].includes(target.kind) ? target : null;
+    const isTransientOnly = Boolean(item.listingBroadcast);
     const publish = (recipient: string) => publishLive({
-      type: "notification", userId: recipient, eventId: item.id, target, transient: true,
+      type: "notification", userId: recipient, eventId: item.id, target, transient: isTransientOnly,
       item: { id: item.id, title: item.messageId ? "New message" : item.title,
-        body: item.body, target: inboxTarget, createdAt: new Date(item.createdAt), transient: true, eventType: item.data.eventType },
+        body: item.body, target: inboxTarget, createdAt: new Date(item.createdAt), transient: isTransientOnly, eventType: item.data.eventType },
     });
 
     if (target.kind === "site_visit") {
