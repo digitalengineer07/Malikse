@@ -108,6 +108,7 @@ export default function NotificationToastHost() {
 
     const onVisibilityOrFocus = () => {
       if (document.visibilityState === "visible") {
+        void useNotificationPrefsStore.getState().hydrateFromServer(user.id, { force: true });
         void refreshNotificationCount({ detectToasts: true });
       }
     };

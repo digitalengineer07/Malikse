@@ -137,6 +137,7 @@ router.patch("/preferences", async (req: AuthRequest, res, next) => {
       .select("notificationPreferences")
       .lean();
     if (!updated) return res.status(404).json({ message: "User not found" });
+    await publishLive({ type: "preferences.changed", userId: req.user!.id }).catch(() => {});
     return res.json(normalizeNotificationPreferences(updated.notificationPreferences));
   } catch (error) {
     return next(error);

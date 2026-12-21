@@ -4,12 +4,19 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { useIsFocused, useRouter, type Href } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppTheme, marketplaceBackground } from "../constants/theme";
 import api from "../src/services/authService";
 import { useAuthStore } from "../src/store/authStore";
 import { readLiveNotification, refreshNotificationCount, useNotificationStore } from "../src/store/notificationStore";
+import {
+  NOTIFICATION_HISTORY_DAYS,
+  isNotificationCategoryAllowed,
+  isWithinNotificationWindow,
+  useNotificationPrefsStore,
+  type AlertPrefs,
+} from "../src/utils/notificationPrefs";
 import { useL } from "../src/i18n/localize";
 
 type NotificationItem = {
@@ -80,11 +87,13 @@ export default function NotificationPanel() {
   const unread = useNotificationStore(state => state.userId === user?.id ? state.unread : 0);
   const [revision, setRevision] = useState(0);
   const [showAll, setShowAll] = useState(false);
+  const [prefsOpen, setPrefsOpen] = useState(false);
   const insets = useSafeAreaInsets();
   const accountInitials = initials(user?.name);
   const goBack = () => router.canGoBack() ? router.back() : router.replace("/home");
   const refresh = () => {
     void refreshNotificationCount();
+    if (user?.id) void useNotificationPrefsStore.getState().hydrateFromServer(user.id, { force: true });
     setRevision(value => value + 1);
   };
   return (
@@ -101,6 +110,14 @@ export default function NotificationPanel() {
                 <MaterialIcons name="arrow-back" size={22} color={white} />
               </Pressable>
               {user && <View style={styles.toolbarActions}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={tx("Alert preferences", "अलर्ट प्राथमिकताएं")}
+                  onPress={() => setPrefsOpen(current => !current)}
+                  style={[styles.back, prefsOpen && styles.prefsBtnActive]}
+                >
+                  <MaterialIcons name="tune" size={20} color={prefsOpen ? navy : yellow} />
+                </Pressable>
                 <Pressable accessibilityRole="button" accessibilityLabel={tx("Refresh notifications", "सूचनाएं रीफ्रेश करें")} onPress={refresh} style={styles.back}>
                   <MaterialIcons name="refresh" size={21} color={yellow} />
                 </Pressable>
@@ -128,20 +145,26 @@ export default function NotificationPanel() {
           marginRight: insets.right,
         }]}>
           {user ? <Inbox key={`${user.id}-${showAll}`} userId={user.id} unreadOnly={!showAll} revision={revision}
-            refresh={refresh} bottomInset={insets.bottom} language={language} /> :
+            refresh={refresh} bottomInset={insets.bottom} language={language} prefsOpen={prefsOpen} setPrefsOpen={setPrefsOpen} /> :
             <Text style={[styles.body, styles.action]}>{tx("Sign in to view notifications.", "सूचनाएं देखने के लिए साइन इन करें।")}</Text>}
         </View>
     </View>
   );
 }
 
-function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language }: {
+function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language, prefsOpen, setPrefsOpen }: {
   userId: string; unreadOnly: boolean; revision: number; refresh: () => void; bottomInset: number; language: "en" | "hi";
+  prefsOpen: boolean; setPrefsOpen: (value: boolean) => void;
 }) {
   const { tx } = useL();
   const router = useRouter();
   const unread = useNotificationStore(state => state.userId === userId ? state.unread : 0);
   const transientItems = useNotificationStore(state => state.liveItems);
+  const prefs = useNotificationPrefsStore(state => state.prefs);
+  const prefsSyncing = useNotificationPrefsStore(state => state.syncing);
+  const prefsSyncError = useNotificationPrefsStore(state => state.syncError);
+  const togglePref = useNotificationPrefsStore(state => state.togglePref);
+  const hydratePrefs = useNotificationPrefsStore(state => state.hydrateFromServer);
   const [page, setPage] = useState<NotificationPage>();
   const [loading, setLoading] = useState(false);
   const [opening, setOpening] = useState(false);
@@ -151,7 +174,8 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language }:
 
   useEffect(() => {
     void refreshNotificationCount();
-  }, []);
+    void hydratePrefs(userId);
+  }, [userId, hydratePrefs]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -238,11 +262,67 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language }:
     }
   }
 
-  const visibleItems: NotificationItem[] = [...transientItems, ...(page?.items ?? [])]
+  const recentItems: NotificationItem[] = [...transientItems, ...(page?.items ?? [])]
+    .filter(item => isWithinNotificationWindow(item.createdAt))
     .filter(item => !unreadOnly || !item.readAt);
+  const visibleItems = recentItems.filter(item => isNotificationCategoryAllowed(item, prefs));
+  const hiddenByPrefsCount = recentItems.length - visibleItems.length;
   const lastItem = visibleItems[visibleItems.length - 1];
+  const prefRows: Array<[keyof AlertPrefs, string]> = [
+    ["visits", tx("Site visits", "साइट विज़िट")],
+    ["messages", tx("Messages", "मैसेज")],
+    ["deals", tx("Offers & deals", "ऑफ़र और डील")],
+    ["kyc", tx("Listings & KYC", "लिस्टिंग और KYC")],
+    ["push", tx("Push alerts", "पुश अलर्ट")],
+  ];
   return <ScrollView style={{ backgroundColor: lastItem?.readAt ? cardSolid : marketplaceBackground }}
     contentContainerStyle={[styles.scroll, { paddingBottom: bottomInset + 12 }]}>
+    {prefsOpen && (
+      <View style={styles.prefsCard}>
+        <View style={styles.prefsHeader}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.prefsTitle}>{tx("Alert preferences", "अलर्ट प्राथमिकताएं")}</Text>
+            <Text style={[styles.prefsSub, prefsSyncError ? { color: "#B91C1C" } : null]}>
+              {prefsSyncError
+                ? tx("Could not save to your account. Please retry.", "खाते में सहेजा नहीं जा सका। पुनः प्रयास करें।")
+                : prefsSyncing
+                  ? tx("Syncing with your account…", "आपके खाते में सहेजा जा रहा है…")
+                  : tx("Synced across web & app.", "वेब और ऐप दोनों पर सिंक रहता है।")}
+            </Text>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel={tx("Close preferences", "प्राथमिकताएं बंद करें")} onPress={() => setPrefsOpen(false)} style={styles.prefsClose}>
+            <MaterialIcons name="close" size={18} color={navy} />
+          </Pressable>
+        </View>
+        {prefRows.map(([key, label], index) => (
+          <View key={key} style={[styles.prefRow, index === prefRows.length - 1 && styles.lastRow]}>
+            <Text style={styles.prefLabel}>{label}</Text>
+            <Switch
+              value={prefs[key]}
+              onValueChange={() => { togglePref(key); }}
+              trackColor={{ false: "#CBD5E1", true: yellow }}
+              thumbColor={prefs[key] ? navy : "#F8FAFC"}
+            />
+          </View>
+        ))}
+      </View>
+    )}
+    <View style={styles.windowNoteRow}>
+      <MaterialIcons name="schedule" size={14} color={textSecondary} />
+      <Text style={styles.windowNoteText}>
+        {tx(
+          `Showing last ${NOTIFICATION_HISTORY_DAYS} days`,
+          `पिछले ${NOTIFICATION_HISTORY_DAYS} दिनों की सूचनाएं`
+        )}
+      </Text>
+      {hiddenByPrefsCount > 0 && (
+        <Pressable accessibilityRole="button" onPress={() => setPrefsOpen(true)}>
+          <Text style={styles.hiddenHintText}>
+            {tx(`${hiddenByPrefsCount} hidden`, `${hiddenByPrefsCount} छुपी हैं`)}
+          </Text>
+        </Pressable>
+      )}
+    </View>
     {error ? <Pressable accessibilityRole="button" onPress={refresh} style={styles.action}>
       <Text style={styles.body}>{error} {tx("Refresh", "रीफ्रेश")}</Text>
     </Pressable> : !page ? <ActivityIndicator style={styles.action} color={navy} accessibilityLabel={tx("Loading notifications", "सूचनाएं लोड हो रही हैं")} /> : null}
@@ -252,6 +332,16 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language }:
           <MaterialIcons name="notifications-none" size={22} color={navy} accessible={false} />
         </View>
         <Text style={styles.title}>{unreadOnly ? tx("You’re all caught up.", "सभी सूचनाएं पढ़ ली गई हैं।") : tx("No notifications yet.", "अभी कोई सूचना नहीं है।")}</Text>
+        {hiddenByPrefsCount > 0 && (
+          <Pressable accessibilityRole="button" onPress={() => setPrefsOpen(true)}>
+            <Text style={styles.hiddenHintText}>
+              {tx(
+                `${hiddenByPrefsCount} recent alert(s) hidden by your preferences`,
+                `आपकी प्राथमिकताओं से ${hiddenByPrefsCount} सूचनाएं छुपी हैं`
+              )}
+            </Text>
+          </Pressable>
+        )}
       </View>}
     {visibleItems.map(item => {
       const unread = !item.readAt;
@@ -314,4 +404,46 @@ const styles = StyleSheet.create({
   date: { fontFamily: "Manrope", color: textSecondary, fontSize: 12, marginTop: 2 },
   action: { alignItems: "center", padding: 18 },
   empty: { alignItems: "center", gap: 10, padding: 28 },
+  prefsBtnActive: { backgroundColor: yellow },
+  prefsCard: {
+    marginHorizontal: 16,
+    marginBottom: 10,
+    backgroundColor: cardSolid,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: divider,
+    overflow: "hidden",
+  },
+  prefsHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: divider,
+    backgroundColor: "#FAF7F0",
+  },
+  prefsTitle: { fontFamily: "ManropeBold", color: navy, fontSize: 15 },
+  prefsSub: { fontFamily: "Manrope", color: textSecondary, fontSize: 12, marginTop: 2 },
+  prefsClose: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center", backgroundColor: "#EFEADF" },
+  prefRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: divider,
+  },
+  prefLabel: { fontFamily: "ManropeBold", color: navy, fontSize: 14 },
+  windowNoteRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 22,
+    paddingBottom: 8,
+  },
+  windowNoteText: { fontFamily: "Manrope", color: textSecondary, fontSize: 12, flex: 1 },
+  hiddenHintText: { fontFamily: "ManropeBold", color: "#926000", fontSize: 12 },
 });

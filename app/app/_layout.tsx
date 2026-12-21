@@ -18,6 +18,7 @@ import { hydrateLanguage } from "../src/store/languageStore";
 import { preloadStartupResources } from "../src/services/startupPreload";
 import { cachedMapAssets, preloadMapAssets } from "../src/services/mapAssets";
 import { receiveLiveNotification, refreshNotificationCount, scheduleNotificationCount } from "../src/store/notificationStore";
+import { useNotificationPrefsStore } from "../src/utils/notificationPrefs";
 import { initializeAndroidNotificationChannels, observePushOpens, registerPushDevice } from "../src/services/pushNotifications";
 import { resumeChatDelivery } from "../src/features/chat/chatDelivery";
 
@@ -84,11 +85,20 @@ export default function RootLayout() {
   useEffect(() => {
     if (!hydrated) return;
     void refreshNotificationCount();
-    if (!userId || !authenticated) return;
+    if (!userId || !authenticated) {
+      useNotificationPrefsStore.getState().resetForLogout();
+      return;
+    }
+    void useNotificationPrefsStore.getState().hydrateFromServer(userId);
     const stopEvents = onLiveEvent(event => {
       if (event.type === "notification" && event.item?.transient) {
         receiveLiveNotification(userId, event.item);
-      } else if (event.type === "sync" || event.type === "notification" || event.type === "inbox.changed") {
+      } else if (event.type === "preferences.changed") {
+        void useNotificationPrefsStore.getState().hydrateFromServer(userId, { force: true });
+      } else if (event.type === "sync") {
+        scheduleNotificationCount();
+        void useNotificationPrefsStore.getState().hydrateFromServer(userId, { force: true });
+      } else if (event.type === "notification" || event.type === "inbox.changed") {
         scheduleNotificationCount();
       }
     });

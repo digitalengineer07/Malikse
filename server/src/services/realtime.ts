@@ -2,7 +2,7 @@ import Redis from "ioredis";
 import { randomUUID } from "crypto";
 import { Notification } from "../models/Notification.model";
 
-export type LiveEvent = { type: "notification" | "inbox.changed" | "conversation.changed" | "session.revoked" | "transport.reset";
+export type LiveEvent = { type: "notification" | "inbox.changed" | "conversation.changed" | "preferences.changed" | "session.revoked" | "transport.reset";
   userId: string; transient?: boolean; eventId?: string; target?: { kind: string; id: string }; item?: unknown };
 const channel = "malikse:live:v1";
 let publisher: Redis | undefined;

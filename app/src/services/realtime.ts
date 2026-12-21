@@ -2,7 +2,7 @@ import { AppState } from "react-native";
 import api from "./authService";
 import { useAuthStore } from "../store/authStore";
 
-export type LiveEvent = { type: "sync" | "notification" | "inbox.changed" | "conversation.changed";
+export type LiveEvent = { type: "sync" | "notification" | "inbox.changed" | "conversation.changed" | "preferences.changed";
   eventId?: string; target?: { kind: string; id: string }; item?: {
     id: string; title: string; body: string; createdAt: string; readAt?: string; transient?: boolean; eventType?: string;
     target: { kind: "inquiry" | "deal" | "property" | "listings" | "site_visit"; id: string } | null;
@@ -60,7 +60,7 @@ export function startLiveSession(userId: string) {
         if (attempt !== generation || !active()) return;
         try {
           const event = JSON.parse(String(message.data)) as LiveEvent;
-          if (!["sync", "notification", "inbox.changed", "conversation.changed"].includes(event.type)) return;
+          if (!["sync", "notification", "inbox.changed", "conversation.changed", "preferences.changed"].includes(event.type)) return;
           if (event.type === "sync") { failures = 0; clearTimeout(deadline); }
           if (event.eventId) {
             if (seen.has(event.eventId)) return;

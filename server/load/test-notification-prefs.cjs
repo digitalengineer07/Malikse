@@ -168,6 +168,21 @@ describe("Notification Preferences Sync (MongoDB)", () => {
       User.findOne = () => mockQuery({ sessionVersion: 0, notificationPreferences: { push: true, messages: true } });
       await deliverDeviceAlert(baseJob);
       assert.equal(deviceQueryCount, 1);
+
+      // Site visit alerts now flow through deviceAlerts and honor visits preference
+      const visitJob = {
+        ...baseJob,
+        _id: makeId(),
+        data: { kind: "site_visit", id: String(makeId()) },
+        title: "Site visit confirmed",
+      };
+      User.findOne = () => mockQuery({ sessionVersion: 0, notificationPreferences: { push: true, visits: false } });
+      await deliverDeviceAlert(visitJob);
+      assert.equal(deviceQueryCount, 1);
+
+      User.findOne = () => mockQuery({ sessionVersion: 0, notificationPreferences: { push: true, visits: true } });
+      await deliverDeviceAlert(visitJob);
+      assert.equal(deviceQueryCount, 2);
     } finally {
       User.findOne = origFindOne;
       PushDevice.find = origPushFind;
