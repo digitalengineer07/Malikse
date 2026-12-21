@@ -186,8 +186,28 @@ describe("Two-Stage Property Verification Workflow", () => {
         return result;
       }],
       [Property, "findById", async (id) => (String(id) === String(property._id) ? { ...property, badges: { ...property.badges } } : null)],
+      [Property, "findOne", (filter) => {
+        const matchesOr = Array.isArray(filter.$or)
+          ? filter.$or.some((branch) => {
+              if (branch.status && branch.status !== property.status) return false;
+              if (branch.assignedVerifierId !== undefined && String(branch.assignedVerifierId || "") !== String(property.assignedVerifierId || "")) return false;
+              return true;
+            })
+          : true;
+        const ok = String(filter._id) === String(property._id) && matchesOr;
+        return mockQuery(ok ? { ...property, badges: { ...property.badges }, verificationHistory: [...property.verificationHistory] } : null);
+      }],
       [Property, "findOneAndUpdate", async (filter, update) => {
-        if (String(filter._id) !== String(property._id) || property.__v !== filter.__v || property.status !== filter.status) {
+        const statusOk = filter.status
+          ? property.status === filter.status
+          : Array.isArray(filter.$or)
+            ? filter.$or.some((branch) => {
+                if (branch.status && branch.status !== property.status) return false;
+                if (branch.assignedVerifierId !== undefined && String(branch.assignedVerifierId || "") !== String(property.assignedVerifierId || "")) return false;
+                return true;
+              })
+            : true;
+        if (String(filter._id) !== String(property._id) || property.__v !== filter.__v || !statusOk) {
           return null;
         }
         for (const [k, v] of Object.entries(update.$set || {})) {
@@ -239,6 +259,19 @@ describe("Two-Stage Property Verification Workflow", () => {
           body: JSON.stringify({ decision: "approve", notes: "Duplicate attempt", signature: "Adv One", checklist: fullChecklist }),
         });
         assert.equal(advAgain.status, 409);
+
+        // 2b. Auto-assigned verifier MUST be allowed to claim Stage 2 (prior advisor approve must not block),
+        //     and a duplicate second claim by the same verifier MUST return 409.
+        const verClaim1 = await fetch(`${base}/verification/${property._id}/claim`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${verToken}` },
+        });
+        assert.equal(verClaim1.status, 200);
+        const verClaim2 = await fetch(`${base}/verification/${property._id}/claim`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${verToken}` },
+        });
+        assert.equal(verClaim2.status, 409);
 
         // 3. Verifier approves Stage 2 -> now published ("verified").
         sentNotifications.length = 0;

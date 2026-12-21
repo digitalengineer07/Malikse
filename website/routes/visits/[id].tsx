@@ -11,7 +11,15 @@ import AssignVisitAdvisorModal from "../../components/AssignVisitAdvisorModal";
 import PropertyImage from "../../components/PropertyImage";
 import VerifiedPropertyMap from "../../components/VerifiedPropertyMap";
 import WebFooter from "../../components/WebFooter";
-import { ist, slot, steps, visitState } from "../../components/visitState";
+import {
+  clampVisitDate,
+  isBookableVisitDate,
+  ist,
+  maxVisitDate,
+  slot,
+  steps,
+  visitState,
+} from "../../components/visitState";
 import {
   extractSiteVisitError,
   siteVisitService,
@@ -314,15 +322,20 @@ function ParticipantVisit() {
 
   const openReschedule = async () => {
     if (!visit) return;
+    const requestedDate = isBookableVisitDate(visit.scheduledDate)
+      ? visit.scheduledDate
+      : undefined;
+    const fallbackDate = clampVisitDate(visit.scheduledDate);
     setRescheduleOpen(true);
-    setNewDate(visit.scheduledDate);
+    setNewDate(requestedDate || fallbackDate);
     setLoadingSlots(true);
     setSlotError("");
     try {
       const res = await siteVisitService.getAvailability(
         visit.propertyId._id,
-        visit.scheduledDate
+        requestedDate
       );
+      if (res.date) setNewDate(res.date);
       setSlots(res.slots || []);
       const open = (res.slots || []).find((s) => s.available);
       setNewSlot(open ? open.slotStart : "");
@@ -342,6 +355,18 @@ function ParticipantVisit() {
 
   const refreshSlotsForDate = async (d: string) => {
     if (!visit) return;
+    if (!isBookableVisitDate(d)) {
+      setNewDate(clampVisitDate(d));
+      setSlots([]);
+      setNewSlot("");
+      setSlotError(
+        tx(
+          `Choose a date between today and ${maxVisitDate()}.`,
+          `आज से ${maxVisitDate()} के बीच की तारीख चुनें।`
+        )
+      );
+      return;
+    }
     setNewDate(d);
     setLoadingSlots(true);
     setSlotError("");
@@ -1244,7 +1269,14 @@ function ParticipantVisit() {
               </div>
 
               <div className="vd-date-strip">
-                {Array.from({ length: 10 }, (_, i) => istDateKey(i)).map((d) => (
+                {Array.from(
+                  new Set([
+                    ...Array.from({ length: 10 }, (_, i) => istDateKey(i)),
+                    ...(newDate && isBookableVisitDate(newDate) ? [newDate] : []),
+                  ])
+                )
+                  .sort()
+                  .map((d) => (
                   <button
                     key={d}
                     type="button"

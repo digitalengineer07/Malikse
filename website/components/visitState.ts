@@ -46,5 +46,18 @@ export function ist(value?:string,dayOnly=false){
   return new Date(value).toLocaleString("en-IN",{timeZone:"Asia/Kolkata",dateStyle:"medium",
     timeStyle:dayOnly?undefined:"short"})+(dayOnly?"":" IST");
 }
+export const MAX_VISIT_ADVANCE_DAYS = 30;
 export const today=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Kolkata"}).format(new Date());
+export const addDaysIst=(days:number,now=Date.now())=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Kolkata"}).format(new Date(now+days*86400000));
+export const maxVisitDate=()=>addDaysIst(MAX_VISIT_ADVANCE_DAYS);
+export function isBookableVisitDate(value?:string,minDate=today(),maxDate=maxVisitDate()):boolean{
+  if(!value||!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  return value>=minDate && value<=maxDate;
+}
+export function clampVisitDate(value?:string,minDate=today(),maxDate=maxVisitDate()):string{
+  if(!value||!/^\d{4}-\d{2}-\d{2}$/.test(value)) return minDate;
+  if(value<minDate) return minDate;
+  if(value>maxDate) return maxDate;
+  return value;
+}
 export const slot=(v:SiteVisit)=>v.slotLabel||[v.slotStart,v.slotEnd].join(" – ")+" IST";

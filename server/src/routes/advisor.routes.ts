@@ -73,7 +73,13 @@ router.post("/:propertyId/claim", async (req: any, res) => {
     const existing = await Property.findOne(claimFilter).select("status __v verificationHistory assignedAdvisorId assignedVerifierId");
     if (!existing) return res.status(409).json({ message: "This property was assigned or has moved to another stage. Refresh the queue" });
     const wasAlreadyAssignedToMe = String((existing as any)[field] || "") === req.user.id;
-    if (wasAlreadyAssignedToMe && hasActiveReviewClaim(existing as any)) {
+    if (
+      wasAlreadyAssignedToMe &&
+      hasActiveReviewClaim(existing as any, {
+        role: advisor ? "advisor" : "verifier",
+        status: existing.status,
+      })
+    ) {
       return res.status(409).json({ message: "This property has already been claimed for review" });
     }
     const status = existing.status || (advisor ? "pending" : "advisor_verified");

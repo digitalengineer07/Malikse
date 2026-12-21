@@ -1,6 +1,6 @@
 import {describe,it,expect} from "vitest";
 import type {SiteVisit} from "../src/types/siteVisit.types";
-import {visitState} from "./visitState";
+import {clampVisitDate,isBookableVisitDate,visitState} from "./visitState";
 
 const state=(fields:Partial<SiteVisit>={})=>visitState({
   status:"confirmed",staffId:{_id:"a"},slotEndUtc:new Date(2000).toISOString(),...fields
@@ -40,5 +40,15 @@ describe("Visit state",()=>{
    expect(Object.values(r.allowed).some(Boolean)).toBe(false);
    expect(r.stopped).toBe(status!=="completed");
    if(!r.stopped)expect(r.step).toBe(4);
+ });
+ it("validates and clamps reschedule dates to the bookable IST range",()=>{
+   expect(isBookableVisitDate("2026-12-11","2026-12-21","2027-01-20")).toBe(false);
+   expect(isBookableVisitDate("2026-12-25","2026-12-21","2027-01-20")).toBe(true);
+   expect(isBookableVisitDate("2027-02-01","2026-12-21","2027-01-20")).toBe(false);
+   expect(isBookableVisitDate("invalid","2026-12-21","2027-01-20")).toBe(false);
+   expect(clampVisitDate("2026-12-11","2026-12-21","2027-01-20")).toBe("2026-12-21");
+   expect(clampVisitDate("2026-12-25","2026-12-21","2027-01-20")).toBe("2026-12-25");
+   expect(clampVisitDate("2027-02-01","2026-12-21","2027-01-20")).toBe("2027-01-20");
+   expect(clampVisitDate(undefined,"2026-12-21","2027-01-20")).toBe("2026-12-21");
  });
 });

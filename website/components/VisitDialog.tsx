@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from "react";
 import {siteVisitService as api,extractSiteVisitError} from "../src/services/siteVisitService";
 import type {SiteVisit,VisitAvailabilitySlot} from "../src/types/siteVisit.types";
-import {actions,ist,slot,today,visitState,type Operation} from "./visitState";
+import {actions,clampVisitDate,isBookableVisitDate,ist,maxVisitDate,slot,today,visitState,type Operation} from "./visitState";
 
 export default function VisitDialog({v,op,close,save,busy,error}:{
   v:SiteVisit;op:Operation;close:()=>void;busy:boolean;error:string;
@@ -10,7 +10,7 @@ export default function VisitDialog({v,op,close,save,busy,error}:{
  const ref=useRef<HTMLDialogElement>(null);
  const [reason,write]=useState("");
  const [attempted,submit]=useState(false);
- const [day,date]=useState(v.scheduledDate<today()?today():v.scheduledDate);
+ const [day,date]=useState(clampVisitDate(v.scheduledDate));
  const [slots,list]=useState<VisitAvailabilitySlot[]>([]);
  const [time,choose]=useState("");
  const [loading,wait]=useState(true);
@@ -24,7 +24,7 @@ export default function VisitDialog({v,op,close,save,busy,error}:{
    return ()=>dialog.close();
  },[]);
  useEffect(()=>{
-   if(k!=="reschedule"||!day||day<today()) return;
+   if(k!=="reschedule"||!isBookableVisitDate(day)) return;
    let live=true;
    wait(true);fail("");list([]);
    api.getAvailability(v.propertyId._id,day).then(data=>{
@@ -41,7 +41,7 @@ export default function VisitDialog({v,op,close,save,busy,error}:{
      save(()=>api.assignAdvisor(v._id,op.advisor._id,k==="change"?{reassign:true,expectedAdvisorId:v.staffId!._id}:undefined));
    }else if(k==="reset") save(()=>api.resetCode(v._id));
    else if(k==="reschedule"){
-     if(day>=today()&&!loading&&slots.some(s=>s.available&&s.slotStart===time))
+     if(isBookableVisitDate(day)&&!loading&&slots.some(s=>s.available&&s.slotStart===time))
        save(()=>api.rescheduleVisit(v._id,{scheduledDate:day,slotStart:time,reason:note}));
    }else save(()=>api.cancelVisit(v._id,{reason:note,noShow:k==="absent"}));
  }
@@ -60,8 +60,8 @@ export default function VisitDialog({v,op,close,save,busy,error}:{
  </>}
  {k==="reset"&&<p>Replace the code, clear failed attempts and notify the buyer?</p>}
  {k==="reschedule"&&<>
- <label>New date (IST)<input type="date" min={today()} value={day} onChange={e=>{date(e.target.value);choose("");list([])}}/></label>
- {!day||day<today()?<p role="alert">Choose today or a future date.</p>:loading?<p>Loading slots…</p>:failure?<p role="alert">{failure} <button type="button" className="btn" onClick={()=>reload(n=>n+1)}>Retry</button></p>:
+ <label>New date (IST)<input type="date" min={today()} max={maxVisitDate()} value={day} onChange={e=>{date(e.target.value);choose("");list([])}}/></label>
+ {!isBookableVisitDate(day)?<p role="alert">Choose a date between today and {maxVisitDate()}.</p>:loading?<p>Loading slots…</p>:failure?<p role="alert">{failure} <button type="button" className="btn" onClick={()=>reload(n=>n+1)}>Retry</button></p>:
  <label>Available time (IST)<select value={time} onChange={e=>choose(e.target.value)} aria-invalid={attempted&&!time}>
  <option value="">{slots.some(s=>s.available)?"Select a time":"No available times"}</option>
  {slots.filter(s=>s.available).map(s=><option key={s.slotStart} value={s.slotStart}>{s.label}</option>)}</select></label>}

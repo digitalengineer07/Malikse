@@ -240,12 +240,34 @@ const CLAIM_OR_DECISION_ACTIONS = new Set([
   "correction",
 ]);
 
-export function hasActiveReviewClaim(property: Partial<IProperty> & { verificationHistory?: any[] }): boolean {
+export function hasActiveReviewClaim(
+  property: Partial<IProperty> & { verificationHistory?: any[] },
+  options?: { role?: "advisor" | "verifier"; status?: string }
+): boolean {
   const history = Array.isArray(property.verificationHistory) ? property.verificationHistory : [];
+  const stageTwoVerifierCheck = Boolean(
+    options?.status === "advisor_verified" && options?.role === "verifier"
+  );
+
   for (let i = history.length - 1; i >= 0; i--) {
-    const action = history[i]?.action;
-    if (CLAIM_OR_DECISION_ACTIONS.has(action)) return true;
+    const entry = history[i];
+    const action = entry?.action;
     if (CYCLE_BOUNDARY_ACTIONS.has(action)) break;
+    if (stageTwoVerifierCheck) {
+      // Stop at the Stage 1 -> Stage 2 transition so an advisor's prior approval
+      // does not block the auto-assigned verifier from claiming Stage 2.
+      if (entry?.toStatus === "advisor_verified" && entry?.fromStatus !== "advisor_verified") {
+        break;
+      }
+      if (entry?.role === "advisor" && action === "approve") {
+        break;
+      }
+      if (CLAIM_OR_DECISION_ACTIONS.has(action) && entry?.role === "verifier") {
+        return true;
+      }
+      continue;
+    }
+    if (CLAIM_OR_DECISION_ACTIONS.has(action)) return true;
   }
   return false;
 }

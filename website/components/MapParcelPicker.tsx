@@ -1,4 +1,3 @@
-import TextInput from "./FormInput";
 import React, { useEffect, useState, useRef, useCallback } from "react";
 import {
   View,
@@ -6,14 +5,40 @@ import {
   Platform,
   ActivityIndicator,
   Text,
+  TextInput,
   TouchableOpacity,
   ScrollView,
 } from "react-native";
 import { MaterialIcons, FontAwesome5 } from "@/web/icons";
 import { useLanguageStore } from "../src/store/languageStore";
 import { t } from "../src/i18n/translations";
-import { loadGoogleMaps, geocodeAddress, geocodePlaceId } from "../src/utils/googleMaps";
-import { fetchLocationSuggestions, type LocationSuggestion } from "../src/services/regionService";
+import { loadGoogleMaps, geocodeAddress, geocodePlaceId, type GeocodeResult } from "../src/utils/googleMaps";
+import {
+  fetchAddressAvailability,
+  ensureCandidateCoordinates,
+  splitMatchHighlight,
+  hasValidCoords,
+  type AddressCandidate,
+} from "../src/services/addressSearch";
+
+function escapeHtmlText(value: string): string {
+  return String(value || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function parseGpsQuery(raw: string): { lat: number; lng: number } | null {
+  const match = raw.trim().match(/^([-+]?\d{1,2}(?:\.\d+)?)[,\s]+([-+]?\d{1,3}(?:\.\d+)?)$/);
+  if (!match) return null;
+  const lat = parseFloat(match[1]);
+  const lng = parseFloat(match[2]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  return { lat, lng };
+}
 
 export interface LatLngPoint {
   lat: number;
@@ -112,15 +137,28 @@ export default function MapParcelPicker({
   // Search input state
   const [searchLocation, setSearchLocation] = useState("");
   const [isSearching, setIsSearching] = useState(false);
-  const [suggestions, setSuggestions] = useState<LocationSuggestion[]>([]);
+  const [isSuggesting, setIsSuggesting] = useState(false);
+  const [isSearchFocused, setIsSearchFocused] = useState(false);
+  const [suggestions, setSuggestions] = useState<AddressCandidate[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [selectedPlaceMeta, setSelectedPlaceMeta] = useState<{
+    label: string;
+    pincode?: string;
+    lat: number;
+    lng: number;
+  } | null>(null);
   const searchTimeoutRef = useRef<any>(null);
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const searchContainerRef = useRef<any>(null);
+  const lastSearchPinRef = useRef<{ lat: number; lng: number; zoom?: number } | null>(null);
 
   // Layer Mode: satellite (default) or street
   const [mapLayerMode, setMapLayerMode] = useState<"satellite" | "street">("satellite");
 
   // Floating Guide HUD toggle state
-  const [showGuideHUD, setShowGuideHUD] = useState<boolean>(true);
+  const [showGuideHUD, setShowGuideHUD] = useState<boolean>(false);
 
   // Current polygon points
   const [points, setPoints] = useState<LatLngPoint[]>(
@@ -156,10 +194,13 @@ export default function MapParcelPicker({
   useEffect(() => {
     if (Platform.OS !== "web" || typeof document === "undefined") return;
     const styleId = "malikse-google-plot-styles";
-    if (!document.getElementById(styleId)) {
-      const styleEl = document.createElement("style");
+    let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement("style");
       styleEl.id = styleId;
-      styleEl.innerHTML = `
+      document.head.appendChild(styleEl);
+    }
+    styleEl.innerHTML = `
         .gm-style {
           cursor: crosshair !important;
         }
@@ -198,9 +239,20 @@ export default function MapParcelPicker({
           70% { box-shadow: 0 0 0 10px rgba(5, 150, 105, 0); transform: scale(1.2); }
           100% { box-shadow: 0 0 0 0 rgba(5, 150, 105, 0); transform: scale(1); }
         }
+        .malikse-mp-quick-btn { transition: transform 140ms ease, background-color 140ms ease, box-shadow 140ms ease !important; }
+        .malikse-mp-quick-btn:hover { background-color: #f2b705 !important; transform: translateY(-1px); box-shadow: 0 6px 14px -6px rgba(20, 38, 62, 0.35) !important; }
+        .malikse-mp-quick-btn:active { transform: translateY(0); }
+        .malikse-mp-tool-btn { transition: background-color 140ms ease, color 140ms ease !important; }
+        .malikse-mp-tool-btn:hover:not([aria-disabled="true"]) { background-color: #ffffff !important; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08); }
+        .malikse-mp-clear-btn:hover:not([aria-disabled="true"]) { background-color: #fee2e2 !important; }
+        .malikse-mp-guide-btn { transition: background-color 140ms ease, border-color 140ms ease !important; }
+        .malikse-mp-guide-btn:hover { background-color: #fff6d4 !important; border-color: #fcc61c !important; }
+        .malikse-mp-search-btn { transition: background-color 140ms ease, transform 140ms ease !important; }
+        .malikse-mp-search-btn:hover { background-color: #1f3758 !important; }
+        .malikse-mp-search-btn:active { transform: scale(0.97); }
+        .malikse-mp-suggestion { transition: background-color 120ms ease !important; }
+        .malikse-mp-suggestion:hover { background-color: #f8f5ec !important; }
       `;
-      document.head.appendChild(styleEl);
-    }
   }, []);
 
   // Active cleanup for any Google Maps dev watermark overlays or error modals
@@ -799,13 +851,37 @@ export default function MapParcelPicker({
     setCursorDistanceFt(null);
   };
 
-  // Center to plot / GPS
+  // Center to plot / searched pin / live browser GPS
   const handleCenterToPlot = () => {
     if (googleMapRef.current && googleMapsApiRef.current && points.length > 0) {
       const maps = googleMapsApiRef.current;
       const bounds = new maps.LatLngBounds();
       points.forEach((p) => bounds.extend(new maps.LatLng(p.lat, p.lng)));
       googleMapRef.current.fitBounds(bounds, 50);
+      return;
+    }
+    if (googleMapRef.current && lastSearchPinRef.current) {
+      googleMapRef.current.panTo({
+        lat: lastSearchPinRef.current.lat,
+        lng: lastSearchPinRef.current.lng,
+      });
+      googleMapRef.current.setZoom(lastSearchPinRef.current.zoom || 18);
+      return;
+    }
+    if (Platform.OS === "web" && typeof navigator !== "undefined" && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const { latitude, longitude } = pos.coords;
+          displaySearchPin(
+            latitude,
+            longitude,
+            language === "hi" ? "मेरी वर्तमान लोकेशन" : "Your current location",
+            { zoom: 19 }
+          );
+        },
+        () => {},
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
     }
   };
 
@@ -834,8 +910,31 @@ export default function MapParcelPicker({
     }
   };
 
+  // Close search dropdown when clicking outside
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof document === "undefined") return;
+    const handleOutside = (event: MouseEvent) => {
+      const container = searchContainerRef.current;
+      if (container && typeof container.contains === "function" && !container.contains(event.target)) {
+        setShowSuggestions(false);
+        setHighlightedIndex(-1);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
+
   // Show prominent searched location marker pin on the map
-  const displaySearchPin = (lat: number, lng: number, label: string) => {
+  const displaySearchPin = (
+    lat: number,
+    lng: number,
+    label: string,
+    opts?: { zoom?: number; viewport?: GeocodeResult["viewport"]; pincode?: string }
+  ) => {
+    const targetZoom = opts?.zoom || 18;
+    lastSearchPinRef.current = { lat, lng, zoom: targetZoom };
+    setSelectedPlaceMeta({ label, pincode: opts?.pincode, lat, lng });
+
     if (googleMapRef.current && googleMapsApiRef.current) {
       const map = googleMapRef.current;
       const maps = googleMapsApiRef.current;
@@ -859,187 +958,357 @@ export default function MapParcelPicker({
       });
       googleSearchMarkerRef.current = marker;
 
+      const shortLabel = label.length > 42 ? `${label.slice(0, 40)}…` : label;
       if (CustomHtmlOverlay) {
         const labelOverlay = new CustomHtmlOverlay(
           { lat, lng },
           `<div style="
-            background-color: rgba(15, 23, 42, 0.94);
+            background-color: rgba(20, 38, 62, 0.95);
             color: #FFFFFF;
             font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
             font-size: 11px;
             font-weight: 800;
-            padding: 4px 10px;
-            border-radius: 6px;
-            border: 1px solid rgba(255, 255, 255, 0.25);
-            box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+            padding: 5px 10px;
+            border-radius: 8px;
+            border: 1px solid rgba(252, 198, 28, 0.5);
+            box-shadow: 0 6px 16px rgba(0,0,0,0.35);
             white-space: nowrap;
             margin-bottom: 58px;
             letter-spacing: 0.2px;
-          ">${label}</div>`,
+          ">${escapeHtmlText(shortLabel)}</div>`,
           "search-pin-label"
         );
         labelOverlay.setMap(map);
         googleSearchOverlayRef.current = labelOverlay;
       }
 
-      map.panTo({ lat, lng });
-      map.setZoom(18);
+      if (opts?.viewport && (opts.zoom == null || opts.zoom <= 16)) {
+        const bounds = new maps.LatLngBounds(
+          { lat: opts.viewport.south, lng: opts.viewport.west },
+          { lat: opts.viewport.north, lng: opts.viewport.east }
+        );
+        map.fitBounds(bounds, 48);
+      } else {
+        map.panTo({ lat, lng });
+        map.setZoom(targetZoom);
+      }
     }
   };
 
-  // Auto-suggest as user types in the search box
+  // Auto-suggest via Google Maps Places + Pincode + Landmarks + Districts + OSM fallback
   const handleSearchChange = (text: string) => {
     setSearchLocation(text);
+    setSearchError(null);
+    setHighlightedIndex(-1);
     if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+    if (searchAbortRef.current) searchAbortRef.current.abort();
 
-    if (text.trim().length < 2) {
+    const trimmed = text.trim();
+    if (trimmed.length < 2) {
       setSuggestions([]);
       setShowSuggestions(false);
+      setIsSuggesting(false);
       return;
     }
 
+    // Direct GPS coordinates offer instant one-tap jump
+    const gps = parseGpsQuery(trimmed);
+    if (gps) {
+      setSuggestions([
+        {
+          id: `gps:${gps.lat},${gps.lng}`,
+          kind: "address",
+          source: "google",
+          mainText: `${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)}`,
+          secondaryText: language === "hi" ? "इन GPS निर्देशांकों पर जाएं" : "Jump directly to GPS coordinates",
+          fullLabel: `GPS: ${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)}`,
+          state: "India",
+          lat: gps.lat,
+          lng: gps.lng,
+          zoom: 19,
+          availableCount: 0,
+          availabilityScope: "map",
+        },
+      ]);
+      setShowSuggestions(true);
+      setIsSuggesting(false);
+      return;
+    }
+
+    setIsSuggesting(true);
+    setShowSuggestions(true);
     searchTimeoutRef.current = setTimeout(async () => {
+      const controller = new AbortController();
+      searchAbortRef.current = controller;
       try {
-        const results = await fetchLocationSuggestions(text.trim());
-        setSuggestions(results);
-        setShowSuggestions(results.length > 0);
+        const results = await fetchAddressAvailability(trimmed, {
+          includeGooglePlaces: true,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+
+        // If user typed a 6-digit Indian pincode and no exact pincode row came back, keep a clean pin action ready
+        if (/^\d{6}$/.test(trimmed) && !results.some((r) => r.pincode === trimmed || r.mainText === trimmed)) {
+          const pinCandidate: AddressCandidate = {
+            id: `pincode:${trimmed}`,
+            kind: "pincode",
+            source: "google",
+            mainText: trimmed,
+            secondaryText:
+              language === "hi"
+                ? "भारत पिनकोड · Google Maps पर खोजें"
+                : "India PIN Code · Search on Google Maps",
+            fullLabel: `PIN ${trimmed}, India`,
+            state: "India",
+            pincode: trimmed,
+            lat: 0,
+            lng: 0,
+            zoom: 15,
+            availableCount: 0,
+            availabilityScope: "map",
+          };
+          setSuggestions([pinCandidate, ...results].slice(0, 8));
+        } else {
+          setSuggestions(results);
+        }
+        setShowSuggestions(true);
       } catch {
-        setSuggestions([]);
-        setShowSuggestions(false);
+        if (!controller.signal.aborted) {
+          setSuggestions([]);
+          setShowSuggestions(false);
+        }
+      } finally {
+        if (!controller.signal.aborted) setIsSuggesting(false);
       }
-    }, 250);
+    }, 220);
   };
 
   // When a user selects a suggestion from the dropdown
-  const handleSelectSuggestion = async (item: LocationSuggestion) => {
-    setSearchLocation(item.label);
+  const handleSelectSuggestion = async (item: AddressCandidate) => {
+    setSearchLocation(item.fullLabel || item.mainText);
     setShowSuggestions(false);
+    setHighlightedIndex(-1);
+    setSearchError(null);
     setIsSearching(true);
 
+    const zoomForKind = (kind?: AddressCandidate["kind"], id?: string) => {
+      if (id?.startsWith("gps:")) return 19;
+      if (kind === "pincode") return 15;
+      if (kind === "district" || kind === "state") return 12;
+      return 18;
+    };
+
     try {
-      if (item.lat && item.lng && item.lat !== 0 && item.lng !== 0) {
-        displaySearchPin(item.lat, item.lng, item.label);
+      if (item.id.startsWith("gps:") && hasValidCoords(item)) {
+        displaySearchPin(item.lat, item.lng, item.fullLabel, { zoom: 19 });
         return;
       }
 
-      if (item.placeId) {
-        const geocoded = await geocodePlaceId(item.placeId);
-        if (geocoded) {
-          displaySearchPin(geocoded.lat, geocoded.lng, item.label);
+      if (item.id.startsWith("pincode:") && item.pincode) {
+        const pinGeo = await geocodeAddress(item.pincode);
+        if (pinGeo) {
+          displaySearchPin(pinGeo.lat, pinGeo.lng, pinGeo.formattedAddress || `PIN ${item.pincode}`, {
+            zoom: 15,
+            viewport: pinGeo.viewport,
+            pincode: pinGeo.pincode || item.pincode,
+          });
           return;
         }
       }
 
-      const addrGeocoded = await geocodeAddress(item.label);
-      if (addrGeocoded) {
-        displaySearchPin(addrGeocoded.lat, addrGeocoded.lng, item.label);
+      if (item.placeId) {
+        const sdkGeo = await geocodePlaceId(item.placeId);
+        if (sdkGeo) {
+          displaySearchPin(sdkGeo.lat, sdkGeo.lng, sdkGeo.formattedAddress || item.fullLabel, {
+            zoom:
+              sdkGeo.locationType === "pincode"
+                ? 15
+                : sdkGeo.locationType === "district"
+                  ? 12
+                  : 18,
+            viewport: sdkGeo.viewport,
+            pincode: sdkGeo.pincode || item.pincode,
+          });
+          return;
+        }
+      }
+
+      if (hasValidCoords(item)) {
+        displaySearchPin(item.lat, item.lng, item.fullLabel || item.mainText, {
+          zoom: zoomForKind(item.kind, item.id),
+          pincode: item.pincode,
+        });
         return;
       }
 
-      const nominatimUrl = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
-        item.label + ", Bihar, India"
-      )}&countrycodes=in&limit=1`;
-      const res = await fetch(nominatimUrl);
-      const data = await res.json();
-      if (data && data[0]) {
-        displaySearchPin(parseFloat(data[0].lat), parseFloat(data[0].lon), item.label);
+      const resolved = await ensureCandidateCoordinates(item);
+      if (hasValidCoords(resolved)) {
+        displaySearchPin(resolved.lat, resolved.lng, resolved.fullLabel || resolved.mainText, {
+          zoom: zoomForKind(resolved.kind, resolved.id),
+          pincode: resolved.pincode,
+        });
+        return;
       }
+
+      const addrGeocoded = await geocodeAddress(item.fullLabel || item.mainText);
+      if (addrGeocoded) {
+        displaySearchPin(
+          addrGeocoded.lat,
+          addrGeocoded.lng,
+          addrGeocoded.formattedAddress || item.fullLabel,
+          {
+            zoom:
+              addrGeocoded.locationType === "pincode"
+                ? 15
+                : addrGeocoded.locationType === "district"
+                  ? 12
+                  : 18,
+            viewport: addrGeocoded.viewport,
+            pincode: addrGeocoded.pincode || item.pincode,
+          }
+        );
+        return;
+      }
+
+      setSearchError(
+        language === "hi"
+          ? "इस पते की सटीक लोकेशन नहीं मिली। पिनकोड या GPS आज़माएं।"
+          : "Could not pinpoint that address. Try adding a landmark, pincode, or GPS coordinates."
+      );
     } catch (e) {
       console.warn("Geocoding failed for suggestion:", e);
+      setSearchError(
+        language === "hi"
+          ? "लोकेशन खोजने में समस्या आई। कृपया पुनः प्रयास करें।"
+          : "Unable to resolve this location right now. Please try again."
+      );
     } finally {
       setIsSearching(false);
     }
   };
 
-  // Search Location Dispatcher (Google Maps Geocoder + Places + Coordinates + Nominatim)
+  // Search Location Dispatcher (GPS → Pincode/Google Maps Geocoder → Address Availability → Nominatim)
   const handleSearchSubmit = async () => {
-    if (!searchLocation.trim()) return;
-    setShowSuggestions(false);
-    const query = searchLocation.toLowerCase().trim();
+    const rawQuery = searchLocation.trim();
+    if (!rawQuery) return;
+    setSearchError(null);
 
-    // 1. Direct GPS coordinates: "lat, lng"
-    const coordMatch = query.match(/^([-+]?\d{1,2}(?:\.\d+)?)[,\s]+([-+]?\d{1,3}(?:\.\d+)?)$/);
-    if (coordMatch) {
-      const lat = parseFloat(coordMatch[1]);
-      const lng = parseFloat(coordMatch[2]);
-      if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
-        displaySearchPin(lat, lng, `GPS: ${lat.toFixed(4)}, ${lng.toFixed(4)}`);
-        return;
-      }
+    // If user highlighted a suggestion via keyboard arrows, pick it
+    if (showSuggestions && highlightedIndex >= 0 && suggestions[highlightedIndex]) {
+      await handleSelectSuggestion(suggestions[highlightedIndex]);
+      return;
     }
 
+    setShowSuggestions(false);
+    setHighlightedIndex(-1);
+
+    // 1. Direct GPS coordinates: "lat, lng"
+    const gps = parseGpsQuery(rawQuery);
+    if (gps) {
+      displaySearchPin(gps.lat, gps.lng, `GPS: ${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)}`, {
+        zoom: 19,
+      });
+      return;
+    }
+
+    const isPincode = /^\d{6}$/.test(rawQuery);
     setIsSearching(true);
     try {
-      const KNOWN_PLACES: Record<string, [number, number]> = {
-        patna: [25.5941, 85.1376],
-        danapur: [25.6152, 85.0485],
-        bihta: [25.5684, 84.8582],
-        "bailey road": [25.6127, 85.0456],
-        kankarbagh: [25.5941, 85.155],
-        hajipur: [25.6858, 85.214],
-        naubatpur: [25.5342, 84.9741],
-        muzaffarpur: [26.1209, 85.3647],
-        gaya: [24.7914, 85.0002],
-        bhagalpur: [25.2425, 86.9842],
-        darbhanga: [26.1542, 85.8918],
-        purnia: [25.7771, 87.4753],
-        ara: [25.5541, 84.6667],
-        arrah: [25.5541, 84.6667],
-        begusarai: [25.4182, 86.1272],
-        rajgir: [25.0298, 85.4221],
-        nalanda: [25.1357, 85.4578],
-        vaishali: [25.9866, 85.1277],
-        buxar: [25.5647, 83.9777],
-        chhapra: [25.7811, 84.7466],
-        motihari: [26.6473, 84.9126],
-        saharsa: [25.8835, 86.6006],
-        samastipur: [25.8634, 85.7813],
-        katihar: [25.5541, 87.5714],
-        deoghar: [24.4826, 86.7001],
-        sasaram: [24.9525, 84.0299],
-        "boring road": [25.6186, 85.1166],
-        "saguna more": [25.6195, 85.0345],
-        "gola road": [25.6267, 85.0682],
-        rukanpura: [25.6139, 85.0745],
-        anisabad: [25.5802, 85.0931],
-        "rajendra nagar": [25.5975, 85.1678],
-      };
+      // 2. Google Maps Geocoder & Places Text Search (handles full addresses, landmarks, buildings, pincodes)
+      const googleRes = await geocodeAddress(rawQuery);
+      if (googleRes) {
+        displaySearchPin(
+          googleRes.lat,
+          googleRes.lng,
+          googleRes.formattedAddress || rawQuery,
+          {
+            zoom:
+              isPincode || googleRes.locationType === "pincode"
+                ? 15
+                : googleRes.locationType === "district"
+                  ? 12
+                  : 18,
+            viewport: googleRes.viewport,
+            pincode: googleRes.pincode || (isPincode ? rawQuery : undefined),
+          }
+        );
+        return;
+      }
 
-      for (const key of Object.keys(KNOWN_PLACES)) {
-        if (query.includes(key)) {
-          const [lat, lng] = KNOWN_PLACES[key];
-          displaySearchPin(lat, lng, searchLocation.toUpperCase());
+      // 3. Multi-source Address Availability (Places V1 + Gazetteer + Photon + Nominatim)
+      const candidates = await fetchAddressAvailability(rawQuery, { includeGooglePlaces: true });
+      if (candidates[0]) {
+        const resolved = await ensureCandidateCoordinates(candidates[0]);
+        if (hasValidCoords(resolved)) {
+          displaySearchPin(
+            resolved.lat,
+            resolved.lng,
+            resolved.fullLabel || resolved.mainText,
+            {
+              zoom:
+                resolved.kind === "pincode" || isPincode
+                  ? 15
+                  : resolved.kind === "district" || resolved.kind === "state"
+                    ? 12
+                    : 18,
+              pincode: resolved.pincode || (isPincode ? rawQuery : undefined),
+            }
+          );
           return;
         }
       }
 
-      // 2. Google Maps Geocoder API
-      const googleRes = await geocodeAddress(searchLocation);
-      if (googleRes) {
-        displaySearchPin(googleRes.lat, googleRes.lng, googleRes.formattedAddress || searchLocation);
-        return;
-      }
-
-      // 3. OpenStreetMap Nominatim Geocoder
-      const nominatimUrl = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
-        searchLocation + ", Bihar, India"
-      )}&countrycodes=in&limit=1`;
+      // 4. OpenStreetMap Nominatim Geocoder (supports Indian postal codes directly)
+      const nominatimUrl = isPincode
+        ? `https://nominatim.openstreetmap.org/search?format=json&postalcode=${encodeURIComponent(rawQuery)}&countrycodes=in&addressdetails=1&limit=1`
+        : `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
+            rawQuery
+          )}&countrycodes=in&addressdetails=1&limit=1`;
       const res = await fetch(nominatimUrl);
       const data = await res.json();
       if (data && data[0]) {
         const lat = parseFloat(data[0].lat);
         const lon = parseFloat(data[0].lon);
-        displaySearchPin(lat, lon, data[0].display_name?.split(",")[0] || searchLocation);
+        const postcode = data[0].address?.postcode || (isPincode ? rawQuery : undefined);
+        displaySearchPin(
+          lat,
+          lon,
+          data[0].display_name || rawQuery,
+          { zoom: isPincode ? 15 : 17, pincode: postcode }
+        );
         return;
       }
 
-      // Fallback
-      displaySearchPin(25.6152, 85.0485, "Danapur, Patna");
+      setSearchError(
+        language === "hi"
+          ? "कोई सटीक स्थान नहीं मिला। पूरा पता, पिनकोड (जैसे 801503) या GPS लिखें।"
+          : "No exact match found. Try a full address, 6-digit pincode (e.g. 801503), or GPS coordinates."
+      );
     } catch (err) {
       console.warn("Location search error:", err);
-      displaySearchPin(25.6152, 85.0485, "Danapur, Patna");
+      setSearchError(
+        language === "hi"
+          ? "खोज के दौरान नेटवर्क समस्या आई। कृपया पुनः प्रयास करें।"
+          : "Network issue while searching. Please try again."
+      );
     } finally {
       setIsSearching(false);
+    }
+  };
+
+  // Keyboard navigation inside search input (Arrow keys, Enter, Escape)
+  const handleSearchKeyPress = (e: any) => {
+    const key = e?.nativeEvent?.key || e?.key;
+    if (!showSuggestions || suggestions.length === 0) return;
+    if (key === "ArrowDown") {
+      e.preventDefault?.();
+      setHighlightedIndex((prev) => (prev + 1) % suggestions.length);
+    } else if (key === "ArrowUp") {
+      e.preventDefault?.();
+      setHighlightedIndex((prev) => (prev <= 0 ? suggestions.length - 1 : prev - 1));
+    } else if (key === "Escape") {
+      setShowSuggestions(false);
+      setHighlightedIndex(-1);
     }
   };
 
@@ -1062,14 +1331,28 @@ export default function MapParcelPicker({
     return t(language, "plot_hint_done") || "Boundary complete! Drag corner points or '+' to fine-tune";
   };
 
-  // Keyboard Shortcuts (Undo with Ctrl+Z / Backspace, Cancel with Esc)
+  // Keyboard Shortcuts (ignore text fields; never wipe a drawn plot on Escape)
   useEffect(() => {
     if (Platform.OS !== "web" || typeof window === "undefined") return;
     const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toUpperCase();
+      const isTyping = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable;
+
+      if (e.key === "Escape") {
+        if (showSuggestions) setShowSuggestions(false);
+        else if (showGuideHUD) setShowGuideHUD(false);
+        return;
+      }
+      if (isTyping) return;
+
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
-        handleUndo();
-      } else if (e.key === "Escape") {
-        handleClear();
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        handleRedo();
       } else if (e.key === "Enter" && points.length >= 3 && !isDrawingClosed) {
         handleFinishBoundary();
       }
@@ -1259,7 +1542,397 @@ export default function MapParcelPicker({
 
   return (
     <View style={styles.workspaceContainer}>
-      {/* ================= MAIN FULL-WIDTH GOOGLE MAP CANVAS ================= */}
+      {/* ================= UNIFIED TOP TOOLBAR (NO OVERLAP / FULL SEARCH WIDTH) ================= */}
+      <View style={styles.mapTopBar}>
+        {/* Full-Width Google Maps Address & Pincode Search Bar */}
+        <View style={styles.mapSearchContainer} ref={searchContainerRef}>
+          <View
+            style={[
+              styles.mapSearchBox,
+              isSearchFocused && styles.mapSearchBoxFocused,
+              Boolean(searchError) && styles.mapSearchBoxError,
+            ]}
+          >
+            <View
+              style={[
+                styles.searchIconBadge,
+                isSearchFocused && styles.searchIconBadgeFocused,
+              ]}
+            >
+              <MaterialIcons name="search" size={18} color="#14263E" />
+            </View>
+            <TextInput
+              style={styles.mapSearchInput}
+              placeholder={
+                language === "hi"
+                  ? "पता, पिनकोड (801503), गांव या GPS (25.61, 85.14) खोजें..."
+                  : "Search address, pincode (801503), landmark, or GPS..."
+              }
+              placeholderTextColor="#7A8699"
+              value={searchLocation}
+              onChangeText={handleSearchChange}
+              onSubmitEditing={handleSearchSubmit}
+              onFocus={() => {
+                setIsSearchFocused(true);
+                if (suggestions.length > 0) setShowSuggestions(true);
+              }}
+              onBlur={() => setIsSearchFocused(false)}
+              onKeyPress={handleSearchKeyPress}
+              returnKeyType="search"
+              autoCorrect={false}
+              autoCapitalize="none"
+            />
+            {searchLocation.length > 0 && (
+              <TouchableOpacity
+                onPress={() => {
+                  if (searchAbortRef.current) searchAbortRef.current.abort();
+                  if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+                  setSearchLocation("");
+                  setSuggestions([]);
+                  setShowSuggestions(false);
+                  setIsSuggesting(false);
+                  setHighlightedIndex(-1);
+                  setSearchError(null);
+                }}
+                activeOpacity={0.7}
+                style={styles.searchClearBtn}
+                accessibilityLabel="Clear search"
+              >
+                <MaterialIcons name="close" size={15} color="#64748B" />
+              </TouchableOpacity>
+            )}
+            <View style={styles.searchBtnDivider} />
+            <TouchableOpacity
+              onPress={handleSearchSubmit}
+              activeOpacity={0.85}
+              style={styles.searchSubmitBtn}
+              {...(Platform.OS === "web"
+                ? ({ className: "malikse-mp-search-btn", title: "Search Google Maps" } as any)
+                : {})}
+              disabled={isSearching}
+              accessibilityLabel="Search map location"
+            >
+              {isSearching ? (
+                <ActivityIndicator size="small" color="#FCC61C" />
+              ) : (
+                <>
+                  <MaterialIcons name="arrow-forward" size={16} color="#FCC61C" />
+                </>
+              )}
+            </TouchableOpacity>
+          </View>
+
+          {/* Live Google Places, Pincode & GPS Autocomplete Dropdown */}
+          {showSuggestions && (isSuggesting || suggestions.length > 0) && (
+            <View style={styles.suggestionsDropdown}>
+              {isSuggesting && suggestions.length === 0 ? (
+                <View style={styles.suggestionLoadingRow}>
+                  <ActivityIndicator size="small" color="#14263E" />
+                  <Text style={styles.suggestionLoadingText}>
+                    {language === "hi"
+                      ? "Google Maps पर खोजा जा रहा है..."
+                      : "Searching Google Maps..."}
+                  </Text>
+                </View>
+              ) : (
+                <ScrollView style={{ maxHeight: 280 }} keyboardShouldPersistTaps="handled">
+                  {suggestions.map((item, idx) => {
+                    const isGps = item.id.startsWith("gps:");
+                    const isPincode = item.kind === "pincode" || item.id.startsWith("pincode:");
+                    const isDistrict = item.kind === "district" || item.kind === "state";
+                    const isActive = idx === highlightedIndex;
+                    const parts = splitMatchHighlight(item.mainText, searchLocation);
+                    const badgeLabel = isGps
+                      ? "GPS"
+                      : isPincode
+                        ? "PIN"
+                        : isDistrict
+                          ? language === "hi"
+                            ? "ज़िला"
+                            : "City"
+                          : item.source === "google"
+                            ? "Google"
+                            : item.source === "osm"
+                              ? "Map"
+                              : "";
+                    const iconName = isGps
+                      ? "my-location"
+                      : isPincode
+                        ? "markunread-mailbox"
+                        : isDistrict
+                          ? "location-city"
+                          : "place";
+
+                    return (
+                      <TouchableOpacity
+                        key={`${item.id}-${idx}`}
+                        style={[
+                          styles.suggestionRow,
+                          isActive && styles.suggestionRowActive,
+                          idx === suggestions.length - 1 && { borderBottomWidth: 0 },
+                        ]}
+                        onPress={() => handleSelectSuggestion(item)}
+                        activeOpacity={0.7}
+                        {...(Platform.OS === "web"
+                          ? ({ className: "malikse-mp-suggestion" } as any)
+                          : {})}
+                      >
+                        <View
+                          style={[
+                            styles.suggestionIconWrap,
+                            isPincode && styles.suggestionIconPin,
+                            isGps && styles.suggestionIconGps,
+                            isDistrict && styles.suggestionIconDistrict,
+                          ]}
+                        >
+                          <MaterialIcons
+                            name={iconName as any}
+                            size={16}
+                            color={
+                              isPincode
+                                ? "#926000"
+                                : isGps
+                                  ? "#0B8A3E"
+                                  : isDistrict
+                                    ? "#14263E"
+                                    : "#1D4ED8"
+                            }
+                          />
+                        </View>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={styles.suggestionLabel} numberOfLines={1}>
+                            {parts.map((p, pIdx) => (
+                              <Text
+                                key={pIdx}
+                                style={p.matched ? styles.suggestionMatchHighlight : undefined}
+                              >
+                                {p.text}
+                              </Text>
+                            ))}
+                          </Text>
+                          {Boolean(item.secondaryText) && (
+                            <Text style={styles.suggestionSub} numberOfLines={1}>
+                              {item.secondaryText}
+                            </Text>
+                          )}
+                        </View>
+                        {Boolean(badgeLabel) && (
+                          <View
+                            style={[
+                              styles.suggestionBadge,
+                              isPincode && styles.suggestionBadgePin,
+                              isGps && styles.suggestionBadgeGps,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.suggestionBadgeText,
+                                isPincode && styles.suggestionBadgeTextPin,
+                                isGps && styles.suggestionBadgeTextGps,
+                              ]}
+                            >
+                              {badgeLabel}
+                            </Text>
+                          </View>
+                        )}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              )}
+              <View style={styles.suggestionsFooter}>
+                <MaterialIcons name="verified-user" size={11} color="#94A3B8" />
+                <Text style={styles.suggestionsFooterText}>
+                  {language === "hi"
+                    ? "पता, पिनकोड, लैंडमार्क और GPS • Google Maps खोज"
+                    : "Address, Pincode, Landmark & GPS • Powered by Google Maps"}
+                </Text>
+                {isSuggesting && suggestions.length > 0 && (
+                  <ActivityIndicator size="small" color="#64748B" style={{ marginLeft: "auto" }} />
+                )}
+              </View>
+            </View>
+          )}
+        </View>
+
+        {/* Enhanced Top-Right Drawing Actions Toolbar */}
+        <View style={styles.mapDrawingToolbar}>
+          <TouchableOpacity
+            style={styles.quickPresetBtn}
+            onPress={handleDropStandardRectangle}
+            activeOpacity={0.85}
+            accessibilityLabel="Drop Standard Plot"
+            {...(Platform.OS === "web"
+              ? ({
+                  className: "malikse-mp-quick-btn",
+                  title: "Drop a starter rectangle boundary you can drag & resize",
+                } as any)
+              : {})}
+          >
+            <MaterialIcons name="crop-free" size={16} color="#14263E" />
+            <Text style={styles.quickPresetBtnText}>
+              {language === "hi" ? "त्वरित प्लॉट" : "Quick Plot"}
+            </Text>
+          </TouchableOpacity>
+
+          {points.length >= 3 && !isDrawingClosed && (
+            <TouchableOpacity
+              style={styles.finishShapeBtn}
+              onPress={handleFinishBoundary}
+              activeOpacity={0.85}
+              accessibilityLabel="Complete boundary"
+              {...(Platform.OS === "web"
+                ? ({ title: "Close and finish the property boundary (Enter)" } as any)
+                : {})}
+            >
+              <MaterialIcons name="check-circle" size={15} color="#FFFFFF" />
+              <Text style={styles.finishShapeBtnText}>
+                {language === "hi" ? "पूरा करें" : "Finish"}
+              </Text>
+            </TouchableOpacity>
+          )}
+
+          {/* Recessed Undo / Redo / Clear Control Track */}
+          <View style={styles.editToolsTrack}>
+            <TouchableOpacity
+              style={[styles.toolBtn, history.length === 0 && styles.toolBtnDisabled]}
+              onPress={handleUndo}
+              disabled={history.length === 0}
+              activeOpacity={0.7}
+              accessibilityLabel="Undo"
+              {...(Platform.OS === "web"
+                ? ({
+                    className: "malikse-mp-tool-btn",
+                    title: "Undo last point (Ctrl+Z)",
+                    "aria-disabled": history.length === 0,
+                  } as any)
+                : {})}
+            >
+              <FontAwesome5
+                name="undo-alt"
+                size={13}
+                color={history.length === 0 ? "#94A3B8" : "#14263E"}
+              />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.toolBtn, redoHistory.length === 0 && styles.toolBtnDisabled]}
+              onPress={handleRedo}
+              disabled={redoHistory.length === 0}
+              activeOpacity={0.7}
+              accessibilityLabel="Redo"
+              {...(Platform.OS === "web"
+                ? ({
+                    className: "malikse-mp-tool-btn",
+                    title: "Redo (Ctrl+Y)",
+                    "aria-disabled": redoHistory.length === 0,
+                  } as any)
+                : {})}
+            >
+              <FontAwesome5
+                name="redo-alt"
+                size={13}
+                color={redoHistory.length === 0 ? "#94A3B8" : "#14263E"}
+              />
+            </TouchableOpacity>
+
+            <View style={styles.trackMiniDivider} />
+
+            <TouchableOpacity
+              style={[styles.clearToolBtn, points.length === 0 && styles.toolBtnDisabled]}
+              onPress={handleClear}
+              disabled={points.length === 0}
+              activeOpacity={0.7}
+              accessibilityLabel="Clear Boundary"
+              {...(Platform.OS === "web"
+                ? ({
+                    className: "malikse-mp-clear-btn",
+                    title: "Clear all boundary points",
+                    "aria-disabled": points.length === 0,
+                  } as any)
+                : {})}
+            >
+              <FontAwesome5
+                name="trash-alt"
+                size={13}
+                color={points.length === 0 ? "#94A3B8" : "#DC2626"}
+              />
+            </TouchableOpacity>
+          </View>
+
+          <TouchableOpacity
+            style={[styles.guideToggleBtn, showGuideHUD && styles.guideToggleBtnActive]}
+            onPress={() => setShowGuideHUD((prev) => !prev)}
+            activeOpacity={0.85}
+            accessibilityLabel="Toggle drawing guide"
+            {...(Platform.OS === "web"
+              ? ({
+                  className: "malikse-mp-guide-btn",
+                  title: "Show / hide drawing instructions",
+                } as any)
+              : {})}
+          >
+            <MaterialIcons
+              name={showGuideHUD ? "help" : "help-outline"}
+              size={16}
+              color="#14263E"
+            />
+            <Text
+              style={[
+                styles.guideToggleBtnText,
+                showGuideHUD && styles.guideToggleBtnTextActive,
+              ]}
+            >
+              {language === "hi" ? "गाइड" : "Guide"}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* Inline feedback bar for search error or pinned address */}
+      {(searchError || selectedPlaceMeta) && (
+        <View style={styles.searchMetaRow}>
+          {searchError ? (
+            <View style={styles.searchErrorChip}>
+              <MaterialIcons name="info-outline" size={14} color="#B45309" />
+              <Text style={styles.searchErrorText} numberOfLines={2}>
+                {searchError}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setSearchError(null)}
+                style={{ padding: 2 }}
+                accessibilityLabel="Dismiss search message"
+              >
+                <MaterialIcons name="close" size={13} color="#B45309" />
+              </TouchableOpacity>
+            </View>
+          ) : selectedPlaceMeta ? (
+            <View style={styles.pinnedPlaceChip}>
+              <MaterialIcons name="place" size={14} color="#0B8A3E" />
+              <Text style={styles.pinnedPlaceText} numberOfLines={1}>
+                {selectedPlaceMeta.label}
+              </Text>
+              {Boolean(selectedPlaceMeta.pincode) && (
+                <View style={styles.pinnedPinBadge}>
+                  <Text style={styles.pinnedPinBadgeText}>PIN {selectedPlaceMeta.pincode}</Text>
+                </View>
+              )}
+              <Text style={styles.pinnedCoordsText}>
+                {selectedPlaceMeta.lat.toFixed(5)}, {selectedPlaceMeta.lng.toFixed(5)}
+              </Text>
+              <TouchableOpacity
+                onPress={() => setSelectedPlaceMeta(null)}
+                style={{ padding: 2 }}
+                accessibilityLabel="Hide pinned address"
+              >
+                <MaterialIcons name="close" size={13} color="#64748B" />
+              </TouchableOpacity>
+            </View>
+          ) : null}
+        </View>
+      )}
+
+      {/* ================= CLEAN UNOBSTRUCTED SATELLITE MAP CANVAS ================= */}
       <View style={styles.mapCanvasCard}>
         {/* Real Google Maps DOM Container */}
         {Platform.OS === "web" ? (
@@ -1276,7 +1949,7 @@ export default function MapParcelPicker({
           />
         ) : (
           <View style={styles.fallbackBox}>
-            <ActivityIndicator size="large" color="#059669" />
+            <ActivityIndicator size="large" color="#FCC61C" />
             <Text style={{ marginTop: 12, color: "#64748B" }}>Loading Interactive Map...</Text>
           </View>
         )}
@@ -1284,7 +1957,7 @@ export default function MapParcelPicker({
         {/* Loading Indicator while Google Maps initializes */}
         {mapEngine === "loading" && (
           <View style={styles.loadingOverlay}>
-            <ActivityIndicator size="large" color="#10B981" />
+            <ActivityIndicator size="large" color="#FCC61C" />
             <Text style={styles.loadingOverlayText}>
               {language === "hi" ? "गूगल मैप्स लोड हो रहा है..." : "Loading Google Maps..."}
             </Text>
@@ -1308,7 +1981,7 @@ export default function MapParcelPicker({
               onPress={initGoogleMap}
               activeOpacity={0.8}
             >
-              <MaterialIcons name="refresh" size={16} color="#FFFFFF" />
+              <MaterialIcons name="refresh" size={16} color="#14263E" />
               <Text style={styles.retryBtnText}>
                 {language === "hi" ? "पुनः प्रयास करें" : "Retry Loading Google Maps"}
               </Text>
@@ -1316,332 +1989,74 @@ export default function MapParcelPicker({
           </View>
         )}
 
-        {/* OVERLAY: Top-Left Search Location Bar */}
-        <View style={styles.mapSearchContainer}>
-          <View style={styles.mapSearchBox}>
-            <MaterialIcons name="search" size={20} color="#03456C" style={{ marginRight: 8 }} />
-            <TextInput
-              style={styles.mapSearchInput}
-              placeholder={
-                t(language, "search_map_location") || "Search city, village, or GPS (e.g. 25.61, 85.14)..."
-              }
-              placeholderTextColor="#64748B"
-              value={searchLocation}
-              onChangeText={handleSearchChange}
-              onSubmitEditing={handleSearchSubmit}
-              returnKeyType="search"
-            />
-            {searchLocation.length > 0 && (
-              <TouchableOpacity
-                onPress={() => {
-                  setSearchLocation("");
-                  setSuggestions([]);
-                  setShowSuggestions(false);
-                }}
-                activeOpacity={0.7}
-                style={{ padding: 4, marginRight: 4 }}
-                accessibilityLabel="Clear search"
-              >
-                <MaterialIcons name="close" size={16} color="#94A3B8" />
-              </TouchableOpacity>
-            )}
-            <TouchableOpacity
-              onPress={handleSearchSubmit}
-              activeOpacity={0.8}
-              style={styles.searchSubmitBtn}
-              disabled={isSearching}
-              accessibilityLabel="Search map location"
-            >
-              {isSearching ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : (
-                <MaterialIcons name="arrow-forward" size={16} color="#FFFFFF" />
-              )}
-            </TouchableOpacity>
-          </View>
-
-          {/* Live Google Places & Location Autocomplete Dropdown */}
-          {showSuggestions && suggestions.length > 0 && (
-            <View style={styles.suggestionsDropdown}>
-              <ScrollView style={{ maxHeight: 220 }} keyboardShouldPersistTaps="handled">
-                {suggestions.map((item, idx) => (
-                  <TouchableOpacity
-                    key={`${item.label}-${idx}`}
-                    style={styles.suggestionRow}
-                    onPress={() => handleSelectSuggestion(item)}
-                    activeOpacity={0.7}
-                  >
-                    <MaterialIcons
-                      name={item.kind === "district" ? "location-city" : "place"}
-                      size={18}
-                      color="#0284C7"
-                      style={{ marginRight: 8, marginTop: 2 }}
-                    />
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.suggestionLabel} numberOfLines={1}>
-                        {item.label}
-                      </Text>
-                      {item.district && (
-                        <Text style={styles.suggestionSub} numberOfLines={1}>
-                          {item.district}, {item.state}
-                        </Text>
-                      )}
-                    </View>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-            </View>
-          )}
-        </View>
-
-        {/* OVERLAY: Top-Right Toolbar (Quick Template, Finish, Undo, Redo, Delete, Guide) */}
-        <View style={styles.mapDrawingToolbar}>
-          {/* Quick 4-Corner Plot Button */}
-          <TouchableOpacity
-            style={styles.quickPresetBtn}
-            onPress={handleDropStandardRectangle}
-            activeOpacity={0.8}
-            accessibilityLabel="Drop Standard Plot"
-          >
-            <MaterialIcons name="crop-square" size={16} color="#0284C7" />
-            <Text style={styles.quickPresetBtnText}>
-              {language === "hi" ? "त्वरित प्लॉट" : "Quick Plot"}
-            </Text>
-          </TouchableOpacity>
-
-          {/* Finish Boundary Button (when >= 3 points and not closed) */}
-          {points.length >= 3 && !isDrawingClosed && (
-            <TouchableOpacity
-              style={styles.finishShapeBtn}
-              onPress={handleFinishBoundary}
-              activeOpacity={0.8}
-              accessibilityLabel="Complete boundary"
-            >
-              <MaterialIcons name="check-circle" size={16} color="#FFFFFF" />
-              <Text style={styles.finishShapeBtnText}>
-                {language === "hi" ? "पूरा करें" : "Complete"}
-              </Text>
-            </TouchableOpacity>
-          )}
-
-          <View style={styles.toolDivider} />
-
-          {/* Undo */}
-          <TouchableOpacity
-            style={[styles.toolBtn, history.length === 0 && styles.toolBtnDisabled]}
-            onPress={handleUndo}
-            disabled={history.length === 0}
-            activeOpacity={0.7}
-            accessibilityLabel="Undo"
-          >
-            <FontAwesome5
-              name="undo-alt"
-              size={13}
-              color={history.length === 0 ? "#94A3B8" : "#0F172A"}
-            />
-          </TouchableOpacity>
-
-          {/* Redo */}
-          <TouchableOpacity
-            style={[styles.toolBtn, redoHistory.length === 0 && styles.toolBtnDisabled]}
-            onPress={handleRedo}
-            disabled={redoHistory.length === 0}
-            activeOpacity={0.7}
-            accessibilityLabel="Redo"
-          >
-            <FontAwesome5
-              name="redo-alt"
-              size={13}
-              color={redoHistory.length === 0 ? "#94A3B8" : "#0F172A"}
-            />
-          </TouchableOpacity>
-
-          <View style={styles.toolDivider} />
-
-          {/* Clear */}
-          <TouchableOpacity
-            style={styles.clearToolBtn}
-            onPress={handleClear}
-            activeOpacity={0.7}
-            accessibilityLabel="Clear Boundary"
-          >
-            <FontAwesome5 name="trash-alt" size={13} color="#DC2626" />
-          </TouchableOpacity>
-
-          <View style={styles.toolDivider} />
-
-          {/* Guide / HUD Toggle Button */}
-          <TouchableOpacity
-            style={[styles.guideToggleBtn, showGuideHUD && styles.guideToggleBtnActive]}
-            onPress={() => setShowGuideHUD((prev) => !prev)}
-            activeOpacity={0.8}
-            accessibilityLabel="Toggle Cadastral Guide"
-          >
-            <MaterialIcons
-              name="layers"
-              size={16}
-              color={showGuideHUD ? "#059669" : "#475569"}
-            />
-            <Text
-              style={[
-                styles.guideToggleBtnText,
-                showGuideHUD && styles.guideToggleBtnTextActive,
-              ]}
-            >
-              {language === "hi" ? "गाइड व जानकारी" : "Guide & Stats"}
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* OVERLAY: Middle-Left Navigation & Zoom Controls */}
+        {/* OVERLAY: Top-Left Navigation & Zoom Controls (cleanly spaced, no search collision) */}
         <View style={styles.mapLeftControls}>
           <TouchableOpacity
             style={styles.standaloneIconBtn}
             onPress={handleCenterToPlot}
-            activeOpacity={0.8}
+            activeOpacity={0.85}
             accessibilityLabel="Center on property boundary"
           >
-            <MaterialIcons name="my-location" size={19} color="#03456C" />
+            <MaterialIcons name="my-location" size={19} color="#14263E" />
           </TouchableOpacity>
 
-          <TouchableOpacity
-            style={styles.standaloneIconBtn}
-            onPress={handleZoomIn}
-            activeOpacity={0.8}
-            accessibilityLabel="Zoom in"
-          >
-            <MaterialIcons name="add" size={20} color="#0F172A" />
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.standaloneIconBtn}
-            onPress={handleZoomOut}
-            activeOpacity={0.8}
-            accessibilityLabel="Zoom out"
-          >
-            <MaterialIcons name="remove" size={20} color="#0F172A" />
-          </TouchableOpacity>
+          <View style={styles.zoomGroup}>
+            <TouchableOpacity
+              style={styles.zoomBtn}
+              onPress={handleZoomIn}
+              activeOpacity={0.85}
+              accessibilityLabel="Zoom in"
+            >
+              <MaterialIcons name="add" size={20} color="#14263E" />
+            </TouchableOpacity>
+            <View style={styles.zoomDivider} />
+            <TouchableOpacity
+              style={styles.zoomBtn}
+              onPress={handleZoomOut}
+              activeOpacity={0.85}
+              accessibilityLabel="Zoom out"
+            >
+              <MaterialIcons name="remove" size={20} color="#14263E" />
+            </TouchableOpacity>
+          </View>
         </View>
 
-        {/* OVERLAY: Floating Cadastral Drawing Guide & Parcel Stats HUD */}
+        {/* OVERLAY: Optional Compact Drawing Guide Popover (closed by default) */}
         {showGuideHUD && (
           <View style={styles.hudCard}>
-            {/* HUD Header */}
             <View style={styles.hudHeader}>
               <View style={styles.hudHeaderTitleRow}>
                 <View style={styles.hudIconBadge}>
-                  <MaterialIcons name="map" size={16} color="#03456C" />
+                  <MaterialIcons name="map" size={15} color="#14263E" />
                 </View>
                 <Text style={styles.hudTitle}>
-                  {t(language, "cadastral_guide") || "Cadastral Guide & Live Stats"}
+                  {language === "hi" ? "सीमा कैसे बनाएं" : "How to Draw Boundary"}
                 </Text>
               </View>
               <TouchableOpacity
                 style={styles.hudCloseBtn}
                 onPress={() => setShowGuideHUD(false)}
                 activeOpacity={0.7}
-                accessibilityLabel="Minimize guide"
+                accessibilityLabel="Close guide"
               >
                 <MaterialIcons name="close" size={16} color="#64748B" />
               </TouchableOpacity>
             </View>
 
-            {/* Live Metrics Box */}
-            {points.length >= 3 && areaDetails ? (
-              <View style={styles.hudMetricsBox}>
-                <View style={styles.hudMetricsHeader}>
-                  <View
-                    style={[
-                      styles.hudLiveDot,
-                      isDrawingClosed ? styles.hudLiveDotGreen : styles.hudLiveDotAmber,
-                    ]}
-                  />
-                  <Text style={styles.hudMetricsStatus}>
-                    {isDrawingClosed
-                      ? t(language, "boundary_closed") || "Boundary Locked & Verified"
-                      : t(language, "boundary_in_progress") || "Outline In Progress"}
-                  </Text>
-                  <Text style={styles.hudPointsCount}>
-                    {points.length} {t(language, "corners") || "Corners"}
-                  </Text>
-                </View>
-
-                {/* 3-Column Land Metrics Grid */}
-                <View style={styles.hudMetricsGrid}>
-                  <View style={styles.hudMetricItem}>
-                    <Text style={styles.hudMetricValue}>{areaDetails.formattedSqFt}</Text>
-                    <Text style={styles.hudMetricUnit}>Sq.Ft</Text>
-                  </View>
-                  <View style={styles.hudMetricDivider} />
-                  <View style={styles.hudMetricItem}>
-                    <Text style={styles.hudMetricValue}>{areaDetails.kattha}</Text>
-                    <Text style={styles.hudMetricUnit}>
-                      {language === "hi" ? "कट्ठा" : "Kattha"}
-                    </Text>
-                  </View>
-                  <View style={styles.hudMetricDivider} />
-                  <View style={styles.hudMetricItem}>
-                    <Text style={styles.hudMetricValue}>{areaDetails.decimal}</Text>
-                    <Text style={styles.hudMetricUnit}>
-                      {language === "hi" ? "डेसिमल" : "Decimal"}
-                    </Text>
-                  </View>
-                </View>
-
-                <View style={styles.hudTipRow}>
-                  <MaterialIcons name="touch-app" size={14} color="#059669" />
-                  <Text style={styles.hudAdjustmentTip}>
-                    {t(language, "drag_to_adjust") ||
-                      "Drag green handles or '+' midpoints to adjust shape"}
-                  </Text>
-                </View>
-              </View>
-            ) : (
-              <View style={styles.hudEmptyMetricsBox}>
-                <MaterialIcons name="straighten" size={18} color="#0284C7" />
-                <Text style={styles.hudEmptyMetricsText}>
-                  {t(language, "no_points_yet") || "Tap points on satellite map to start boundary"}
-                </Text>
-              </View>
-            )}
-
-            {/* Quick 4-Step Instructions */}
             <View style={styles.hudStepsContainer}>
-              <Text style={styles.hudStepsTitle}>
-                {t(language, "how_to_draw") || "How to Draw"}
-              </Text>
-              <View style={styles.hudStepItem}>
-                <View style={styles.hudStepNumber}>
-                  <Text style={styles.hudStepNumberText}>1</Text>
+              {[
+                t(language, "draw_step_1") || "Tap anywhere on the map to add plot corners",
+                t(language, "draw_step_2") || "Keep tapping around the perimeter edge",
+                t(language, "draw_step_5") || "Click the 1st point or Finish to close shape",
+                t(language, "draw_step_3") || "Drag corners or '+' midpoints to fine-tune",
+              ].map((stepText, idx) => (
+                <View key={idx} style={styles.hudStepItem}>
+                  <View style={styles.hudStepNumber}>
+                    <Text style={styles.hudStepNumberText}>{idx + 1}</Text>
+                  </View>
+                  <Text style={styles.hudStepText}>{stepText}</Text>
                 </View>
-                <Text style={styles.hudStepText}>
-                  {t(language, "draw_step_1") || "Tap on the map to add boundary points"}
-                </Text>
-              </View>
-              <View style={styles.hudStepItem}>
-                <View style={styles.hudStepNumber}>
-                  <Text style={styles.hudStepNumberText}>2</Text>
-                </View>
-                <Text style={styles.hudStepText}>
-                  {t(language, "draw_step_2") || "Continue tapping to complete the outline"}
-                </Text>
-              </View>
-              <View style={styles.hudStepItem}>
-                <View style={styles.hudStepNumber}>
-                  <Text style={styles.hudStepNumberText}>3</Text>
-                </View>
-                <Text style={styles.hudStepText}>
-                  {t(language, "draw_step_5") || "Close the shape by clicking on the first point"}
-                </Text>
-              </View>
-              <View style={styles.hudStepItem}>
-                <View style={styles.hudStepNumber}>
-                  <Text style={styles.hudStepNumberText}>4</Text>
-                </View>
-                <Text style={styles.hudStepText}>
-                  {t(language, "draw_step_3") || "Drag points to adjust if needed"}
-                </Text>
-              </View>
+              ))}
             </View>
           </View>
         )}
@@ -1650,85 +2065,119 @@ export default function MapParcelPicker({
         <TouchableOpacity
           style={styles.mapLayerModePill}
           onPress={handleToggleLayer}
-          activeOpacity={0.8}
+          activeOpacity={0.85}
           accessibilityLabel="Switch Google Map Layer"
         >
           <MaterialIcons
             name={mapLayerMode === "satellite" ? "satellite" : "map"}
-            size={16}
-            color="#03456C"
+            size={15}
+            color="#14263E"
           />
           <Text style={styles.mapLayerModeText}>
             {mapLayerMode === "satellite"
               ? language === "hi"
-                ? "गूगल सैटेलाइट (हाइब्रिड)"
-                : "Satellite (Hybrid)"
+                ? "सैटेलाइट"
+                : "Satellite"
               : language === "hi"
-              ? "गूगल सड़क मानचित्र"
-              : "Google Street Map"}
+              ? "मैप"
+              : "Street Map"}
           </Text>
           <MaterialIcons name="swap-horiz" size={14} color="#64748B" />
         </TouchableOpacity>
 
-        {/* OVERLAY: Live Interactive Guidance Status Pill */}
-        <View style={styles.liveGuidancePill}>
-          <View style={styles.pulsingStatusDot} />
-          <Text style={styles.liveGuidanceText} numberOfLines={1}>
-            {getGuidanceText()}
+        {/* OVERLAY: Properly Centered Bottom Live Guidance Pill */}
+        <View style={styles.liveGuidanceWrap} pointerEvents="box-none">
+          <View style={[styles.liveGuidancePill, isDrawingClosed && styles.liveGuidancePillDone]}>
+            <View
+              style={[
+                styles.pulsingStatusDot,
+                isDrawingClosed ? styles.dotGreen : styles.dotGold,
+              ]}
+            />
+            <Text style={styles.liveGuidanceText} numberOfLines={1}>
+              {getGuidanceText()}
+            </Text>
+            {points.length >= 3 && !isDrawingClosed && (
+              <TouchableOpacity
+                style={styles.inlineFinishBtn}
+                onPress={handleFinishBoundary}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.inlineFinishText}>
+                  {language === "hi" ? "पूरा करें" : "Close"}
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+      </View>
+
+      {/* ================= LIVE PARCEL METRICS BAR (MALIKSE THEME) ================= */}
+      <View style={styles.metricsBar}>
+        <View style={styles.metricTile}>
+          <Text style={styles.metricLabel}>
+            {language === "hi" ? "स्थिति" : "Boundary Status"}
+          </Text>
+          <View style={styles.metricStatusRow}>
+            <View
+              style={[
+                styles.hudLiveDot,
+                isDrawingClosed
+                  ? styles.hudLiveDotGreen
+                  : points.length > 0
+                  ? styles.hudLiveDotAmber
+                  : styles.hudLiveDotMuted,
+              ]}
+            />
+            <Text style={styles.metricValue}>
+              {isDrawingClosed
+                ? language === "hi"
+                  ? `पूर्ण (${points.length} कोने)`
+                  : `Closed · ${points.length} corners`
+                : points.length > 0
+                ? language === "hi"
+                  ? `${points.length} कोने दर्ज`
+                  : `Drawing · ${points.length} ${points.length === 1 ? "corner" : "corners"}`
+                : language === "hi"
+                ? "शुरू नहीं हुआ"
+                : "Not started"}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.metricTile}>
+          <Text style={styles.metricLabel}>
+            {language === "hi" ? "क्षेत्रफल (Sq.Ft)" : "Estimated Area (Sq.Ft)"}
+          </Text>
+          <Text style={styles.metricValueHighlight}>
+            {points.length >= 3 && areaDetails ? areaDetails.formattedSqFt : "—"}
+          </Text>
+        </View>
+
+        <View style={styles.metricTile}>
+          <Text style={styles.metricLabel}>
+            {language === "hi" ? "कट्ठा (बिहार)" : "Kattha (Bihar)"}
+          </Text>
+          <Text style={styles.metricValue}>
+            {points.length >= 3 && areaDetails ? areaDetails.kattha : "—"}
+          </Text>
+        </View>
+
+        <View style={styles.metricTile}>
+          <Text style={styles.metricLabel}>
+            {language === "hi" ? "डेसिमल" : "Decimal"}
+          </Text>
+          <Text style={styles.metricValue}>
+            {points.length >= 3 && areaDetails ? areaDetails.decimal : "—"}
           </Text>
         </View>
       </View>
 
-      {/* ================= HORIZONTAL FEATURE & INFORMATION BAR ================= */}
-      <View style={styles.quickFeatureRow}>
-        <View style={[styles.featureCard, styles.featureCardPinning]}>
-          <View style={[styles.featureIconBadge, styles.featureIconBadgePinning]}>
-            <MaterialIcons name="edit-location-alt" size={20} color="#0284C7" />
-          </View>
-          <View style={styles.featureCardContent}>
-            <Text style={[styles.featureTitle, styles.featureTitlePinning]}>
-              {language === "hi" ? "सटीक भूखंड सीमा" : "Cadastral Plot Pinning"}
-            </Text>
-            <Text style={styles.featureDesc}>
-              {language === "hi"
-                ? "हाई-रेसोल्यूशन सैटेलाइट पर जमीन के सभी कोने सटीक रूप से चिह्नित करें।"
-                : "Place corners directly on high-res Google Satellite imagery with sub-meter accuracy."}
-            </Text>
-          </View>
-        </View>
-
-        <View style={[styles.featureCard, styles.featureCardDimensions]}>
-          <View style={[styles.featureIconBadge, styles.featureIconBadgeDimensions]}>
-            <MaterialIcons name="straighten" size={20} color="#059669" />
-          </View>
-          <View style={styles.featureCardContent}>
-            <Text style={[styles.featureTitle, styles.featureTitleDimensions]}>
-              {language === "hi" ? "वास्तविक दूरी व आयाम" : "Live Edge Dimensions"}
-            </Text>
-            <Text style={styles.featureDesc}>
-              {language === "hi"
-                ? "प्रत्येक भुजा की लंबाई फीट में तुरंत देखें व '+' से नए बिंदु जोड़ें।"
-                : "Real-time edge distances in feet with midpoint '+' handles for precise shaping."}
-            </Text>
-          </View>
-        </View>
-
-        <View style={[styles.featureCard, styles.featureCardUnits]}>
-          <View style={[styles.featureIconBadge, styles.featureIconBadgeUnits]}>
-            <MaterialIcons name="calculate" size={20} color="#7C3AED" />
-          </View>
-          <View style={styles.featureCardContent}>
-            <Text style={[styles.featureTitle, styles.featureTitleUnits]}>
-              {language === "hi" ? "बिहार प्रमाणित क्षेत्रफल" : "Bihar Land Units"}
-            </Text>
-            <Text style={styles.featureDesc}>
-              {language === "hi"
-                ? "स्क्वायर फीट, कट्ठा और डेसिमल में स्वतः गणना जो सीधे रजिस्ट्री से मेल खाए।"
-                : "Instant automatic conversion into Sq.Ft, Kattha, and Decimal matching registry records."}
-            </Text>
-          </View>
-        </View>
-      </View>
+      <Text style={styles.helperFootNote}>
+        {language === "hi"
+          ? "टिप: प्लॉट के चारों कोनों पर टैप करें, फिर ड्रैग करके आकार ठीक करें। पूर्ववत करने के लिए Ctrl+Z दबाएं।"
+          : "Tip: Tap corners around the plot, drag points or '+' midpoints to refine edges. Use Ctrl+Z to undo."}
+      </Text>
     </View>
   );
 }
@@ -1736,26 +2185,42 @@ export default function MapParcelPicker({
 const styles = StyleSheet.create({
   workspaceContainer: {
     width: "100%",
-    gap: 20,
+    gap: 12,
     alignItems: "stretch",
+  },
+
+  /* Unified Top Toolbar above the map canvas */
+  mapTopBar: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 10,
+    zIndex: 2500,
+    position: "relative",
   },
 
   /* Main Map Canvas */
   mapCanvasCard: {
     width: "100%",
-    minHeight: 580,
-    height: 580,
-    borderRadius: 16,
-    borderWidth: 0,
+    minHeight: 500,
+    height: 500,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "rgba(20, 38, 62, 0.14)",
     position: "relative",
     overflow: "hidden",
     backgroundColor: "#0A2540",
+    ...Platform.select({
+      web: {
+        boxShadow: "0 10px 28px -18px rgba(10, 22, 42, 0.45)",
+      },
+    }),
   },
   fallbackBox: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
-    height: 580,
+    height: 500,
     backgroundColor: "#0A2540",
   },
   loadingOverlay: {
@@ -1794,155 +2259,358 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    backgroundColor: "#0284C7",
+    backgroundColor: "#FCC61C",
     paddingHorizontal: 18,
     paddingVertical: 10,
-    borderRadius: 10,
+    borderRadius: 999,
     marginTop: 8,
     ...Platform.select({ web: { cursor: "pointer" } }),
   },
   retryBtnText: {
-    color: "#FFFFFF",
+    color: "#14263E",
     fontSize: 13,
-    fontWeight: "700",
+    fontWeight: "800",
   },
 
-  /* Overlay: Top-Left Location Search Container */
+  /* Location Search Bar (inside top bar — single sleek surface, zero inner border) */
   mapSearchContainer: {
-    position: "absolute",
-    top: 16,
-    left: 16,
-    zIndex: 2000,
-    width: 350,
-    maxWidth: "50%",
+    position: "relative",
+    flex: 1,
+    minWidth: 280,
+    zIndex: 2600,
   },
   mapSearchBox: {
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: "#FFFFFF",
-    borderRadius: 12,
-    paddingLeft: 12,
+    borderRadius: 14,
+    paddingLeft: 6,
     paddingRight: 6,
-    height: 44,
+    height: 48,
     borderWidth: 1.5,
-    borderColor: "#CBD5E1",
+    borderColor: "rgba(20, 38, 62, 0.14)",
+    gap: 8,
     ...Platform.select({
       web: {
-        boxShadow: "0 6px 20px rgba(15, 23, 42, 0.22)",
+        boxShadow: "0 2px 10px -2px rgba(15, 23, 42, 0.08)",
+        transition: "border-color 150ms ease, box-shadow 150ms ease",
       },
     }),
   },
+  mapSearchBoxFocused: {
+    borderColor: "#14263E",
+    ...Platform.select({
+      web: {
+        boxShadow:
+          "0 0 0 3px rgba(252, 198, 28, 0.28), 0 8px 20px -10px rgba(20, 38, 62, 0.22)",
+      },
+    }),
+  },
+  mapSearchBoxError: {
+    borderColor: "#D97706",
+  },
+  searchIconBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: "#F7F4EC",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  searchIconBadgeFocused: {
+    backgroundColor: "#FFF1C0",
+  },
   mapSearchInput: {
     flex: 1,
-    fontSize: 13,
-    color: "#0F172A",
+    minWidth: 0,
+    height: "100%",
+    fontSize: 13.5,
+    color: "#14263E",
     fontWeight: "600",
-    outlineStyle: "none" as any,
+    paddingVertical: 0,
+    paddingHorizontal: 2,
+    borderWidth: 0,
+    backgroundColor: "transparent",
+    ...Platform.select({
+      web: {
+        outlineStyle: "none" as any,
+        boxShadow: "none",
+      },
+    }),
+  },
+  searchClearBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 999,
+    backgroundColor: "#F1F5F9",
+    alignItems: "center",
+    justifyContent: "center",
+    ...Platform.select({ web: { cursor: "pointer" } }),
+  },
+  searchBtnDivider: {
+    width: 1,
+    height: 22,
+    backgroundColor: "#ECE6D8",
   },
   searchSubmitBtn: {
-    backgroundColor: "#03456C",
-    borderRadius: 8,
-    padding: 7,
+    backgroundColor: "#14263E",
+    borderRadius: 10,
+    width: 36,
+    height: 36,
     justifyContent: "center",
     alignItems: "center",
     ...Platform.select({ web: { cursor: "pointer" } }),
   },
   suggestionsDropdown: {
-    marginTop: 6,
+    position: "absolute",
+    top: 54,
+    left: 0,
+    right: 0,
     width: "100%",
     backgroundColor: "#FFFFFF",
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: 1.5,
-    borderColor: "#CBD5E1",
+    borderColor: "rgba(20, 38, 62, 0.14)",
     overflow: "hidden",
-    maxHeight: 220,
+    zIndex: 2700,
     ...Platform.select({
       web: {
-        boxShadow: "0 10px 30px rgba(15, 23, 42, 0.25)",
+        boxShadow: "0 18px 40px -10px rgba(15, 23, 42, 0.28)",
       },
     }),
   },
+  suggestionLoadingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+  },
+  suggestionLoadingText: {
+    fontSize: 12.5,
+    color: "#64748B",
+    fontWeight: "600",
+  },
   suggestionRow: {
     flexDirection: "row",
-    alignItems: "flex-start",
+    alignItems: "center",
     paddingHorizontal: 12,
     paddingVertical: 10,
+    gap: 10,
     borderBottomWidth: 1,
-    borderBottomColor: "#F1F5F9",
+    borderBottomColor: "#F3EFE6",
     ...Platform.select({ web: { cursor: "pointer" } }),
   },
+  suggestionRowActive: {
+    backgroundColor: "#FFF9E6",
+  },
+  suggestionIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 9,
+    backgroundColor: "#EFF6FF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  suggestionIconPin: {
+    backgroundColor: "#FFF3C4",
+  },
+  suggestionIconGps: {
+    backgroundColor: "#E8F7EE",
+  },
+  suggestionIconDistrict: {
+    backgroundColor: "#F1F5F9",
+  },
   suggestionLabel: {
-    fontSize: 12.5,
-    fontWeight: "700",
-    color: "#0F172A",
+    fontSize: 13.25,
+    fontWeight: "600",
+    color: "#334155",
+  },
+  suggestionMatchHighlight: {
+    fontWeight: "800",
+    color: "#14263E",
   },
   suggestionSub: {
-    fontSize: 11,
+    fontSize: 11.5,
     color: "#64748B",
     marginTop: 1,
   },
-
-  /* Overlay: Top-Right Drawing Tools Bar */
-  mapDrawingToolbar: {
-    position: "absolute",
-    top: 16,
-    right: 16,
+  suggestionBadge: {
+    backgroundColor: "#F1F5F9",
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  suggestionBadgePin: {
+    backgroundColor: "#FFF1C0",
+  },
+  suggestionBadgeGps: {
+    backgroundColor: "#DCFCE7",
+  },
+  suggestionBadgeText: {
+    fontSize: 10,
+    fontWeight: "800",
+    color: "#475569",
+    letterSpacing: 0.3,
+  },
+  suggestionBadgeTextPin: {
+    color: "#926000",
+  },
+  suggestionBadgeTextGps: {
+    color: "#0B8A3E",
+  },
+  suggestionsFooter: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: "#CBD5E1",
-    paddingHorizontal: 8,
-    paddingVertical: 6,
     gap: 6,
-    zIndex: 1000,
+    backgroundColor: "#FAF8F3",
+    borderTopWidth: 1,
+    borderTopColor: "#EFEADF",
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  suggestionsFooterText: {
+    fontSize: 11,
+    color: "#64748B",
+    fontWeight: "600",
+  },
+
+  /* Search metadata row (pinned address or non-blocking error) */
+  searchMetaRow: {
+    marginTop: -4,
+    zIndex: 1200,
+  },
+  searchErrorChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    backgroundColor: "#FFFBEB",
+    borderWidth: 1,
+    borderColor: "#FCD34D",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  searchErrorText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#92400E",
+  },
+  pinnedPlaceChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 7,
+    backgroundColor: "#F4FBF6",
+    borderWidth: 1,
+    borderColor: "rgba(11, 138, 62, 0.24)",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  pinnedPlaceText: {
+    flex: 1,
+    minWidth: 120,
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#14263E",
+  },
+  pinnedPinBadge: {
+    backgroundColor: "#FFF1C0",
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  pinnedPinBadgeText: {
+    fontSize: 10.5,
+    fontWeight: "800",
+    color: "#7C5200",
+  },
+  pinnedCoordsText: {
+    fontSize: 11,
+    fontWeight: "600",
+    color: "#0B8A3E",
+  },
+
+  /* Drawing Tools Bar (right side of top bar — exact 48px height parity with search bar) */
+  mapDrawingToolbar: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: "rgba(20, 38, 62, 0.14)",
+    paddingHorizontal: 6,
+    paddingVertical: 5,
+    minHeight: 48,
+    gap: 6,
     ...Platform.select({
       web: {
-        boxShadow: "0 6px 20px rgba(15, 23, 42, 0.22)",
+        boxShadow: "0 2px 10px -2px rgba(15, 23, 42, 0.08)",
       },
     }),
   },
   quickPresetBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    backgroundColor: "#F0F9FF",
+    gap: 6,
+    backgroundColor: "#FCC61C",
     borderWidth: 1,
-    borderColor: "#BAE6FD",
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    ...Platform.select({ web: { cursor: "pointer" } }),
+    borderColor: "#EAB308",
+    paddingHorizontal: 13,
+    height: 36,
+    borderRadius: 10,
+    ...Platform.select({
+      web: {
+        cursor: "pointer",
+        boxShadow: "0 2px 6px -2px rgba(20, 38, 62, 0.2)",
+      },
+    }),
   },
   quickPresetBtnText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#0284C7",
+    fontSize: 12.5,
+    fontWeight: "800",
+    color: "#14263E",
+    letterSpacing: 0.1,
   },
   finishShapeBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    backgroundColor: "#059669",
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
+    backgroundColor: "#0B8A3E",
+    paddingHorizontal: 12,
+    height: 36,
+    borderRadius: 10,
     ...Platform.select({ web: { cursor: "pointer" } }),
   },
   finishShapeBtnText: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: "800",
     color: "#FFFFFF",
   },
-  toolDivider: {
+  editToolsTrack: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#F5F1E7",
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "rgba(20, 38, 62, 0.08)",
+    padding: 2,
+    height: 36,
+    gap: 2,
+  },
+  trackMiniDivider: {
     width: 1,
-    height: 20,
-    backgroundColor: "#E2E8F0",
+    height: 18,
+    backgroundColor: "rgba(20, 38, 62, 0.12)",
+    marginHorizontal: 2,
   },
   toolBtn: {
-    padding: 7,
-    borderRadius: 6,
+    width: 30,
+    height: 30,
+    borderRadius: 8,
     justifyContent: "center",
     alignItems: "center",
     ...Platform.select({ web: { cursor: "pointer" } }),
@@ -1952,8 +2620,9 @@ const styles = StyleSheet.create({
     ...Platform.select({ web: { cursor: "not-allowed" as any } }),
   },
   clearToolBtn: {
-    padding: 7,
-    borderRadius: 6,
+    width: 30,
+    height: 30,
+    borderRadius: 8,
     justifyContent: "center",
     alignItems: "center",
     ...Platform.select({ web: { cursor: "pointer" } }),
@@ -1962,32 +2631,33 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: "#F8FAFC",
+    paddingHorizontal: 11,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderColor: "rgba(20, 38, 62, 0.14)",
     ...Platform.select({ web: { cursor: "pointer" } }),
   },
   guideToggleBtnActive: {
-    backgroundColor: "#ECFDF5",
-    borderColor: "#A7F3D0",
+    backgroundColor: "#FFF1C0",
+    borderColor: "#FCC61C",
   },
   guideToggleBtnText: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: "700",
-    color: "#475569",
+    color: "#14263E",
   },
   guideToggleBtnTextActive: {
-    color: "#059669",
+    color: "#14263E",
+    fontWeight: "800",
   },
 
-  /* Overlay: Middle-Left Navigation & Zoom Controls */
+  /* Overlay: Top-Left Navigation & Zoom Controls */
   mapLeftControls: {
     position: "absolute",
-    top: 76,
-    left: 16,
+    top: 14,
+    left: 14,
     gap: 8,
     zIndex: 1000,
   },
@@ -1995,9 +2665,9 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     backgroundColor: "#FFFFFF",
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: "#CBD5E1",
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: "rgba(20, 38, 62, 0.14)",
     justifyContent: "center",
     alignItems: "center",
     ...Platform.select({
@@ -2007,24 +2677,47 @@ const styles = StyleSheet.create({
       },
     }),
   },
+  zoomGroup: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: "rgba(20, 38, 62, 0.14)",
+    overflow: "hidden",
+    ...Platform.select({
+      web: {
+        boxShadow: "0 4px 12px rgba(15, 23, 42, 0.18)",
+      },
+    }),
+  },
+  zoomBtn: {
+    width: 38,
+    height: 36,
+    justifyContent: "center",
+    alignItems: "center",
+    ...Platform.select({ web: { cursor: "pointer" } }),
+  },
+  zoomDivider: {
+    height: 1,
+    backgroundColor: "#E6E1D5",
+  },
 
-  /* Overlay: Floating Cadastral Drawing Guide & Parcel Stats HUD */
+  /* Overlay: Compact Optional Guide Card */
   hudCard: {
     position: "absolute",
-    top: 76,
-    right: 16,
-    width: 320,
-    maxWidth: "45%",
+    top: 14,
+    right: 14,
+    width: 288,
+    maxWidth: "82%",
     backgroundColor: "#FFFFFF",
     borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: "#CBD5E1",
-    padding: 16,
-    gap: 12,
+    borderWidth: 1,
+    borderColor: "rgba(20, 38, 62, 0.14)",
+    padding: 15,
+    gap: 11,
     zIndex: 1000,
     ...Platform.select({
       web: {
-        boxShadow: "0 10px 30px rgba(15, 23, 42, 0.22)",
+        boxShadow: "0 12px 30px rgba(15, 23, 42, 0.24)",
       },
     }),
   },
@@ -2033,8 +2726,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     borderBottomWidth: 1,
-    borderBottomColor: "#F1F5F9",
-    paddingBottom: 10,
+    borderBottomColor: "#F1EEE6",
+    paddingBottom: 9,
   },
   hudHeaderTitleRow: {
     flexDirection: "row",
@@ -2046,31 +2739,20 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 8,
-    backgroundColor: "#E0F2FE",
+    backgroundColor: "#FFF1C0",
     justifyContent: "center",
     alignItems: "center",
   },
   hudTitle: {
     fontSize: 13,
     fontWeight: "800",
-    color: "#0F172A",
+    color: "#14263E",
     flex: 1,
   },
   hudCloseBtn: {
     padding: 4,
+    borderRadius: 999,
     ...Platform.select({ web: { cursor: "pointer" } }),
-  },
-  hudMetricsBox: {
-    backgroundColor: "#F8FAFC",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    borderRadius: 12,
-    padding: 12,
-    gap: 10,
-  },
-  hudMetricsHeader: {
-    flexDirection: "row",
-    alignItems: "center",
   },
   hudLiveDot: {
     width: 8,
@@ -2078,87 +2760,16 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   hudLiveDotGreen: {
-    backgroundColor: "#10B981",
+    backgroundColor: "#0B8A3E",
   },
   hudLiveDotAmber: {
-    backgroundColor: "#F59E0B",
+    backgroundColor: "#FCC61C",
   },
-  hudMetricsStatus: {
-    fontSize: 11,
-    fontWeight: "800",
-    color: "#0F172A",
-    flex: 1,
-    marginLeft: 6,
-  },
-  hudPointsCount: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: "#64748B",
-  },
-  hudMetricsGrid: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-around",
-    backgroundColor: "#FFFFFF",
-    paddingVertical: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#F1F5F9",
-  },
-  hudMetricItem: {
-    alignItems: "center",
-  },
-  hudMetricValue: {
-    fontSize: 13,
-    fontWeight: "900",
-    color: "#03456C",
-  },
-  hudMetricUnit: {
-    fontSize: 10,
-    fontWeight: "700",
-    color: "#64748B",
-    marginTop: 1,
-  },
-  hudMetricDivider: {
-    width: 1,
-    height: 22,
-    backgroundColor: "#E2E8F0",
-  },
-  hudTipRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-  },
-  hudAdjustmentTip: {
-    fontSize: 10.5,
-    color: "#059669",
-    fontWeight: "600",
-    flex: 1,
-  },
-  hudEmptyMetricsBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: "#F0F9FF",
-    padding: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#BAE6FD",
-  },
-  hudEmptyMetricsText: {
-    fontSize: 11,
-    color: "#03456C",
-    fontWeight: "600",
-    flex: 1,
-    lineHeight: 15,
+  hudLiveDotMuted: {
+    backgroundColor: "#94A3B8",
   },
   hudStepsContainer: {
-    gap: 7,
-  },
-  hudStepsTitle: {
-    fontSize: 12,
-    fontWeight: "800",
-    color: "#0F172A",
+    gap: 8,
   },
   hudStepItem: {
     flexDirection: "row",
@@ -2166,41 +2777,41 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   hudStepNumber: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: "#E0F2FE",
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: "#FFF1C0",
     justifyContent: "center",
     alignItems: "center",
     marginTop: 1,
   },
   hudStepNumberText: {
-    fontSize: 10,
+    fontSize: 10.5,
     fontWeight: "800",
-    color: "#0284C7",
+    color: "#14263E",
   },
   hudStepText: {
-    fontSize: 11,
+    fontSize: 12,
     color: "#334155",
     fontWeight: "500",
     flex: 1,
-    lineHeight: 15,
+    lineHeight: 16,
   },
 
   /* Overlay: Bottom-Left Mode Switcher Pill */
   mapLayerModePill: {
     position: "absolute",
-    bottom: 16,
-    left: 16,
+    bottom: 14,
+    left: 14,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
     backgroundColor: "#FFFFFF",
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 9999,
-    borderWidth: 1.5,
-    borderColor: "#CBD5E1",
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "rgba(20, 38, 62, 0.14)",
     zIndex: 1000,
     ...Platform.select({
       web: {
@@ -2210,123 +2821,114 @@ const styles = StyleSheet.create({
     }),
   },
   mapLayerModeText: {
-    fontSize: 11.5,
+    fontSize: 12,
     fontWeight: "800",
-    color: "#03456C",
+    color: "#14263E",
   },
 
-  /* Overlay: Live Interactive Guidance Status Pill */
-  liveGuidancePill: {
+  /* Overlay: Centered Bottom Live Guidance Pill */
+  liveGuidanceWrap: {
     position: "absolute",
-    bottom: 16,
-    alignSelf: "center",
-    left: "50%",
-    transform: [{ translateX: -190 }],
-    width: 380,
-    maxWidth: "85%",
+    bottom: 14,
+    left: 0,
+    right: 0,
+    alignItems: "center",
+    paddingHorizontal: 110,
+    zIndex: 999,
+  },
+  liveGuidancePill: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "rgba(20, 38, 62, 0.92)",
     paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderRadius: 9999,
-    borderWidth: 1.5,
-    borderColor: "#10B981",
-    zIndex: 1000,
+    paddingHorizontal: 15,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "rgba(252, 198, 28, 0.45)",
+    maxWidth: "100%",
     ...Platform.select({
       web: {
-        boxShadow: "0 4px 18px rgba(16, 185, 129, 0.22)",
+        boxShadow: "0 6px 20px rgba(10, 22, 42, 0.35)",
       },
     }),
+  },
+  liveGuidancePillDone: {
+    backgroundColor: "rgba(11, 138, 62, 0.95)",
+    borderColor: "rgba(255, 255, 255, 0.35)",
   },
   pulsingStatusDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: "#10B981",
+  },
+  dotGold: {
+    backgroundColor: "#FCC61C",
+  },
+  dotGreen: {
+    backgroundColor: "#A7F3D0",
   },
   liveGuidanceText: {
-    fontSize: 12,
+    fontSize: 12.25,
     fontWeight: "700",
-    color: "#065F46",
+    color: "#FFFFFF",
+  },
+  inlineFinishBtn: {
+    backgroundColor: "#FCC61C",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    marginLeft: 4,
+    ...Platform.select({ web: { cursor: "pointer" } }),
+  },
+  inlineFinishText: {
+    fontSize: 11.5,
+    fontWeight: "800",
+    color: "#14263E",
   },
 
-  /* Horizontal Quick Feature & Information Bar */
-  quickFeatureRow: {
+  /* Live Parcel Metrics Bar (below map) */
+  metricsBar: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 14,
-    marginTop: 6,
+    gap: 10,
   },
-  featureCard: {
+  metricTile: {
     flex: 1,
-    minWidth: 260,
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 12,
+    minWidth: 145,
+    backgroundColor: "#FAF7F0",
     borderRadius: 14,
-    borderWidth: 1.5,
-    padding: 15,
-    ...Platform.select({
-      web: {
-        boxShadow: "0 2px 10px rgba(15, 23, 42, 0.04)",
-      },
-      default: {
-        elevation: 1,
-      },
-    }),
+    borderWidth: 1,
+    borderColor: "rgba(20, 38, 62, 0.1)",
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    gap: 4,
   },
-  featureCardPinning: {
-    backgroundColor: "#F0F9FF",
-    borderColor: "#BAE6FD",
+  metricLabel: {
+    fontSize: 11.5,
+    fontWeight: "700",
+    color: "#64748B",
   },
-  featureCardDimensions: {
-    backgroundColor: "#ECFDF5",
-    borderColor: "#A7F3D0",
-  },
-  featureCardUnits: {
-    backgroundColor: "#FAF5FF",
-    borderColor: "#E9D5FF",
-  },
-  featureIconBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
-    justifyContent: "center",
+  metricStatusRow: {
+    flexDirection: "row",
     alignItems: "center",
+    gap: 7,
   },
-  featureIconBadgePinning: {
-    backgroundColor: "#E0F2FE",
-  },
-  featureIconBadgeDimensions: {
-    backgroundColor: "#D1FAE5",
-  },
-  featureIconBadgeUnits: {
-    backgroundColor: "#EDE9FE",
-  },
-  featureCardContent: {
-    flex: 1,
-    gap: 3,
-  },
-  featureTitle: {
-    fontSize: 13.5,
+  metricValue: {
+    fontSize: 14.5,
     fontWeight: "800",
+    color: "#14263E",
   },
-  featureTitlePinning: {
-    color: "#03456C",
+  metricValueHighlight: {
+    fontSize: 15.5,
+    fontWeight: "800",
+    color: "#0B8A3E",
   },
-  featureTitleDimensions: {
-    color: "#065F46",
-  },
-  featureTitleUnits: {
-    color: "#5B21B6",
-  },
-  featureDesc: {
-    fontSize: 12,
-    color: "#475569",
-    lineHeight: 18,
+  helperFootNote: {
+    fontSize: 12.25,
+    color: "#64748B",
     fontWeight: "500",
+    lineHeight: 18,
   },
 });
