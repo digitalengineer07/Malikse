@@ -27,7 +27,7 @@ type NotificationItem = {
   body: string;
   createdAt: string;
   readAt?: string;
-  target: { kind: "inquiry" | "deal" | "property" | "listings" | "site_visit"; id: string } | null;
+  target: { kind: "inquiry" | "deal" | "property" | "listings" | "site_visit" | "kyc" | "verifier_kyc"; id: string } | null;
 };
 type NotificationPage = { items: NotificationItem[]; nextCursor: string | null };
 const navy = "#14263E";
@@ -56,6 +56,8 @@ const rowIcons = {
   property: "home-work",
   listings: "assignment",
   site_visit: "event-available",
+  kyc: "verified-user",
+  verifier_kyc: "fact-check",
 } as const;
 
 function initials(name?: string) {
@@ -244,16 +246,22 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language, p
         void refreshNotificationCount();
       }
       if (useAuthStore.getState().user?.id !== userId) return;
+      const currentRole = useAuthStore.getState().user?.role;
+      const isStaff = currentRole === "admin" || currentRole === "advisor" || currentRole === "verifier";
       if (item.target?.kind === "inquiry") {
         router.push({ pathname: "/(tabs)/messages", params: { inquiryId: item.target.id } });
       } else if (item.target?.kind === "deal") {
         router.push(`/deal/${item.target.id}` as Href);
       } else if (item.target?.kind === "property") {
-        router.push(`/property/${item.target.id}` as Href);
+        router.push((isStaff ? `/verification/${item.target.id}` : `/property/${item.target.id}`) as Href);
       } else if (item.target?.kind === "listings") {
-        router.push("/my-properties" as Href);
+        router.push((isStaff ? `/verification/${item.target.id}` : "/my-properties") as Href);
       } else if (item.target?.kind === "site_visit") {
         router.push(`/visits/${item.target.id}` as Href);
+      } else if (item.target?.kind === "kyc") {
+        router.push("/kyc" as Href);
+      } else if (item.target?.kind === "verifier_kyc") {
+        router.push((currentRole === "admin" || currentRole === "verifier" ? "/verifier/kyc" : "/kyc") as Href);
       }
     } catch {
       setError(tx("Couldn’t open this notification. Tap it to try again.", "यह सूचना खुल नहीं सकी। फिर से टैप करें।"));

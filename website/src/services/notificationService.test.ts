@@ -16,6 +16,23 @@ describe("notificationService helpers", () => {
     expect(resolveNotificationRoute({ kind: "property", id: "prop789" }, "user")).toBe(
       "/property/prop789"
     );
+    expect(resolveNotificationRoute({ kind: "property", id: "prop789" }, "advisor")).toBe(
+      "/verification/prop789"
+    );
+    expect(resolveNotificationRoute({ kind: "property", id: "prop789" }, "verifier")).toBe(
+      "/verification/prop789"
+    );
+    expect(resolveNotificationRoute({ kind: "property", id: "prop789" }, "admin")).toBe(
+      "/verification/prop789"
+    );
+    expect(resolveNotificationRoute({ kind: "kyc", id: "u001" }, "user")).toBe("/kyc");
+    expect(resolveNotificationRoute({ kind: "verifier_kyc", id: "u001" }, "verifier")).toBe(
+      "/verifier/kyc"
+    );
+    expect(resolveNotificationRoute({ kind: "verifier_kyc", id: "u001" }, "admin")).toBe(
+      "/verifier/kyc"
+    );
+    expect(resolveNotificationRoute({ kind: "verifier_kyc", id: "u001" }, "user")).toBe("/kyc");
     expect(resolveNotificationRoute({ kind: "site_visit", id: "vis001" }, "advisor")).toBe(
       "/visits/vis001"
     );

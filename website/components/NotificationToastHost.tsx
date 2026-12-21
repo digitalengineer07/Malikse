@@ -28,6 +28,8 @@ const targetIcons: Record<NotificationTargetKind, string> = {
   property: "home-work",
   listings: "assignment",
   site_visit: "event-available",
+  kyc: "verified-user",
+  verifier_kyc: "fact-check",
 };
 
 function NotificationToastCard({

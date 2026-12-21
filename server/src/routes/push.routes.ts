@@ -1,6 +1,6 @@
 import { rateLimit } from "express-rate-limit";
 import { realtimeTicket } from "../services/realtimeSocket";
-import { unreadCount, publishLive } from "../services/realtime";
+import { unreadCount, publishLive, invalidateUnreadCache } from "../services/realtime";
 import { Router } from "express";
 import { isObjectIdOrHexString, Types } from "mongoose";
 import { authGuard, AuthRequest } from "../middleware/auth.middleware";
@@ -60,7 +60,7 @@ router.get("/notifications", async (req: AuthRequest, res, next) => {
     }).sort({ _id: -1 }).limit(limit + 1).select("title body data messageId readAt createdAt").lean();
     const items = notifications.slice(0, limit).map(item => {
       const { kind, id } = item.data || {};
-      const target = ["inquiry", "deal", "property", "listings", "site_visit"].includes(kind) && typeof id === "string" && isObjectIdOrHexString(id)
+      const target = ["inquiry", "deal", "property", "listings", "site_visit", "kyc", "verifier_kyc"].includes(kind) && typeof id === "string" && isObjectIdOrHexString(id)
         ? { kind, id } : null;
       return { id: String(item._id), title: item.messageId ? genericChatTitle : item.title,
         body: item.body, target, readAt: item.readAt, createdAt: item.createdAt };
@@ -78,6 +78,35 @@ router.get("/notifications/unread", async (req: AuthRequest, res, next) => {
     res.json({ unread });
   } catch (error) {
     next(error);
+  }
+});
+
+router.patch("/notifications/read-all", async (req: AuthRequest, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  const rawIds = req.body?.ids;
+  if (rawIds !== undefined) {
+    if (!Array.isArray(rawIds) || rawIds.length > 200 || rawIds.some((id) => typeof id !== "string" || !isObjectIdOrHexString(id))) {
+      return res.status(400).json({ message: "Invalid notification IDs" });
+    }
+    if (rawIds.length === 0) {
+      return res.json({ modifiedCount: 0 });
+    }
+  }
+  try {
+    const filter: Record<string, unknown> = {
+      recipient: req.user!.id,
+      readAt: null,
+      listingBroadcast: { $ne: true },
+      ...(Array.isArray(rawIds) && rawIds.length > 0
+        ? { _id: { $in: rawIds.map((id) => new Types.ObjectId(id)) } }
+        : {}),
+    };
+    const result = await Notification.updateMany(filter, { $set: { readAt: new Date() } });
+    await invalidateUnreadCache(req.user!.id);
+    await publishLive({ type: "inbox.changed", userId: req.user!.id }).catch(() => {});
+    return res.json({ modifiedCount: result.modifiedCount ?? 0 });
+  } catch (error) {
+    return next(error);
   }
 });
 

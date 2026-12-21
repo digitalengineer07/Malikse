@@ -78,7 +78,7 @@ export async function deliverDeviceAlert(
     );
   });
   const target = job.data;
-  if (!target || !["inquiry", "deal", "listings", "property", "site_visit"].includes(target.kind)
+  if (!target || !["inquiry", "deal", "listings", "property", "site_visit", "kyc", "verifier_kyc"].includes(target.kind)
     || typeof target.id !== "string" || !isObjectIdOrHexString(target.id)
     || target.listingAnnouncement || job.readAt || Date.now() - job.createdAt.getTime() >= lifetime * 1000) return;
   const user = await User.findOne({ _id: job.recipient, isActive: { $ne: false }, isSuspended: { $ne: true },

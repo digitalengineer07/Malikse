@@ -154,11 +154,15 @@ export default function RootLayout() {
     });
     void observePushOpens((kind, id) => {
       if (!isCurrent()) return;
+      const currentRole = useAuthStore.getState().user?.role;
+      const isStaff = currentRole === "admin" || currentRole === "advisor" || currentRole === "verifier";
       if (kind === "inquiry") router.navigate({ pathname: "/(tabs)/messages", params: { inquiryId: id } });
       else if (kind === "deal") router.navigate(`/deal/${id}` as Href);
-      else if (kind === "property") router.navigate(`/property/${id}` as Href);
+      else if (kind === "property") router.navigate((isStaff ? `/verification/${id}` : `/property/${id}`) as Href);
       else if (kind === "site_visit") router.navigate(`/visits/${id}` as Href);
-      else router.navigate("/my-properties" as Href);
+      else if (kind === "kyc") router.navigate("/kyc" as Href);
+      else if (kind === "verifier_kyc") router.navigate((currentRole === "admin" || currentRole === "verifier" ? "/verifier/kyc" : "/kyc") as Href);
+      else router.navigate((isStaff ? `/verification/${id}` : "/my-properties") as Href);
     }, () => { if (isCurrent()) scheduleNotificationCount(); })
       .then(stop => { if (active) dispose = stop; else stop(); })
       .catch(() => console.warn("[Device alerts] Notification listener unavailable"));

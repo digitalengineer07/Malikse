@@ -34,6 +34,8 @@ const targetIcons: Record<NotificationTargetKind, string> = {
   property: "home-work",
   listings: "assignment",
   site_visit: "event-available",
+  kyc: "verified-user",
+  verifier_kyc: "fact-check",
 };
 
 type IconTone = "green" | "blue" | "amber" | "indigo" | "neutral";
@@ -175,19 +177,13 @@ export default function NotificationInbox({
           void refreshNotificationCount({ force: true, detectToasts: false });
           return;
         }
-        const results = await Promise.allSettled(
-          ids.map((id) => notificationService.markRead(id))
-        );
+        await notificationService.markAllRead(ids);
         if (cancelled) return;
         const readAt = new Date().toISOString();
-        const succeeded = new Set<string>();
-        results.forEach((res, idx) => {
-          if (res.status === "fulfilled") {
-            const id = ids[idx];
-            succeeded.add(id);
-            markNotificationReadLocally(id, user.id);
-          }
-        });
+        const succeeded = new Set<string>(ids);
+        for (const id of ids) {
+          markNotificationReadLocally(id, user.id);
+        }
         if (succeeded.size > 0) {
           setPage((current) => {
             if (!current) return current;

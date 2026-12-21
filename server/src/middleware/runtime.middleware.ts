@@ -55,6 +55,7 @@ export function installRuntimeMiddleware(app: Express) {
   app.use(helmet());
   app.use(cors({
     credentials: true,
+    maxAge: 86400,
     origin: (origin, callback) => {
       if (!origin) return callback(null, true);
       if (origins.includes(origin)) return callback(null, true);

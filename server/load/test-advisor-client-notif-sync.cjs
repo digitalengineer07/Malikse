@@ -62,6 +62,7 @@ describe("Advisor (Website) <-> Client (Mobile App) Notification Sync", () => {
     const origInsertMany = Notification.insertMany;
     const origFind = Notification.find;
     const origUpdateOne = Notification.updateOne;
+    const origUpdateMany = Notification.updateMany;
     const origUserFindById = User.findById;
 
     Object.defineProperty(mongoose.connection, "readyState", { configurable: true, get: () => 1 });
@@ -84,6 +85,21 @@ describe("Advisor (Website) <-> Client (Mobile App) Notification Sync", () => {
       );
       if (match) match.readAt = update.$set.readAt;
       return { modifiedCount: match ? 1 : 0 };
+    };
+    Notification.updateMany = async (filter, update) => {
+      let modifiedCount = 0;
+      const allowedIds = filter._id?.$in ? new Set(filter._id.$in.map(String)) : null;
+      for (const d of savedDocs) {
+        if (
+          String(d.recipient) === String(filter.recipient) &&
+          d.readAt === null &&
+          (!allowedIds || allowedIds.has(String(d._id)))
+        ) {
+          d.readAt = update.$set.readAt;
+          modifiedCount += 1;
+        }
+      }
+      return { modifiedCount };
     };
 
     const users = new Map([
@@ -168,12 +184,49 @@ describe("Advisor (Website) <-> Client (Mobile App) Notification Sync", () => {
         });
         assert.equal(markRes.status, 204);
         assert.ok(savedDocs[0].readAt);
+
+        // Batch read-all handles empty array without clearing unread docs, then clears targeted IDs
+        const emptyBatch = await (await fetch(`${base}/push/notifications/read-all`, {
+          method: "PATCH",
+          headers: { ...cliHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: [] }),
+        })).json();
+        assert.equal(emptyBatch.modifiedCount, 0);
+        assert.equal(savedDocs[1].readAt, null);
+
+        const badBatch = await fetch(`${base}/push/notifications/read-all`, {
+          method: "PATCH",
+          headers: { ...cliHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: ["bad-id"] }),
+        });
+        assert.equal(badBatch.status, 400);
+
+        const readAllRes = await (await fetch(`${base}/push/notifications/read-all`, {
+          method: "PATCH",
+          headers: { ...cliHeaders, "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: [cliInbox.items[0].id] }),
+        })).json();
+        assert.equal(readAllRes.modifiedCount, 1);
+        assert.ok(savedDocs[1].readAt);
+
+        // KYC target kind is preserved (not nulled) on /push/notifications
+        await sendNotifications([
+          {
+            recipient: clientId,
+            title: "KYC Approved",
+            body: "Your KYC is approved.",
+            data: { kind: "kyc", id: String(clientId) },
+          },
+        ]);
+        const kycInbox = await (await fetch(`${base}/push/notifications?unread=true`, { headers: cliHeaders })).json();
+        assert.equal(kycInbox.items[0].target.kind, "kyc");
       });
     } finally {
       if (origReadyState) Object.defineProperty(mongoose.connection, "readyState", origReadyState);
       Notification.insertMany = origInsertMany;
       Notification.find = origFind;
       Notification.updateOne = origUpdateOne;
+      Notification.updateMany = origUpdateMany;
       User.findById = origUserFindById;
     }
   });

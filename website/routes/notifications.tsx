@@ -245,17 +245,12 @@ export default function NotificationsPage() {
         setStatusNote(tx("You’re all caught up", "सभी सूचनाएं पढ़ी जा चुकी हैं"));
         return;
       }
-      const results = await Promise.allSettled(
-        idsToMark.map((id) => notificationService.markRead(id))
-      );
+      await notificationService.markAllRead(idsToMark);
       const readAt = new Date().toISOString();
-      const succeeded = new Set<string>();
-      results.forEach((res, idx) => {
-        if (res.status === "fulfilled") {
-          succeeded.add(idsToMark[idx]);
-          markNotificationReadLocally(idsToMark[idx], user.id);
-        }
-      });
+      const succeeded = new Set<string>(idsToMark);
+      for (const id of idsToMark) {
+        markNotificationReadLocally(id, user.id);
+      }
       if (succeeded.size > 0) {
         setPage((current) =>
           current

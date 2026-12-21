@@ -6,7 +6,9 @@ export type NotificationTargetKind =
   | "deal"
   | "property"
   | "listings"
-  | "site_visit";
+  | "site_visit"
+  | "kyc"
+  | "verifier_kyc";
 
 export interface NotificationTarget {
   kind: NotificationTargetKind;
@@ -50,6 +52,14 @@ export const notificationService = {
 
   async markRead(id: string): Promise<void> {
     await api.patch(`/push/notifications/${encodeURIComponent(id)}/read`);
+  },
+
+  async markAllRead(ids?: string[]): Promise<number> {
+    const { data } = await api.patch<{ modifiedCount?: number }>(
+      "/push/notifications/read-all",
+      ids ? { ids } : {}
+    );
+    return typeof data?.modifiedCount === "number" ? data.modifiedCount : 0;
   },
 
   async getPreferences(signal?: AbortSignal): Promise<{
@@ -119,6 +129,9 @@ export function resolveNotificationRoute(
     case "deal":
       return `/deal/${encodedId}`;
     case "property":
+      if (role === "admin" || role === "advisor" || role === "verifier") {
+        return `/verification/${encodedId}`;
+      }
       return `/property/${encodedId}`;
     case "site_visit":
       return `/visits/${encodedId}`;
@@ -127,6 +140,13 @@ export function resolveNotificationRoute(
         return `/verification/${encodedId}`;
       }
       return "/my-properties";
+    case "kyc":
+      return "/kyc";
+    case "verifier_kyc":
+      if (role === "admin" || role === "verifier") {
+        return "/verifier/kyc";
+      }
+      return "/kyc";
     default:
       return null;
   }

@@ -25,7 +25,7 @@ export function loadGoogleMaps(): Promise<any> {
   const apiKey = String(
     import.meta.env.VITE_GOOGLE_MAPS_API_KEY ||
       import.meta.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY ||
-      "AIzaSyAD35RnKNgKBt2LDHSC6QHhui6tZrM_Pzw"
+      ""
   ).trim();
   if (!apiKey) return Promise.reject(new Error("Google Maps is not configured. Use the property location fields."));
 
