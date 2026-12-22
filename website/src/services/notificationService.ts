@@ -54,7 +54,10 @@ export const notificationService = {
     await api.patch(`/push/notifications/${encodeURIComponent(id)}/read`);
   },
 
-  async markAllRead(ids?: string[]): Promise<number> {
+  async markAllRead(
+    ids?: string[],
+    options?: { onChunkSuccess?: (chunkIds: string[], modifiedCount: number) => void }
+  ): Promise<number> {
     if (!ids) {
       const { data } = await api.patch<{ modifiedCount?: number }>(
         "/push/notifications/read-all",
@@ -71,7 +74,9 @@ export const notificationService = {
         "/push/notifications/read-all",
         { ids: chunk }
       );
-      totalModified += typeof data?.modifiedCount === "number" ? data.modifiedCount : 0;
+      const modified = typeof data?.modifiedCount === "number" ? data.modifiedCount : 0;
+      totalModified += modified;
+      options?.onChunkSuccess?.(chunk, modified);
     }
     return totalModified;
   },

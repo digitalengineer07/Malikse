@@ -177,25 +177,32 @@ export default function NotificationInbox({
           void refreshNotificationCount({ force: true, detectToasts: false });
           return;
         }
-        await notificationService.markAllRead(ids);
-        if (cancelled) return;
         const readAt = new Date().toISOString();
-        const succeeded = new Set<string>(ids);
-        for (const id of ids) {
-          markNotificationReadLocally(id, user.id);
-        }
-        if (succeeded.size > 0) {
+        const succeeded = new Set<string>();
+        const applySucceeded = (chunkIds: string[]) => {
+          if (cancelled || chunkIds.length === 0) return;
+          for (const id of chunkIds) {
+            succeeded.add(id);
+            markNotificationReadLocally(id, user.id);
+          }
           setPage((current) => {
             if (!current) return current;
+            const chunkSet = new Set(chunkIds);
             return {
               ...current,
               items: current.items.map((row) =>
-                succeeded.has(row.id) && !row.readAt ? { ...row, readAt } : row
+                chunkSet.has(row.id) && !row.readAt ? { ...row, readAt } : row
               ),
             };
           });
+        };
+        try {
+          await notificationService.markAllRead(ids, { onChunkSuccess: applySucceeded });
+        } finally {
+          if (!cancelled && succeeded.size > 0) {
+            void refreshNotificationCount({ force: true, detectToasts: false });
+          }
         }
-        void refreshNotificationCount({ force: true, detectToasts: false });
       } catch {
         if (!cancelled) {
           setError(tx("Couldn’t mark notifications as read.", "सूचनाएं पढ़ी हुई मार्क नहीं हो सकीं।"));

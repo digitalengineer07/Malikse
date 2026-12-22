@@ -245,23 +245,31 @@ export default function NotificationsPage() {
         setStatusNote(tx("You’re all caught up", "सभी सूचनाएं पढ़ी जा चुकी हैं"));
         return;
       }
-      await notificationService.markAllRead(idsToMark);
       const readAt = new Date().toISOString();
-      const succeeded = new Set<string>(idsToMark);
-      for (const id of idsToMark) {
-        markNotificationReadLocally(id, user.id);
-      }
-      if (succeeded.size > 0) {
-        setPage((current) =>
-          current
-            ? {
-                ...current,
-                items: current.items.map((row) =>
-                  succeeded.has(row.id) && !row.readAt ? { ...row, readAt } : row
-                ),
-              }
-            : current
-        );
+      const succeeded = new Set<string>();
+      const applySucceeded = (chunkIds: string[]) => {
+        if (chunkIds.length === 0) return;
+        for (const id of chunkIds) {
+          succeeded.add(id);
+          markNotificationReadLocally(id, user.id);
+        }
+        setPage((current) => {
+          if (!current) return current;
+          const chunkSet = new Set(chunkIds);
+          return {
+            ...current,
+            items: current.items.map((row) =>
+              chunkSet.has(row.id) && !row.readAt ? { ...row, readAt } : row
+            ),
+          };
+        });
+      };
+      try {
+        await notificationService.markAllRead(idsToMark, { onChunkSuccess: applySucceeded });
+      } finally {
+        if (succeeded.size > 0) {
+          void refreshNotificationCount({ force: true, detectToasts: false });
+        }
       }
       void refreshNotificationCount({ force: true, detectToasts: false });
       setStatusNote(tx("All notifications marked as read", "सभी सूचनाएं पढ़ी मार्क हो गईं"));

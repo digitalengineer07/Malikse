@@ -44,7 +44,7 @@ export async function deliverDeviceAlert(
   const user = await User.findOne({ _id: job.recipient, isActive: { $ne: false }, isSuspended: { $ne: true },
     deletionRequestedAt: { $exists: false } }).select("sessionVersion notificationPreferences").lean();
   if (!user) return;
-  if (!isDeviceAlertAllowedByPrefs(user.notificationPreferences, target.kind, job.title)) return;
+  if (!isDeviceAlertAllowedByPrefs(user.notificationPreferences, target.kind, job.messageId ? "New message" : job.title)) return;
 
   const allDevices = await PushDevice.find({
     userId: job.recipient, sessionVersion: user.sessionVersion ?? 0,

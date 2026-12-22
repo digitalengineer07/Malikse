@@ -98,5 +98,20 @@ describe("notificationService helpers", () => {
     expect((patchSpy.mock.calls[0][1] as { ids: string[] }).ids).toHaveLength(200);
     expect((patchSpy.mock.calls[1][1] as { ids: string[] }).ids).toHaveLength(200);
     expect((patchSpy.mock.calls[2][1] as { ids: string[] }).ids).toHaveLength(50);
+
+    // Partial chunk failure: reports first chunk immediately via onChunkSuccess before throwing on chunk 2.
+    patchSpy.mockReset();
+    patchSpy
+      .mockResolvedValueOnce({ data: { modifiedCount: 200 } } as any)
+      .mockRejectedValueOnce(new Error("batch 2 failed"));
+    const confirmed: string[] = [];
+    await expect(
+      notificationService.markAllRead(ids, {
+        onChunkSuccess: (chunkIds) => confirmed.push(...chunkIds),
+      })
+    ).rejects.toThrow("batch 2 failed");
+    expect(confirmed).toHaveLength(200);
+    expect(confirmed[0]).toBe("id-0");
+    expect(confirmed[199]).toBe("id-199");
   });
 });

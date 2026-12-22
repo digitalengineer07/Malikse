@@ -203,6 +203,8 @@ describe("Notification Preferences Sync (MongoDB)", () => {
     };
     const unreadRows = [
       { _id: makeId(), recipient: user._id, title: "New message", data: { kind: "inquiry", id: String(makeId()) }, readAt: null },
+      // Chat sender whose display name contains "visit": must classify as messages via messageId masking.
+      { _id: makeId(), recipient: user._id, messageId: makeId(), title: "Visit Homes", data: { kind: "inquiry", id: String(makeId()) }, readAt: null },
       { _id: makeId(), recipient: user._id, title: "Site visit confirmed", data: { kind: "site_visit", id: String(makeId()) }, readAt: null },
       { _id: makeId(), recipient: user._id, title: "Counter offer received", data: { kind: "deal", id: String(makeId()) }, readAt: null },
     ];
@@ -225,10 +227,15 @@ describe("Notification Preferences Sync (MongoDB)", () => {
         const r1 = await (await fetch(`${base}/push/notifications/unread`, { headers })).json();
         assert.equal(r1.unread, 2);
 
-        // Only push master toggle off (all categories enabled) -> all 3 still counted in inbox badge
+        // Only push master toggle off (all categories enabled) -> all 4 still counted in inbox badge
         user.notificationPreferences = { visits: true, messages: true, deals: true, kyc: true, push: false };
         const r2 = await (await fetch(`${base}/push/notifications/unread`, { headers })).json();
-        assert.equal(r2.unread, 3);
+        assert.equal(r2.unread, 4);
+
+        // Visits muted -> chat sender named "Visit Homes" must STILL be counted because messageId masks it to "New message"
+        user.notificationPreferences = { visits: false, messages: true, deals: true, kyc: true, push: true };
+        const r3 = await (await fetch(`${base}/push/notifications/unread`, { headers })).json();
+        assert.equal(r3.unread, 3);
       });
     } finally {
       User.findById = origFindById;
