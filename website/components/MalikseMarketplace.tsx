@@ -3105,6 +3105,8 @@ export function SearchScreen() {
     [selected, setSelected] = useState<any>(null),
     [selectedCluster, setSelectedCluster] = useState<any[]>([]),
     [clusterZoom, setClusterZoom] = useState<{ lat: number; lng: number; zoom?: number; nonce: number } | null>(null),
+    [fitAllRequest, setFitAllRequest] = useState<{ nonce: number } | null>(null),
+    [showAllLocations, setShowAllLocations] = useState(false),
     [submitted, setSubmitted] = useState(String(params.q || params.location || "")),
     [areaUnit, setAreaUnit] = useState<ExploreAreaUnit>("Kattha"),
     [mapLayer, setMapLayer] = useState<"standard" | "satellite" | "mouza">("standard"),
@@ -3299,7 +3301,8 @@ export function SearchScreen() {
     findDistrictCenter,
   ]);
 
-  const searchParams = new URLSearchParams({ state: "Bihar", limit: "100" });
+  const searchParams = new URLSearchParams({ limit: "100" });
+  if (!showAllLocations && !district.trim()) searchParams.set("state", "Bihar");
   if (submitted && !nearby) searchParams.set(explorePincode.test(submitted) ? "pincode" : "q", submitted);
   if (district.trim()) searchParams.set("district", district.trim());
   if (type) searchParams.set("type", type);
@@ -3478,6 +3481,7 @@ export function SearchScreen() {
     setNearby(undefined);
     setRegionFocus(undefined);
     setSelected(null);
+    setSelectedCluster([]);
     setSearchNotice("");
     setDropdownOpen(false);
     setSuggestions([]);
@@ -3715,7 +3719,11 @@ export function SearchScreen() {
     ? `Properties near ${nearby.label}`
     : submitted
       ? `Results for “${submitted}”`
-      : `Properties in ${district.trim() || "Bihar"}`;
+      : district.trim()
+        ? `Properties in ${district.trim()}`
+        : showAllLocations
+          ? "All Available Properties"
+          : "Properties in Bihar";
 
   // 4-Column responsive widths:
   const isDesktop = windowWidth >= 1150;
@@ -4053,116 +4061,153 @@ export function SearchScreen() {
             </div>
           </View>
 
-          {/* Quick Filter Chips Row */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={[exploreStyles.quickChipsScroll, isMobile && { flexWrap: "nowrap", gap: 7, paddingRight: 8 }]}
-          >
-            {/* Chip 1: Verified properties only (Always Active) */}
-            <TouchableOpacity
-              style={exploreStyles.chipVerified}
-              activeOpacity={0.8}
+          {/* Quick Filter Chips Row + All Locations on Map Button */}
+          <View style={[exploreStyles.quickChipsRow, isMobile && exploreStyles.quickChipsRowMobile]}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={isMobile ? undefined : { flex: 1, minWidth: 0 }}
+              contentContainerStyle={[exploreStyles.quickChipsScroll, isMobile && { flexWrap: "nowrap", gap: 7, paddingRight: 8 }]}
             >
-              <MaterialIcons name="check-circle" size={14} color="#0B8A3E" />
-              <Text style={exploreStyles.chipVerifiedText}>{isMobile ? "Verified only" : "Verified properties only"}</Text>
-            </TouchableOpacity>
-
-            {/* Chip 2: Direct from Malik */}
-            <TouchableOpacity
-              style={[
-                exploreStyles.chipDefault,
-                directOnly && exploreStyles.chipDefaultActive,
-              ]}
-              onPress={() => setDirectOnly(!directOnly)}
-              activeOpacity={0.8}
-            >
-              <Text
-                style={[
-                  exploreStyles.chipDefaultText,
-                  directOnly && exploreStyles.chipDefaultTextActive,
-                ]}
+              {/* Chip 1: Verified properties only (Always Active) */}
+              <TouchableOpacity
+                style={exploreStyles.chipVerified}
+                activeOpacity={0.8}
               >
-                {isMobile ? "Direct from owner" : "Direct from Malik"}
-              </Text>
-            </TouchableOpacity>
+                <MaterialIcons name="check-circle" size={14} color="#0B8A3E" />
+                <Text style={exploreStyles.chipVerifiedText}>{isMobile ? "Verified only" : "Verified properties only"}</Text>
+              </TouchableOpacity>
 
-            {/* Chip 3: Independent House */}
-            <TouchableOpacity
-              style={[
-                exploreStyles.chipDefault,
-                type === "house" && exploreStyles.chipBlueActive,
-              ]}
-              onPress={() => setType(type === "house" ? "" : "house")}
-              activeOpacity={0.8}
-            >
-              <Text
+              {/* Chip 2: Direct from Malik */}
+              <TouchableOpacity
                 style={[
-                  exploreStyles.chipDefaultText,
-                  type === "house" && exploreStyles.chipBlueTextActive,
+                  exploreStyles.chipDefault,
+                  directOnly && exploreStyles.chipDefaultActive,
                 ]}
+                onPress={() => setDirectOnly(!directOnly)}
+                activeOpacity={0.8}
               >
-                Independent House
-              </Text>
-            </TouchableOpacity>
+                <Text
+                  style={[
+                    exploreStyles.chipDefaultText,
+                    directOnly && exploreStyles.chipDefaultTextActive,
+                  ]}
+                >
+                  {isMobile ? "Direct from owner" : "Direct from Malik"}
+                </Text>
+              </TouchableOpacity>
 
-            {/* Chip 4: Residential Land / Plot */}
-            <TouchableOpacity
-              style={[
-                exploreStyles.chipDefault,
-                type === "land" && exploreStyles.chipBlueActive,
-              ]}
-              onPress={() => setType(type === "land" ? "" : "land")}
-              activeOpacity={0.8}
-            >
-              <Text
+              {/* Chip 3: Independent House */}
+              <TouchableOpacity
                 style={[
-                  exploreStyles.chipDefaultText,
-                  type === "land" && exploreStyles.chipBlueTextActive,
+                  exploreStyles.chipDefault,
+                  type === "house" && exploreStyles.chipBlueActive,
                 ]}
+                onPress={() => setType(type === "house" ? "" : "house")}
+                activeOpacity={0.8}
               >
-                {isMobile ? "Land / Plot" : "Residential Land / Plot"}
-              </Text>
-            </TouchableOpacity>
+                <Text
+                  style={[
+                    exploreStyles.chipDefaultText,
+                    type === "house" && exploreStyles.chipBlueTextActive,
+                  ]}
+                >
+                  Independent House
+                </Text>
+              </TouchableOpacity>
 
-            {/* Chip 5: Corner Plot (30ft+ Road) */}
-            <TouchableOpacity
-              style={[
-                exploreStyles.chipDefault,
-                cornerPlot && exploreStyles.chipDefaultActive,
-              ]}
-              onPress={() => setCornerPlot(!cornerPlot)}
-              activeOpacity={0.8}
-            >
-              <Text
+              {/* Chip 4: Residential Land / Plot */}
+              <TouchableOpacity
                 style={[
-                  exploreStyles.chipDefaultText,
-                  cornerPlot && exploreStyles.chipDefaultTextActive,
+                  exploreStyles.chipDefault,
+                  type === "land" && exploreStyles.chipBlueActive,
                 ]}
+                onPress={() => setType(type === "land" ? "" : "land")}
+                activeOpacity={0.8}
               >
-                Corner Plot (30ft+ Road)
-              </Text>
-            </TouchableOpacity>
+                <Text
+                  style={[
+                    exploreStyles.chipDefaultText,
+                    type === "land" && exploreStyles.chipBlueTextActive,
+                  ]}
+                >
+                  {isMobile ? "Land / Plot" : "Residential Land / Plot"}
+                </Text>
+              </TouchableOpacity>
 
-            {/* Chip 6: Commercial / Showroom */}
-            <TouchableOpacity
-              style={[
-                exploreStyles.chipDefault,
-                (type === "shop" || type === "commercial") && exploreStyles.chipBlueActive,
-              ]}
-              onPress={() => setType((type === "shop" || type === "commercial") ? "" : "shop")}
-              activeOpacity={0.8}
-            >
-              <Text
+              {/* Chip 5: Corner Plot (30ft+ Road) */}
+              <TouchableOpacity
                 style={[
-                  exploreStyles.chipDefaultText,
-                  (type === "shop" || type === "commercial") && exploreStyles.chipBlueTextActive,
+                  exploreStyles.chipDefault,
+                  cornerPlot && exploreStyles.chipDefaultActive,
                 ]}
+                onPress={() => setCornerPlot(!cornerPlot)}
+                activeOpacity={0.8}
               >
-                {isMobile ? "Commercial" : "Commercial / Showroom"}
-              </Text>
+                <Text
+                  style={[
+                    exploreStyles.chipDefaultText,
+                    cornerPlot && exploreStyles.chipDefaultTextActive,
+                  ]}
+                >
+                  Corner Plot (30ft+ Road)
+                </Text>
+              </TouchableOpacity>
+
+              {/* Chip 6: Commercial / Showroom */}
+              <TouchableOpacity
+                style={[
+                  exploreStyles.chipDefault,
+                  (type === "shop" || type === "commercial") && exploreStyles.chipBlueActive,
+                ]}
+                onPress={() => setType((type === "shop" || type === "commercial") ? "" : "shop")}
+                activeOpacity={0.8}
+              >
+                <Text
+                  style={[
+                    exploreStyles.chipDefaultText,
+                    (type === "shop" || type === "commercial") && exploreStyles.chipBlueTextActive,
+                  ]}
+                >
+                  {isMobile ? "Commercial" : "Commercial / Showroom"}
+                </Text>
+              </TouchableOpacity>
+            </ScrollView>
+
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Show all available property locations on map"
+              accessibilityState={{ selected: showAllLocations }}
+              style={[
+                exploreStyles.allOnMapBtn,
+                showAllLocations && exploreStyles.allOnMapBtnActive,
+                isMobile && exploreStyles.allOnMapBtnMobile,
+              ]}
+              onPress={() => {
+                setShowAllLocations(true);
+                clearAllFilters();
+                setMap(true);
+                setFitAllRequest({ nonce: Date.now() });
+                if (typeof document !== "undefined") {
+                  requestAnimationFrame(() => {
+                    document
+                      .querySelector(".leaflet-container")
+                      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  });
+                }
+              }}
+              activeOpacity={0.85}
+              {...(Platform.OS === "web"
+                ? ({
+                    "aria-pressed": showAllLocations,
+                    title: "Show all available property locations across India on the map",
+                  } as any)
+                : {})}
+            >
+              <MaterialIcons name="public" size={15} color="#FCC61C" />
+              <Text style={exploreStyles.allOnMapBtnText}>All on map</Text>
             </TouchableOpacity>
-          </ScrollView>
+          </View>
         </View>
 
         {!!searchNotice && (
@@ -4178,7 +4223,15 @@ export function SearchScreen() {
         <div className="explore-map-summary">
           {activeFiltersCount === 0 && (
             <Text style={exploreStyles.statusText}>
-              Showing verified plots &amp; houses across <Text style={exploreStyles.statusBold}>38 districts</Text>
+              {showAllLocations ? (
+                <>
+                  Showing all verified plots &amp; houses across <Text style={exploreStyles.statusBold}>all states</Text>
+                </>
+              ) : (
+                <>
+                  Showing verified plots &amp; houses across <Text style={exploreStyles.statusBold}>38 districts</Text>
+                </>
+              )}
             </Text>
           )}
           {(!isMobile || !map) && (
@@ -4221,7 +4274,9 @@ export function SearchScreen() {
             >
               <View style={exploreStyles.pulseGreenDot} />
               <Text style={[exploreStyles.mapCadastralTitle, { flexShrink: 1 }]} numberOfLines={1}>
-                {isMobile ? "Bihar Property GPS Grid" : "Bihar Property & Boundary Map Grid"}
+                {showAllLocations
+                  ? (isMobile ? "All India Property Grid" : "All Available Property Locations")
+                  : (isMobile ? "Bihar Property GPS Grid" : "Bihar Property & Boundary Map Grid")}
               </Text>
               <View style={exploreStyles.epsgTag}>
                 <Text style={exploreStyles.epsgTagText}>EPSG:7760</Text>
@@ -4299,6 +4354,7 @@ export function SearchScreen() {
               selectedId={selected ? String(selected._id ?? selected.id ?? "") : null}
               focus={activeFocus}
               zoomRequest={clusterZoom}
+              fitAllRequest={fitAllRequest}
               mapLayer={mapLayer}
               showControls
             />
@@ -5334,12 +5390,58 @@ const exploreStyles = StyleSheet.create({
     color: "#14263E",
     fontFamily: font,
   },
+  quickChipsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    paddingTop: 2,
+  },
+  quickChipsRowMobile: {
+    flexDirection: "column",
+    alignItems: "stretch",
+    gap: 8,
+  },
   quickChipsScroll: {
     flexDirection: "row",
     alignItems: "center",
     flexWrap: "wrap",
     gap: 8,
-    paddingTop: 2,
+  },
+  allOnMapBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    minWidth: 112,
+    height: 36,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: "#14263E",
+    borderWidth: 1,
+    borderColor: "#14263E",
+    flexShrink: 0,
+    ...Platform.select({
+      web: {
+        cursor: "pointer",
+        boxShadow: "0 4px 12px -4px rgba(20, 38, 62, 0.35)",
+      },
+    }),
+  },
+  allOnMapBtnActive: {
+    borderColor: "#FCC61C",
+    borderWidth: 1.5,
+  },
+  allOnMapBtnMobile: {
+    alignSelf: "flex-end",
+    minWidth: 120,
+    height: 38,
+  },
+  allOnMapBtnText: {
+    fontSize: 12.5,
+    fontWeight: "800",
+    color: "#FFFFFF",
+    fontFamily: font,
   },
   chipVerified: {
     flexDirection: "row",

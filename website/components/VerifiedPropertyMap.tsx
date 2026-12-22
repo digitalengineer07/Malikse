@@ -133,6 +133,46 @@ function buildPinClusters(
   });
 }
 
+function fitPointsInMap(
+  L: any,
+  map: import("leaflet").Map,
+  list: Property[],
+  animate: boolean,
+  extraFocus?: MapFocus
+) {
+  const fitPoints: [number, number][] = [];
+  list.forEach((property) => {
+    const { lat, lng } = property.location || {};
+    if (
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      Math.abs(lat) <= 90 &&
+      Math.abs(lng) <= 180
+    ) {
+      fitPoints.push([lat, lng]);
+    }
+    if (hasParcelBoundary(property.parcelPoints)) {
+      property.parcelPoints!.forEach((pt) => fitPoints.push([pt.lat, pt.lng]));
+    }
+  });
+  if (extraFocus && validMapPoint(extraFocus) && Number.isFinite(extraFocus.zoom)) {
+    fitPoints.push([extraFocus.lat, extraFocus.lng]);
+  }
+
+  if (!fitPoints.length) {
+    map.setView([25.6, 85.1], 7, { animate });
+    return;
+  }
+
+  const narrow = map.getSize().x < 600;
+  map.fitBounds(L.latLngBounds(fitPoints), {
+    paddingTopLeft: narrow ? [44, 90] : [76, 102],
+    paddingBottomRight: narrow ? [44, 62] : [76, 62],
+    maxZoom: list.length === 1 ? 19 : 14,
+    animate,
+  });
+}
+
 function getPinAriaLabel(cluster: PinCluster, lead: Property): string {
   const district = lead.location?.district || "Bihar";
   const priceLabel = formatMapPinPrice(lead.price);
@@ -148,6 +188,7 @@ export default function VerifiedPropertyMap({
   selectedId,
   focus,
   zoomRequest,
+  fitAllRequest,
   mapLayer = "standard",
   showControls = false,
 }: {
@@ -156,6 +197,7 @@ export default function VerifiedPropertyMap({
   selectedId?: string | null;
   focus?: MapFocus;
   zoomRequest?: { lat: number; lng: number; zoom?: number; nonce: number } | null;
+  fitAllRequest?: { nonce: number } | null;
   mapLayer?: MapLayerMode;
   showControls?: boolean;
 }) {
@@ -187,6 +229,7 @@ export default function VerifiedPropertyMap({
   const lastMarkersKeyRef = useRef<string>("");
   const lastFocusKeyRef = useRef<string>("");
   const lastZoomNonceRef = useRef<number>(0);
+  const lastFitAllNonceRef = useRef<number>(0);
 
   // 1. Initialize Leaflet map instance cleanly once on mount.
   useEffect(() => {
@@ -297,35 +340,8 @@ export default function VerifiedPropertyMap({
 
     // Fit bounds before clustering when the filtered property set changes so groupings match the visible zoom.
     if (markersChanged) {
-      const fitPoints: [number, number][] = [];
-      list.forEach((property) => {
-        const { lat, lng } = property.location || {};
-        if (
-          Number.isFinite(lat) &&
-          Number.isFinite(lng) &&
-          Math.abs(lat) <= 90 &&
-          Math.abs(lng) <= 180
-        ) {
-          fitPoints.push([lat, lng]);
-        }
-        if (hasParcelBoundary(property.parcelPoints)) {
-          property.parcelPoints!.forEach((pt) => fitPoints.push([pt.lat, pt.lng]));
-        }
-      });
       const currentFocus = focusRef.current;
-      const hasActiveFocus = Boolean(
-        currentFocus && validMapPoint(currentFocus) && Number.isFinite(currentFocus.zoom)
-      );
-      if (fitPoints.length) {
-        if (currentFocus && hasActiveFocus) {
-          fitPoints.push([currentFocus.lat, currentFocus.lng]);
-        }
-        map.fitBounds(L.latLngBounds(fitPoints), {
-          padding: [65, 65],
-          maxZoom: list.length === 1 ? 19 : 14,
-          animate: false,
-        });
-      }
+      fitPointsInMap(L, map, list, false, currentFocus);
     }
 
     markersGroup.clearLayers();
@@ -482,6 +498,18 @@ export default function VerifiedPropertyMap({
       duration: 0.45,
     });
   }, [mapReady, zoomRequest]);
+
+  // 3d. Explicit "All on map" request: fit map bounds to all available property locations (or Bihar overview).
+  useEffect(() => {
+    const L = leafletRef.current;
+    const map = mapRef.current;
+    if (!mapReady || !L || !map || !fitAllRequest) return;
+    if (fitAllRequest.nonce === lastFitAllNonceRef.current) return;
+    lastFitAllNonceRef.current = fitAllRequest.nonce;
+
+    const animate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    fitPointsInMap(L, map, propertiesRef.current, animate);
+  }, [mapReady, fitAllRequest]);
 
   // 4. Update landmark pin, radius circle, and smooth flyTo when search focus changes.
   useEffect(() => {
