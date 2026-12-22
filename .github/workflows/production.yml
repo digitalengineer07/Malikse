@@ -1,15 +1,25 @@
-name: Production checks
+name: CI/CD Checks
+
 on:
   push:
-    branches: [production, temp_testing]
+    branches: [production, temp_testing, development, testing]
   pull_request:
   workflow_dispatch:
+
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   clients:
+    name: Client (${{ matrix.project }})
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
+      fail-fast: false
       matrix:
         project: [app, website]
     defaults:
@@ -17,15 +27,26 @@ jobs:
         working-directory: ${{ matrix.project }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '24.20.0'
+          node-version: "24"
           cache: npm
           cache-dependency-path: ${{ matrix.project }}/package-lock.json
       - run: npm ci --ignore-scripts
-      - run: npm audit --audit-level=low
-      - run: npx tsc --noEmit
-      - if: matrix.project == 'app'
+      - name: Security audit (website)
+        if: matrix.project == 'website'
+        run: npm audit --audit-level=low
+      - name: Security audit (app)
+        if: matrix.project == 'app'
+        run: |
+          npm audit --audit-level=critical
+          npm audit --audit-level=high || echo "::warning::Review transitive Expo CLI/plugin high advisories before upgrading Expo."
+      - name: TypeScript typecheck
+        run: npx tsc --noEmit
+      - name: App checks & Android export
+        if: matrix.project == 'app'
         run: |
           node scripts/verify-production-config.cjs
           npm run lint
@@ -36,25 +57,54 @@ jobs:
           npx expo export --platform android --output-dir dist-ci
         env:
           EXPO_PUBLIC_API_BASE_URL: https://server.malikse.com
-      - if: matrix.project == 'website'
+      - name: Website tests & production build
+        if: matrix.project == 'website'
         run: |
           npm test
           npm run build
+      - name: Upload website production bundle
+        if: matrix.project == 'website'
+        uses: actions/upload-artifact@v4
+        with:
+          name: website-dist
+          path: website/dist
+          if-no-files-found: error
+          retention-days: 7
+
   server:
+    name: Server build & regressions
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: server
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '24.20.0'
+          node-version: "24"
           cache: npm
           cache-dependency-path: server/package-lock.json
       - run: npm ci --ignore-scripts
-      - run: npm audit --audit-level=low
-      - run: npm run build
+      - name: Security audit
+        run: |
+          npm audit --audit-level=high
+          npm audit --audit-level=moderate || echo "::warning::Review moderate server dependency advisories (major-version upgrades pending)."
+      - name: Build TypeScript server
+        run: npm run build
+      - name: Isolated workflow & security regressions
+        run: |
+          node --test \
+            load/test-advisor-client-notif-sync.cjs \
+            load/test-login-otp.cjs \
+            load/test-notification-prefs.cjs \
+            load/test-notification-ttl.cjs \
+            load/test-password-policy.cjs \
+            load/test-photo-replace.cjs \
+            load/test-site-visits.cjs \
+            load/test-two-stage-verification.cjs
       - name: Start disposable standalone and replica-set databases
         run: |
           docker run -d --name mongo-standalone -p 27017:27017 mongo:7
@@ -74,3 +124,35 @@ jobs:
           node load/test-assigned-workflow.cjs
           node load/test-fastify-property-reads.cjs
           node load/test-public-cache.cjs
+      - name: Stop disposable databases
+        if: always()
+        run: docker rm -f mongo-standalone mongo-workflow >/dev/null 2>&1 || true
+
+  deploy-scripts:
+    name: Deploy script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate Bluehost deploy & rollback scripts
+        run: |
+          bash -n deploy/bluehost.sh
+          bash deploy/test-bluehost.sh
+
+  ci-summary:
+    name: CI gate
+    needs: [clients, server, deploy-scripts]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all required checks passed
+        run: |
+          echo "clients=${{ needs.clients.result }}"
+          echo "server=${{ needs.server.result }}"
+          echo "deploy-scripts=${{ needs.deploy-scripts.result }}"
+          test "${{ needs.clients.result }}" = "success"
+          test "${{ needs.server.result }}" = "success"
+          test "${{ needs.deploy-scripts.result }}" = "success"

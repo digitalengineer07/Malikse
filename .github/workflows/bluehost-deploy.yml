@@ -31,9 +31,19 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: server/package-lock.json
-      - name: Verify backend build
+      - name: Verify backend build & isolated regressions
         working-directory: server
-        run: npm ci --include=dev
+        run: |
+          npm ci --include=dev
+          node --test \
+            load/test-advisor-client-notif-sync.cjs \
+            load/test-login-otp.cjs \
+            load/test-notification-prefs.cjs \
+            load/test-notification-ttl.cjs \
+            load/test-password-policy.cjs \
+            load/test-photo-replace.cjs \
+            load/test-site-visits.cjs \
+            load/test-two-stage-verification.cjs
       - name: Package the exact pushed commit
         run: |
           git archive --format=tar.gz --output=backend.tar.gz HEAD server

@@ -2168,7 +2168,9 @@ export function ListingsScreen() {
     feed = useData(user?.role === "user" ? "/properties/mine" : null, [user?.id, user?.role]);
   const hasQueuedListing = Array.isArray(feed.data) && feed.data.some((p: any) => p.status === "queued");
   const refreshListingsRef = useRef(feed.refresh);
-  refreshListingsRef.current = feed.refresh;
+  useEffect(() => {
+    refreshListingsRef.current = feed.refresh;
+  }, [feed.refresh]);
   useEffect(() => {
     if (!hasQueuedListing) return;
     const timer = setTimeout(() => {
