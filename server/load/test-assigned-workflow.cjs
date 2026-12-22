@@ -111,7 +111,7 @@ const {processNextSubmission}=require('../dist/services/submissionQueue');
   assert.ok(chatJob);
   assert.deepEqual(await deviceAlertContent({...chatJob,_id:new mongoose.Types.ObjectId(chatJob.id),recipient:new mongoose.Types.ObjectId(chatJob.recipient),messageId:new mongoose.Types.ObjectId(chatJob.messageId)}),{title:advisor.name,body:'Welcome'});
   assert.equal(await Notification.countDocuments({recipient:buyer._id,body:'Welcome'}),0);
-  assert.ok(await Notification.countDocuments({recipient:buyer._id,title:genericChatTitle})>=1);
+  assert.equal(await Notification.countDocuments({recipient:buyer._id,messageId:new mongoose.Types.ObjectId(chatJob.messageId)}),1);
   await req('/inquiries/'+chat._id,buyer);
   const second=await req('/deals/'+p._id+'/offer',buyer2,{amount:95000},201);
   await req('/deals/'+chat.dealId+'/status',owner,{status:'accepted'},403,'PATCH');
