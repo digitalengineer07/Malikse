@@ -565,6 +565,7 @@ function googleClientAudiences(): string[] {
   const raw = [
     process.env.GOOGLE_SIGN_IN_CLIENT_ID,
     process.env.GOOGLE_CLIENT_ID,
+    process.env.VITE_GOOGLE_CLIENT_ID,
   ]
     .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
     .join(",");
