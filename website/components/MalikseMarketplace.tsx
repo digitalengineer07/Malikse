@@ -67,6 +67,7 @@ import SellerCommissionNotice from "./SellerCommissionNotice";
 import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import MapParcelPicker, { LatLngPoint } from "./MapParcelPicker";
 import PropertyImage from "./PropertyImage";
+import PropertyDetailView from "./PropertyDetailView";
 import MyListingsView from "./MyListingsView";
 import SearchAddressDropdown from "./SearchAddressDropdown";
 import { UserProfileModal } from "./UserProfileModal";
@@ -8828,11 +8829,12 @@ export function PropertyDetailScreen() {
   }, [p?._id, authState]);
 
   const handleToggleSave = () => {
-    if (!gate(true)) return;
+    if (!gate(true)) return false;
     void action.run(async () => {
       const result = await userService.toggleWishlist(p._id);
       setSaved(result.isWishlisted);
     });
+    return true;
   };
 
   const handleBack = () => {
@@ -8934,679 +8936,85 @@ Link: ${url}`;
   };
 
   const offerRequest = useRef<{ amount: string; key: string } | null>(null);
-  const contact = (offer = false) =>
-    action.run(async () => {
-      if (!gate(true)) return;
-      if (currentUser?.role === "user" && !currentUser?.termsAcceptedAt && !termsConfirmed) {
-        throw new Error("Please accept MalikSe's Terms & Conditions before contacting assigned staff or making an offer.");
-      }
-      if (currentUser?.role === "user" && !currentUser?.termsAcceptedAt && termsConfirmed) {
-        await userService.acceptTerms();
-      }
-      if (offer && offerRequest.current?.amount !== amount)
-        offerRequest.current = { amount, key: randomUUID() };
-      const conversation = (
-        await api.post("/inquiries", {
-          propertyId: id,
-          message,
-          termsAccepted: true,
-          ...(offer
-            ? {
-              offerAmount: Number(amount),
+  const sendInquiry = async (offer: boolean, offerAmountRupees?: number, offerNoteText?: string) => {
+    if (!gate(true)) return;
+    if (currentUser?.role === "user" && !currentUser?.termsAcceptedAt && !termsConfirmed) {
+      throw new Error("Please accept MalikSe's Terms & Conditions before contacting assigned staff or making an offer.");
+    }
+    if (currentUser?.role === "user" && !currentUser?.termsAcceptedAt && termsConfirmed) {
+      await userService.acceptTerms();
+    }
+    const resolvedAmount = offer ? String(offerAmountRupees ?? amount) : "";
+    const resolvedMessage = (offerNoteText ?? message).trim() || "I am interested in this property.";
+    if (offer && offerRequest.current?.amount !== resolvedAmount) {
+      offerRequest.current = { amount: resolvedAmount, key: randomUUID() };
+    }
+    const conversation = (
+      await api.post("/inquiries", {
+        propertyId: id,
+        message: resolvedMessage,
+        termsAccepted: true,
+        ...(offer
+          ? {
+              offerAmount: Number(resolvedAmount),
               requestKey: offerRequest.current?.key,
             }
-            : {}),
-        })
-      ).data;
-      router.push({
-        pathname: "/messages",
-        params: { inquiryId: conversation._id },
-      } as any);
-    });
+          : {}),
+      })
+    ).data;
+    router.push({
+      pathname: "/messages",
+      params: { inquiryId: conversation._id },
+    } as any);
+  };
+  const contact = (offer = false) => action.run(() => sendInquiry(offer));
+  const needsTerms = Boolean(currentUser?.id && currentUser?.role === "user" && !currentUser?.termsAcceptedAt);
 
   return (
-    <MarketplaceShell back={false}>
-      <ErrorBox text={feed.error || action.error} />
-      {feed.loading && (
-        <View style={{ paddingVertical: 48, alignItems: "center" }}>
+    <MarketplaceShell back={false} fullBleed>
+      {feed.loading && !p && (
+        <View style={{ paddingVertical: 84, alignItems: "center", backgroundColor: "#FAF6EE" }}>
           <ActivityIndicator size="large" color={C.blue} />
         </View>
       )}
-
+      {!feed.loading && !p && Boolean(feed.error) && (
+        <View style={{ padding: 24, maxWidth: 1180, width: "100%", alignSelf: "center" }}>
+          <ErrorBox text={feed.error} />
+        </View>
+      )}
       {p && (
-        <View style={{ gap: 20 }}>
-          {/* 1. Top Navigation Row: Back Button + Share & Save (Breadcrumbs Removed) */}
-          <View style={detailStyles.topNavRow}>
-            <View style={detailStyles.navLeftGroup}>
-              <TouchableOpacity
-                style={detailStyles.backBtn}
-                onPress={handleBack}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityLabel="Back to properties"
-              >
-                <MaterialIcons name="arrow-back" size={18} color="#0A45B5" />
-                <Text style={detailStyles.backBtnText}>Back to properties</Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={detailStyles.navRightGroup}>
-              <TouchableOpacity
-                style={detailStyles.actionPillBtn}
-                onPress={handleShare}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityLabel="Share property"
-              >
-                <MaterialIcons
-                  name={copied ? "check" : "share"}
-                  size={16}
-                  color={copied ? "#059669" : "#475A82"}
-                />
-                <Text
-                  style={[
-                    detailStyles.actionPillText,
-                    copied && { color: "#059669", fontWeight: "700" },
-                  ]}
-                >
-                  {copied ? "Link Copied!" : "Share"}
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[
-                  detailStyles.actionPillBtn,
-                  saved && detailStyles.actionPillBtnActive,
-                ]}
-                onPress={handleToggleSave}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityLabel={saved ? "Saved to wishlist" : "Save property"}
-              >
-                <MaterialIcons
-                  name={saved ? "favorite" : "favorite-border"}
-                  size={16}
-                  color={saved ? "#EF4444" : "#475A82"}
-                />
-                <Text
-                  style={[
-                    detailStyles.actionPillText,
-                    saved && { color: "#EF4444", fontWeight: "700" },
-                  ]}
-                >
-                  {saved ? "Saved" : "Save"}
-                </Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={detailStyles.actionPillBtn}
-                onPress={() => router.push({ pathname: "/support", params: { referenceKind: "property", referenceId: String(p._id) } } as any)}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityLabel="Report this listing"
-              >
-                <MaterialIcons name="flag" size={16} color="#475A82" />
-                <Text style={detailStyles.actionPillText}>Report</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-
-          {/* 2. Top Property Header Block (Above Photos) */}
-          <View style={detailStyles.titleCard}>
-            <View style={detailStyles.headerLocationRow}>
-              <MaterialIcons name="place" size={17} color="#0A45B5" />
-              <Text style={detailStyles.headerLocationText}>
-                {p.location?.district || "Patna"},{" "}
-                {p.location?.state || "Bihar"}
-                {p.location?.block ? ` · ${p.location.block}` : ""}
-                {p.location?.pincode ? ` (${p.location.pincode})` : ""}
-              </Text>
-            </View>
-
-            <Text style={detailStyles.propertyTitle}>{displayTitle}</Text>
-
-            <View style={detailStyles.headerBadgesRow}>
-              <View style={detailStyles.verifiedPill}>
-                <MaterialIcons name="verified" size={14} color="#059669" />
-                <Text style={detailStyles.verifiedPillText}>
-                  Platform-Reviewed Property
-                </Text>
-              </View>
-
-              <View style={detailStyles.directOwnerPill}>
-                <MaterialIcons name="handshake" size={14} color="#1D4ED8" />
-                <Text style={detailStyles.directOwnerPillText}>
-                  Owner listing
-                </Text>
-              </View>
-
-              <View style={detailStyles.typePill}>
-                <Text style={detailStyles.typePillText}>
-                  {String(p.type || "Land").toUpperCase()}
-                </Text>
-              </View>
-
-              {p.location?.mauza && (
-                <View style={detailStyles.typePill}>
-                  <Text style={detailStyles.typePillText}>
-                    Mauza: {p.location.mauza}
-                  </Text>
-                </View>
-              )}
-            </View>
-          </View>
-
-          {/* 3. Hero Photo Showcase Gallery */}
-          <View style={detailStyles.galleryContainer}>
-            <View
-              style={[
-                detailStyles.heroPhotoWrap,
-                { height: isDesktop ? 450 : 280 },
-              ]}
-            >
-              {heroPhotoUrl ? (
-                <PropertyImage
-                  source={{ uri: heroPhotoUrl }}
-                  fallbackUri={getFallbackPropertyPhotoUrl(p, selectedPhotoIndex)}
-                  thumbnailWidth={1200}
-                  isPublic
-                  style={StyleSheet.absoluteFill}
-                  resizeMode="contain"
-                />
-              ) : (
-                <View
-                  style={[
-                    StyleSheet.absoluteFill,
-                    s.placeholder,
-                    { backgroundColor: "#F1F5F9" },
-                  ]}
-                >
-                  <Icon name="home-work" size={72} color="#94A3B8" />
-                </View>
-              )}
-
-              {/* Floating Back Button for Touch / Mobile Screens */}
-              {!isDesktop && (
-                <TouchableOpacity
-                  style={detailStyles.floatingBackBtn}
-                  onPress={handleBack}
-                  activeOpacity={0.85}
-                  accessibilityRole="button"
-                  accessibilityLabel="Back"
-                >
-                  <MaterialIcons name="arrow-back" size={20} color="#0B1B3F" />
-                </TouchableOpacity>
-              )}
-
-              {/* Photo Counter */}
-              {photos.length > 0 && (
-                <View style={detailStyles.heroPhotoCounter}>
-                  <MaterialIcons name="photo-camera" size={14} color="#FFFFFF" />
-                  <Text style={detailStyles.heroPhotoCounterText}>
-                    {selectedPhotoIndex + 1} / {photos.length} Photos
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            {/* Clickable Thumbnail Gallery Strip */}
-            {photos.length > 1 && (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={detailStyles.thumbnailsRow}
-              >
-                {photos.map((uri: string, index: number) => {
-                  const isActive = index === selectedPhotoIndex;
-                  return (
-                    <TouchableOpacity
-                      key={uri + index}
-                      onPress={() => setSelectedPhotoIndex(index)}
-                      activeOpacity={0.8}
-                      style={[
-                        detailStyles.thumbItem,
-                        isActive && detailStyles.thumbItemActive,
-                      ]}
-                    >
-                      <PropertyImage
-                        source={{ uri }}
-                        fallbackUri={getFallbackPropertyPhotoUrl(p, index)}
-                        thumbnailWidth={400}
-                        isPublic
-                        style={StyleSheet.absoluteFill}
-                        resizeMode="cover"
-                      />
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            )}
-          </View>
-
-          {/* 4. Master Two-Column Content Grid */}
-          <View
-            style={[
-              detailStyles.mainLayoutGrid,
-              isDesktop
-                ? { flexDirection: "row", alignItems: "flex-start" }
-                : { flexDirection: "column" },
-            ]}
-          >
-            {/* Left Column: Comprehensive Property Information (NO Duplicate Price) */}
-            <View style={[detailStyles.leftCol, !isDesktop && { flex: undefined, width: "100%" }]}>
-              {/* Key Metrics Quick Strip */}
-              <View style={detailStyles.metricsCard}>
-                <View style={detailStyles.metricBox}>
-                  <Text style={detailStyles.metricLabel}>Total Area</Text>
-                  <Text style={detailStyles.metricValue}>
-                    {area > 0 ? area.toLocaleString("en-IN") + " sq.ft" : "N/A"}
-                  </Text>
-                  {kattha && (
-                    <Text style={detailStyles.metricSub}>
-                      ~{kattha} Kattha ({decimal} Dec.)
-                    </Text>
-                  )}
-                </View>
-
-                {pricePerSqFt > 0 && (
-                  <View style={detailStyles.metricBox}>
-                    <Text style={detailStyles.metricLabel}>Rate</Text>
-                    <Text style={detailStyles.metricValue}>
-                      ₹{pricePerSqFt.toLocaleString("en-IN")}/sq.ft
-                    </Text>
-                    <Text style={detailStyles.metricSub}>
-                      {p.negotiable ? "Negotiable" : "Fixed Price"}
-                    </Text>
-                  </View>
-                )}
-
-                {p.roadWidth && (
-                  <View style={detailStyles.metricBox}>
-                    <Text style={detailStyles.metricLabel}>Front Road</Text>
-                    <Text style={detailStyles.metricValue}>
-                      {p.roadWidth} Feet
-                    </Text>
-                    <Text style={detailStyles.metricSub}>Paved Access</Text>
-                  </View>
-                )}
-
-                <View style={detailStyles.metricBox}>
-                  <Text style={detailStyles.metricLabel}>Possession</Text>
-                  <Text style={detailStyles.metricValue}>
-                    {p.disclosures?.possessionStatus || "Immediate"}
-                  </Text>
-                  <Text style={detailStyles.metricSub}>Ready for Registry</Text>
-                </View>
-              </View>
-
-              {/* Platform Review Summary */}
-              <View style={detailStyles.trustRibbonCard}>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 8,
-                  }}
-                >
-                  <MaterialIcons name="verified-user" size={20} color="#15803D" />
-                  <Text style={detailStyles.trustRibbonTitle}>
-                    MALIKSE PLATFORM REVIEW SUMMARY
-                  </Text>
-                </View>
-
-                <View style={detailStyles.trustBadgesGrid}>
-                  <View style={detailStyles.trustBadgeBox}>
-                    <MaterialIcons name="check-circle" size={17} color="#16A34A" />
-                    <Text style={detailStyles.trustBadgeBoxText}>
-                      Owner Documents Screened
-                    </Text>
-                  </View>
-
-                  <View style={detailStyles.trustBadgeBox}>
-                    <MaterialIcons name="check-circle" size={17} color="#16A34A" />
-                    <Text style={detailStyles.trustBadgeBoxText}>
-                      Location &amp; GPS Pin Checked
-                    </Text>
-                  </View>
-
-                  <View style={detailStyles.trustBadgeBox}>
-                    <MaterialIcons name="check-circle" size={17} color="#16A34A" />
-                    <Text style={detailStyles.trustBadgeBoxText}>
-                      Loan &amp; Dispute Disclosures Noted
-                    </Text>
-                  </View>
-
-                  <View style={detailStyles.trustBadgeBox}>
-                    <MaterialIcons name="check-circle" size={17} color="#16A34A" />
-                    <Text style={detailStyles.trustBadgeBoxText}>
-                      Dedicated Field Advisor Assigned
-                    </Text>
-                  </View>
-                </View>
-
-                <Text style={{ fontSize: 12, lineHeight: 18, color: "#475569", marginTop: 8 }}>
-                  MalikSe staff check owner KYC IDs, submitted property documents, and map coordinates (with site visits when applicable). A Verified badge means MalikSe reviewed the listing and does not guarantee legal title.
-                </Text>
-              </View>
-
-              {/* Overview & Key Specifications Grid */}
-              <View style={detailStyles.cardSection}>
-                <Text style={detailStyles.sectionHeading}>
-                  Overview & Specifications
-                </Text>
-                <View style={detailStyles.specsGrid}>
-                  <View style={detailStyles.specBox}>
-                    <Text style={detailStyles.specLabel}>Property Type</Text>
-                    <Text style={detailStyles.specValue}>
-                      {String(p.type || "Land").toUpperCase()}
-                    </Text>
-                  </View>
-
-                  <View style={detailStyles.specBox}>
-                    <Text style={detailStyles.specLabel}>Sellable Area</Text>
-                    <Text style={detailStyles.specValue}>
-                      {area > 0 ? area.toLocaleString("en-IN") + " sq ft" : "N/A"}
-                    </Text>
-                  </View>
-
-                  {p.roadWidth && (
-                    <View style={detailStyles.specBox}>
-                      <Text style={detailStyles.specLabel}>Front Road Width</Text>
-                      <Text style={detailStyles.specValue}>
-                        {p.roadWidth} ft Wide Road
-                      </Text>
-                    </View>
-                  )}
-
-                  <View style={detailStyles.specBox}>
-                    <Text style={detailStyles.specLabel}>Bank Loan</Text>
-                    <Text style={detailStyles.specValue}>
-                      {p.disclosures?.loanEligible ? "Eligible for Loan" : "Inquire with Staff"}
-                    </Text>
-                  </View>
-
-                  <View style={detailStyles.specBox}>
-                    <Text style={detailStyles.specLabel}>Ownership</Text>
-                    <Text style={detailStyles.specValue}>
-                      {p.disclosures?.ownershipType || "Freehold / Direct Owner"}
-                    </Text>
-                  </View>
-
-                  <View style={detailStyles.specBox}>
-                    <Text style={detailStyles.specLabel}>Boundary Wall</Text>
-                    <Text style={detailStyles.specValue}>
-                      {p.disclosures?.boundaryWall ? "Constructed / Marked" : "Open Plot"}
-                    </Text>
-                  </View>
-                </View>
-              </View>
-
-              {/* Property Land Reference Details (Self-Reported / Screened) */}
-              {(p.khata || p.khesra || p.location?.mauza || p.location?.policeStation) && (
-                <View style={detailStyles.revenueCard}>
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 8,
-                    }}
-                  >
-                    <MaterialIcons name="account-balance" size={18} color="#1D4ED8" />
-                    <Text style={detailStyles.revenueLabel}>
-                      LAND REFERENCE DETAILS (SELF-REPORTED · VERIFY AT LAND.BIHAR.GOV.IN)
-                    </Text>
-                  </View>
-
-                  <View style={detailStyles.revenueGrid}>
-                    {p.khata && (
-                      <View style={detailStyles.revenueItem}>
-                        <Text style={detailStyles.specLabel}>Khata Number</Text>
-                        <Text style={detailStyles.revenueValue}>{p.khata}</Text>
-                      </View>
-                    )}
-
-                    {p.khesra && (
-                      <View style={detailStyles.revenueItem}>
-                        <Text style={detailStyles.specLabel}>Khesra (Plot) Number</Text>
-                        <Text style={detailStyles.revenueValue}>{p.khesra}</Text>
-                      </View>
-                    )}
-
-                    {p.location?.mauza && (
-                      <View style={detailStyles.revenueItem}>
-                        <Text style={detailStyles.specLabel}>Mauza / Village</Text>
-                        <Text style={detailStyles.revenueValue}>{p.location.mauza}</Text>
-                      </View>
-                    )}
-
-                    {p.location?.policeStation && (
-                      <View style={detailStyles.revenueItem}>
-                        <Text style={detailStyles.specLabel}>Police Station (Thana)</Text>
-                        <Text style={detailStyles.revenueValue}>{p.location.policeStation}</Text>
-                      </View>
-                    )}
-                  </View>
-                </View>
-              )}
-
-              <GovernmentDisclaimerCard compact includeSurveySource includeReraSource />
-
-              {/* Detailed Description */}
-              <View style={detailStyles.cardSection}>
-                <Text style={detailStyles.sectionHeading}>
-                  About This Property
-                </Text>
-                <Text style={detailStyles.descriptionText}>
-                  {p.description ||
-                    "MalikSe staff review owner submissions. Only the seller pays MalikSe a commission of 1.18% of the final sale price when the deal closes."}
-                </Text>
-              </View>
-
-              {/* Interactive Property Map */}
-              <View style={detailStyles.mapCard}>
-                <View style={detailStyles.mapHeader}>
-                  <View style={detailStyles.mapHeaderLeft}>
-                    <MaterialIcons name="satellite-alt" size={20} color="#0A45B5" />
-                    <Text style={detailStyles.sectionHeading}>
-                      Location Map &amp; Boundary Pinning
-                    </Text>
-                  </View>
-                  {p.location?.lat && p.location?.lng && (
-                    <View style={detailStyles.mapCoordTag}>
-                      <Text style={detailStyles.mapCoordTagText}>
-                        {Number(p.location.lat).toFixed(4)},{" "}
-                        {Number(p.location.lng).toFixed(4)}
-                      </Text>
-                    </View>
-                  )}
-                </View>
-
-                <View style={{ height: 380 }}>
-                  <VerifiedPropertyMap properties={[p]} onSelect={() => { }} />
-                </View>
-              </View>
-
-              {/* Assigned Advisory & Support Team */}
-              <View style={detailStyles.advisorCard}>
-                <View style={detailStyles.advisorAvatar}>
-                  <MaterialIcons name="support-agent" size={28} color="#0A45B5" />
-                </View>
-                <View style={{ flex: 1, gap: 4 }}>
-                  <Text style={detailStyles.sectionHeading}>
-                    Assigned Property Advisory Team
-                  </Text>
-                  <Text style={detailStyles.sectionSub}>
-                    A dedicated MalikSe Advisor screens submitted details, coordinates site visits when applicable, and assists with direct communication.
-                  </Text>
-                  <Text style={detailStyles.advisorRolePill}>
-                    Active Local Advisor Assigned
-                  </Text>
-                </View>
-              </View>
-            </View>
-
-            {/* Right Column: Sticky Contact & Direct Offer Card */}
-            <View style={[detailStyles.rightCol, isDesktop ? { width: 380 } : { width: "100%" }]}>
-              <View style={detailStyles.stickyCard}>
-                <View style={{ gap: 6 }}>
-                  <Text style={{ fontSize: 13, fontWeight: "600", color: "#64748B" }}>
-                    Listing Price
-                  </Text>
-                  <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 8 }}>
-                    <Text style={detailStyles.mainPriceText}>
-                      {money(p.price)}
-                    </Text>
-                    {pricePerSqFt > 0 && (
-                      <Text style={detailStyles.rateText}>
-                        ₹{pricePerSqFt.toLocaleString("en-IN")}/sq.ft
-                      </Text>
-                    )}
-                  </View>
-                  {p.negotiable && (
-                    <View style={detailStyles.negotiableBadge}>
-                      <Text style={detailStyles.negotiableBadgeText}>
-                        ✓ Price Negotiable
-                      </Text>
-                    </View>
-                  )}
-                  <Text style={{ fontSize: 12, fontWeight: "600", color: "#059669", marginTop: 2 }}>
-                    Owner listing · Advisor support
-                  </Text>
-                </View>
-
-                {Boolean(currentUser?.id && currentUser?.role === "user" && !currentUser?.termsAcceptedAt) && (
-                  <TouchableOpacity
-                    accessibilityRole="checkbox"
-                    accessibilityState={{ checked: termsConfirmed }}
-                    onPress={() => setTermsConfirmed((v) => !v)}
-                    activeOpacity={0.8}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "flex-start",
-                      gap: 8,
-                      padding: 10,
-                      borderRadius: 12,
-                      backgroundColor: "#FFFBEB",
-                      borderWidth: 1,
-                      borderColor: "#FDE68A",
-                      marginBottom: 8,
-                    }}
-                  >
-                    <MaterialIcons
-                      name={termsConfirmed ? "check-box" : "check-box-outline-blank"}
-                      size={18}
-                      color={termsConfirmed ? "#0B8A3E" : "#64748B"}
-                    />
-                    <Text style={{ fontSize: 12, lineHeight: 17, color: "#0B1B3F", flex: 1 }}>
-                      I agree to MalikSe&apos;s{" "}
-                      <Text
-                        style={{ textDecorationLine: "underline", fontWeight: "700" }}
-                        onPress={() => router.push("/terms-and-conditions" as any)}
-                      >
-                        Terms &amp; Conditions
-                      </Text>{" "}
-                      before contacting staff or submitting an offer.
-                    </Text>
-                  </TouchableOpacity>
-                )}
-
-                {/* Primary Action Button: Chat with Assigned Staff */}
-                <TouchableOpacity
-                  style={[detailStyles.primaryChatBtn, Boolean(currentUser?.id && currentUser?.role === "user" && !currentUser?.termsAcceptedAt && !termsConfirmed) && { opacity: 0.6 }]}
-                  onPress={() => contact(false)}
-                  disabled={action.busy || Boolean(currentUser?.id && currentUser?.role === "user" && !currentUser?.termsAcceptedAt && !termsConfirmed)}
-                  activeOpacity={0.85}
-                  accessibilityRole="button"
-                  accessibilityLabel="Chat with assigned staff"
-                >
-                  <MaterialIcons name="chat-bubble-outline" size={20} color="#FFFFFF" />
-                  <Text style={detailStyles.primaryChatBtnText}>
-                    {action.busy ? "Connecting..." : "Chat with Assigned Staff"}
-                  </Text>
-                </TouchableOpacity>
-
-                {/* Secondary Action: Book Site Visit */}
-                <TouchableOpacity
-                  style={[
-                    detailStyles.offerToggleBtn,
-                    { backgroundColor: "#FCC61C", borderColor: "#FCC61C" },
-                  ]}
-                  onPress={() => setVisitModalOpen(true)}
-                  activeOpacity={0.85}
-                  accessibilityRole="button"
-                  accessibilityLabel="Book Property Site Visit"
-                >
-                  <MaterialIcons name="pin-drop" size={18} color="#14263E" />
-                  <Text style={[detailStyles.offerToggleBtnText, { color: "#14263E" }]}>
-                    Book Property Site Visit
-                  </Text>
-                </TouchableOpacity>
-
-                {/* Secondary Action: Make an Offer Toggle */}
-                <TouchableOpacity
-                  style={detailStyles.offerToggleBtn}
-                  onPress={() => setShowOfferForm(!showOfferForm)}
-                  activeOpacity={0.8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Make an offer"
-                >
-                  <MaterialIcons
-                    name={showOfferForm ? "keyboard-arrow-up" : "local-offer"}
-                    size={18}
-                    color="#0B1B3F"
-                  />
-                  <Text style={detailStyles.offerToggleBtnText}>
-                    {showOfferForm ? "Hide Offer Form" : "Make a Price Offer"}
-                  </Text>
-                </TouchableOpacity>
-
-                {/* Expandable Make an Offer Section */}
-                {showOfferForm && (
-                  <View style={detailStyles.offerFormBox}>
-                    <Text style={{ fontSize: 14, fontWeight: "700", color: "#0B1B3F" }}>
-                      Send Private Price Offer
-                    </Text>
-                    <Text style={{ fontSize: 12, color: "#64748B", lineHeight: 16 }}>
-                      Your offer goes to the assigned MalikSe Advisor or Verifier for review.
-                    </Text>
-
-                    <Field
-                      title="Offer Amount (₹)"
-                      numeric
-                      placeholder="e.g. 1800000"
-                      value={amount}
-                      onChangeText={setAmount}
-                    />
-
-                    <SellerCommissionNotice price={Number(amount)} />
-                    <Field
-                      title="Message to Team"
-                      value={message}
-                      onChangeText={setMessage}
-                      multiline
-                    />
-
-                    <Button
-                      title={action.busy ? "Sending..." : "Submit Private Offer"}
-                      disabled={
-                        action.busy || !Number(amount) || Number(amount) <= 0
-                      }
-                      onPress={() => contact(true)}
-                    />
-                  </View>
-                )}
-
-                {/* Safety & Direct Review Note */}
-                <View style={detailStyles.assuranceBox}>
-                  <MaterialIcons name="shield" size={18} color="#059669" />
-                  <Text style={detailStyles.assuranceText}>
-                    MalikSe reviews owner submissions. Check the original documents independently before purchasing.
-                  </Text>
-                </View>
-              </View>
-            </View>
-          </View>
-
+        <>
+          <PropertyDetailView
+            property={p}
+            displayTitle={displayTitle}
+            photos={photos}
+            hasUploadedPhotos={rawPhotos.length > 0}
+            selectedPhotoIndex={selectedPhotoIndex}
+            onSelectPhoto={setSelectedPhotoIndex}
+            saved={saved}
+            copied={copied}
+            actionBusy={action.busy}
+            actionError={feed.error || action.error}
+            needsTerms={needsTerms}
+            termsConfirmed={termsConfirmed}
+            onToggleTerms={setTermsConfirmed}
+            onOpenTerms={() => router.push("/terms-and-conditions" as any)}
+            isKycApproved={approved(currentUser)}
+            onBack={handleBack}
+            onShare={handleShare}
+            onToggleSave={handleToggleSave}
+            onReport={() => router.push({ pathname: "/support", params: { referenceKind: "property", referenceId: String(p._id) } } as any)}
+            onChat={() => contact(false)}
+            onBookVisit={() => { if (gate(true)) setVisitModalOpen(true); }}
+            onSubmitOffer={(offerAmountRupees, note) => sendInquiry(true, offerAmountRupees, note)}
+            showShareModal={showShareModal}
+            onCloseShareModal={() => setShowShareModal(false)}
+            modalCopied={modalCopied}
+            onShareWhatsApp={handleShareWhatsApp}
+            onShareTelegram={handleShareTelegram}
+            onShareEmail={handleShareEmail}
+            onCopyLink={handleCopyLink}
+          />
           <SiteVisitBookingModal
             visible={visitModalOpen}
             propertyId={String(p._id || id)}
@@ -9614,162 +9022,7 @@ Link: ${url}`;
             propertyLocation={[p.location?.district, p.location?.state].filter(Boolean).join(", ")}
             onClose={() => setVisitModalOpen(false)}
           />
-
-          {/* 5. Rich Share Property Modal Dialog */}
-          <Modal
-            visible={showShareModal}
-            transparent
-            animationType="fade"
-            onRequestClose={() => setShowShareModal(false)}
-          >
-            <Pressable
-              style={detailStyles.modalOverlay}
-              onPress={() => setShowShareModal(false)}
-            >
-              <Pressable
-                style={detailStyles.modalCard}
-                onPress={(e) => e.stopPropagation()}
-              >
-                {/* Modal Header */}
-                <View style={detailStyles.modalHeaderRow}>
-                  <View style={detailStyles.modalHeaderLeft}>
-                    <MaterialIcons name="share" size={22} color="#0A45B5" />
-                    <Text style={detailStyles.modalHeaderTitle}>
-                      Share Property
-                    </Text>
-                  </View>
-                  <TouchableOpacity
-                    style={detailStyles.modalCloseBtn}
-                    onPress={() => setShowShareModal(false)}
-                    activeOpacity={0.7}
-                    accessibilityRole="button"
-                    accessibilityLabel="Close share modal"
-                  >
-                    <MaterialIcons name="close" size={20} color="#64748B" />
-                  </TouchableOpacity>
-                </View>
-
-                {/* Property Mini Preview */}
-                <View style={detailStyles.sharePropertyPreview}>
-                  <View style={detailStyles.sharePropertyThumb}>
-                    {heroPhotoUrl ? (
-                      <PropertyImage
-                        source={{ uri: heroPhotoUrl }}
-                        fallbackUri={getFallbackPropertyPhotoUrl(p)}
-                        thumbnailWidth={160}
-                        isPublic
-                        style={StyleSheet.absoluteFill}
-                        resizeMode="cover"
-                      />
-                    ) : (
-                      <View
-                        style={[
-                          StyleSheet.absoluteFill,
-                          {
-                            alignItems: "center",
-                            justifyContent: "center",
-                            backgroundColor: "#F1F5F9",
-                          },
-                        ]}
-                      >
-                        <MaterialIcons name="home-work" size={24} color="#94A3B8" />
-                      </View>
-                    )}
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text
-                      style={detailStyles.sharePreviewTitle}
-                      numberOfLines={1}
-                    >
-                      {displayTitle}
-                    </Text>
-                    <Text style={detailStyles.sharePreviewPrice}>
-                      {price > 0 ? money(price) : "Price on Request"}
-                    </Text>
-                    <Text
-                      style={detailStyles.sharePreviewLocation}
-                      numberOfLines={1}
-                    >
-                      {p.location?.district || "Patna"},{" "}
-                      {p.location?.state || "Bihar"}
-                    </Text>
-                  </View>
-                </View>
-
-                {/* One-Click Share Options */}
-                <View style={detailStyles.shareChannelsRow}>
-                  {/* WhatsApp */}
-                  <TouchableOpacity
-                    style={[detailStyles.shareChannelBtn, detailStyles.shareChannelWhatsapp]}
-                    onPress={handleShareWhatsApp}
-                    activeOpacity={0.8}
-                    accessibilityRole="button"
-                    accessibilityLabel="Share on WhatsApp"
-                  >
-                    <MaterialIcons name="chat" size={24} color="#16A34A" />
-                    <Text style={detailStyles.shareChannelText}>WhatsApp</Text>
-                  </TouchableOpacity>
-
-                  {/* Telegram */}
-                  <TouchableOpacity
-                    style={[detailStyles.shareChannelBtn, detailStyles.shareChannelTelegram]}
-                    onPress={handleShareTelegram}
-                    activeOpacity={0.8}
-                    accessibilityRole="button"
-                    accessibilityLabel="Share on Telegram"
-                  >
-                    <MaterialIcons name="send" size={24} color="#0284C7" />
-                    <Text style={detailStyles.shareChannelText}>Telegram</Text>
-                  </TouchableOpacity>
-
-                  {/* Email */}
-                  <TouchableOpacity
-                    style={[detailStyles.shareChannelBtn, detailStyles.shareChannelEmail]}
-                    onPress={handleShareEmail}
-                    activeOpacity={0.8}
-                    accessibilityRole="button"
-                    accessibilityLabel="Share via Email"
-                  >
-                    <MaterialIcons name="mail-outline" size={24} color="#4F46E5" />
-                    <Text style={detailStyles.shareChannelText}>Email</Text>
-                  </TouchableOpacity>
-                </View>
-
-                {/* Direct Link Copy */}
-                <View style={detailStyles.copyLinkBox}>
-                  <Text style={detailStyles.copyLinkLabel}>Or Copy Link</Text>
-                  <View style={detailStyles.copyLinkInputRow}>
-                    <TextInput
-                      style={detailStyles.copyLinkInput}
-                      value={typeof window !== "undefined" ? window.location.href : ""}
-                      editable={false}
-                      selectTextOnFocus
-                    />
-                    <TouchableOpacity
-                      style={[
-                        detailStyles.copyLinkBtn,
-                        modalCopied && detailStyles.copyLinkBtnCopied,
-                      ]}
-                      onPress={handleCopyLink}
-                      activeOpacity={0.8}
-                      accessibilityRole="button"
-                      accessibilityLabel="Copy property link"
-                    >
-                      <MaterialIcons
-                        name={modalCopied ? "check" : "content-copy"}
-                        size={16}
-                        color="#FFFFFF"
-                      />
-                      <Text style={detailStyles.copyLinkBtnText}>
-                        {modalCopied ? "Copied!" : "Copy"}
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              </Pressable>
-            </Pressable>
-          </Modal>
-        </View>
+        </>
       )}
     </MarketplaceShell>
   );

@@ -2165,19 +2165,7 @@ export function ListingsScreen() {
   const { language, tx } = useL();
   const user = useAuthStore((x) => x.user),
     router = useRouter(),
-    feed = useData(user?.role === "user" ? "/properties/mine" : null, [user?.id, user?.role]);
-  const hasQueuedListing = Array.isArray(feed.data) && feed.data.some((p: any) => p.status === "queued");
-  const refreshListingsRef = useRef(feed.refresh);
-  useEffect(() => {
-    refreshListingsRef.current = feed.refresh;
-  }, [feed.refresh]);
-  useEffect(() => {
-    if (!hasQueuedListing) return;
-    const timer = setTimeout(() => {
-      void refreshListingsRef.current();
-    }, 3000);
-    return () => clearTimeout(timer);
-  }, [hasQueuedListing, feed.data]);
+    feed = useData(user ? "/properties/mine" : null, [user?.id]);
   const groups = [
     { id: "all", label: tx("All listings", "सभी लिस्टिंग"), status: null },
     { id: "verified", label: tx("Verified", "सत्यापित"), status: ["verified"] },
