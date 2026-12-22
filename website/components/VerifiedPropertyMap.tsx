@@ -9,22 +9,160 @@ import { addParcelBaseLayer, hasParcelBoundary, parcelStyle } from "../src/utils
 
 type MapLayerMode = "standard" | "satellite" | "mouza";
 
+function getPropertyKey(property?: Property | null): string {
+  return String((property as any)?._id ?? (property as any)?.id ?? "");
+}
+
+function formatMapPinPrice(price?: number): string {
+  const value = Number(price || 0);
+  if (!Number.isFinite(value) || value <= 0) return "View";
+  if (value >= 10_000_000) {
+    const cr = value / 10_000_000;
+    return `₹${cr >= 10 ? cr.toFixed(1) : cr.toFixed(2).replace(/\.?0+$/, "")}Cr`;
+  }
+  if (value >= 100_000) {
+    return `₹${(value / 100_000).toFixed(1)}L`;
+  }
+  if (value >= 1_000) {
+    return `₹${Math.round(value / 1_000)}K`;
+  }
+  return `₹${Math.round(value)}`;
+}
+
+type PinCluster = {
+  lead: Property;
+  members: Property[];
+  lat: number;
+  lng: number;
+  hasSelected: boolean;
+  spreadDegrees: number;
+};
+
+type ClusterEntry = {
+  marker: import("leaflet").Marker;
+  btn: HTMLButtonElement;
+  pill: HTMLSpanElement;
+  priceText: HTMLSpanElement;
+  cluster: PinCluster;
+};
+
+function buildPinClusters(
+  map: import("leaflet").Map,
+  items: Property[],
+  activeId: string
+): PinCluster[] {
+  const valid = items.filter((property) => {
+    const { lat, lng } = property.location || {};
+    return (
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      Math.abs(lat) <= 90 &&
+      Math.abs(lng) <= 180
+    );
+  });
+
+  // Single listing (e.g., site visit detail map) never needs clustering.
+  if (valid.length <= 1) {
+    return valid.map((property) => ({
+      lead: property,
+      members: [property],
+      lat: property.location.lat,
+      lng: property.location.lng,
+      hasSelected: Boolean(activeId && getPropertyKey(property) === activeId),
+      spreadDegrees: 0,
+    }));
+  }
+
+  const xThreshold = 58;
+  const yThreshold = 34;
+  const groups: {
+    members: Property[];
+    px: number;
+    py: number;
+    minLat: number;
+    maxLat: number;
+    minLng: number;
+    maxLng: number;
+  }[] = [];
+
+  for (const property of valid) {
+    const { lat, lng } = property.location;
+    const pt = map.latLngToContainerPoint([lat, lng]);
+    const existing = groups.find(
+      (g) => Math.abs(g.px - pt.x) < xThreshold && Math.abs(g.py - pt.y) < yThreshold
+    );
+    if (existing) {
+      const n = existing.members.length;
+      existing.px = (existing.px * n + pt.x) / (n + 1);
+      existing.py = (existing.py * n + pt.y) / (n + 1);
+      existing.minLat = Math.min(existing.minLat, lat);
+      existing.maxLat = Math.max(existing.maxLat, lat);
+      existing.minLng = Math.min(existing.minLng, lng);
+      existing.maxLng = Math.max(existing.maxLng, lng);
+      existing.members.push(property);
+    } else {
+      groups.push({
+        members: [property],
+        px: pt.x,
+        py: pt.y,
+        minLat: lat,
+        maxLat: lat,
+        minLng: lng,
+        maxLng: lng,
+      });
+    }
+  }
+
+  return groups.map((group) => {
+    const selectedMember = activeId
+      ? group.members.find((p) => getPropertyKey(p) === activeId)
+      : undefined;
+    const lead = selectedMember || group.members[0];
+    const spreadDegrees = Math.max(
+      group.maxLat - group.minLat,
+      group.maxLng - group.minLng
+    );
+    return {
+      lead,
+      members: group.members,
+      lat: lead.location.lat,
+      lng: lead.location.lng,
+      hasSelected: Boolean(selectedMember),
+      spreadDegrees,
+    };
+  });
+}
+
+function getPinAriaLabel(cluster: PinCluster, lead: Property): string {
+  const district = lead.location?.district || "Bihar";
+  const priceLabel = formatMapPinPrice(lead.price);
+  if (cluster.members.length > 1) {
+    return `${cluster.members.length} listings near ${district} — previewing ${lead.title || lead.type} (${priceLabel})`;
+  }
+  return `${lead.title || `${lead.type} in ${district}`} — ${priceLabel}`;
+}
+
 export default function VerifiedPropertyMap({
   properties,
   onSelect,
+  selectedId,
   focus,
+  zoomRequest,
   mapLayer = "standard",
   showControls = false,
 }: {
   properties: Property[];
-  onSelect: (property: Property) => void;
+  onSelect: (property: Property, cluster?: Property[]) => void;
+  selectedId?: string | null;
   focus?: MapFocus;
+  zoomRequest?: { lat: number; lng: number; zoom?: number; nonce: number } | null;
   mapLayer?: MapLayerMode;
   showControls?: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
   const [mapReady, setMapReady] = useState(false);
+  const [zoomVersion, setZoomVersion] = useState(0);
   const [zoomLimits, setZoomLimits] = useState({ min: false, max: false });
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState("");
@@ -37,11 +175,18 @@ export default function VerifiedPropertyMap({
   const focusLayerRef = useRef<import("leaflet").LayerGroup | undefined>(undefined);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const propertiesRef = useRef(properties);
+  propertiesRef.current = properties;
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
+  const clustersByKeyRef = useRef<Map<string, ClusterEntry>>(new Map());
+  const markerKeyByPropIdRef = useRef<Map<string, string>>(new Map());
 
   const focusRef = useRef(focus);
   focusRef.current = focus;
   const lastMarkersKeyRef = useRef<string>("");
   const lastFocusKeyRef = useRef<string>("");
+  const lastZoomNonceRef = useRef<number>(0);
 
   // 1. Initialize Leaflet map instance cleanly once on mount.
   useEffect(() => {
@@ -60,6 +205,7 @@ export default function VerifiedPropertyMap({
         }).setView([25.6, 85.1], 7);
         map.attributionControl?.setPrefix(false);
         const updateZoomLimits = () => {
+          setZoomVersion((v) => v + 1);
           if (!showControls) return;
           const zoom = map.getZoom();
           setZoomLimits({ min: zoom <= map.getMinZoom(), max: zoom >= map.getMaxZoom() });
@@ -91,6 +237,8 @@ export default function VerifiedPropertyMap({
       tileLayerRef.current = undefined;
       markersLayerRef.current = undefined;
       focusLayerRef.current = undefined;
+      clustersByKeyRef.current.clear();
+      markerKeyByPropIdRef.current.clear();
       leafletRef.current = undefined;
     };
   }, [showControls]);
@@ -128,11 +276,11 @@ export default function VerifiedPropertyMap({
     }).addTo(group);
   }, [mapReady, mapLayer, useSingleParcelBase]);
 
-  // 3. Render property pins & parcel polygons cleanly without remounting the map.
+  // 3. Render grouped property pins & parcel polygons cleanly; regroup smoothly on zoom changes.
   const markersSignature = properties
     .map((p) => {
       const { lat, lng } = p.location || {};
-      return `${p._id || ""}:${p.price || 0}:${lat ?? ""},${lng ?? ""}`;
+      return `${getPropertyKey(p)}:${p.price || 0}:${lat ?? ""},${lng ?? ""}`;
     })
     .join("|");
 
@@ -142,73 +290,198 @@ export default function VerifiedPropertyMap({
     const markersGroup = markersLayerRef.current;
     if (!mapReady || !L || !map || !markersGroup) return;
 
-    markersGroup.clearLayers();
-    const points: [number, number][] = [];
+    const list = propertiesRef.current;
+    const activeId = String(selectedIdRef.current || "");
+    const markersChanged = markersSignature !== lastMarkersKeyRef.current;
+    lastMarkersKeyRef.current = markersSignature;
 
-    properties.forEach((property) => {
-      const { lat, lng } = property.location || {};
-      if (
-        !Number.isFinite(lat) ||
-        !Number.isFinite(lng) ||
-        Math.abs(lat) > 90 ||
-        Math.abs(lng) > 180
-      ) {
-        return;
+    // Fit bounds before clustering when the filtered property set changes so groupings match the visible zoom.
+    if (markersChanged) {
+      const fitPoints: [number, number][] = [];
+      list.forEach((property) => {
+        const { lat, lng } = property.location || {};
+        if (
+          Number.isFinite(lat) &&
+          Number.isFinite(lng) &&
+          Math.abs(lat) <= 90 &&
+          Math.abs(lng) <= 180
+        ) {
+          fitPoints.push([lat, lng]);
+        }
+        if (hasParcelBoundary(property.parcelPoints)) {
+          property.parcelPoints!.forEach((pt) => fitPoints.push([pt.lat, pt.lng]));
+        }
+      });
+      const currentFocus = focusRef.current;
+      const hasActiveFocus = Boolean(
+        currentFocus && validMapPoint(currentFocus) && Number.isFinite(currentFocus.zoom)
+      );
+      if (fitPoints.length) {
+        if (currentFocus && hasActiveFocus) {
+          fitPoints.push([currentFocus.lat, currentFocus.lng]);
+        }
+        map.fitBounds(L.latLngBounds(fitPoints), {
+          padding: [65, 65],
+          maxZoom: list.length === 1 ? 19 : 14,
+          animate: false,
+        });
       }
-      points.push([lat, lng]);
+    }
 
+    markersGroup.clearLayers();
+    clustersByKeyRef.current.clear();
+    markerKeyByPropIdRef.current.clear();
+
+    // Render parcel polygons underneath pins first.
+    list.forEach((property) => {
       if (hasParcelBoundary(property.parcelPoints)) {
         const polyPoints = property.parcelPoints!.map(
           (p) => [p.lat, p.lng] as [number, number]
         );
         L.polygon(polyPoints, parcelStyle)
           .addTo(markersGroup)
-          .on("click", () => onSelectRef.current(property));
-        polyPoints.forEach((p) => points.push(p));
+          .on("click", (e: any) => {
+            if (e?.originalEvent) {
+              e.originalEvent.stopPropagation();
+              e.originalEvent.preventDefault();
+            }
+            onSelectRef.current(property, [property]);
+          });
+      }
+    });
+
+    const clusters = buildPinClusters(map, list, activeId);
+    clusters.forEach((cluster, index) => {
+      const lead = cluster.lead;
+      const clusterKey = `cluster-${index}`;
+      const isSelected = cluster.hasSelected;
+
+      const selectCluster = (event?: Event) => {
+        if (event) {
+          event.stopPropagation();
+          event.preventDefault();
+        }
+        onSelectRef.current(cluster.lead, cluster.members);
+      };
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = isSelected ? "verified-map-pin is-selected" : "verified-map-pin";
+      btn.setAttribute("aria-label", getPinAriaLabel(cluster, lead));
+      btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
+
+      const pill = document.createElement("span");
+      pill.className = "verified-map-pin-pill";
+      const priceText = document.createElement("span");
+      priceText.textContent = formatMapPinPrice(lead.price);
+      pill.appendChild(priceText);
+
+      if (cluster.members.length > 1) {
+        const countBadge = document.createElement("span");
+        countBadge.className = "verified-map-pin-count";
+        countBadge.textContent = String(cluster.members.length);
+        countBadge.setAttribute("aria-hidden", "true");
+        pill.appendChild(countBadge);
       }
 
-      const label = document.createElement("div");
-      label.innerHTML = `<div style="background: #14263E; color: #FFFFFF; padding: 6px 12px; border-radius: 999px; font-family: Manrope, system-ui, sans-serif; font-weight: 800; white-space: nowrap; box-shadow: 0 8px 18px -4px rgba(12,26,44,0.42); border: 2px solid #FCC61C; font-size: 12.5px; letter-spacing: -0.2px;">₹${(
-        property.price / 100000
-      ).toFixed(1)}L</div>
-        <div style="width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 8px solid #14263E; margin: -2px auto 0 auto; position: relative; z-index: 1;"></div>
-        <div style="width: 8px; height: 8px; border-radius: 4px; background: #FCC61C; border: 1.5px solid #14263E; margin: 2px auto 0 auto; box-shadow: 0 2px 4px rgba(12,26,44,0.3);"></div>`;
+      const arrow = document.createElement("span");
+      arrow.className = "verified-map-pin-arrow";
+      const dot = document.createElement("span");
+      dot.className = "verified-map-pin-dot";
+      btn.appendChild(pill);
+      btn.appendChild(arrow);
+      btn.appendChild(dot);
 
-      const marker = L.marker([lat, lng], {
-        title: property.title || `${property.type} in ${property.location?.district || "Bihar"}`,
+      btn.addEventListener("pointerdown", (event) => event.stopPropagation());
+      btn.addEventListener("mousedown", (event) => event.stopPropagation());
+      btn.addEventListener("touchstart", (event) => event.stopPropagation(), { passive: true });
+      btn.addEventListener("dblclick", (event) => {
+        event.stopPropagation();
+        event.preventDefault();
+      });
+      btn.addEventListener("click", (event) => selectCluster(event));
+
+      const marker = L.marker([cluster.lat, cluster.lng], {
+        title:
+          cluster.members.length > 1
+            ? `${cluster.members.length} listings near ${lead.location?.district || "Bihar"}`
+            : lead.title || `${lead.type} in ${lead.location?.district || "Bihar"}`,
+        zIndexOffset: isSelected ? 1300 : cluster.members.length > 1 ? 100 : 0,
+        interactive: true,
         icon: L.divIcon({
-          html: label,
-          className: "",
-          iconSize: [80, 50],
-          iconAnchor: [40, 50],
+          html: btn,
+          className: "verified-map-pin-wrapper",
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
         }),
       })
         .addTo(markersGroup)
-        .on("click", () => onSelectRef.current(property));
+        .on("click", (e: any) => selectCluster(e?.originalEvent));
 
-      marker.getElement()?.addEventListener("keydown", (event: KeyboardEvent) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onSelectRef.current(property);
-        }
+      clustersByKeyRef.current.set(clusterKey, {
+        marker,
+        btn,
+        pill,
+        priceText,
+        cluster,
+      });
+      cluster.members.forEach((member) => {
+        const propId = getPropertyKey(member);
+        if (propId) markerKeyByPropIdRef.current.set(propId, clusterKey);
       });
     });
+  }, [mapReady, markersSignature, zoomVersion]);
 
-    const markersChanged = markersSignature !== lastMarkersKeyRef.current;
-    lastMarkersKeyRef.current = markersSignature;
+  // 3b. Highlight the selected pin (and update cluster lead price if browsing inside a stack) without rebuilding markers.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!mapReady || !map) return;
+    const activeId = String(selectedId || "");
+    const activeClusterKey = activeId ? markerKeyByPropIdRef.current.get(activeId) : undefined;
+    let selectedEntry: ClusterEntry | undefined;
 
-    const currentFocus = focusRef.current;
-    const hasActiveFocus = Boolean(
-      currentFocus && validMapPoint(currentFocus) && Number.isFinite(currentFocus.zoom)
-    );
-    if (points.length && markersChanged) {
-      if (currentFocus && hasActiveFocus) points.push([currentFocus.lat, currentFocus.lng]);
-      map.fitBounds(L.latLngBounds(points), {
-        padding: [65, 65],
-        maxZoom: properties.length === 1 ? 19 : 14,
-      });
+    clustersByKeyRef.current.forEach((entry, key) => {
+      const isSelected = Boolean(activeClusterKey && key === activeClusterKey);
+      entry.btn.classList.toggle("is-selected", isSelected);
+      entry.btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
+      entry.marker.setZIndexOffset(
+        isSelected ? 1300 : entry.cluster.members.length > 1 ? 100 : 0
+      );
+      if (isSelected) {
+        const member =
+          entry.cluster.members.find((m) => getPropertyKey(m) === activeId) ||
+          entry.cluster.lead;
+        entry.cluster.lead = member;
+        entry.priceText.textContent = formatMapPinPrice(member.price);
+        entry.btn.setAttribute("aria-label", getPinAriaLabel(entry.cluster, member));
+        selectedEntry = entry;
+      }
+    });
+
+    if (selectedEntry) {
+      const latLng = selectedEntry.marker.getLatLng();
+      const bounds = map.getBounds().pad(-0.18);
+      if (!bounds.contains(latLng)) {
+        map.panTo(latLng, { animate: true, duration: 0.35 });
+      }
     }
-  }, [mapReady, markersSignature, properties]);
+  }, [mapReady, selectedId, markersSignature, zoomVersion]);
+
+  // 3c. Explicit zoom request from cluster preview card ("Zoom in" to separate stacked pins).
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!mapReady || !map || !zoomRequest) return;
+    if (zoomRequest.nonce === lastZoomNonceRef.current) return;
+    lastZoomNonceRef.current = zoomRequest.nonce;
+    const nextZoom = Math.min(
+      map.getMaxZoom(),
+      Math.max(map.getZoom() + 3, zoomRequest.zoom || map.getZoom() + 3)
+    );
+    map.flyTo([zoomRequest.lat, zoomRequest.lng], nextZoom, {
+      animate: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      duration: 0.45,
+    });
+  }, [mapReady, zoomRequest]);
 
   // 4. Update landmark pin, radius circle, and smooth flyTo when search focus changes.
   useEffect(() => {

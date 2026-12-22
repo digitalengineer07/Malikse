@@ -3103,6 +3103,8 @@ export function SearchScreen() {
     [filter, setFilter] = useState(false),
     [map, setMap] = useState(true),
     [selected, setSelected] = useState<any>(null),
+    [selectedCluster, setSelectedCluster] = useState<any[]>([]),
+    [clusterZoom, setClusterZoom] = useState<{ lat: number; lng: number; zoom?: number; nonce: number } | null>(null),
     [submitted, setSubmitted] = useState(String(params.q || params.location || "")),
     [areaUnit, setAreaUnit] = useState<ExploreAreaUnit>("Kattha"),
     [mapLayer, setMapLayer] = useState<"standard" | "satellite" | "mouza">("standard"),
@@ -3307,7 +3309,10 @@ export function SearchScreen() {
     searchParams.set("nearLng", String(nearby.lng));
   }
   const feed = useData(`/properties/search?${searchParams}`, [], true);
-  const select = useCallback((p: any) => setSelected(p), []);
+  const select = useCallback((p: any, cluster?: any[]) => {
+    setSelected(p);
+    setSelectedCluster(Array.isArray(cluster) && cluster.length > 1 ? cluster : []);
+  }, []);
 
   useEffect(() => {
     for (const item of feed.data || []) {
@@ -4291,10 +4296,176 @@ export function SearchScreen() {
             <VerifiedPropertyMap
               properties={finalProperties}
               onSelect={select}
+              selectedId={selected ? String(selected._id ?? selected.id ?? "") : null}
               focus={activeFocus}
+              zoomRequest={clusterZoom}
               mapLayer={mapLayer}
               showControls
             />
+            {!isMobile && (() => {
+              const selectedKey = selected ? String(selected._id ?? selected.id ?? "") : "";
+              if (!selectedKey) return null;
+              const visibleKeys = new Set(
+                finalProperties.map((p) => String(p._id ?? p.id ?? ""))
+              );
+              if (!visibleKeys.has(selectedKey)) return null;
+              const group = selectedCluster.filter((p) =>
+                visibleKeys.has(String(p._id ?? p.id ?? ""))
+              );
+              const hasCluster = group.length > 1;
+              const clusterIdx = hasCluster
+                ? Math.max(
+                    0,
+                    group.findIndex((p) => String(p._id ?? p.id ?? "") === selectedKey)
+                  )
+                : 0;
+              const lats = group.map((p) => Number(p?.location?.lat)).filter(Number.isFinite);
+              const lngs = group.map((p) => Number(p?.location?.lng)).filter(Number.isFinite);
+              const canZoomSplit =
+                hasCluster &&
+                lats.length > 1 &&
+                lngs.length > 1 &&
+                Math.max(
+                  Math.max(...lats) - Math.min(...lats),
+                  Math.max(...lngs) - Math.min(...lngs)
+                ) > 0.0005;
+              const openSelected = () => router.push(`/property/${selectedKey}` as any);
+              const stepCluster = (delta: number) => {
+                if (!hasCluster) return;
+                const next = (clusterIdx + delta + group.length) % group.length;
+                setSelected(group[next]);
+              };
+              const areaText = formatExploreArea(
+                selected.sellableArea || selected.totalArea,
+                areaUnit
+              );
+              const distText = formatDistance(selected);
+              return (
+                <View
+                  style={exploreStyles.mapFloatingPreview}
+                  {...(Platform.OS === "web"
+                    ? ({
+                        role: "dialog",
+                        "aria-label": selected.title || "Selected property preview",
+                        onMouseDown: (e: any) => e.stopPropagation(),
+                        onClick: (e: any) => e.stopPropagation(),
+                      } as any)
+                    : {})}
+                >
+                  {hasCluster && (
+                    <View style={exploreStyles.mapClusterBar}>
+                      <Text style={exploreStyles.mapClusterLabel} numberOfLines={1}>
+                        {`${clusterIdx + 1} of ${group.length} here`}
+                      </Text>
+                      <View style={exploreStyles.mapClusterActions}>
+                        {canZoomSplit && (
+                          <TouchableOpacity
+                            accessibilityLabel="Zoom in to separate listings"
+                            style={exploreStyles.mapClusterZoomBtn}
+                            onPress={() =>
+                              setClusterZoom({
+                                lat: Number(selected.location.lat),
+                                lng: Number(selected.location.lng),
+                                nonce: Date.now(),
+                              })
+                            }
+                            activeOpacity={0.8}
+                          >
+                            <MaterialIcons name="zoom-in" size={14} color="#14263E" />
+                            <Text style={exploreStyles.mapClusterZoomText}>Zoom in</Text>
+                          </TouchableOpacity>
+                        )}
+                        <TouchableOpacity
+                          accessibilityLabel="Previous listing at this location"
+                          style={exploreStyles.mapClusterNavBtn}
+                          onPress={() => stepCluster(-1)}
+                          activeOpacity={0.75}
+                        >
+                          <MaterialIcons name="chevron-left" size={16} color="#14263E" />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          accessibilityLabel="Next listing at this location"
+                          style={exploreStyles.mapClusterNavBtn}
+                          onPress={() => stepCluster(1)}
+                          activeOpacity={0.75}
+                        >
+                          <MaterialIcons name="chevron-right" size={16} color="#14263E" />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  )}
+                  <View style={exploreStyles.mapFloatingRow}>
+                    <TouchableOpacity
+                      activeOpacity={0.92}
+                      onPress={openSelected}
+                      style={exploreStyles.mapFloatingThumbWrap}
+                    >
+                      <PropertyImage
+                        source={{ uri: resolvePropertyPhotoUrl(selected) }}
+                        fallbackUri={getFallbackPropertyPhotoUrl(selected)}
+                        thumbnailWidth={320}
+                        isPublic
+                        style={StyleSheet.absoluteFill}
+                        resizeMode="cover"
+                      />
+                    </TouchableOpacity>
+                    <View style={exploreStyles.mapFloatingBody}>
+                      <View style={exploreStyles.mapFloatingTopRow}>
+                        <View style={exploreStyles.mapFloatingTypePill}>
+                          <Text style={exploreStyles.mapFloatingTypeText} numberOfLines={1}>
+                            {String(selected.type || "Property").toUpperCase()}
+                          </Text>
+                        </View>
+                        <Text style={exploreStyles.mapFloatingLoc} numberOfLines={1}>
+                          {[selected.location?.area, selected.location?.district]
+                            .filter(Boolean)
+                            .join(", ") || "Bihar"}
+                        </Text>
+                        <TouchableOpacity
+                          accessibilityLabel="Close property preview"
+                          onPress={() => {
+                            setSelected(null);
+                            setSelectedCluster([]);
+                          }}
+                          style={exploreStyles.mapFloatingCloseBtn}
+                          activeOpacity={0.75}
+                        >
+                          <MaterialIcons name="close" size={16} color="#14263E" />
+                        </TouchableOpacity>
+                      </View>
+                      <TouchableOpacity activeOpacity={0.8} onPress={openSelected}>
+                        <Text style={exploreStyles.mapFloatingTitle} numberOfLines={1}>
+                          {selected.title || "Verified property"}
+                        </Text>
+                        <View style={exploreStyles.mapFloatingMetaRow}>
+                          <Text style={exploreStyles.mapFloatingPrice}>
+                            {money(selected.price)}
+                          </Text>
+                          {Boolean(areaText) && (
+                            <Text style={exploreStyles.mapFloatingMeta} numberOfLines={1}>
+                              {areaText}
+                            </Text>
+                          )}
+                          {Boolean(distText) && (
+                            <Text style={exploreStyles.mapFloatingMeta} numberOfLines={1}>
+                              {`· ${distText}`}
+                            </Text>
+                          )}
+                        </View>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={exploreStyles.mapFloatingCta}
+                        onPress={openSelected}
+                        activeOpacity={0.85}
+                      >
+                        <Text style={exploreStyles.mapFloatingCtaText}>View Property</Text>
+                        <MaterialIcons name="arrow-forward" size={15} color="#14263E" />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                </View>
+              );
+            })()}
             {(resolvingSearch || feed.loading) && (
               <View
                 pointerEvents="none"
@@ -4323,21 +4494,169 @@ export function SearchScreen() {
           </View>
         )}
 
-        {selected && map && finalProperties.some((p) => p._id === selected._id) && (
-          <View style={exploreStyles.selectedPreviewCard}>
-            <View style={{ flex: 1 }}>
-              <PropertyCard property={selected} compact distanceLabel={formatDistance(selected)} areaLabel={formatExploreArea(selected.sellableArea || selected.totalArea, areaUnit)} />
-            </View>
-            <TouchableOpacity
-              style={exploreStyles.selectedActionBtn}
-              onPress={() => router.push(`/property/${selected._id}` as any)}
-              activeOpacity={0.85}
+        {/* On mobile, dock the selected property preview directly beneath the map so pins and layer pills stay clear. */}
+        {map && isMobile && (() => {
+          const selectedKey = selected ? String(selected._id ?? selected.id ?? "") : "";
+          if (!selectedKey) return null;
+          const visibleKeys = new Set(
+            finalProperties.map((p) => String(p._id ?? p.id ?? ""))
+          );
+          if (!visibleKeys.has(selectedKey)) return null;
+          const group = selectedCluster.filter((p) =>
+            visibleKeys.has(String(p._id ?? p.id ?? ""))
+          );
+          const hasCluster = group.length > 1;
+          const clusterIdx = hasCluster
+            ? Math.max(
+                0,
+                group.findIndex((p) => String(p._id ?? p.id ?? "") === selectedKey)
+              )
+            : 0;
+          const lats = group.map((p) => Number(p?.location?.lat)).filter(Number.isFinite);
+          const lngs = group.map((p) => Number(p?.location?.lng)).filter(Number.isFinite);
+          const canZoomSplit =
+            hasCluster &&
+            lats.length > 1 &&
+            lngs.length > 1 &&
+            Math.max(
+              Math.max(...lats) - Math.min(...lats),
+              Math.max(...lngs) - Math.min(...lngs)
+            ) > 0.0005;
+          const openSelected = () => router.push(`/property/${selectedKey}` as any);
+          const stepCluster = (delta: number) => {
+            if (!hasCluster) return;
+            const next = (clusterIdx + delta + group.length) % group.length;
+            setSelected(group[next]);
+          };
+          const areaText = formatExploreArea(
+            selected.sellableArea || selected.totalArea,
+            areaUnit
+          );
+          const distText = formatDistance(selected);
+          return (
+            <View
+              style={exploreStyles.mapDockedPreviewMobile}
+              {...(Platform.OS === "web"
+                ? ({
+                    role: "dialog",
+                    "aria-label": selected.title || "Selected property preview",
+                  } as any)
+                : {})}
             >
-              <Text style={exploreStyles.selectedActionBtnText}>View full property details</Text>
-              <MaterialIcons name="arrow-forward" size={17} color="#14263E" />
-            </TouchableOpacity>
-          </View>
-        )}
+              {hasCluster && (
+                <View style={exploreStyles.mapClusterBar}>
+                  <Text style={exploreStyles.mapClusterLabel} numberOfLines={1}>
+                    {`${clusterIdx + 1} of ${group.length} here`}
+                  </Text>
+                  <View style={exploreStyles.mapClusterActions}>
+                    {canZoomSplit && (
+                      <TouchableOpacity
+                        accessibilityLabel="Zoom in to separate listings"
+                        style={exploreStyles.mapClusterZoomBtn}
+                        onPress={() =>
+                          setClusterZoom({
+                            lat: Number(selected.location.lat),
+                            lng: Number(selected.location.lng),
+                            nonce: Date.now(),
+                          })
+                        }
+                        activeOpacity={0.8}
+                      >
+                        <MaterialIcons name="zoom-in" size={14} color="#14263E" />
+                        <Text style={exploreStyles.mapClusterZoomText}>Zoom in</Text>
+                      </TouchableOpacity>
+                    )}
+                    <TouchableOpacity
+                      accessibilityLabel="Previous listing at this location"
+                      style={exploreStyles.mapClusterNavBtn}
+                      onPress={() => stepCluster(-1)}
+                      activeOpacity={0.75}
+                    >
+                      <MaterialIcons name="chevron-left" size={16} color="#14263E" />
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      accessibilityLabel="Next listing at this location"
+                      style={exploreStyles.mapClusterNavBtn}
+                      onPress={() => stepCluster(1)}
+                      activeOpacity={0.75}
+                    >
+                      <MaterialIcons name="chevron-right" size={16} color="#14263E" />
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
+              <View style={exploreStyles.mapFloatingRow}>
+                <TouchableOpacity
+                  activeOpacity={0.92}
+                  onPress={openSelected}
+                  style={exploreStyles.mapFloatingThumbWrap}
+                >
+                  <PropertyImage
+                    source={{ uri: resolvePropertyPhotoUrl(selected) }}
+                    fallbackUri={getFallbackPropertyPhotoUrl(selected)}
+                    thumbnailWidth={320}
+                    isPublic
+                    style={StyleSheet.absoluteFill}
+                    resizeMode="cover"
+                  />
+                </TouchableOpacity>
+                <View style={exploreStyles.mapFloatingBody}>
+                  <View style={exploreStyles.mapFloatingTopRow}>
+                    <View style={exploreStyles.mapFloatingTypePill}>
+                      <Text style={exploreStyles.mapFloatingTypeText} numberOfLines={1}>
+                        {String(selected.type || "Property").toUpperCase()}
+                      </Text>
+                    </View>
+                    <Text style={exploreStyles.mapFloatingLoc} numberOfLines={1}>
+                      {[selected.location?.area, selected.location?.district]
+                        .filter(Boolean)
+                        .join(", ") || "Bihar"}
+                    </Text>
+                    <TouchableOpacity
+                      accessibilityLabel="Close property preview"
+                      onPress={() => {
+                        setSelected(null);
+                        setSelectedCluster([]);
+                      }}
+                      style={exploreStyles.mapFloatingCloseBtn}
+                      activeOpacity={0.75}
+                    >
+                      <MaterialIcons name="close" size={16} color="#14263E" />
+                    </TouchableOpacity>
+                  </View>
+                  <TouchableOpacity activeOpacity={0.8} onPress={openSelected}>
+                    <Text style={exploreStyles.mapFloatingTitle} numberOfLines={1}>
+                      {selected.title || "Verified property"}
+                    </Text>
+                    <View style={exploreStyles.mapFloatingMetaRow}>
+                      <Text style={exploreStyles.mapFloatingPrice}>
+                        {money(selected.price)}
+                      </Text>
+                      {Boolean(areaText) && (
+                        <Text style={exploreStyles.mapFloatingMeta} numberOfLines={1}>
+                          {areaText}
+                        </Text>
+                      )}
+                      {Boolean(distText) && (
+                        <Text style={exploreStyles.mapFloatingMeta} numberOfLines={1}>
+                          {`· ${distText}`}
+                        </Text>
+                      )}
+                    </View>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={exploreStyles.mapFloatingCta}
+                    onPress={openSelected}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={exploreStyles.mapFloatingCtaText}>View Property</Text>
+                    <MaterialIcons name="arrow-forward" size={15} color="#14263E" />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          );
+        })()}
 
         {/* Recommended Properties Grid Section */}
         <View style={exploreStyles.bottomSection}>
@@ -5241,6 +5560,182 @@ const exploreStyles = StyleSheet.create({
   selectedActionBtnText: {
     fontFamily: font,
     fontSize: 14,
+    fontWeight: "800",
+    color: "#14263E",
+  },
+  mapFloatingPreview: {
+    position: "absolute",
+    bottom: 24,
+    right: 14,
+    width: 400,
+    maxWidth: "calc(100% - 28px)" as any,
+    zIndex: 620,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderColor: "rgba(20, 38, 62, 0.14)",
+    padding: 10,
+    gap: 8,
+    ...Platform.select({
+      web: {
+        boxShadow: "0 16px 38px -10px rgba(12, 26, 44, 0.36)",
+      },
+    }),
+  },
+  mapDockedPreviewMobile: {
+    marginTop: 10,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: "rgba(20, 38, 62, 0.14)",
+    padding: 10,
+    gap: 8,
+    ...Platform.select({
+      web: {
+        boxShadow: "0 10px 24px -10px rgba(12, 26, 44, 0.22)",
+      },
+    }),
+  },
+  mapFloatingRow: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 12,
+  },
+  mapClusterBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingBottom: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: "#E8ECF2",
+    gap: 8,
+  },
+  mapClusterLabel: {
+    fontFamily: font,
+    fontSize: 11.5,
+    fontWeight: "800",
+    color: "#14263E",
+    flex: 1,
+  },
+  mapClusterActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  mapClusterZoomBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    height: 26,
+    paddingHorizontal: 8,
+    borderRadius: 999,
+    backgroundColor: "#FFF6D6",
+    borderWidth: 1,
+    borderColor: "#F2D57E",
+    ...Platform.select({ web: { cursor: "pointer" } }),
+  },
+  mapClusterZoomText: {
+    fontFamily: font,
+    fontSize: 11,
+    fontWeight: "800",
+    color: "#14263E",
+  },
+  mapClusterNavBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: "#F1F5F9",
+    alignItems: "center",
+    justifyContent: "center",
+    ...Platform.select({ web: { cursor: "pointer" } }),
+  },
+  mapFloatingThumbWrap: {
+    width: 108,
+    minHeight: 108,
+    borderRadius: 12,
+    overflow: "hidden",
+    backgroundColor: "#E9E4D5",
+    ...Platform.select({ web: { cursor: "pointer" } }),
+  },
+  mapFloatingBody: {
+    flex: 1,
+    minWidth: 0,
+    justifyContent: "space-between",
+    gap: 5,
+  },
+  mapFloatingTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  mapFloatingTypePill: {
+    backgroundColor: "#FFF1C0",
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  mapFloatingTypeText: {
+    fontFamily: font,
+    fontSize: 10,
+    fontWeight: "800",
+    color: "#14263E",
+  },
+  mapFloatingLoc: {
+    flex: 1,
+    minWidth: 0,
+    fontFamily: font,
+    fontSize: 11.5,
+    fontWeight: "600",
+    color: "#64748B",
+  },
+  mapFloatingCloseBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: "#F1F5F9",
+    alignItems: "center",
+    justifyContent: "center",
+    ...Platform.select({ web: { cursor: "pointer" } }),
+  },
+  mapFloatingTitle: {
+    fontFamily: font,
+    fontSize: 14,
+    fontWeight: "800",
+    color: "#14263E",
+  },
+  mapFloatingMetaRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    flexWrap: "wrap",
+    gap: 5,
+  },
+  mapFloatingPrice: {
+    fontFamily: font,
+    fontSize: 15,
+    fontWeight: "800",
+    color: "#0B8A3E",
+  },
+  mapFloatingMeta: {
+    fontFamily: font,
+    fontSize: 11.5,
+    fontWeight: "600",
+    color: "#475569",
+  },
+  mapFloatingCta: {
+    height: 34,
+    borderRadius: 999,
+    backgroundColor: "#FCC61C",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingHorizontal: 14,
+    marginTop: 2,
+    ...Platform.select({ web: { cursor: "pointer" } }),
+  },
+  mapFloatingCtaText: {
+    fontFamily: font,
+    fontSize: 12.5,
     fontWeight: "800",
     color: "#14263E",
   },
