@@ -1,11 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import api from "./authService";
 import {
   formatNotificationTime,
   notificationInitials,
+  notificationService,
   resolveNotificationRoute,
 } from "./notificationService";
 
 describe("notificationService helpers", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   it("maps every notification target kind to the matching website route", () => {
     expect(resolveNotificationRoute({ kind: "inquiry", id: "inq123" }, "user")).toBe(
       "/messages?inquiryId=inq123"
@@ -74,5 +79,24 @@ describe("notificationService helpers", () => {
       /2/
     );
     expect(formatNotificationTime("not-a-date", "en", now)).toBe("");
+  });
+
+  it("chunks markAllRead payloads into batches of at most 200 IDs", async () => {
+    const patchSpy = vi
+      .spyOn(api, "patch")
+      .mockImplementation(async (_url, body: any) => ({
+        data: { modifiedCount: Array.isArray(body?.ids) ? body.ids.length : 0 },
+      }) as any);
+
+    expect(await notificationService.markAllRead([])).toBe(0);
+    expect(patchSpy).not.toHaveBeenCalled();
+
+    const ids = Array.from({ length: 450 }, (_, i) => `id-${i}`);
+    const total = await notificationService.markAllRead(ids);
+    expect(total).toBe(450);
+    expect(patchSpy).toHaveBeenCalledTimes(3);
+    expect((patchSpy.mock.calls[0][1] as { ids: string[] }).ids).toHaveLength(200);
+    expect((patchSpy.mock.calls[1][1] as { ids: string[] }).ids).toHaveLength(200);
+    expect((patchSpy.mock.calls[2][1] as { ids: string[] }).ids).toHaveLength(50);
   });
 });

@@ -55,11 +55,25 @@ export const notificationService = {
   },
 
   async markAllRead(ids?: string[]): Promise<number> {
-    const { data } = await api.patch<{ modifiedCount?: number }>(
-      "/push/notifications/read-all",
-      ids ? { ids } : {}
-    );
-    return typeof data?.modifiedCount === "number" ? data.modifiedCount : 0;
+    if (!ids) {
+      const { data } = await api.patch<{ modifiedCount?: number }>(
+        "/push/notifications/read-all",
+        {}
+      );
+      return typeof data?.modifiedCount === "number" ? data.modifiedCount : 0;
+    }
+    if (ids.length === 0) return 0;
+    const chunkSize = 200;
+    let totalModified = 0;
+    for (let i = 0; i < ids.length; i += chunkSize) {
+      const chunk = ids.slice(i, i + chunkSize);
+      const { data } = await api.patch<{ modifiedCount?: number }>(
+        "/push/notifications/read-all",
+        { ids: chunk }
+      );
+      totalModified += typeof data?.modifiedCount === "number" ? data.modifiedCount : 0;
+    }
+    return totalModified;
   },
 
   async getPreferences(signal?: AbortSignal): Promise<{

@@ -165,6 +165,7 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language, p
   const prefs = useNotificationPrefsStore(state => state.prefs);
   const prefsSyncing = useNotificationPrefsStore(state => state.syncing);
   const prefsSyncError = useNotificationPrefsStore(state => state.syncError);
+  const prefsSyncRevision = useNotificationPrefsStore(state => state.syncRevision);
   const togglePref = useNotificationPrefsStore(state => state.togglePref);
   const hydratePrefs = useNotificationPrefsStore(state => state.hydrateFromServer);
   const [page, setPage] = useState<NotificationPage>();
@@ -178,6 +179,12 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language, p
     void refreshNotificationCount();
     void hydratePrefs(userId);
   }, [userId, hydratePrefs]);
+
+  useEffect(() => {
+    if (prefsSyncRevision > 0) {
+      void refreshNotificationCount();
+    }
+  }, [prefsSyncRevision]);
 
   useEffect(() => {
     const controller = new AbortController();

@@ -11,6 +11,7 @@ const mongoose = require("mongoose");
 
 const pushRoutes = require("../dist/routes/push.routes").default;
 const { User } = require("../dist/models/User.model");
+const { Notification } = require("../dist/models/Notification.model");
 const { PushDevice } = require("../dist/models/PushDevice.model");
 const { deliverDeviceAlert } = require("../dist/services/deviceAlerts");
 
@@ -186,6 +187,54 @@ describe("Notification Preferences Sync (MongoDB)", () => {
     } finally {
       User.findOne = origFindOne;
       PushDevice.find = origPushFind;
+    }
+  });
+
+  test("unread count excludes muted categories while keeping push-only mute counted", async () => {
+    const user = {
+      _id: makeId(),
+      role: "user",
+      name: "Count User",
+      passwordHash: "hash",
+      sessionVersion: 0,
+      isActive: true,
+      isSuspended: false,
+      notificationPreferences: { visits: true, messages: false, deals: true, kyc: true, push: true },
+    };
+    const unreadRows = [
+      { _id: makeId(), recipient: user._id, title: "New message", data: { kind: "inquiry", id: String(makeId()) }, readAt: null },
+      { _id: makeId(), recipient: user._id, title: "Site visit confirmed", data: { kind: "site_visit", id: String(makeId()) }, readAt: null },
+      { _id: makeId(), recipient: user._id, title: "Counter offer received", data: { kind: "deal", id: String(makeId()) }, readAt: null },
+    ];
+
+    const origFindById = User.findById;
+    const origNotifFind = Notification.find;
+    const origCount = Notification.countDocuments;
+    const origRedis = process.env.REALTIME_REDIS_URL;
+    delete process.env.REALTIME_REDIS_URL;
+
+    User.findById = (id) => mockQuery(String(id) === String(user._id) ? { ...user } : null);
+    Notification.find = () => mockQuery(unreadRows);
+    Notification.countDocuments = () => mockQuery(unreadRows.length);
+
+    try {
+      await withServer(async (base) => {
+        const headers = { Authorization: `Bearer ${makeToken(user)}` };
+
+        // messages muted -> only visit + deal counted (2)
+        const r1 = await (await fetch(`${base}/push/notifications/unread`, { headers })).json();
+        assert.equal(r1.unread, 2);
+
+        // Only push master toggle off (all categories enabled) -> all 3 still counted in inbox badge
+        user.notificationPreferences = { visits: true, messages: true, deals: true, kyc: true, push: false };
+        const r2 = await (await fetch(`${base}/push/notifications/unread`, { headers })).json();
+        assert.equal(r2.unread, 3);
+      });
+    } finally {
+      User.findById = origFindById;
+      Notification.find = origNotifFind;
+      Notification.countDocuments = origCount;
+      if (origRedis !== undefined) process.env.REALTIME_REDIS_URL = origRedis;
     }
   });
 });

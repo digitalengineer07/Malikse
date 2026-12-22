@@ -4,48 +4,8 @@ import { isObjectIdOrHexString } from "mongoose";
 import { Notification } from "../models/Notification.model";
 import { PushDevice } from "../models/PushDevice.model";
 import { PushReceipt } from "../models/PushReceipt.model";
-import { User, type INotificationPreferences } from "../models/User.model";
-
-function classifyAlertCategory(
-  kind?: string | null,
-  title?: string | null
-): Exclude<keyof INotificationPreferences, "push"> {
-  const normalizedTitle = (title || "").toLowerCase();
-  if (
-    kind === "site_visit" ||
-    normalizedTitle.includes("visit") ||
-    normalizedTitle.includes("advisor assigned")
-  ) {
-    return "visits";
-  }
-  if (
-    kind === "inquiry" ||
-    normalizedTitle.includes("message") ||
-    normalizedTitle.includes("chat")
-  ) {
-    return "messages";
-  }
-  if (
-    kind === "deal" ||
-    normalizedTitle.includes("offer") ||
-    normalizedTitle.includes("deal") ||
-    normalizedTitle.includes("sold")
-  ) {
-    return "deals";
-  }
-  return "kyc";
-}
-
-function isDeviceAlertAllowedByPrefs(
-  prefs: Partial<INotificationPreferences> | undefined,
-  kind?: string | null,
-  title?: string | null
-): boolean {
-  if (!prefs) return true;
-  if (prefs.push === false) return false;
-  const category = classifyAlertCategory(kind, title);
-  return prefs[category] !== false;
-}
+import { User } from "../models/User.model";
+import { isDeviceAlertAllowedByPrefs } from "./notificationCategory";
 
 type Ticket = { status: "ok" | "error"; id?: string; details?: { error?: string } };
 const lifetime = 60 * 60;

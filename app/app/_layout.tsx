@@ -95,6 +95,7 @@ export default function RootLayout() {
         receiveLiveNotification(userId, event.item);
       } else if (event.type === "preferences.changed") {
         void useNotificationPrefsStore.getState().hydrateFromServer(userId, { force: true });
+        scheduleNotificationCount();
       } else if (event.type === "sync") {
         scheduleNotificationCount();
         void useNotificationPrefsStore.getState().hydrateFromServer(userId, { force: true });

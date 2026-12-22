@@ -1,6 +1,8 @@
 import Redis from "ioredis";
 import { randomUUID } from "crypto";
 import { Notification } from "../models/Notification.model";
+import { User } from "../models/User.model";
+import { isAlertCategoryEnabled } from "./notificationCategory";
 
 export type LiveEvent = { type: "notification" | "inbox.changed" | "conversation.changed" | "preferences.changed" | "session.revoked" | "transport.reset";
   userId: string; transient?: boolean; eventId?: string; target?: { kind: string; id: string }; item?: unknown };
@@ -58,8 +60,29 @@ export async function unreadCount(userId: string): Promise<number> {
   const existing = counts.get(key);
   if (existing) return existing;
   const work = (async () => {
-    const count = await Notification.countDocuments({ recipient: userId, readAt: null, listingBroadcast: { $ne: true } })
-      .read("primary").maxTimeMS(3000);
+    const baseFilter = { recipient: userId, readAt: null, listingBroadcast: { $ne: true } };
+    const userDoc = await User.findById(userId).select("notificationPreferences").read("primary").maxTimeMS(3000).lean();
+    const prefs = userDoc?.notificationPreferences;
+    const hasMutedCategory = Boolean(
+      prefs &&
+      (prefs.visits === false ||
+        prefs.messages === false ||
+        prefs.deals === false ||
+        prefs.kyc === false)
+    );
+    let count: number;
+    if (!hasMutedCategory) {
+      count = await Notification.countDocuments(baseFilter).read("primary").maxTimeMS(3000);
+    } else {
+      const items = await Notification.find(baseFilter)
+        .select("title data.kind")
+        .read("primary")
+        .maxTimeMS(3000)
+        .lean();
+      count = items.filter((item) =>
+        isAlertCategoryEnabled(prefs, (item.data as { kind?: string } | undefined)?.kind, item.title)
+      ).length;
+    }
     if (cacheAvailable) await liveRedis().set(key, String(count), "EX", 30).catch(() => {});
     return count;
   })().finally(() => counts.delete(key));

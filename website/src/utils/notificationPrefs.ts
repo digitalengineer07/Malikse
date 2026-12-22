@@ -80,6 +80,7 @@ interface NotificationPrefsState {
   loading: boolean;
   syncing: boolean;
   syncError: string | null;
+  syncRevision: number;
   setPref: (key: keyof AlertPrefs, value: boolean) => void;
   togglePref: (key: keyof AlertPrefs) => boolean;
   hydrateFromServer: (userId: string, options?: { force?: boolean }) => Promise<void>;
@@ -92,6 +93,7 @@ export const useNotificationPrefsStore = create<NotificationPrefsState>((set, ge
   loading: false,
   syncing: false,
   syncError: null,
+  syncRevision: 0,
 
   setPref: (key, value) => {
     const prevValue = get().prefs[key];
@@ -121,7 +123,7 @@ export const useNotificationPrefsStore = create<NotificationPrefsState>((set, ge
           }
         }
         writeStoredPrefs(merged);
-        set({ prefs: merged, hydratedForUser: targetUserId });
+        set((state) => ({ prefs: merged, hydratedForUser: targetUserId, syncRevision: state.syncRevision + 1 }));
       })
       .catch(() => {
         if (activeUserId !== targetUserId || keyVersions[key] !== version) return;
@@ -200,6 +202,7 @@ export const useNotificationPrefsStore = create<NotificationPrefsState>((set, ge
       loading: false,
       syncing: false,
       syncError: null,
+      syncRevision: 0,
     });
   },
 }));

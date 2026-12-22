@@ -97,6 +97,7 @@ export default function NotificationToastHost() {
   const authState = useAuthStore((state) => state.authState);
   const user = useAuthStore((state) => state.user);
   const toasts = useNotificationStore((state) => state.toasts);
+  const prefsSyncRevision = useNotificationPrefsStore((state) => state.syncRevision);
   const isAuthenticated = authState === "AUTHENTICATED" && Boolean(user?.id);
 
   // Single global poller for unread count + new incoming toast alerts + synced alert preferences.
@@ -135,6 +136,13 @@ export default function NotificationToastHost() {
       void refreshNotificationCount({ detectToasts: true });
     }
   }, [pathname, isAuthenticated]);
+
+  // Refresh the bell badge count immediately after alert preferences are saved to MongoDB.
+  React.useEffect(() => {
+    if (isAuthenticated && prefsSyncRevision > 0) {
+      void refreshNotificationCount({ force: true, detectToasts: false });
+    }
+  }, [isAuthenticated, prefsSyncRevision]);
 
   // Hide the bottom-right jump arrow while a notification toast is visible.
   React.useEffect(() => {
