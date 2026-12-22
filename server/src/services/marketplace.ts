@@ -84,11 +84,11 @@ async function findActiveRoleUser(
 }
 
 export async function assignedStaff(property: any, session?: ClientSession) {
-  const activeVerifier = await findActiveRoleUser(property.assignedVerifierId, "verifier", session);
-  if (activeVerifier) return activeVerifier;
-
   const activeAdvisor = await findActiveRoleUser(property.assignedAdvisorId, "advisor", session);
   if (activeAdvisor) return activeAdvisor;
+
+  const activeVerifier = await findActiveRoleUser(property.assignedVerifierId, "verifier", session);
+  if (activeVerifier) return activeVerifier;
 
   const propertyId = property?._id;
   let targetLocation = property?.location;
@@ -116,8 +116,8 @@ export async function assignedStaff(property: any, session?: ClientSession) {
 
   const nextAdvisorId: Types.ObjectId | null = resolved.advisorId ?? null;
   const nextVerifierId: Types.ObjectId | null = resolved.verifierId ?? null;
-  const candidateId = nextVerifierId ?? nextAdvisorId;
-  const candidateRole: "verifier" | "advisor" = nextVerifierId ? "verifier" : "advisor";
+  const candidateId = nextAdvisorId ?? nextVerifierId;
+  const candidateRole: "advisor" | "verifier" = nextAdvisorId ? "advisor" : "verifier";
 
   if (!candidateId) {
     throw new OfferError(409, "Assigned staff is unavailable. Please try again after reassignment");
@@ -146,8 +146,8 @@ export async function assignedStaff(property: any, session?: ClientSession) {
         .lean();
       if (latest) {
         const raced =
-          (await findActiveRoleUser(latest.assignedVerifierId, "verifier", session)) ||
-          (await findActiveRoleUser(latest.assignedAdvisorId, "advisor", session));
+          (await findActiveRoleUser(latest.assignedAdvisorId, "advisor", session)) ||
+          (await findActiveRoleUser(latest.assignedVerifierId, "verifier", session));
         if (raced) {
           property.assignedAdvisorId = latest.assignedAdvisorId ?? null;
           property.assignedVerifierId = latest.assignedVerifierId ?? null;
