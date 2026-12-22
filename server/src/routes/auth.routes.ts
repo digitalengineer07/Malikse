@@ -614,15 +614,64 @@ router.post("/google", async (req, res) => {
       return res.status(403).json({ message: "This account cannot sign in with Google." });
     }
     const acceptTerms = req.body?.termsAccepted === true;
+    const now = new Date();
     if (!user) {
-      if (await User.exists({ email })) return res.status(409).json({ message: "Sign in with your existing MalikSe credentials." });
-      user = new User({
-        name: (profile.name?.trim() || email.split("@")[0]).slice(0, 120),
-        email, googleId: profile.sub, role: "user", emailVerifiedAt: new Date(),
-        ...(acceptTerms ? { termsAcceptedAt: new Date() } : {}),
-      });
+      const existing = await User.findOne({ email });
+      if (existing) {
+        if (existing.role !== "user" || !accountEnabled(existing) || existing.deletionRequestedAt) {
+          return res.status(403).json({ message: "This account cannot sign in with Google." });
+        }
+        if (existing.googleId && existing.googleId !== profile.sub) {
+          return res.status(409).json({ message: "This email is already linked to another Google account." });
+        }
+        const hadVerifiedEmail = Boolean(existing.emailVerifiedAt);
+        const updateDoc: Record<string, any> = {
+          $set: {
+            googleId: profile.sub,
+            ...(!hadVerifiedEmail ? { emailVerifiedAt: now } : {}),
+            ...(acceptTerms && !existing.termsAcceptedAt ? { termsAcceptedAt: now } : {}),
+          },
+        };
+        if (!hadVerifiedEmail) {
+          // Pre-account takeover defense: revoke any unverified password and active sessions
+          // before trusting this Google-verified identity on an existing unverified email record.
+          updateDoc.$unset = { passwordHash: 1, refreshTokenHash: 1, refreshTokenExpiresAt: 1 };
+          updateDoc.$inc = { sessionVersion: 1 };
+        }
+        const linked = await User.findOneAndUpdate(
+          {
+            _id: existing._id,
+            role: "user",
+            isSuspended: { $ne: true },
+            isActive: { $ne: false },
+            deletionRequestedAt: { $exists: false },
+            $or: [{ googleId: { $exists: false } }, { googleId: null }],
+          },
+          updateDoc,
+          { returnDocument: "after", runValidators: true }
+        );
+        if (!linked) {
+          return res.status(409).json({ message: "Please try signing in with Google again." });
+        }
+        if (!hadVerifiedEmail) {
+          await Promise.all([
+            PasswordReset.deleteMany({ $or: [{ userId: linked._id }, { email }] }).catch(() => {}),
+            LoginOtp.deleteMany({ $or: [{ userId: linked._id }, { destination: email }] }).catch(() => {}),
+          ]);
+        }
+        user = linked;
+      } else {
+        user = new User({
+          name: (profile.name?.trim() || email.split("@")[0]).slice(0, 120),
+          email,
+          googleId: profile.sub,
+          role: "user",
+          emailVerifiedAt: now,
+          ...(acceptTerms ? { termsAcceptedAt: now } : {}),
+        });
+      }
     } else if (acceptTerms && !user.termsAcceptedAt) {
-      user.termsAcceptedAt = new Date();
+      user.termsAcceptedAt = now;
     }
 
     const { accessToken, refreshToken } = generateTokens(user);
