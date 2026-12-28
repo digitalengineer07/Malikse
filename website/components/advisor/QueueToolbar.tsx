@@ -9,7 +9,7 @@ import {
 interface QueueToolbarProps {
   search: string;
   onSearchChange: (value: string) => void;
-  typeChips: { key: string; label: string }[];
+  typeChips: { key: string; label: string; count?: number }[];
   selectedType: string;
   onSelectType: (typeKey: string) => void;
   sort: AdvisorSortKey;
@@ -36,7 +36,8 @@ export default function QueueToolbar({
           <MaterialIcons name="search" size={18} color="#667085" />
         </span>
         <input
-          type="search"
+          type="text"
+          role="searchbox"
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder="Search title, area or PIN…"
@@ -65,7 +66,10 @@ export default function QueueToolbar({
               className={`aq-chip${active ? " is-active" : ""}`}
               onClick={() => onSelectType(chip.key)}
             >
-              {chip.label}
+              <span>{chip.label}</span>
+              {typeof chip.count === "number" && (
+                <span className="aq-chip-count">{chip.count}</span>
+              )}
             </button>
           );
         })}

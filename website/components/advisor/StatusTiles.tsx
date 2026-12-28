@@ -1,7 +1,7 @@
 import React from "react";
 import {
   ADVISOR_STATUS_META,
-  TILE_STATUS_ORDER,
+  getVisibleStatusTiles,
   type AdvisorStatusKey,
 } from "./advisorQueueUtils";
 
@@ -22,18 +22,20 @@ export default function StatusTiles({
     return (
       <div className="aq-tiles-scroll" aria-hidden="true">
         <div className="aq-tiles">
-          {TILE_STATUS_ORDER.map((key) => (
-            <div key={key} className="aq-skel aq-tile-skel" />
+          {[0, 1, 2, 3].map((idx) => (
+            <div key={idx} className="aq-skel aq-tile-skel" />
           ))}
         </div>
       </div>
     );
   }
 
+  const visibleKeys = getVisibleStatusTiles(counts, selectedStatus);
+
   return (
     <div className="aq-tiles-scroll">
       <div className="aq-tiles" role="tablist" aria-label="Filter queue by status">
-        {TILE_STATUS_ORDER.map((key) => {
+        {visibleKeys.map((key) => {
           const meta = ADVISOR_STATUS_META[key];
           const selected = selectedStatus === key;
           const count = counts[key] ?? 0;

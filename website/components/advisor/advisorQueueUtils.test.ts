@@ -9,6 +9,8 @@ import {
   formatArea,
   formatDateIN,
   formatINR,
+  getAvailableTypeChips,
+  getVisibleStatusTiles,
   getWaitingInfo,
   shouldCheckValues,
 } from "./advisorQueueUtils";
@@ -89,6 +91,24 @@ describe("advisorQueueUtils", () => {
       rejected: 1,
       sold: 1,
     });
+
+    const sparseCounts = computeStatusCounts([
+      makeListing({ _id: "1", status: "pending" }),
+      makeListing({ _id: "2", status: "verified" }),
+      makeListing({ _id: "3", status: "sold" }),
+    ]);
+    expect(getVisibleStatusTiles(sparseCounts, "all")).toEqual(["all", "pending", "verified", "sold"]);
+    expect(getVisibleStatusTiles(sparseCounts, "rejected")).toEqual(["all", "pending", "verified", "rejected", "sold"]);
+
+    expect(getAvailableTypeChips([
+      makeListing({ _id: "1", type: "land" }),
+      makeListing({ _id: "2", type: "land" }),
+      makeListing({ _id: "3", type: "office" }),
+    ])).toEqual([
+      { key: "all", label: "All", count: 3 },
+      { key: "land", label: "Land", count: 2 },
+      { key: "office", label: "Office", count: 1 },
+    ]);
   });
 
   it("filters and sorts across status, type, search, and all 5 sort keys", () => {

@@ -240,11 +240,34 @@ export function computeStatusCounts(items: Listing[]): Record<AdvisorStatusKey, 
   return counts;
 }
 
-export function getAvailableTypeChips(items: Listing[]): { key: string; label: string }[] {
-  const list: { key: string; label: string }[] = [...BASE_TYPE_CHIPS];
-  const hasOffice = items.some((item) => String(item.type || "").toLowerCase() === "office");
-  if (hasOffice) list.push({ key: "office", label: "Office" });
-  return list;
+export function getAvailableTypeChips(items: Listing[]): { key: string; label: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    const raw = String(item.type || "").trim().toLowerCase();
+    if (!raw) continue;
+    counts.set(raw, (counts.get(raw) || 0) + 1);
+  }
+  const chips: { key: string; label: string; count: number }[] = [
+    { key: "all", label: "All", count: items.length },
+  ];
+  const knownOrder = ["land", "flat", "house", "shop", "office"];
+  const orderedKeys = [
+    ...knownOrder.filter((k) => (counts.get(k) || 0) > 0),
+    ...Array.from(counts.keys()).filter((k) => !knownOrder.includes(k) && (counts.get(k) || 0) > 0),
+  ];
+  for (const key of orderedKeys) {
+    chips.push({ key, label: formatTypeLabel(key), count: counts.get(key) || 0 });
+  }
+  return chips;
+}
+
+export function getVisibleStatusTiles(
+  counts: Record<AdvisorStatusKey, number>,
+  selectedStatus: AdvisorStatusKey,
+): AdvisorStatusKey[] {
+  return TILE_STATUS_ORDER.filter(
+    (key) => key === "all" || (counts[key] ?? 0) > 0 || key === selectedStatus,
+  );
 }
 
 export function filterAndSortListings(
@@ -263,15 +286,21 @@ export function filterAndSortListings(
       return false;
     }
     if (query) {
+      const statusLabel = getStatusMeta(item.status).label;
+      const area = getDisplayArea(item);
       const haystack = [
         item.title,
         item.type,
+        statusLabel,
+        item.status,
         item.referenceCode,
         item.location?.mauza,
         item.location?.block,
         item.location?.district,
         item.location?.state,
         item.location?.pincode,
+        item.price > 0 ? String(item.price) : "",
+        area > 0 ? String(area) : "",
       ]
         .filter(Boolean)
         .join(" ")

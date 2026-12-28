@@ -179,14 +179,14 @@
   margin-top: -48px;
   margin-bottom: 20px;
   overflow-x: auto;
-  padding: 4px 2px 10px;
+  padding: 6px 6px 12px;
   scrollbar-width: thin;
 }
 
 .aq-tiles {
   display: grid;
-  grid-template-columns: repeat(7, minmax(136px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 14px;
 }
 
 .aq-tile {
@@ -315,8 +315,11 @@
 }
 
 .aq-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   min-height: 44px;
-  padding: 0 15px;
+  padding: 0 14px;
   border-radius: 999px;
   border: 1.5px solid var(--aq-line);
   background: #ffffff;
@@ -325,7 +328,23 @@
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
+  white-space: nowrap;
   transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.aq-chip-count {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--aq-tile);
+  color: var(--aq-mut);
+  font-variant-numeric: tabular-nums;
+}
+
+.aq-chip.is-active .aq-chip-count {
+  background: var(--aq-y);
+  color: var(--aq-navy);
 }
 
 .aq-chip:hover {
@@ -569,17 +588,17 @@
   background: var(--aq-tile);
 }
 
-/* LAYOUT 1: Horizontal Cards (default) */
+/* LAYOUT 1: Single-column Horizontal Cards (default) */
 .aq-cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(440px, 100%), 1fr));
-  gap: 18px;
+  grid-template-columns: 1fr;
+  gap: 16px;
 }
 
 .aq-card {
   position: relative;
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-columns: 248px minmax(0, 1fr);
   border-radius: 28px;
   background: var(--aq-card);
   border: 1px solid var(--aq-line);
@@ -597,33 +616,61 @@
 
 .aq-card .aq-thumb {
   border-radius: 0;
-  min-height: 224px;
+  min-height: 186px;
   height: 100%;
 }
 
 .aq-card-body {
-  padding: 18px 20px;
+  padding: 20px 24px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 16px;
   min-width: 0;
+}
+
+.aq-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.aq-card-heading {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
 }
 
 .aq-card-title {
   margin: 0;
   font-family: var(--aq-serif);
-  font-size: 19px;
+  font-size: 21px;
   font-weight: 700;
   line-height: 1.25;
   color: var(--aq-navy);
   overflow-wrap: anywhere;
 }
 
+.aq-card-metrics {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  flex: none;
+  text-align: right;
+}
+
+.aq-card-metrics .aq-price {
+  font-size: 24px;
+}
+
 .aq-loc {
   display: flex;
   align-items: flex-start;
   gap: 5px;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--aq-blue);
   line-height: 1.35;
@@ -661,8 +708,18 @@
 }
 
 .aq-card-foot {
-  margin-top: auto;
-  padding-top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid var(--aq-line);
+}
+
+.aq-card-cta {
+  min-width: 170px;
+  flex: none;
 }
 
 /* LAYOUT 2: List Rows */
@@ -1177,7 +1234,12 @@
   }
 
   .aq-tiles {
-    grid-template-columns: repeat(7, minmax(128px, 1fr));
+    display: flex;
+    gap: 10px;
+  }
+
+  .aq-tile {
+    flex: 0 0 136px;
   }
 
   .aq-toolbar {
@@ -1202,15 +1264,37 @@
 
   .aq-card-body {
     padding: 14px;
+    gap: 10px;
+  }
+
+  .aq-card-top {
+    flex-direction: column;
     gap: 8px;
+  }
+
+  .aq-card-metrics {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    width: 100%;
+    text-align: left;
+  }
+
+  .aq-card-metrics .aq-price {
+    font-size: 19px;
   }
 
   .aq-card-title {
     font-size: 16.5px;
   }
 
-  .aq-price {
-    font-size: 19px;
+  .aq-card-foot {
+    padding-top: 8px;
+  }
+
+  .aq-card-cta {
+    width: 100%;
+    min-width: 0;
   }
 
   .aq-row {

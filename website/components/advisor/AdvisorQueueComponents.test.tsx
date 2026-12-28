@@ -42,7 +42,7 @@ const sample: Listing = {
 const nowMs = Date.parse("2026-12-28T06:00:00.000Z");
 
 describe("Advisor Queue components", () => {
-  it("renders accessible StatusTiles with whole-queue counts and selection state", () => {
+  it("renders only useful non-zero StatusTiles plus All properties and selected status", () => {
     const counts = computeStatusCounts([sample, { ...sample, _id: "prop-2", status: "verified" }]);
     const html = renderToStaticMarkup(
       React.createElement(StatusTiles, {
@@ -54,7 +54,10 @@ describe("Advisor Queue components", () => {
     expect(html).toContain('role="tablist"');
     expect(html).toContain('aria-selected="true"');
     expect(html).toContain("Pending Advisor");
+    expect(html).toContain("Verified");
     expect(html).toContain("All properties");
+    expect(html).not.toContain("Correction Needed");
+    expect(html).not.toContain("Rejected");
     expect(html).toContain(">2<");
   });
 
