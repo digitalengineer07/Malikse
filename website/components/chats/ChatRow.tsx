@@ -54,7 +54,7 @@ export default function ChatRow({ row, currentUserId, nowMs, onOpen }: ChatRowPr
         <h3 className="aq-row-title">{participant.name}</h3>
         <div className="aq-loc">
           <span className="aq-loc-icon" aria-hidden="true">
-            <MaterialIcons name="home" size={14} color="#1f5fbf" />
+            <MaterialIcons name="home" size={14} color="#14213d" />
           </span>
           <span>{property.title}</span>
         </div>

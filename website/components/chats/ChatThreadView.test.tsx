@@ -101,6 +101,9 @@ describe("ChatThreadView", () => {
     expect(html).toContain("Visit requests");
     expect(html).toContain("Manage visits");
     expect(html).toContain("Stay safe.");
+    expect(html).toContain("cht-msgs site-scrollbar");
+    expect(html).toContain("Close deal");
+    expect(html).not.toContain("cht-deal-strip");
     expect(html).not.toContain("Attach a file");
   });
 

@@ -16,7 +16,7 @@
 
 /* Main chat card */
 .cht-card {
-  background: var(--aq-card);
+  background: var(--aq-cream);
   border: 1px solid var(--aq-line);
   border-radius: 32px;
   box-shadow: 0 1px 0 var(--aq-line), 0 24px 44px -30px rgba(20, 33, 61, 0.55);
@@ -205,28 +205,13 @@
   color: #1f5fbf;
 }
 
-/* Optional deal actions strip */
-.cht-deal-strip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 10px 20px;
+/* Compact deal status note (shown only when a deal record exists) */
+.cht-deal-note {
+  padding: 7px 20px;
   background: var(--aq-toolbar);
   border-bottom: 1px solid #f0dfad;
-}
-
-.cht-deal-btns {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.cht-deal-status {
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 700;
   color: #6b5300;
 }
 
@@ -248,11 +233,11 @@
 .cht-msgs {
   flex: 1;
   overflow-y: auto;
-  padding: 18px 20px;
+  padding: 18px 20px 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: linear-gradient(180deg, #fffdf8 0%, #ffffff 100%);
+  background: transparent;
 }
 
 .cht-earlier-btn {
@@ -460,64 +445,61 @@
   margin-top: 6px;
 }
 
-/* Quick replies */
+/* Quick replies — transparent floating pills, no clipping */
 .cht-qr {
   display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding: 10px 18px 2px;
-  background: #ffffff;
-  border-top: 1px solid var(--aq-line);
-  scrollbar-width: none;
-}
-
-.cht-qr::-webkit-scrollbar {
-  display: none;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding: 8px 18px 4px;
+  background: transparent;
+  border-top: 0;
 }
 
 .cht-qr button {
   flex: none;
-  border: 1.5px solid var(--aq-line);
-  background: #ffffff;
+  border: 1px solid #dfd7c4;
+  background: rgba(255, 255, 255, 0.72);
   color: var(--aq-navy);
   border-radius: 999px;
-  padding: 6px 13px;
+  padding: 5px 12px;
   font-family: var(--aq-sans);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.14s ease, border-color 0.14s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
 }
 
 .cht-qr button:hover {
   border-color: var(--aq-y);
   background: #fff3cc;
+  transform: translateY(-1px);
 }
 
-/* Composer */
+/* Composer — transparent dock with elevated pill input */
 .cht-cp {
   display: flex;
   gap: 10px;
   align-items: flex-end;
-  padding: 10px 16px 14px;
-  background: #ffffff;
+  padding: 8px 16px 16px;
+  background: transparent;
 }
 
 .cht-ta {
   flex: 1;
-  background: var(--aq-tile);
-  border: 1.5px solid var(--aq-line);
-  border-radius: 26px;
-  padding: 4px 12px;
+  background: #ffffff;
+  border: 1.5px solid #dfd7c4;
+  border-radius: 24px;
+  padding: 3px 16px;
   display: flex;
   align-items: flex-end;
-  transition: border-color 0.14s ease, background-color 0.14s ease;
+  box-shadow: 0 8px 22px -16px rgba(20, 33, 61, 0.35);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .cht-ta:focus-within {
   border-color: var(--aq-y);
-  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(255, 194, 26, 0.22), 0 8px 22px -16px rgba(20, 33, 61, 0.35);
 }
 
 .cht-ta textarea {
@@ -526,13 +508,17 @@
   background: transparent;
   resize: none;
   font-family: var(--aq-sans);
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 500;
   line-height: 1.45;
   color: var(--aq-navy);
-  padding: 10px 4px;
+  padding: 11px 2px;
   max-height: 130px;
   outline: none;
+}
+
+.cht-ta textarea::placeholder {
+  color: #8490a4;
 }
 
 .cht-send {
@@ -543,7 +529,7 @@
   background: var(--aq-navy);
   color: var(--aq-y);
   font-family: var(--aq-sans);
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 700;
   display: inline-flex;
   gap: 7px;
@@ -551,6 +537,7 @@
   justify-content: center;
   cursor: pointer;
   flex: none;
+  box-shadow: 0 10px 22px -14px rgba(20, 33, 61, 0.55);
   transition: transform 0.14s ease, background-color 0.14s ease;
 }
 
@@ -560,8 +547,9 @@
 }
 
 .cht-send:disabled {
-  background: #cbd2de;
-  color: #ffffff;
+  background: #e8ecf2;
+  color: #8b96a5;
+  box-shadow: none;
   cursor: not-allowed;
   transform: none;
 }

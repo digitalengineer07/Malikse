@@ -194,14 +194,14 @@ export function getChatStatusMeta(row: any, currentUserId?: string): ChatStatusM
   const { isBuyerSide } = getParticipantInfo(row, currentUserId);
   return {
     label: "Open chat",
-    color: "#1f5fbf",
-    bg: "#e6f0fd",
-    accent: "#1f5fbf",
+    color: "#14213d",
+    bg: "#f7f4ee",
+    accent: "#14213d",
     panelBg: isBuyerSide
-      ? "linear-gradient(135deg, #e6f0fd 0%, #f4f8ff 100%)"
+      ? "linear-gradient(135deg, #f3efe6 0%, #faf6ee 100%)"
       : "linear-gradient(135deg, #fff3cc 0%, #faf6ee 100%)",
     avatarBg: "#ffffff",
-    avatarFg: isBuyerSide ? "#1f5fbf" : "#14213d",
+    avatarFg: "#14213d",
   };
 }
 

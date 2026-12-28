@@ -326,7 +326,6 @@ export default function ChatThreadView(props: ChatThreadViewProps) {
         ? "Blocked"
         : String(c?.status || "pending");
 
-  const showDealStrip = Boolean(dealId || (isAssignedStaff && !isClosedConversation));
   const quickReplies = isBuyer ? BUYER_QUICK_REPLIES : STAFF_QUICK_REPLIES;
   const composerActive = !isClosedConversation && !conversationBlocked && !needsTermsAcceptance;
 
@@ -485,6 +484,50 @@ export default function ChatThreadView(props: ChatThreadViewProps) {
                 </button>
               )}
 
+              {Boolean(dealId) && (
+                <button type="button" className="cht-pill-btn" onClick={onOpenDeal}>
+                  View deal
+                </button>
+              )}
+
+              {isAssignedStaff &&
+                !isClosedConversation &&
+                (!dealId ||
+                  (deal !== null &&
+                    ["offered", "countered", "accepted", "token_paid"].includes(deal.status) &&
+                    !(deal.status === "countered" && ownProposal))) &&
+                (!confirmMarkSold || !deal || !["accepted", "token_paid"].includes(deal.status) ? (
+                  <button
+                    type="button"
+                    disabled={dealBusy}
+                    className="cht-pill-btn is-navy"
+                    onClick={() => void onCloseDeal()}
+                  >
+                    <MaterialIcons name="task-alt" size={15} color="#ffc21a" />
+                    <span>{dealBusy ? "Closing…" : "Close deal"}</span>
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={dealBusy}
+                      className="cht-pill-btn is-emerald"
+                      onClick={() => void onMarkPropertySold()}
+                    >
+                      <MaterialIcons name="sell" size={15} color="#ffffff" />
+                      <span>{dealBusy ? "Marking sold…" : "Mark sold"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={dealBusy}
+                      className="cht-pill-btn"
+                      onClick={onCancelMarkSold}
+                    >
+                      Cancel
+                    </button>
+                  </>
+                ))}
+
               {Boolean(user?.role !== "admin" && otherId) && (
                 <button
                   type="button"
@@ -523,66 +566,18 @@ export default function ChatThreadView(props: ChatThreadViewProps) {
             </div>
           </header>
 
-          {/* Deal toolbar */}
-          {showDealStrip && (
-            <div className="cht-deal-strip">
-              <div className="cht-deal-btns">
-                {Boolean(dealId) && (
-                  <button type="button" className="cht-pill-btn" onClick={onOpenDeal}>
-                    View offer &amp; deal
-                  </button>
-                )}
-                {isAssignedStaff &&
-                  !isClosedConversation &&
-                  (!dealId ||
-                    (deal !== null &&
-                      ["offered", "countered", "accepted", "token_paid"].includes(deal.status) &&
-                      !(deal.status === "countered" && ownProposal))) &&
-                  (!confirmMarkSold || !deal || !["accepted", "token_paid"].includes(deal.status) ? (
-                    <button
-                      type="button"
-                      disabled={dealBusy}
-                      className="cht-pill-btn is-navy"
-                      onClick={() => void onCloseDeal()}
-                    >
-                      <MaterialIcons name="task-alt" size={15} color="#ffc21a" />
-                      <span>{dealBusy ? "Closing deal…" : "Close deal"}</span>
-                    </button>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        disabled={dealBusy}
-                        className="cht-pill-btn is-emerald"
-                        onClick={() => void onMarkPropertySold()}
-                      >
-                        <MaterialIcons name="sell" size={15} color="#ffffff" />
-                        <span>{dealBusy ? "Marking sold…" : "Mark property sold"}</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={dealBusy}
-                        className="cht-pill-btn"
-                        onClick={onCancelMarkSold}
-                      >
-                        Cancel
-                      </button>
-                    </>
-                  ))}
-              </div>
-              {isAssignedStaff && deal !== null && (
-                <span className="cht-deal-status">
-                  {isSold
-                    ? deal.status === "completed"
-                      ? "Deal closed · Property marked sold"
-                      : "Property sold · Conversation closed"
-                    : deal.status === "countered" && ownProposal
-                      ? "Counteroffer sent · Waiting for buyer"
-                      : ["accepted", "token_paid"].includes(deal.status) && confirmMarkSold
-                        ? "Confirm to mark sold & lock chat."
-                        : `Deal status: ${deal.status.replaceAll("_", " ")}`}
-                </span>
-              )}
+          {/* Compact deal status note (only shown when a deal object exists) */}
+          {isAssignedStaff && deal !== null && (
+            <div className="cht-deal-note" role="status">
+              {isSold
+                ? deal.status === "completed"
+                  ? "Deal closed · Property marked sold"
+                  : "Property sold · Conversation closed"
+                : deal.status === "countered" && ownProposal
+                  ? "Counteroffer sent · Waiting for buyer"
+                  : ["accepted", "token_paid"].includes(deal.status) && confirmMarkSold
+                    ? "Confirm Mark sold to lock chat and close other offers."
+                    : `Deal status: ${deal.status.replaceAll("_", " ")}`}
             </div>
           )}
 
@@ -621,7 +616,7 @@ export default function ChatThreadView(props: ChatThreadViewProps) {
               </div>
             </div>
           ) : (
-            <div ref={scrollRef} className="cht-msgs" aria-live="polite">
+            <div ref={scrollRef} className="cht-msgs site-scrollbar" aria-live="polite">
               {messagesData?.nextBefore != null && (
                 <button
                   type="button"
@@ -792,7 +787,11 @@ export default function ChatThreadView(props: ChatThreadViewProps) {
                   disabled={actionBusy || !draftText.trim()}
                   onClick={() => void onSendMessage()}
                 >
-                  <MaterialIcons name="send" size={17} color="#ffc21a" />
+                  <MaterialIcons
+                    name="send"
+                    size={17}
+                    color={actionBusy || !draftText.trim() ? "#8b96a5" : "#ffc21a"}
+                  />
                   <span>Send</span>
                 </button>
               </div>

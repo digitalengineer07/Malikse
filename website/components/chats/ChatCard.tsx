@@ -64,7 +64,7 @@ export default function ChatCard({ row, currentUserId, nowMs, onOpen }: ChatCard
 
           <div className="ch-vcard-prop">
             <span className="ch-vcard-prop-icon" aria-hidden="true">
-              <MaterialIcons name="home" size={14} color="#1f5fbf" />
+              <MaterialIcons name="home" size={14} color="#14213d" />
             </span>
             <div className="ch-vcard-prop-text">
               <span className="ch-vcard-prop-title">{property.title}</span>

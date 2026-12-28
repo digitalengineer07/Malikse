@@ -24,7 +24,7 @@ interface ChatTableProps {
 export default function ChatTable({ items, currentUserId, nowMs, onOpen }: ChatTableProps) {
   return (
     <div className="aq-table-scroll">
-      <table className="aq-table" aria-label="Conversations table">
+      <table className="aq-table ch-table" aria-label="Conversations table">
         <thead>
           <tr>
             <th scope="col">Participant</th>
