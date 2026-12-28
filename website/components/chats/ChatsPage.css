@@ -1,0 +1,260 @@
+/* Chats inbox & thread shell built on AdvisorQueue.css design tokens. */
+
+.ch-avatar-panel {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 176px;
+  height: 100%;
+  overflow: hidden;
+  flex: none;
+}
+
+.ch-avatar-circle {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-family: var(--aq-serif);
+  font-size: 28px;
+  font-weight: 700;
+  box-shadow: 0 10px 24px -14px rgba(20, 33, 61, 0.45);
+  border: 2px solid rgba(255, 255, 255, 0.92);
+}
+
+.ch-unread-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--aq-y);
+  border: 2.5px solid #ffffff;
+}
+
+.ch-avatar-sm {
+  position: relative;
+  width: 72px;
+  height: 68px;
+  border-radius: 18px;
+  display: grid;
+  place-items: center;
+  font-family: var(--aq-serif);
+  font-size: 24px;
+  font-weight: 700;
+  flex: none;
+  border: 1px solid rgba(20, 33, 61, 0.06);
+}
+
+.ch-avatar-xs {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  font-family: var(--aq-serif);
+  font-size: 19px;
+  font-weight: 700;
+  flex: none;
+  border: 1px solid rgba(20, 33, 61, 0.06);
+}
+
+.ch-preview {
+  margin: 2px 0 0;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--aq-tile);
+  border: 1px solid var(--aq-line);
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #334155;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.ch-preview.is-unread {
+  background: #fff9e6;
+  border-color: #f3dc93;
+  color: var(--aq-navy);
+  font-weight: 600;
+}
+
+.ch-preview.is-blocked {
+  background: #fde7e4;
+  border-color: #f7c5be;
+  color: #c0392b;
+  font-style: italic;
+}
+
+.ch-metric-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--aq-mut);
+}
+
+.ch-unread-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 800;
+  background: var(--aq-y);
+  color: var(--aq-navy);
+  white-space: nowrap;
+}
+
+.ch-deal-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--aq-tile);
+  color: var(--aq-navy);
+  border: 1px solid var(--aq-line);
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
+/* Self-contained single-row compact toolbar matching Site Visits & Advisor Queue */
+.ch-toolbar {
+  padding: 12px 14px;
+}
+
+.ch-toolbar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ch-search {
+  flex: 1 1 220px;
+  max-width: 290px;
+  min-width: 200px;
+}
+
+.ch-search input {
+  padding-right: 38px;
+}
+
+.ch-type-chips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ch-toolbar-controls {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: nowrap;
+  flex: none;
+}
+
+.ch-card {
+  grid-template-columns: 204px minmax(0, 1fr);
+}
+
+.ch-row-grid {
+  grid-template-columns: 72px minmax(0, 1.4fr) minmax(135px, 0.7fr) minmax(150px, 0.85fr) auto;
+}
+
+/* Open single conversation thread wrapper */
+.ch-thread-card {
+  background: var(--aq-card);
+  border: 1px solid var(--aq-line);
+  border-radius: 28px;
+  padding: 20px;
+  margin-top: -36px;
+  position: relative;
+  z-index: 2;
+  box-shadow: var(--aq-shadow-lg);
+  display: grid;
+  gap: 14px;
+}
+
+@media (max-width: 1020px) {
+  .ch-toolbar-controls {
+    margin-left: 0;
+  }
+
+  .ch-row-grid {
+    grid-template-columns: 72px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "thumb main action"
+      "thumb nums badges";
+  }
+}
+
+@media (max-width: 680px) {
+  .ch-search {
+    flex: 1 1 100%;
+    max-width: none;
+    min-width: 0;
+  }
+
+  .ch-type-chips {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .ch-toolbar-controls {
+    width: 100%;
+    margin-left: 0;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+
+  .ch-card {
+    grid-template-columns: 108px minmax(0, 1fr);
+  }
+
+  .ch-avatar-panel {
+    min-height: 186px;
+  }
+
+  .ch-avatar-circle {
+    width: 52px;
+    height: 52px;
+    font-size: 22px;
+  }
+
+  .ch-row-grid {
+    grid-template-columns: 64px minmax(0, 1fr);
+    grid-template-areas:
+      "thumb main"
+      "nums nums"
+      "badges badges"
+      "action action";
+  }
+
+  .ch-avatar-sm {
+    width: 64px;
+    height: 64px;
+  }
+
+  .ch-thread-card {
+    padding: 14px;
+    border-radius: 22px;
+    margin-top: -32px;
+  }
+}

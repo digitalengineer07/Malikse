@@ -69,6 +69,30 @@ import MapParcelPicker, { LatLngPoint } from "./MapParcelPicker";
 import PropertyImage from "./PropertyImage";
 import PropertyDetailView from "./PropertyDetailView";
 import MyListingsView from "./MyListingsView";
+import "./advisor/AdvisorQueue.css";
+import "./chats/ChatsPage.css";
+import { buildPaginationRange } from "./advisor/advisorQueueUtils";
+import ChatCard from "./chats/ChatCard";
+import ChatRow from "./chats/ChatRow";
+import ChatStatusTiles from "./chats/ChatStatusTiles";
+import ChatsToolbar from "./chats/ChatsToolbar";
+import ChatTable from "./chats/ChatTable";
+import {
+  CHATS_PAGE_SIZE,
+  computeChatTabCounts,
+  consolidateConversations,
+  filterAndSortChats,
+  getChatFilterChips,
+  getVisibleChatTiles,
+  isClosedThread,
+  isSoldToBuyer,
+  loadChatsLayoutPreference,
+  saveChatsLayoutPreference,
+  type ChatsChipKey,
+  type ChatsLayout,
+  type ChatsSortKey,
+  type ChatsTabId,
+} from "./chats/chatsQueueUtils";
 import SearchAddressDropdown from "./SearchAddressDropdown";
 import { UserProfileModal } from "./UserProfileModal";
 import VerifiedPropertyMap from "./VerifiedPropertyMap";
@@ -350,7 +374,7 @@ function useData(path: string | null, deps: any[] = [], readAllPages = false) {
       if (isCurrent()) setLoading(false);
     }
   };
-  return { data, error, loading, refresh: () => refresh(false), setData, nextCursor, loadMore };
+  return { data, error, loading, refresh, setData, nextCursor, loadMore };
 }
 function useAction() {
   const [busy, setBusy] = useState(false),
@@ -9029,12 +9053,21 @@ Link: ${url}`;
 }
 export function ChatsScreen() {
   const user = useAuthStore((x) => x.user),
+    hydrated = useAuthStore((x) => x.hydrated),
     router = useRouter(),
     params = useLocalSearchParams(),
     [selected, setSelected] = useState(String(params.inquiryId || "")),
     [text, setText] = useState(""),
-    [tabChoice, setTabChoice] = useState<"open" | "all" | "unread" | "closed" | null>(null),
+    [tabChoice, setTabChoice] = useState<ChatsTabId | null>(null),
+    [chipFilter, setChipFilter] = useState<ChatsChipKey>("all"),
     [searchQuery, setSearchQuery] = useState(""),
+    [sort, setSort] = useState<ChatsSortKey>("activity"),
+    [layout, setLayout] = useState<ChatsLayout>(() => loadChatsLayoutPreference()),
+    [page, setPage] = useState(1),
+    [refreshing, setRefreshing] = useState(false),
+    [toast, setToast] = useState(""),
+    toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null),
+    resultsTopRef = useRef<HTMLDivElement>(null),
     [profileModalOpen, setProfileModalOpen] = useState(false),
     [dealState, setDealState] = useState<Deal | null>(null),
     [resolvedDeal, setResolvedDeal] = useState<{ scope: string; id: string } | null>(null),
@@ -9045,7 +9078,7 @@ export function ChatsScreen() {
     [blockBusy, setBlockBusy] = useState(false),
     [showBlockedHistory, setShowBlockedHistory] = useState(false),
     [termsBusy, setTermsBusy] = useState(false),
-    feed = useData(user ? "/inquiries" : null, [user?.id]),
+    feed = useData(user ? "/inquiries?limit=100" : null, [user?.id], true),
     chat = useData(user && selected ? `/inquiries/${selected}` : null, [
       user?.id,
     ]),
@@ -9054,6 +9087,18 @@ export function ChatsScreen() {
       [user?.id],
     ),
     action = useAction();
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(""), 2400);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (params.inquiryId) setSelected(String(params.inquiryId));
@@ -9071,11 +9116,25 @@ export function ChatsScreen() {
   useEffect(() => {
     if (!selected || !user) return;
     const timer = setInterval(() => {
-      void messages.refresh();
-      void chat.refresh();
+      void messages.refresh(true);
+      void chat.refresh(true);
     }, 7000);
     return () => clearInterval(timer);
   }, [selected, user?.id, messages.refresh, chat.refresh]);
+
+  useEffect(() => {
+    if (selected || !user) return;
+    const silentPoll = () => {
+      if (document.visibilityState === "hidden") return;
+      void feed.refresh(true);
+    };
+    const timer = setInterval(silentPoll, 30_000);
+    document.addEventListener("visibilitychange", silentPoll);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", silentPoll);
+    };
+  }, [selected, user?.id, feed.refresh]);
 
   useEffect(() => {
     if (chat.data && messages.data) {
@@ -9246,561 +9305,773 @@ export function ChatsScreen() {
     }
   };
 
+  const rawConversations = useMemo(
+    () => (Array.isArray(feed.data) ? feed.data : []),
+    [feed.data],
+  );
   const isAdvisorInbox = user?.role === "advisor" || user?.role === "verifier";
-  const activeTab: "open" | "all" | "unread" | "closed" =
-    tabChoice ?? (isAdvisorInbox ? "open" : "all");
-  const dealStatusOf = (row: any) =>
-    typeof row?.dealId === "object" ? row.dealId?.status : undefined;
-  const isClosedThread = (row: any) => {
-    const ds = dealStatusOf(row);
-    return Boolean(
-      row?.propertyId?.status === "sold" ||
-      row?.status === "rejected" ||
-      (ds !== undefined && ["completed", "cancelled", "rejected"].includes(ds))
-    );
+  const defaultTab: ChatsTabId = isAdvisorInbox ? "open" : "all";
+  const activeTab: ChatsTabId = tabChoice ?? defaultTab;
+
+  const consolidated = useMemo(
+    () => consolidateConversations(rawConversations, activeTab, user?.id),
+    [rawConversations, activeTab, user?.id],
+  );
+  const tabCounts = useMemo(
+    () => computeChatTabCounts(rawConversations, user?.id),
+    [rawConversations, user?.id],
+  );
+  const statusTiles = useMemo(
+    () => getVisibleChatTiles(tabCounts, activeTab, isAdvisorInbox),
+    [tabCounts, activeTab, isAdvisorInbox],
+  );
+  const tabAndSearchMatches = useMemo(
+    () =>
+      filterAndSortChats(consolidated, {
+        tab: activeTab,
+        chip: "all",
+        search: searchQuery,
+        sort,
+        currentUserId: user?.id,
+      }),
+    [consolidated, activeTab, searchQuery, sort, user?.id],
+  );
+  const filterChips = useMemo(
+    () => getChatFilterChips(tabAndSearchMatches, chipFilter),
+    [tabAndSearchMatches, chipFilter],
+  );
+  const filteredConversations = useMemo(
+    () =>
+      filterAndSortChats(consolidated, {
+        tab: activeTab,
+        chip: chipFilter,
+        search: searchQuery,
+        sort,
+        currentUserId: user?.id,
+      }),
+    [consolidated, activeTab, chipFilter, searchQuery, sort, user?.id],
+  );
+
+  const totalPages = Math.max(1, Math.ceil(filteredConversations.length / CHATS_PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = (safePage - 1) * CHATS_PAGE_SIZE;
+  const pageItems = filteredConversations.slice(startIdx, startIdx + CHATS_PAGE_SIZE);
+  const hasFilters = activeTab !== defaultTab || chipFilter !== "all" || searchQuery.trim().length > 0;
+  const backTarget = user?.role ? dashboardRoutes[user.role] : "/";
+
+  const handleLayoutChange = (next: ChatsLayout) => {
+    setLayout(next);
+    saveChatsLayoutPreference(next);
   };
-  const isSoldToBuyer = (row: any) =>
-    Boolean(
-      dealStatusOf(row) === "completed" ||
-      (row?.propertyId?.status === "sold" && row?.status === "accepted")
-    );
 
-  const tabs: { id: "open" | "all" | "unread" | "closed"; label: string }[] = isAdvisorInbox
-    ? [
-      { id: "open", label: "Open chat" },
-      { id: "all", label: "All" },
-      { id: "closed", label: "Deal closed" },
-    ]
-    : [
-      { id: "all", label: "All" },
-      { id: "unread", label: "Unread" },
-      { id: "closed", label: "Closed" },
-    ];
+  const handleTabChange = (next: ChatsTabId) => {
+    setTabChoice(next);
+    setPage(1);
+  };
 
-  const consolidatedConversations = useMemo(() => {
-    const raw = Array.isArray(feed.data) ? feed.data : [];
-    if (activeTab === "closed") return raw;
-    const byPeer = new Map<string, any>();
-    for (const row of raw) {
-      const buyerFlag = identity(row.buyerId) === user?.id;
-      const participant = buyerFlag ? row.staffId : row.buyerId;
-      const peerKey = identity(participant) || row.peerId || row._id;
-      const existing = byPeer.get(peerKey);
-      if (!existing) {
-        byPeer.set(peerKey, row);
-        continue;
+  const handleChipChange = (next: ChatsChipKey) => {
+    setChipFilter(next);
+    setPage(1);
+  };
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    setPage(1);
+  };
+
+  const handleSortChange = (next: ChatsSortKey) => {
+    setSort(next);
+    setPage(1);
+  };
+
+  const handleClearFilters = () => {
+    setTabChoice(defaultTab);
+    setChipFilter("all");
+    setSearchQuery("");
+    setSort("activity");
+    setPage(1);
+  };
+
+  const handleRefresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      if (selected) {
+        await Promise.allSettled([chat.refresh(true), messages.refresh(true)]);
+        showToast("Conversation refreshed");
+      } else {
+        await feed.refresh(true);
+        showToast("Conversations refreshed");
       }
-      const existingClosed = isClosedThread(existing);
-      const candidateClosed = isClosedThread(row);
-      const preferred =
-        existingClosed && !candidateClosed
-          ? row
-          : !existingClosed && candidateClosed
-            ? existing
-            : new Date(row.updatedAt || row.createdAt || 0).getTime() >=
-                new Date(existing.updatedAt || existing.createdAt || 0).getTime()
-              ? row
-              : existing;
-      const otherRow = preferred === row ? existing : row;
-      const mergedUnreadCount =
-        (!isClosedThread(preferred) ? preferred.unreadCount || (preferred.unread ? 1 : 0) : 0) +
-        (!isClosedThread(otherRow) ? otherRow.unreadCount || (otherRow.unread ? 1 : 0) : 0);
-      byPeer.set(peerKey, {
-        ...preferred,
-        unread: Boolean(preferred.unread || (!isClosedThread(otherRow) && otherRow.unread)),
-        unreadCount: mergedUnreadCount,
-      });
+    } finally {
+      setRefreshing(false);
     }
-    return Array.from(byPeer.values());
-  }, [feed.data, activeTab, user?.id]);
+  };
 
-  const filteredConversations = consolidatedConversations.filter((row: any) => {
-      if (activeTab === "open" && isClosedThread(row)) return false;
-      if (activeTab === "unread" && !row.unread && (!row.unreadCount || row.unreadCount <= 0)) {
-        return false;
-      }
-      if (activeTab === "closed" && !isClosedThread(row)) return false;
+  const handlePageChange = (target: number) => {
+    const clamped = Math.min(totalPages, Math.max(1, target));
+    setPage(clamped);
+    resultsTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
-      const q = searchQuery.trim().toLowerCase();
-      if (!q) return true;
-      const buyerFlag = identity(row.buyerId) === user?.id;
-      const participant = buyerFlag ? row.staffId : row.buyerId;
-      const participantName = (typeof participant === "object" && participant?.name) || "";
-      const propTitle = row.propertyId?.title || "";
-      const lastMsg = row.messages?.at(-1)?.text || row.message || "";
-      return (
-        participantName.toLowerCase().includes(q) ||
-        propTitle.toLowerCase().includes(q) ||
-        lastMsg.toLowerCase().includes(q)
-      );
-    });
+  const eyebrow = selected
+    ? "PROPERTY CHAT"
+    : user?.role === "advisor"
+      ? "ADVISOR INBOX"
+      : user?.role === "verifier"
+        ? "VERIFIER INBOX"
+        : user?.role === "admin"
+          ? "ADMIN INBOX"
+          : "PRIVATE INBOX";
+
+  const heroTitle = selected ? "Property conversation" : "Conversations";
+  const heroSubtitle = selected
+    ? c?.propertyId?.title
+      ? `Private thread for ${c.propertyId.title}.`
+      : "Private conversation with your assigned MalikSe team."
+    : isAdvisorInbox || user?.role === "admin"
+      ? "Coordinate with buyers, review active offers, and close deals smoothly."
+      : "Private conversations with your assigned Advisor or Verifier.";
+
+  const combinedError = feed.error || chat.error || messages.error || action.error || dealError;
+  const paginationTokens = buildPaginationRange(safePage, totalPages);
 
   return (
-    <MarketplaceShell
-      title={selected ? "Property conversation" : "Conversations"}
-      subtitle="Private conversations with your assigned Advisor or Verifier."
-    >
-      <Protected>
-        <ErrorBox
-          text={feed.error || chat.error || messages.error || action.error || dealError}
-        />
-        {selected ? (
-          <>
-            <Button
-              title="All conversations"
-              secondary
-              onPress={() => {
-                setSelected("");
-                void feed.refresh();
-              }}
-            />
-            {Boolean(c) && (
-              <>
-                <View style={[s.panel, s.row, { flexWrap: "wrap" }]}>
-                  <Pressable
-                    accessibilityRole={isStaffViewer && otherId ? "button" : undefined}
-                    accessibilityLabel={
-                      isStaffViewer && otherId ? "View user profile and contact details" : undefined
-                    }
-                    disabled={!isStaffViewer || !otherId}
-                    onPress={() => {
-                      if (isStaffViewer && otherId) setProfileModalOpen(true);
-                    }}
-                    style={[s.row, { flex: 1, minWidth: 200 }]}
+    <div className="aq-page">
+      <AppHeader showBack={false} showNavLinks showPostPropertyBtn />
+
+      <main className="aq-page-body">
+        <section className="aq-hero">
+          <div className="aq-hero-ring" aria-hidden="true" />
+          <div className="aq-hero-in">
+            <div className="aq-hero-left">
+              <button
+                type="button"
+                className="aq-icon-btn"
+                aria-label={selected ? "Back to all conversations" : "Back to dashboard"}
+                onClick={() => {
+                  if (selected) {
+                    setSelected("");
+                    void feed.refresh(true);
+                  } else {
+                    router.replace(backTarget as any);
+                  }
+                }}
+              >
+                <MaterialIcons name="arrow-back" size={20} color="#ffffff" />
+              </button>
+              <div style={{ minWidth: 0 }}>
+                <span className="aq-eyebrow">{eyebrow}</span>
+                <h1>{heroTitle}</h1>
+                <p className="aq-hero-sub">{heroSubtitle}</p>
+              </div>
+            </div>
+
+            {Boolean(user) && (
+              <button
+                type="button"
+                className="aq-icon-btn is-refresh"
+                aria-label="Refresh conversations"
+                title="Refresh conversations"
+                disabled={refreshing || (!selected && feed.loading && rawConversations.length === 0)}
+                onClick={() => void handleRefresh()}
+              >
+                <span className={refreshing ? "aq-spin" : ""} style={{ display: "flex" }}>
+                  <MaterialIcons name="refresh" size={21} color="#14213d" />
+                </span>
+              </button>
+            )}
+          </div>
+        </section>
+
+        <div className="aq-wrap">
+          {!hydrated ? (
+            <div style={{ marginTop: 28 }}>
+              <div className="aq-skel aq-card-skel" />
+            </div>
+          ) : !user ? (
+            <div style={{ marginTop: 28 }}>
+              <div className="aq-state-card">
+                <div className="aq-state-icon">
+                  <MaterialIcons name="lock-outline" size={30} color="#14213d" />
+                </div>
+                <h2>Your next step starts here</h2>
+                <p>Browse freely. Sign in to view and send private conversations with MalikSe staff.</p>
+                <div className="aq-state-actions">
+                  <button
+                    type="button"
+                    className="aq-open-btn"
+                    onClick={() => router.push("/login" as any)}
                   >
-                    <View style={s.avatar}>
-                      <Text style={s.avatarText}>{otherObj?.name?.[0] || "A"}</Text>
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={s.h2}>{otherObj?.name || (isBuyer ? "Assigned staff" : "Buyer")}</Text>
-                      <Text style={s.small}>
-                        {c.propertyId?.title || "Property conversation"}
-                      </Text>
-                    </View>
-                  </Pressable>
-                  <View style={[s.row, { flexWrap: "wrap" }]}>
-                    {Boolean(isStaffViewer && otherId) && (
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={() => setProfileModalOpen(true)}
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 5,
-                          paddingHorizontal: 12,
-                          paddingVertical: 6,
-                          borderRadius: 999,
-                          backgroundColor: "#FFF1C0",
-                          borderWidth: 1,
-                          borderColor: "rgba(232, 174, 0, 0.4)",
-                        }}
-                      >
-                        <Icon name="person-outline" size={16} color={C.ink} />
-                        <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "800", color: C.ink }}>
-                          Profile
-                        </Text>
-                      </Pressable>
-                    )}
-                    {Boolean(user?.role !== "admin" && otherId) && (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={isBlockedByMe ? "Unblock user" : "Block user"}
-                        disabled={blockBusy}
-                        onPress={() => {
-                          if (isBlockedByMe) void handleToggleBlock();
-                          else setBlockConfirm((v) => !v);
-                        }}
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 5,
-                          paddingHorizontal: 11,
-                          paddingVertical: 6,
-                          borderRadius: 999,
-                          backgroundColor: isBlockedByMe ? "#ECFDF5" : "#FEF2F2",
-                          borderWidth: 1,
-                          borderColor: isBlockedByMe ? "#86EFAC" : "#FECACA",
-                        }}
-                      >
-                        <Icon name={isBlockedByMe ? "lock-open" : "block"} size={15} color={isBlockedByMe ? "#166534" : "#B91C1C"} />
-                        <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "700", color: isBlockedByMe ? "#166534" : "#B91C1C" }}>
-                          {blockBusy ? "Updating…" : isBlockedByMe ? "Unblock" : "Block"}
-                        </Text>
-                      </Pressable>
-                    )}
-                    {user?.role !== "admin" && (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Report conversation"
-                        onPress={() => router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: selected } } as any)}
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 5,
-                          paddingHorizontal: 11,
-                          paddingVertical: 6,
-                          borderRadius: 999,
-                          backgroundColor: "#FFF5F5",
-                          borderWidth: 1,
-                          borderColor: "#FECACA",
-                        }}
-                      >
-                        <Icon name="flag" size={15} color="#B91C1C" />
-                        <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "700", color: "#B91C1C" }}>
-                          Report
-                        </Text>
-                      </Pressable>
-                    )}
-                    <Tag green={!isClosedConversation || isSoldToBuyer(c)}>
-                      {isSold
-                        ? c.status === "accepted" || deal?.status === "completed"
-                          ? "Sold"
-                          : "Chat closed"
-                        : isClosedConversation
-                          ? "Chat closed"
-                          : c.status}
-                    </Tag>
-                  </View>
-                </View>
-
-                {blockConfirm && !isBlockedByMe && (
-                  <View style={[s.panel, { backgroundColor: "#FEF2F2", borderColor: "#FECACA", gap: 8 }]}>
-                    <Text style={[s.cardTitle, { color: "#991B1B" }]}>
-                      Block {otherObj?.name || "this user"}?
-                    </Text>
-                    <Text style={[s.small, { color: "#7F1D1D" }]}>
-                      They will no longer be able to send you messages or new inquiries. You can unblock them anytime or report this conversation.
-                    </Text>
-                    <View style={[s.row, { flexWrap: "wrap", gap: 8 }]}>
-                      <Button title={blockBusy ? "Blocking…" : "Confirm Block"} disabled={blockBusy} onPress={() => void handleToggleBlock()} />
-                      <Button title="Report instead" secondary onPress={() => { setBlockConfirm(false); router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: selected } } as any); }} />
-                      <Button title="Cancel" secondary disabled={blockBusy} onPress={() => setBlockConfirm(false)} />
-                    </View>
-                  </View>
-                )}
-
-                {Boolean(dealId || (isAssignedStaff && !isClosedConversation)) && (
-                  <View style={s.wrap}>
-                    {Boolean(dealId) && (
-                      <Button
-                        title="View offer & deal"
-                        secondary
-                        onPress={() =>
-                          router.push(`/deal/${dealId}` as any)
-                        }
-                      />
-                    )}
-                    {isAssignedStaff &&
-                      !isClosedConversation &&
-                      (!dealId ||
-                        (deal !== null &&
-                          ["offered", "countered", "accepted", "token_paid"].includes(deal.status) &&
-                          !(deal.status === "countered" && ownProposal))) && (
-                        !confirmMarkSold || !deal || !["accepted", "token_paid"].includes(deal.status) ? (
-                          <Button
-                            title={dealBusy ? "Closing deal…" : "Close deal"}
-                            icon="task-alt"
-                            disabled={dealBusy}
-                            onPress={() => void handleCloseDeal()}
-                          />
-                        ) : (
-                          <>
-                            <Pressable
-                              accessibilityRole="button"
-                              disabled={dealBusy}
-                              onPress={() => void handleMarkPropertySold()}
-                              style={[
-                                s.button,
-                                { backgroundColor: "#146C43" },
-                                dealBusy && { opacity: 0.6 },
-                              ]}
-                            >
-                              <Icon name="sell" size={18} color="#FFFFFF" />
-                              <Text style={[s.buttonText, { color: "#FFFFFF" }]}>
-                                {dealBusy ? "Marking sold…" : "Mark property sold"}
-                              </Text>
-                            </Pressable>
-                            <Button
-                              title="Cancel"
-                              secondary
-                              disabled={dealBusy}
-                              onPress={() => {
-                                setConfirmDealId(null);
-                                setDealError("");
-                              }}
-                            />
-                          </>
-                        )
-                      )}
-                  </View>
-                )}
-
-                {isAssignedStaff && deal !== null && (
-                  <Text style={s.small}>
-                    {isSold
-                      ? deal.status === "completed"
-                        ? "Deal closed · Property marked sold"
-                        : "Property sold · Conversation closed"
-                      : deal.status === "countered" && ownProposal
-                        ? "Counteroffer sent · Waiting for buyer to accept"
-                        : ["accepted", "token_paid"].includes(deal.status) && confirmMarkSold
-                          ? "Confirm to mark this property sold, close other offers, and lock chat."
-                          : `Deal status: ${deal.status.replaceAll("_", " ")}`}
-                  </Text>
-                )}
-
-                {isBlockedByMe && !showBlockedHistory ? (
-                  <View style={[s.panel, { backgroundColor: "#FEF2F2", borderColor: "#FECACA", gap: 8, alignItems: "center" }]}>
-                    <Icon name="block" size={28} color="#B91C1C" />
-                    <Text style={[s.cardTitle, { color: "#991B1B", textAlign: "center" }]}>
-                      Messages from {otherObj?.name || "this user"} are hidden
-                    </Text>
-                    <Text style={[s.small, { color: "#7F1D1D", textAlign: "center" }]}>
-                      You blocked this user. They cannot send you new messages or inquiries.
-                    </Text>
-                    <View style={[s.row, { flexWrap: "wrap", gap: 8, justifyContent: "center" }]}>
-                      <Button title={blockBusy ? "Updating…" : "Unblock user"} secondary disabled={blockBusy} onPress={() => void handleToggleBlock()} />
-                      <Button title="Report conversation" secondary onPress={() => router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: selected } } as any)} />
-                      <Button title="View hidden messages" secondary onPress={() => setShowBlockedHistory(true)} />
-                    </View>
-                  </View>
-                ) : (
-                  <View style={s.chatArea}>
-                    <View
-                      style={[
-                        s.bubble,
-                        identity(c.buyerId) === user?.id ? s.mine : s.theirs,
-                      ]}
+                    Sign in / Register
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : selected ? (
+            <div className="ch-thread-card">
+              <ErrorBox text={combinedError} />
+              {Boolean(c) ? (
+                <>
+                  <View style={[s.panel, s.row, { flexWrap: "wrap" }]}>
+                    <Pressable
+                      accessibilityRole={isStaffViewer && otherId ? "button" : undefined}
+                      accessibilityLabel={
+                        isStaffViewer && otherId ? "View user profile and contact details" : undefined
+                      }
+                      disabled={!isStaffViewer || !otherId}
+                      onPress={() => {
+                        if (isStaffViewer && otherId) setProfileModalOpen(true);
+                      }}
+                      style={[s.row, { flex: 1, minWidth: 200 }]}
                     >
-                      <Text style={s.body}>{c.message}</Text>
-                      {Boolean(c.offerAmount) && (
-                        <Text style={s.cardTitle}>
-                          Offer: {money(c.offerAmount)}
+                      <View style={s.avatar}>
+                        <Text style={s.avatarText}>{otherObj?.name?.[0] || "A"}</Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={s.h2}>{otherObj?.name || (isBuyer ? "Assigned staff" : "Buyer")}</Text>
+                        <Text style={s.small}>
+                          {c.propertyId?.title || "Property conversation"}
                         </Text>
+                      </View>
+                    </Pressable>
+                    <View style={[s.row, { flexWrap: "wrap" }]}>
+                      {Boolean(isStaffViewer && otherId) && (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => setProfileModalOpen(true)}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 5,
+                            paddingHorizontal: 12,
+                            paddingVertical: 6,
+                            borderRadius: 999,
+                            backgroundColor: "#FFF1C0",
+                            borderWidth: 1,
+                            borderColor: "rgba(232, 174, 0, 0.4)",
+                          }}
+                        >
+                          <Icon name="person-outline" size={16} color={C.ink} />
+                          <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "800", color: C.ink }}>
+                            Profile
+                          </Text>
+                        </Pressable>
+                      )}
+                      {Boolean(user?.role !== "admin" && otherId) && (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={isBlockedByMe ? "Unblock user" : "Block user"}
+                          disabled={blockBusy}
+                          onPress={() => {
+                            if (isBlockedByMe) void handleToggleBlock();
+                            else setBlockConfirm((v) => !v);
+                          }}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 5,
+                            paddingHorizontal: 11,
+                            paddingVertical: 6,
+                            borderRadius: 999,
+                            backgroundColor: isBlockedByMe ? "#ECFDF5" : "#FEF2F2",
+                            borderWidth: 1,
+                            borderColor: isBlockedByMe ? "#86EFAC" : "#FECACA",
+                          }}
+                        >
+                          <Icon name={isBlockedByMe ? "lock-open" : "block"} size={15} color={isBlockedByMe ? "#166534" : "#B91C1C"} />
+                          <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "700", color: isBlockedByMe ? "#166534" : "#B91C1C" }}>
+                            {blockBusy ? "Updating…" : isBlockedByMe ? "Unblock" : "Block"}
+                          </Text>
+                        </Pressable>
+                      )}
+                      {user?.role !== "admin" && (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Report conversation"
+                          onPress={() => router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: selected } } as any)}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 5,
+                            paddingHorizontal: 11,
+                            paddingVertical: 6,
+                            borderRadius: 999,
+                            backgroundColor: "#FFF5F5",
+                            borderWidth: 1,
+                            borderColor: "#FECACA",
+                          }}
+                        >
+                          <Icon name="flag" size={15} color="#B91C1C" />
+                          <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "700", color: "#B91C1C" }}>
+                            Report
+                          </Text>
+                        </Pressable>
+                      )}
+                      <Tag green={!isClosedConversation || isSoldToBuyer(c)}>
+                        {isSold
+                          ? c.status === "accepted" || deal?.status === "completed"
+                            ? "Sold"
+                            : "Chat closed"
+                          : isClosedConversation
+                            ? "Chat closed"
+                            : c.status}
+                      </Tag>
+                    </View>
+                  </View>
+
+                  {blockConfirm && !isBlockedByMe && (
+                    <View style={[s.panel, { backgroundColor: "#FEF2F2", borderColor: "#FECACA", gap: 8 }]}>
+                      <Text style={[s.cardTitle, { color: "#991B1B" }]}>
+                        Block {otherObj?.name || "this user"}?
+                      </Text>
+                      <Text style={[s.small, { color: "#7F1D1D" }]}>
+                        They will no longer be able to send you messages or new inquiries. You can unblock them anytime or report this conversation.
+                      </Text>
+                      <View style={[s.row, { flexWrap: "wrap", gap: 8 }]}>
+                        <Button title={blockBusy ? "Blocking…" : "Confirm Block"} disabled={blockBusy} onPress={() => void handleToggleBlock()} />
+                        <Button title="Report instead" secondary onPress={() => { setBlockConfirm(false); router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: selected } } as any); }} />
+                        <Button title="Cancel" secondary disabled={blockBusy} onPress={() => setBlockConfirm(false)} />
+                      </View>
+                    </View>
+                  )}
+
+                  {Boolean(dealId || (isAssignedStaff && !isClosedConversation)) && (
+                    <View style={s.wrap}>
+                      {Boolean(dealId) && (
+                        <Button
+                          title="View offer & deal"
+                          secondary
+                          onPress={() => router.push(`/deal/${dealId}` as any)}
+                        />
+                      )}
+                      {isAssignedStaff &&
+                        !isClosedConversation &&
+                        (!dealId ||
+                          (deal !== null &&
+                            ["offered", "countered", "accepted", "token_paid"].includes(deal.status) &&
+                            !(deal.status === "countered" && ownProposal))) && (
+                          !confirmMarkSold || !deal || !["accepted", "token_paid"].includes(deal.status) ? (
+                            <Button
+                              title={dealBusy ? "Closing deal…" : "Close deal"}
+                              icon="task-alt"
+                              disabled={dealBusy}
+                              onPress={() => void handleCloseDeal()}
+                            />
+                          ) : (
+                            <>
+                              <Pressable
+                                accessibilityRole="button"
+                                disabled={dealBusy}
+                                onPress={() => void handleMarkPropertySold()}
+                                style={[
+                                  s.button,
+                                  { backgroundColor: "#146C43" },
+                                  dealBusy && { opacity: 0.6 },
+                                ]}
+                              >
+                                <Icon name="sell" size={18} color="#FFFFFF" />
+                                <Text style={[s.buttonText, { color: "#FFFFFF" }]}>
+                                  {dealBusy ? "Marking sold…" : "Mark property sold"}
+                                </Text>
+                              </Pressable>
+                              <Button
+                                title="Cancel"
+                                secondary
+                                disabled={dealBusy}
+                                onPress={() => {
+                                  setConfirmDealId(null);
+                                  setDealError("");
+                                }}
+                              />
+                            </>
+                          )
+                        )}
+                    </View>
+                  )}
+
+                  {isAssignedStaff && deal !== null && (
+                    <Text style={s.small}>
+                      {isSold
+                        ? deal.status === "completed"
+                          ? "Deal closed · Property marked sold"
+                          : "Property sold · Conversation closed"
+                        : deal.status === "countered" && ownProposal
+                          ? "Counteroffer sent · Waiting for buyer to accept"
+                          : ["accepted", "token_paid"].includes(deal.status) && confirmMarkSold
+                            ? "Confirm to mark this property sold, close other offers, and lock chat."
+                            : `Deal status: ${deal.status.replaceAll("_", " ")}`}
+                    </Text>
+                  )}
+
+                  {isBlockedByMe && !showBlockedHistory ? (
+                    <View style={[s.panel, { backgroundColor: "#FEF2F2", borderColor: "#FECACA", gap: 8, alignItems: "center" }]}>
+                      <Icon name="block" size={28} color="#B91C1C" />
+                      <Text style={[s.cardTitle, { color: "#991B1B", textAlign: "center" }]}>
+                        Messages from {otherObj?.name || "this user"} are hidden
+                      </Text>
+                      <Text style={[s.small, { color: "#7F1D1D", textAlign: "center" }]}>
+                        You blocked this user. They cannot send you new messages or inquiries.
+                      </Text>
+                      <View style={[s.row, { flexWrap: "wrap", gap: 8, justifyContent: "center" }]}>
+                        <Button title={blockBusy ? "Updating…" : "Unblock user"} secondary disabled={blockBusy} onPress={() => void handleToggleBlock()} />
+                        <Button title="Report conversation" secondary onPress={() => router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: selected } } as any)} />
+                        <Button title="View hidden messages" secondary onPress={() => setShowBlockedHistory(true)} />
+                      </View>
+                    </View>
+                  ) : (
+                    <View style={s.chatArea}>
+                      <View
+                        style={[
+                          s.bubble,
+                          identity(c.buyerId) === user?.id ? s.mine : s.theirs,
+                        ]}
+                      >
+                        <Text style={s.body}>{c.message}</Text>
+                        {Boolean(c.offerAmount) && (
+                          <Text style={s.cardTitle}>
+                            Offer: {money(c.offerAmount)}
+                          </Text>
+                        )}
+                      </View>
+                      {messages.data?.nextBefore != null && (
+                        <Button
+                          secondary
+                          title="Load earlier messages"
+                          onPress={() =>
+                            action.run(async () => {
+                              const older = (
+                                await api.get(`/inquiries/${selected}/messages`, {
+                                  params: { before: messages.data.nextBefore },
+                                })
+                              ).data;
+                              messages.setData({
+                                ...messages.data,
+                                messages: [
+                                  ...older.messages,
+                                  ...messages.data.messages,
+                                ],
+                                nextBefore: older.nextBefore,
+                              });
+                            })
+                          }
+                        />
+                      )}
+                      {messages.data?.messages?.map((m: any, i: number) => (
+                        <View
+                          key={m._id || i}
+                          style={[
+                            s.bubble,
+                            identity(m.senderId) === user?.id ? s.mine : s.theirs,
+                          ]}
+                        >
+                          <Text style={s.body}>{m.text}</Text>
+                          <Text style={s.small}>
+                            {new Date(m.createdAt).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                  {isClosedConversation ? (
+                    <Tag>
+                      {isSold && (c.status === "rejected" || messages.data?.inquiryStatus === "rejected")
+                        ? "This property has been sold. This conversation is now closed."
+                        : isSold
+                          ? "This property is sold. Conversation is read-only."
+                          : "This conversation is closed and read-only."}
+                    </Tag>
+                  ) : conversationBlocked ? (
+                    <View style={[s.panel, { backgroundColor: "#FEF2F2", borderColor: "#FECACA", gap: 8 }]}>
+                      <Text style={[s.body, { color: "#991B1B", fontWeight: "700" }]}>
+                        {isBlockedByMe
+                          ? `You blocked ${otherObj?.name || "this user"}. Messaging is disabled.`
+                          : "Messaging is disabled because a participant blocked interaction."}
+                      </Text>
+                      {isBlockedByMe && (
+                        <View style={[s.row, { gap: 8 }]}>
+                          <Button title={blockBusy ? "Updating…" : "Unblock user"} secondary disabled={blockBusy} onPress={() => void handleToggleBlock()} />
+                          <Button title="Report conversation" secondary onPress={() => router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: selected } } as any)} />
+                        </View>
                       )}
                     </View>
-                    {messages.data?.nextBefore != null && (
+                  ) : needsTermsAcceptance ? (
+                    <View style={[s.panel, { backgroundColor: "#FFFBEB", borderColor: "#FDE68A", gap: 8 }]}>
+                      <Text style={[s.body, { color: "#92400E", fontWeight: "700" }]}>
+                        Accept MalikSe&apos;s Terms &amp; Conditions and respectful communication guidelines to send messages or offers.
+                      </Text>
+                      <View style={[s.row, { flexWrap: "wrap", gap: 10 }]}>
+                        <Button title={termsBusy ? "Saving…" : "Accept Terms & Continue"} disabled={termsBusy} onPress={() => void handleAcceptTerms()} />
+                        <Button title="Read Terms" secondary onPress={() => router.push("/terms-and-conditions" as any)} />
+                      </View>
+                    </View>
+                  ) : (
+                    <View style={s.row}>
+                      <TextInput
+                        accessibilityLabel="Message"
+                        value={text}
+                        onChangeText={setText}
+                        style={[s.input, { flex: 1 }]}
+                        placeholder="Write a message…"
+                        multiline
+                      />
                       <Button
-                        secondary
-                        title="Load earlier messages"
+                        title="Send"
+                        icon="send"
+                        disabled={action.busy || !text.trim()}
                         onPress={() =>
                           action.run(async () => {
-                            const older = (
-                              await api.get(`/inquiries/${selected}/messages`, {
-                                params: { before: messages.data.nextBefore },
-                              })
-                            ).data;
-                            messages.setData({
-                              ...messages.data,
-                              messages: [
-                                ...older.messages,
-                                ...messages.data.messages,
-                              ],
-                              nextBefore: older.nextBefore,
+                            await api.post(`/inquiries/${selected}/message`, {
+                              text,
                             });
+                            setText("");
+                            await messages.refresh();
                           })
                         }
                       />
-                    )}
-                    {messages.data?.messages?.map((m: any, i: number) => (
-                      <View
-                        key={m._id || i}
-                        style={[
-                          s.bubble,
-                          identity(m.senderId) === user?.id ? s.mine : s.theirs,
-                        ]}
-                      >
-                        <Text style={s.body}>{m.text}</Text>
-                        <Text style={s.small}>
-                          {new Date(m.createdAt).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </Text>
-                      </View>
-                    ))}
-                  </View>
-                )}
-                {isClosedConversation ? (
-                  <Tag>
-                    {isSold && (c.status === "rejected" || messages.data?.inquiryStatus === "rejected")
-                      ? "This property has been sold. This conversation is now closed."
-                      : isSold
-                        ? "This property is sold. Conversation is read-only."
-                        : "This conversation is closed and read-only."}
-                  </Tag>
-                ) : conversationBlocked ? (
-                  <View style={[s.panel, { backgroundColor: "#FEF2F2", borderColor: "#FECACA", gap: 8 }]}>
-                    <Text style={[s.body, { color: "#991B1B", fontWeight: "700" }]}>
-                      {isBlockedByMe
-                        ? `You blocked ${otherObj?.name || "this user"}. Messaging is disabled.`
-                        : "Messaging is disabled because a participant blocked interaction."}
-                    </Text>
-                    {isBlockedByMe && (
-                      <View style={[s.row, { gap: 8 }]}>
-                        <Button title={blockBusy ? "Updating…" : "Unblock user"} secondary disabled={blockBusy} onPress={() => void handleToggleBlock()} />
-                        <Button title="Report conversation" secondary onPress={() => router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: selected } } as any)} />
-                      </View>
-                    )}
-                  </View>
-                ) : needsTermsAcceptance ? (
-                  <View style={[s.panel, { backgroundColor: "#FFFBEB", borderColor: "#FDE68A", gap: 8 }]}>
-                    <Text style={[s.body, { color: "#92400E", fontWeight: "700" }]}>
-                      Accept MalikSe&apos;s Terms &amp; Conditions and respectful communication guidelines to send messages or offers.
-                    </Text>
-                    <View style={[s.row, { flexWrap: "wrap", gap: 10 }]}>
-                      <Button title={termsBusy ? "Saving…" : "Accept Terms & Continue"} disabled={termsBusy} onPress={() => void handleAcceptTerms()} />
-                      <Button title="Read Terms" secondary onPress={() => router.push("/terms-and-conditions" as any)} />
                     </View>
-                  </View>
-                ) : (
-                  <View style={s.row}>
-                    <TextInput
-                      accessibilityLabel="Message"
-                      value={text}
-                      onChangeText={setText}
-                      style={[s.input, { flex: 1 }]}
-                      placeholder="Write a message…"
-                      multiline
-                    />
-                    <Button
-                      title="Send"
-                      icon="send"
-                      disabled={action.busy || !text.trim()}
-                      onPress={() =>
-                        action.run(async () => {
-                          await api.post(`/inquiries/${selected}/message`, {
-                            text,
-                          });
-                          setText("");
-                          await messages.refresh();
-                        })
-                      }
-                    />
-                  </View>
-                )}
-              </>
-            )}
-          </>
-        ) : (
-          <>
-            <View style={s.categoryPillsRow}>
-              {tabs.map((tab) => {
-                const active = activeTab === tab.id;
-                return (
-                  <Pressable
-                    key={tab.id}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    onPress={() => setTabChoice(tab.id)}
-                    style={[s.categoryPill, active && s.categoryPillActive]}
-                  >
-                    <Text style={[s.categoryPillText, active && s.categoryPillTextActive]}>
-                      {tab.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-              <TextInput
-                accessibilityLabel="Search conversations"
-                placeholder="Search buyer, property, or message…"
-                placeholderTextColor="#8291ac"
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                style={[s.input, { minHeight: 38, paddingVertical: 6, minWidth: 220, flex: 1 }]}
+                  )}
+                </>
+              ) : chat.loading ? (
+                <div className="aq-skel aq-card-skel" />
+              ) : null}
+            </div>
+          ) : (
+            <>
+              <ChatStatusTiles
+                tiles={statusTiles}
+                selectedTab={activeTab}
+                onSelectTab={handleTabChange}
+                loading={feed.loading && rawConversations.length === 0}
               />
-            </View>
 
-            {feed.loading && <ActivityIndicator />}
-            {filteredConversations.map((row: any) => {
-              const staff = identity(row.buyerId) === user?.id;
-              const participant = staff ? row.staffId : row.buyerId;
-              const closed = isClosedThread(row);
-              const soldToBuyer = isSoldToBuyer(row);
-              return (
-                <Pressable
-                  key={row._id}
-                  onPress={() => setSelected(row._id)}
-                  style={[s.panel, s.row]}
-                >
-                  <View style={s.avatar}>
-                    <Text style={s.avatarText}>{participant?.name?.[0] || "A"}</Text>
-                  </View>
-                  <View style={{ flex: 1, gap: 5 }}>
-                    <View style={[s.between, { flexWrap: "wrap" }]}>
-                      <Text style={s.cardTitle}>
-                        {participant?.name || (staff ? "Property team" : "Buyer")}
-                      </Text>
-                      <View style={[s.row, { gap: 6 }]}>
-                        {Boolean(row.isBlocked) && (
-                          <View style={[s.tag, { backgroundColor: "#FEE2E2" }]}>
-                            <Text style={[s.tagText, { color: "#991B1B" }]}>Blocked</Text>
-                          </View>
-                        )}
-                        {closed && (
-                          <View
-                            style={[
-                              s.tag,
-                              soldToBuyer
-                                ? { backgroundColor: "#DCFCE7" }
-                                : { backgroundColor: "#E2E8F0" },
-                            ]}
+              <div ref={resultsTopRef}>
+                <ChatsToolbar
+                  search={searchQuery}
+                  onSearchChange={handleSearchChange}
+                  chips={filterChips}
+                  selectedChip={chipFilter}
+                  onSelectChip={handleChipChange}
+                  sort={sort}
+                  onSortChange={handleSortChange}
+                  layout={layout}
+                  onLayoutChange={handleLayoutChange}
+                  hasActiveFilters={hasFilters}
+                  onClearFilters={handleClearFilters}
+                />
+              </div>
+
+              {Boolean(combinedError) && rawConversations.length > 0 && (
+                <div style={{ marginBottom: 12 }}>
+                  <ErrorBox text={combinedError} />
+                </div>
+              )}
+
+              {!(feed.loading && rawConversations.length === 0) &&
+                !(combinedError && rawConversations.length === 0) && (
+                  <div className="aq-count-line" aria-live="polite">
+                    <span>
+                      {filteredConversations.length === 0 ? (
+                        "Showing 0 Conversations"
+                      ) : (
+                        <>
+                          Showing{" "}
+                          <strong>
+                            {(startIdx + 1).toLocaleString("en-IN")}–
+                            {Math.min(
+                              startIdx + CHATS_PAGE_SIZE,
+                              filteredConversations.length,
+                            ).toLocaleString("en-IN")}
+                          </strong>{" "}
+                          of{" "}
+                          <strong>
+                            {filteredConversations.length.toLocaleString("en-IN")}
+                          </strong>{" "}
+                          {filteredConversations.length === 1 ? "Conversation" : "Conversations"}
+                        </>
+                      )}
+                    </span>
+                    {hasFilters && (
+                      <button
+                        type="button"
+                        className="aq-btn-outline"
+                        style={{ minHeight: 36, padding: "0 14px", fontSize: 12.5 }}
+                        onClick={handleClearFilters}
+                      >
+                        Clear filters
+                      </button>
+                    )}
+                  </div>
+                )}
+
+              {feed.loading && rawConversations.length === 0 && (
+                <div className="aq-cards-grid" aria-busy="true" aria-label="Loading conversations">
+                  {Array.from({ length: 4 }, (_, i) => (
+                    <div key={i} className="aq-skel aq-card-skel" />
+                  ))}
+                </div>
+              )}
+
+              {!feed.loading && Boolean(combinedError) && rawConversations.length === 0 && (
+                <div className="aq-state-card" role="alert">
+                  <div className="aq-state-icon is-err">
+                    <MaterialIcons name="error-outline" size={30} color="#c0392b" />
+                  </div>
+                  <h2>Could not load conversations</h2>
+                  <p>{combinedError}</p>
+                  <div className="aq-state-actions">
+                    <button
+                      type="button"
+                      className="aq-open-btn"
+                      onClick={() => void handleRefresh()}
+                    >
+                      Retry
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!(feed.loading && rawConversations.length === 0) &&
+                !(combinedError && rawConversations.length === 0) &&
+                filteredConversations.length === 0 && (
+                  <div className="aq-state-card">
+                    <div className="aq-state-icon">
+                      <MaterialIcons name="chat-bubble-outline" size={30} color="#14213d" />
+                    </div>
+                    <h2>
+                      {searchQuery.trim()
+                        ? "No matching conversations"
+                        : activeTab === "open"
+                          ? "No open chats"
+                          : activeTab === "closed"
+                            ? "No closed deals yet"
+                            : activeTab === "unread"
+                              ? "No unread conversations"
+                              : "Start a conversation"}
+                    </h2>
+                    <p>
+                      {hasFilters
+                        ? "Try adjusting your status tile, filter chip, or search query."
+                        : activeTab === "open"
+                          ? "Ongoing deals and buyer enquiries appear here."
+                          : "Open a verified property and contact its assigned team."}
+                    </p>
+                    <div className="aq-state-actions">
+                      {hasFilters ? (
+                        <button
+                          type="button"
+                          className="aq-open-btn"
+                          onClick={handleClearFilters}
+                        >
+                          Clear filters
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="aq-open-btn"
+                          onClick={() => router.push("/search" as any)}
+                        >
+                          Explore Properties
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+              {!(feed.loading && rawConversations.length === 0) && pageItems.length > 0 && (
+                <>
+                  {layout === "cards" && (
+                    <section className="aq-cards-grid" aria-label="Conversation cards">
+                      {pageItems.map((row: any) => (
+                        <ChatCard
+                          key={row._id}
+                          row={row}
+                          currentUserId={user?.id}
+                          onOpen={setSelected}
+                        />
+                      ))}
+                    </section>
+                  )}
+
+                  {layout === "list" && (
+                    <section className="aq-list" aria-label="Conversation list">
+                      {pageItems.map((row: any) => (
+                        <ChatRow
+                          key={row._id}
+                          row={row}
+                          currentUserId={user?.id}
+                          onOpen={setSelected}
+                        />
+                      ))}
+                    </section>
+                  )}
+
+                  {layout === "table" && (
+                    <ChatTable
+                      items={pageItems}
+                      currentUserId={user?.id}
+                      onOpen={setSelected}
+                    />
+                  )}
+
+                  {totalPages > 1 && (
+                    <nav className="aq-pager" aria-label="Conversations pages">
+                      <button
+                        type="button"
+                        className="aq-page-btn"
+                        aria-label="Previous page"
+                        disabled={safePage <= 1}
+                        onClick={() => handlePageChange(safePage - 1)}
+                      >
+                        <MaterialIcons name="chevron-left" size={18} color="#14213d" />
+                      </button>
+
+                      {paginationTokens.map((token, idx) =>
+                        token === "ellipsis" ? (
+                          <span key={`e-${idx}`} className="aq-page-ellipsis" aria-hidden="true">
+                            …
+                          </span>
+                        ) : (
+                          <button
+                            key={token}
+                            type="button"
+                            className="aq-page-btn"
+                            aria-current={token === safePage ? "page" : undefined}
+                            aria-label={`Page ${token}`}
+                            onClick={() => handlePageChange(token)}
                           >
-                            <Text
-                              style={[
-                                s.tagText,
-                                { color: soldToBuyer ? "#166534" : "#475569" },
-                              ]}
-                            >
-                              {soldToBuyer ? "Sold" : "Chat closed"}
-                            </Text>
-                          </View>
-                        )}
-                        <Tag green>{staff ? "Assigned staff" : "Buyer"}</Tag>
-                      </View>
-                    </View>
-                    <Text style={s.muted} numberOfLines={2}>
-                      {row.blockedByMe ? "User blocked · messages hidden" : (row.messages?.at(-1)?.text || row.message)}
-                    </Text>
-                    <Text style={s.small}>{row.propertyId?.title}</Text>
-                  </View>
-                  {Boolean(row.unread) && <View style={s.dot} />}
-                </Pressable>
-              );
-            })}
-            {Boolean(feed.nextCursor) && (
-              <Button
-                title="Load more conversations"
-                secondary
-                disabled={feed.loading}
-                onPress={feed.loadMore}
-              />
-            )}
-            {!feed.loading && filteredConversations.length === 0 && (
-              <Empty
-                title={
-                  searchQuery.trim()
-                    ? "No matching conversations"
-                    : activeTab === "open"
-                      ? "No open chats"
-                      : activeTab === "closed"
-                        ? "No closed deals yet"
-                        : activeTab === "unread"
-                          ? "No unread conversations"
-                          : "Start a conversation"
-                }
-                text={
-                  activeTab === "open"
-                    ? "Ongoing deals and buyer enquiries appear here."
-                    : activeTab === "closed"
-                      ? "Completed sales and closed property chats appear here."
-                      : "Open a verified property and contact its assigned team."
-                }
-              />
-            )}
-          </>
-        )}
-      </Protected>
+                            {token}
+                          </button>
+                        ),
+                      )}
+
+                      <button
+                        type="button"
+                        className="aq-page-btn"
+                        aria-label="Next page"
+                        disabled={safePage >= totalPages}
+                        onClick={() => handlePageChange(safePage + 1)}
+                      >
+                        <MaterialIcons name="chevron-right" size={18} color="#14213d" />
+                      </button>
+                    </nav>
+                  )}
+                </>
+              )}
+            </>
+          )}
+        </div>
+      </main>
+
+      <WebFooter />
+
+      <div className={`aq-toast${toast ? " is-show" : ""}`} role="status" aria-live="polite">
+        {toast}
+      </div>
+
       {isStaffViewer && (
         <UserProfileModal
           visible={profileModalOpen}
@@ -9813,7 +10084,7 @@ export function ChatsScreen() {
           }}
         />
       )}
-    </MarketplaceShell>
+    </div>
   );
 }
 export function DealScreen() {
