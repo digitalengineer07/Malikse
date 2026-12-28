@@ -9984,7 +9984,7 @@ export function ChatsScreen() {
               {!(feed.loading && rawConversations.length === 0) && pageItems.length > 0 && (
                 <>
                   {layout === "cards" && (
-                    <section className="aq-cards-grid" aria-label="Conversation cards">
+                    <section className="ch-cards-grid" aria-label="Conversation cards">
                       {pageItems.map((row: any) => (
                         <ChatCard
                           key={row._id}

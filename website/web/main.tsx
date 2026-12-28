@@ -14,8 +14,19 @@ import AppInstallSheet from "../components/app-promo/AppInstallSheet";
 import IosNotifyModal from "../components/app-promo/IosNotifyModal";
 import NotificationToastHost from "../components/NotificationToastHost";
 import HomeScreen from "../routes/(tabs)/home";
+import AppErrorBoundary, {
+  clearChunkReloadFlag,
+  tryOneShotChunkReload,
+} from "./AppErrorBoundary";
 import "leaflet/dist/leaflet.css";
 import "./styles.css";
+
+if (typeof window !== "undefined") {
+  window.addEventListener("vite:preloadError", (event) => {
+    event.preventDefault();
+    tryOneShotChunkReload();
+  });
+}
 
 if (typeof window !== "undefined") {
   const originalWarn = console.warn;
@@ -69,22 +80,32 @@ function App() {
     consumeHomeShowcasePopup();
   }
  },[pathname]);
+ useEffect(()=>{
+  const timer = window.setTimeout(() => clearChunkReloadFlag(), 5_000);
+  return () => window.clearTimeout(timer);
+ },[]);
  return (
    <>
      <AppBackground />
      <AppTopBar />
-     <Suspense fallback={<div className="page-status page-loader" role="status"><span className="page-loader-spinner" aria-hidden="true" /><span>Loading MalikSe…</span></div>}>
-       <Routes>
-         <Route path="/" element={<HomeScreen />} />
-         <Route path="/home" element={<HomeScreen />} />
-         {pages.filter(({ path }) => path !== "/" && path !== "/home").map(({path,Component})=><Route key={path} path={path} element={<Component/>}/>)}
-         <Route path="*" element={<main className="page-status"><h1>Page not found</h1><Link to="/home">Browse properties</Link></main>}/>
-       </Routes>
-     </Suspense>
+     <AppErrorBoundary resetKey={pathname}>
+       <Suspense fallback={<div className="page-status page-loader" role="status"><span className="page-loader-spinner" aria-hidden="true" /><span>Loading MalikSe…</span></div>}>
+         <Routes>
+           <Route path="/" element={<HomeScreen />} />
+           <Route path="/home" element={<HomeScreen />} />
+           {pages.filter(({ path }) => path !== "/" && path !== "/home").map(({path,Component})=><Route key={path} path={path} element={<Component/>}/>)}
+           <Route path="*" element={<main className="page-status"><h1>Page not found</h1><Link to="/home">Browse properties</Link></main>}/>
+         </Routes>
+       </Suspense>
+     </AppErrorBoundary>
      <AppInstallSheet />
      <IosNotifyModal />
      <NotificationToastHost />
    </>
  );
 }
-createRoot(document.getElementById("root")!).render(<BrowserRouter><App/></BrowserRouter>);
+createRoot(document.getElementById("root")!).render(
+  <AppErrorBoundary>
+    <BrowserRouter><App/></BrowserRouter>
+  </AppErrorBoundary>
+);

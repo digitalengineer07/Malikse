@@ -96,5 +96,7 @@ describe("Chats Inbox components", () => {
       expect(html).toContain("2 new");
       expect(html).toContain("Open Chat");
     }
+    expect(cardHtml).toContain("ch-vcard");
+    expect(cardHtml).toContain("ch-status-dot-pill");
   });
 });

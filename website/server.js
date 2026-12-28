@@ -63,6 +63,16 @@ app.use(express.static(distDir, { maxAge: "1d", setHeaders(res, filePath) {
   if (filePath.endsWith(".html")) res.setHeader("Cache-Control", "no-cache");
 } }));
 
+// Never serve index.html for missing static assets (prevents stale JS/CSS chunk MIME crashes).
+const STATIC_ASSET_EXT_RE = /\.(?:js|mjs|cjs|css|map|png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|json|txt|xml|webmanifest)$/i;
+app.use((req, res, next) => {
+  if (req.path.startsWith("/assets/") || STATIC_ASSET_EXT_RE.test(req.path)) {
+    res.setHeader("Cache-Control", "no-store");
+    return res.status(404).type("text/plain").send("Asset not found");
+  }
+  next();
+});
+
 // Universal SPA fallback: use app.use() instead of app.get('*')
 // This avoids Express 5 path-to-regexp v8 wildcard syntax error (TypeError: Missing parameter name at index 1: *)
 app.use((req, res) => {
