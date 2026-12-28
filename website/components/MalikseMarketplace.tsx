@@ -77,6 +77,7 @@ import ChatRow from "./chats/ChatRow";
 import ChatStatusTiles from "./chats/ChatStatusTiles";
 import ChatsToolbar from "./chats/ChatsToolbar";
 import ChatTable from "./chats/ChatTable";
+import ChatThreadView from "./chats/ChatThreadView";
 import {
   CHATS_PAGE_SIZE,
   computeChatTabCounts,
@@ -9441,7 +9442,7 @@ export function ChatsScreen() {
       <AppHeader showBack={false} showNavLinks showPostPropertyBtn />
 
       <main className="aq-page-body">
-        <section className="aq-hero">
+        <section className={`aq-hero${selected ? " cht-hero" : ""}`}>
           <div className="aq-hero-ring" aria-hidden="true" />
           <div className="aq-hero-in">
             <div className="aq-hero-left">
@@ -9509,336 +9510,81 @@ export function ChatsScreen() {
               </div>
             </div>
           ) : selected ? (
-            <div className="ch-thread-card">
-              <ErrorBox text={combinedError} />
-              {Boolean(c) ? (
-                <>
-                  <View style={[s.panel, s.row, { flexWrap: "wrap" }]}>
-                    <Pressable
-                      accessibilityRole={isStaffViewer && otherId ? "button" : undefined}
-                      accessibilityLabel={
-                        isStaffViewer && otherId ? "View user profile and contact details" : undefined
-                      }
-                      disabled={!isStaffViewer || !otherId}
-                      onPress={() => {
-                        if (isStaffViewer && otherId) setProfileModalOpen(true);
-                      }}
-                      style={[s.row, { flex: 1, minWidth: 200 }]}
-                    >
-                      <View style={s.avatar}>
-                        <Text style={s.avatarText}>{otherObj?.name?.[0] || "A"}</Text>
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={s.h2}>{otherObj?.name || (isBuyer ? "Assigned staff" : "Buyer")}</Text>
-                        <Text style={s.small}>
-                          {c.propertyId?.title || "Property conversation"}
-                        </Text>
-                      </View>
-                    </Pressable>
-                    <View style={[s.row, { flexWrap: "wrap" }]}>
-                      {Boolean(isStaffViewer && otherId) && (
-                        <Pressable
-                          accessibilityRole="button"
-                          onPress={() => setProfileModalOpen(true)}
-                          style={{
-                            flexDirection: "row",
-                            alignItems: "center",
-                            gap: 5,
-                            paddingHorizontal: 12,
-                            paddingVertical: 6,
-                            borderRadius: 999,
-                            backgroundColor: "#FFF1C0",
-                            borderWidth: 1,
-                            borderColor: "rgba(232, 174, 0, 0.4)",
-                          }}
-                        >
-                          <Icon name="person-outline" size={16} color={C.ink} />
-                          <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "800", color: C.ink }}>
-                            Profile
-                          </Text>
-                        </Pressable>
-                      )}
-                      {Boolean(user?.role !== "admin" && otherId) && (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={isBlockedByMe ? "Unblock user" : "Block user"}
-                          disabled={blockBusy}
-                          onPress={() => {
-                            if (isBlockedByMe) void handleToggleBlock();
-                            else setBlockConfirm((v) => !v);
-                          }}
-                          style={{
-                            flexDirection: "row",
-                            alignItems: "center",
-                            gap: 5,
-                            paddingHorizontal: 11,
-                            paddingVertical: 6,
-                            borderRadius: 999,
-                            backgroundColor: isBlockedByMe ? "#ECFDF5" : "#FEF2F2",
-                            borderWidth: 1,
-                            borderColor: isBlockedByMe ? "#86EFAC" : "#FECACA",
-                          }}
-                        >
-                          <Icon name={isBlockedByMe ? "lock-open" : "block"} size={15} color={isBlockedByMe ? "#166534" : "#B91C1C"} />
-                          <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "700", color: isBlockedByMe ? "#166534" : "#B91C1C" }}>
-                            {blockBusy ? "Updating…" : isBlockedByMe ? "Unblock" : "Block"}
-                          </Text>
-                        </Pressable>
-                      )}
-                      {user?.role !== "admin" && (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel="Report conversation"
-                          onPress={() => router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: selected } } as any)}
-                          style={{
-                            flexDirection: "row",
-                            alignItems: "center",
-                            gap: 5,
-                            paddingHorizontal: 11,
-                            paddingVertical: 6,
-                            borderRadius: 999,
-                            backgroundColor: "#FFF5F5",
-                            borderWidth: 1,
-                            borderColor: "#FECACA",
-                          }}
-                        >
-                          <Icon name="flag" size={15} color="#B91C1C" />
-                          <Text style={{ fontFamily: font, fontSize: 12, fontWeight: "700", color: "#B91C1C" }}>
-                            Report
-                          </Text>
-                        </Pressable>
-                      )}
-                      <Tag green={!isClosedConversation || isSoldToBuyer(c)}>
-                        {isSold
-                          ? c.status === "accepted" || deal?.status === "completed"
-                            ? "Sold"
-                            : "Chat closed"
-                          : isClosedConversation
-                            ? "Chat closed"
-                            : c.status}
-                      </Tag>
-                    </View>
-                  </View>
-
-                  {blockConfirm && !isBlockedByMe && (
-                    <View style={[s.panel, { backgroundColor: "#FEF2F2", borderColor: "#FECACA", gap: 8 }]}>
-                      <Text style={[s.cardTitle, { color: "#991B1B" }]}>
-                        Block {otherObj?.name || "this user"}?
-                      </Text>
-                      <Text style={[s.small, { color: "#7F1D1D" }]}>
-                        They will no longer be able to send you messages or new inquiries. You can unblock them anytime or report this conversation.
-                      </Text>
-                      <View style={[s.row, { flexWrap: "wrap", gap: 8 }]}>
-                        <Button title={blockBusy ? "Blocking…" : "Confirm Block"} disabled={blockBusy} onPress={() => void handleToggleBlock()} />
-                        <Button title="Report instead" secondary onPress={() => { setBlockConfirm(false); router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: selected } } as any); }} />
-                        <Button title="Cancel" secondary disabled={blockBusy} onPress={() => setBlockConfirm(false)} />
-                      </View>
-                    </View>
-                  )}
-
-                  {Boolean(dealId || (isAssignedStaff && !isClosedConversation)) && (
-                    <View style={s.wrap}>
-                      {Boolean(dealId) && (
-                        <Button
-                          title="View offer & deal"
-                          secondary
-                          onPress={() => router.push(`/deal/${dealId}` as any)}
-                        />
-                      )}
-                      {isAssignedStaff &&
-                        !isClosedConversation &&
-                        (!dealId ||
-                          (deal !== null &&
-                            ["offered", "countered", "accepted", "token_paid"].includes(deal.status) &&
-                            !(deal.status === "countered" && ownProposal))) && (
-                          !confirmMarkSold || !deal || !["accepted", "token_paid"].includes(deal.status) ? (
-                            <Button
-                              title={dealBusy ? "Closing deal…" : "Close deal"}
-                              icon="task-alt"
-                              disabled={dealBusy}
-                              onPress={() => void handleCloseDeal()}
-                            />
-                          ) : (
-                            <>
-                              <Pressable
-                                accessibilityRole="button"
-                                disabled={dealBusy}
-                                onPress={() => void handleMarkPropertySold()}
-                                style={[
-                                  s.button,
-                                  { backgroundColor: "#146C43" },
-                                  dealBusy && { opacity: 0.6 },
-                                ]}
-                              >
-                                <Icon name="sell" size={18} color="#FFFFFF" />
-                                <Text style={[s.buttonText, { color: "#FFFFFF" }]}>
-                                  {dealBusy ? "Marking sold…" : "Mark property sold"}
-                                </Text>
-                              </Pressable>
-                              <Button
-                                title="Cancel"
-                                secondary
-                                disabled={dealBusy}
-                                onPress={() => {
-                                  setConfirmDealId(null);
-                                  setDealError("");
-                                }}
-                              />
-                            </>
-                          )
-                        )}
-                    </View>
-                  )}
-
-                  {isAssignedStaff && deal !== null && (
-                    <Text style={s.small}>
-                      {isSold
-                        ? deal.status === "completed"
-                          ? "Deal closed · Property marked sold"
-                          : "Property sold · Conversation closed"
-                        : deal.status === "countered" && ownProposal
-                          ? "Counteroffer sent · Waiting for buyer to accept"
-                          : ["accepted", "token_paid"].includes(deal.status) && confirmMarkSold
-                            ? "Confirm to mark this property sold, close other offers, and lock chat."
-                            : `Deal status: ${deal.status.replaceAll("_", " ")}`}
-                    </Text>
-                  )}
-
-                  {isBlockedByMe && !showBlockedHistory ? (
-                    <View style={[s.panel, { backgroundColor: "#FEF2F2", borderColor: "#FECACA", gap: 8, alignItems: "center" }]}>
-                      <Icon name="block" size={28} color="#B91C1C" />
-                      <Text style={[s.cardTitle, { color: "#991B1B", textAlign: "center" }]}>
-                        Messages from {otherObj?.name || "this user"} are hidden
-                      </Text>
-                      <Text style={[s.small, { color: "#7F1D1D", textAlign: "center" }]}>
-                        You blocked this user. They cannot send you new messages or inquiries.
-                      </Text>
-                      <View style={[s.row, { flexWrap: "wrap", gap: 8, justifyContent: "center" }]}>
-                        <Button title={blockBusy ? "Updating…" : "Unblock user"} secondary disabled={blockBusy} onPress={() => void handleToggleBlock()} />
-                        <Button title="Report conversation" secondary onPress={() => router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: selected } } as any)} />
-                        <Button title="View hidden messages" secondary onPress={() => setShowBlockedHistory(true)} />
-                      </View>
-                    </View>
-                  ) : (
-                    <View style={s.chatArea}>
-                      <View
-                        style={[
-                          s.bubble,
-                          identity(c.buyerId) === user?.id ? s.mine : s.theirs,
-                        ]}
-                      >
-                        <Text style={s.body}>{c.message}</Text>
-                        {Boolean(c.offerAmount) && (
-                          <Text style={s.cardTitle}>
-                            Offer: {money(c.offerAmount)}
-                          </Text>
-                        )}
-                      </View>
-                      {messages.data?.nextBefore != null && (
-                        <Button
-                          secondary
-                          title="Load earlier messages"
-                          onPress={() =>
-                            action.run(async () => {
-                              const older = (
-                                await api.get(`/inquiries/${selected}/messages`, {
-                                  params: { before: messages.data.nextBefore },
-                                })
-                              ).data;
-                              messages.setData({
-                                ...messages.data,
-                                messages: [
-                                  ...older.messages,
-                                  ...messages.data.messages,
-                                ],
-                                nextBefore: older.nextBefore,
-                              });
-                            })
-                          }
-                        />
-                      )}
-                      {messages.data?.messages?.map((m: any, i: number) => (
-                        <View
-                          key={m._id || i}
-                          style={[
-                            s.bubble,
-                            identity(m.senderId) === user?.id ? s.mine : s.theirs,
-                          ]}
-                        >
-                          <Text style={s.body}>{m.text}</Text>
-                          <Text style={s.small}>
-                            {new Date(m.createdAt).toLocaleTimeString([], {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </Text>
-                        </View>
-                      ))}
-                    </View>
-                  )}
-                  {isClosedConversation ? (
-                    <Tag>
-                      {isSold && (c.status === "rejected" || messages.data?.inquiryStatus === "rejected")
-                        ? "This property has been sold. This conversation is now closed."
-                        : isSold
-                          ? "This property is sold. Conversation is read-only."
-                          : "This conversation is closed and read-only."}
-                    </Tag>
-                  ) : conversationBlocked ? (
-                    <View style={[s.panel, { backgroundColor: "#FEF2F2", borderColor: "#FECACA", gap: 8 }]}>
-                      <Text style={[s.body, { color: "#991B1B", fontWeight: "700" }]}>
-                        {isBlockedByMe
-                          ? `You blocked ${otherObj?.name || "this user"}. Messaging is disabled.`
-                          : "Messaging is disabled because a participant blocked interaction."}
-                      </Text>
-                      {isBlockedByMe && (
-                        <View style={[s.row, { gap: 8 }]}>
-                          <Button title={blockBusy ? "Updating…" : "Unblock user"} secondary disabled={blockBusy} onPress={() => void handleToggleBlock()} />
-                          <Button title="Report conversation" secondary onPress={() => router.push({ pathname: "/support", params: { referenceKind: "conversation", referenceId: selected } } as any)} />
-                        </View>
-                      )}
-                    </View>
-                  ) : needsTermsAcceptance ? (
-                    <View style={[s.panel, { backgroundColor: "#FFFBEB", borderColor: "#FDE68A", gap: 8 }]}>
-                      <Text style={[s.body, { color: "#92400E", fontWeight: "700" }]}>
-                        Accept MalikSe&apos;s Terms &amp; Conditions and respectful communication guidelines to send messages or offers.
-                      </Text>
-                      <View style={[s.row, { flexWrap: "wrap", gap: 10 }]}>
-                        <Button title={termsBusy ? "Saving…" : "Accept Terms & Continue"} disabled={termsBusy} onPress={() => void handleAcceptTerms()} />
-                        <Button title="Read Terms" secondary onPress={() => router.push("/terms-and-conditions" as any)} />
-                      </View>
-                    </View>
-                  ) : (
-                    <View style={s.row}>
-                      <TextInput
-                        accessibilityLabel="Message"
-                        value={text}
-                        onChangeText={setText}
-                        style={[s.input, { flex: 1 }]}
-                        placeholder="Write a message…"
-                        multiline
-                      />
-                      <Button
-                        title="Send"
-                        icon="send"
-                        disabled={action.busy || !text.trim()}
-                        onPress={() =>
-                          action.run(async () => {
-                            await api.post(`/inquiries/${selected}/message`, {
-                              text,
-                            });
-                            setText("");
-                            await messages.refresh();
-                          })
-                        }
-                      />
-                    </View>
-                  )}
-                </>
-              ) : chat.loading ? (
-                <div className="aq-skel aq-card-skel" />
-              ) : null}
-            </div>
+            <ChatThreadView
+              selectedId={selected}
+              user={user}
+              conversation={c}
+              messagesData={messages.data}
+              combinedError={combinedError}
+              loading={chat.loading}
+              isBuyer={isBuyer}
+              isStaffViewer={isStaffViewer}
+              isAssignedStaff={isAssignedStaff}
+              otherId={otherId}
+              otherObj={otherObj}
+              isBlockedByMe={isBlockedByMe}
+              conversationBlocked={conversationBlocked}
+              needsTermsAcceptance={needsTermsAcceptance}
+              blockConfirm={blockConfirm}
+              setBlockConfirm={setBlockConfirm}
+              blockBusy={blockBusy}
+              showBlockedHistory={showBlockedHistory}
+              setShowBlockedHistory={setShowBlockedHistory}
+              termsBusy={termsBusy}
+              dealId={dealId}
+              deal={deal}
+              isSold={isSold}
+              isClosedConversation={isClosedConversation}
+              ownProposal={ownProposal}
+              confirmMarkSold={confirmMarkSold}
+              dealBusy={dealBusy}
+              actionBusy={action.busy}
+              draftText={text}
+              setDraftText={setText}
+              onSendMessage={async () => {
+                const payload = text.trim();
+                if (!payload) return;
+                await action.run(async () => {
+                  await api.post(`/inquiries/${selected}/message`, { text: payload });
+                  setText("");
+                  await messages.refresh(true);
+                });
+              }}
+              onLoadEarlier={() => {
+                void action.run(async () => {
+                  const older = (
+                    await api.get(`/inquiries/${selected}/messages`, {
+                      params: { before: messages.data.nextBefore },
+                    })
+                  ).data;
+                  messages.setData({
+                    ...messages.data,
+                    messages: [...older.messages, ...messages.data.messages],
+                    nextBefore: older.nextBefore,
+                  });
+                });
+              }}
+              onToggleBlock={handleToggleBlock}
+              onAcceptTerms={handleAcceptTerms}
+              onCloseDeal={handleCloseDeal}
+              onMarkPropertySold={handleMarkPropertySold}
+              onCancelMarkSold={() => {
+                setConfirmDealId(null);
+                setDealError("");
+              }}
+              onOpenProfile={() => setProfileModalOpen(true)}
+              onOpenReport={() =>
+                router.push({
+                  pathname: "/support",
+                  params: { referenceKind: "conversation", referenceId: selected },
+                } as any)
+              }
+              onOpenTerms={() => router.push("/terms-and-conditions" as any)}
+              onOpenDeal={() => router.push(`/deal/${dealId}` as any)}
+              onOpenProperty={(pid) => router.push(`/property/${pid}` as any)}
+              onOpenVisit={(vid) => router.push(`/visits/${vid}` as any)}
+              onManageVisits={() => router.push("/visits" as any)}
+            />
           ) : (
             <>
               <ChatStatusTiles
