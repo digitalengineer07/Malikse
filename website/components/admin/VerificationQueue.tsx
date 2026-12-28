@@ -1,13 +1,48 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { MaterialIcons } from "@/web/icons";
 import api from "../../src/services/authService";
 import type { Listing } from "../../src/services/workflowService";
+import {
+  formatArea,
+  formatINR,
+  formatTypeLabel,
+  getAvailableTypeChips,
+  getDateChipInfo,
+  getDisplayArea,
+  getDisplayTitle,
+  getFullLocation,
+  getStatusMeta,
+  getWaitingInfo,
+  shouldCheckValues,
+  type AdvisorLayout,
+} from "../advisor/advisorQueueUtils";
+import QueueThumbnail from "../advisor/QueueThumbnail";
 import { StaffShell } from "../staff/StaffShell";
 import QueueStatusFilter from "./QueueStatusFilter";
+import "../advisor/AdvisorQueue.css";
 import "./VerificationQueue.css";
 
 export const QUEUE_PAGE_SIZE = 20;
+const ADMIN_LAYOUT_KEY = "malikse_admin_queue_layout_v1";
+
+function readAdminLayout(): AdvisorLayout {
+  try {
+    const saved = typeof window !== "undefined" ? window.localStorage?.getItem(ADMIN_LAYOUT_KEY) : null;
+    if (saved === "cards" || saved === "list" || saved === "table") return saved;
+  } catch {
+    // Ignore storage access errors in restricted/SSR environments.
+  }
+  return "cards";
+}
+
+function writeAdminLayout(layout: AdvisorLayout) {
+  try {
+    if (typeof window !== "undefined") window.localStorage?.setItem(ADMIN_LAYOUT_KEY, layout);
+  } catch {
+    // Ignore storage access errors.
+  }
+}
 
 type QueueProps = {
   listings: Listing[];
@@ -20,6 +55,7 @@ type QueueProps = {
   onSearch: (value: string) => void;
   page: number;
   pageCount: number;
+  total?: number;
   onPageChange: (page: number) => void;
   error: string;
   refresh: () => void;
@@ -33,189 +69,858 @@ const metrics = [
   ["verified", "Verified & live", "verified-user"],
 ] as const;
 
-function QueueTotals({ filter, onFilter, revision }: Pick<QueueProps, "filter" | "onFilter" | "revision">) {
+function getAdminStageMeta(item: Listing, fallbackLabel: string) {
+  const isVerifierStage =
+    item.status === "advisor_verified" ||
+    (item.status === "pending" && Boolean(item.assignedVerifierId));
+  const label = isVerifierStage ? "Pending verifier" : fallbackLabel;
+  const visual = getStatusMeta(isVerifierStage ? "advisor_verified" : item.status);
+  return { ...visual, label };
+}
+
+function QueueTotals({
+  filter,
+  onFilter,
+  revision,
+}: Pick<QueueProps, "filter" | "onFilter" | "revision">) {
   const [counts, setCounts] = useState<Record<string, number>>();
+  const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+
   useEffect(() => {
     const controller = new AbortController();
+    setLoading(true);
     setFailed(false);
-    api.get("/admin/dashboard/website-summary", { signal: controller.signal }).then(({ data }) => {
-      if (controller.signal.aborted) return;
-      const { advisorPending, verifierPending, verified } = data.properties;
-      if (![advisorPending, verifierPending, verified].every(Number.isFinite)) throw new Error("Missing totals");
-      setCounts({ awaiting: advisorPending + verifierPending, advisor_queue: advisorPending,
-        verifier_queue: verifierPending, verified });
-    }).catch(() => {
-      if (controller.signal.aborted) return;
-      setCounts(undefined);
-      setFailed(true);
-    });
+    api
+      .get("/admin/dashboard/website-summary", { signal: controller.signal })
+      .then(({ data }) => {
+        if (controller.signal.aborted) return;
+        const { advisorPending, verifierPending, verified } = data.properties;
+        if (![advisorPending, verifierPending, verified].every(Number.isFinite)) {
+          throw new Error("Missing totals");
+        }
+        setCounts({
+          awaiting: advisorPending + verifierPending,
+          advisor_queue: advisorPending,
+          verifier_queue: verifierPending,
+          verified,
+        });
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setCounts(undefined);
+        setFailed(true);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
     return () => controller.abort();
   }, [revision]);
-  return <>
-    <div className="vq-totals" role="group" aria-label="Filter by review stage">
-      {metrics.map(([key, label, icon]) => <button key={key} className="card" aria-pressed={filter === key}
-        onClick={() => onFilter(filter === key ? "all" : key)}>
-        <span className="vq-icon"><MaterialIcons name={icon} size={25} color="currentColor" /></span>
-        <span><strong>{counts?.[key]?.toLocaleString("en-IN") ?? "—"}</strong>{label}</span>
-      </button>)}
+
+  return (
+    <div className="aq-tiles-scroll">
+      <div className="aq-tiles" role="group" aria-label="Filter by review stage">
+        {metrics.map(([key, label, icon]) => {
+          const active = filter === key;
+          return loading && !counts ? (
+            <div key={key} className="aq-skel aq-tile-skel" aria-hidden="true" />
+          ) : (
+            <button
+              key={key}
+              type="button"
+              className="aq-tile avq-tile"
+              aria-pressed={active}
+              onClick={() => onFilter(active ? "all" : key)}
+            >
+              <div className="avq-tile-top">
+                <span className="aq-tile-label">{label}</span>
+                <span className="avq-tile-icon" aria-hidden="true">
+                  <MaterialIcons
+                    name={icon}
+                    size={16}
+                    color={active ? "#ffc21a" : "#14213d"}
+                  />
+                </span>
+              </div>
+              <span className="aq-tile-count">
+                {counts?.[key]?.toLocaleString("en-IN") ?? "—"}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {failed && (
+        <p className="avq-totals-note" role="status">
+          Queue totals are unavailable. Refresh to try again.
+        </p>
+      )}
     </div>
-    {failed && <p role="status">Queue totals are unavailable. Refresh to try again.</p>}
-  </>;
+  );
 }
 
 function VerificationSteps() {
-  return <details className="vq-steps">
-    <summary><MaterialIcons name="info-outline" size={18} color="currentColor" />Verification process
-      <MaterialIcons name="expand-more" size={19} color="currentColor" /></summary>
-    <ol>{[["Draft", "Seller submits the listing"], ["Advisor review", "Listing details and site visit if needed"],
-      ["Verifier review", "Review submitted information"], ["Published", "Listing goes live"]].map(([title, copy], i) =>
-      <li key={title}><b>{i + 1}</b><span><strong>{title}</strong>{copy}</span></li>)}</ol>
-  </details>;
+  return (
+    <details className="avq-steps">
+      <summary>
+        <MaterialIcons name="info-outline" size={17} color="#14213d" />
+        <span>Verification process</span>
+        <span className="avq-steps-caret" aria-hidden="true">
+          <MaterialIcons name="expand-more" size={18} color="#14213d" />
+        </span>
+      </summary>
+      <ol>
+        {[
+          ["Draft", "Seller submits the listing"],
+          ["Advisor review", "Listing details and site visit if needed"],
+          ["Verifier review", "Review submitted information"],
+          ["Published", "Listing goes live"],
+        ].map(([title, copy], i) => (
+          <li key={title}>
+            <b>{i + 1}</b>
+            <span>
+              <strong>{title}</strong>
+              {copy}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
 }
 
-function propertyLocation({ location }: Listing) {
-  return [location?.block, location?.district, location?.state].map(s => s?.trim()).filter(Boolean).join(", ");
-}
+function AdminCardItem({ item, stageLabel }: { item: Listing; stageLabel: string }) {
+  const navigate = useNavigate();
+  const stage = getAdminStageMeta(item, stageLabel);
+  const title = getDisplayTitle(item);
+  const location = getFullLocation(item);
+  const area = getDisplayArea(item);
+  const waiting = getWaitingInfo(item);
+  const checkValues = shouldCheckValues(item);
+  const target = "/verification/" + encodeURIComponent(item._id);
 
-function formatPropertyDate(value?: string) {
-  if (!value) return "";
-  try {
-    const d = new Date(value);
-    return Number.isNaN(d.getTime())
-      ? ""
-      : d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
-  } catch {
-    return "";
-  }
-}
+  return (
+    <article
+      className="aq-card"
+      style={{ "--aq-accent": stage.accent } as React.CSSProperties}
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest("a,button")) return;
+        navigate(target);
+      }}
+    >
+      <QueueThumbnail item={item} showChips thumbnailWidth={560} />
 
-function PropertyRow({ item, status }: { item: Listing; status: string }) {
-  const [failed, setFailed] = useState(false);
-  const photo = item.media?.photos?.find(Boolean);
-  const area = item.sellableArea || item.totalArea;
-  const stage = item.status === "advisor_verified" || (item.status === "pending" && item.assignedVerifierId) ? "Pending verifier" : status;
-  const title = item.title?.trim() || [item.type, item.location?.district].filter(Boolean).join(" in ") || "Untitled property";
-  const dateRaw = item.updatedAt || item.createdAt;
-  const dateLabel = formatPropertyDate(dateRaw);
-  const datePrefix = item.updatedAt && item.updatedAt !== item.createdAt ? "Updated" : "Added";
-  const locationText = propertyLocation(item) || "—";
-  return <article className="card vq-row" data-status={item.status}>
-    <div className="vq-info">
-      <div className="vq-photo" aria-hidden="true">
-        {photo && !failed ? <img src={photo} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} /> :
-          <MaterialIcons name={item.type === "land" ? "landscape" : item.type === "house" ? "home" : "apartment"} size={30} color="currentColor" />}
-      </div>
-      <div className="vq-copy">
-        <div className="vq-meta">
-          <span className="vq-type">{item.type?.replaceAll("_", " ") || "Property"}</span>
-          {dateLabel && <span className="vq-date">{datePrefix} {dateLabel}</span>}
+      <div className="aq-card-body">
+        <div className="aq-card-top">
+          <div className="aq-card-heading">
+            <h3 className="aq-card-title">{title}</h3>
+            <div className="aq-loc">
+              <span className="aq-loc-icon" aria-hidden="true">
+                <MaterialIcons name="location-on" size={15} color="#1f5fbf" />
+              </span>
+              <span>{location}</span>
+            </div>
+          </div>
+
+          <div className="aq-metrics aq-card-metrics">
+            <span className="aq-price">{formatINR(item.price)}</span>
+            <span className="aq-area">{formatArea(area)}</span>
+          </div>
         </div>
-        <h3>{title}</h3>
-        <span className="vq-location"><MaterialIcons name="location-on" size={15} color="currentColor" />{locationText}</span>
+
+        {item.rejectionReason && (
+          <p className="avq-feedback">
+            <strong>Verification feedback</strong> {item.rejectionReason}
+          </p>
+        )}
+
+        <div className="aq-card-foot">
+          <div className="aq-badges">
+            <span
+              className="aq-status-pill"
+              style={{ background: stage.bg, color: stage.color }}
+            >
+              {stage.label}
+            </span>
+            {waiting && (
+              <span className={`aq-flag is-wait${waiting.amber ? " is-amber" : ""}`}>
+                <MaterialIcons
+                  name="schedule"
+                  size={13}
+                  color={waiting.amber ? "#8a5d00" : "#475569"}
+                />
+                {waiting.label}
+              </span>
+            )}
+            {checkValues && (
+              <span className="aq-flag is-check">
+                <MaterialIcons name="error-outline" size={13} color="#c0392b" />
+                Check values
+              </span>
+            )}
+          </div>
+
+          <Link
+            className="aq-open-btn aq-card-cta avq-open-link"
+            to={target}
+            aria-label={`Details and history for ${title}`}
+          >
+            <span>Details &amp; history</span>
+            <span className="avq-arrow" aria-hidden="true">
+              <MaterialIcons name="arrow-forward" size={16} color="#ffc21a" />
+            </span>
+          </Link>
+        </div>
       </div>
-    </div>
-    <div className="vq-price"><strong>{item.price > 0 ? "₹" + item.price.toLocaleString("en-IN") : "Price on request"}</strong>
-      <span>{area ? area.toLocaleString("en-IN") + " sq ft" : "—"}</span></div>
-    <span className="vq-status" data-status={item.status}>{stage}</span>
-    <Link className="vq-link" to={"/verification/" + encodeURIComponent(item._id)} aria-label={"Details and history for " + title}>
-      <span>Details &amp; history</span>
-      <span className="vq-link-arrow" aria-hidden="true"><MaterialIcons name="arrow-forward" size={16} color="currentColor" /></span>
-    </Link>
-    {item.rejectionReason && <p className="vq-note"><b>Verification feedback</b> {item.rejectionReason}</p>}
-  </article>;
+    </article>
+  );
 }
 
-export function QueuePagination({ page, pageCount, disabled, onPageChange }: {
-  page: number; pageCount: number; disabled: boolean; onPageChange: (target: number) => void;
+function AdminListItem({ item, stageLabel }: { item: Listing; stageLabel: string }) {
+  const navigate = useNavigate();
+  const stage = getAdminStageMeta(item, stageLabel);
+  const title = getDisplayTitle(item);
+  const location = getFullLocation(item);
+  const area = getDisplayArea(item);
+  const dateInfo = getDateChipInfo(item);
+  const waiting = getWaitingInfo(item);
+  const checkValues = shouldCheckValues(item);
+  const target = "/verification/" + encodeURIComponent(item._id);
+
+  return (
+    <article
+      className="aq-row"
+      style={{ "--aq-accent": stage.accent } as React.CSSProperties}
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest("a,button")) return;
+        navigate(target);
+      }}
+    >
+      <QueueThumbnail item={item} thumbnailWidth={240} />
+
+      <div className="aq-row-main">
+        <div className="aq-row-meta">
+          <span className="aq-row-type">{formatTypeLabel(item.type)}</span>
+          <span>{dateInfo.formatted}</span>
+        </div>
+        <h3 className="aq-row-title">{title}</h3>
+        <div className="aq-loc">
+          <span className="aq-loc-icon" aria-hidden="true">
+            <MaterialIcons name="location-on" size={14} color="#1f5fbf" />
+          </span>
+          <span>{location}</span>
+        </div>
+      </div>
+
+      <div className="aq-row-numbers">
+        <span className="aq-price">{formatINR(item.price)}</span>
+        <span className="aq-area">{formatArea(area)}</span>
+      </div>
+
+      <div className="aq-badges aq-row-badges">
+        <span
+          className="aq-status-pill"
+          style={{ background: stage.bg, color: stage.color }}
+        >
+          {stage.label}
+        </span>
+        {waiting && (
+          <span className={`aq-flag is-wait${waiting.amber ? " is-amber" : ""}`}>
+            <MaterialIcons
+              name="schedule"
+              size={13}
+              color={waiting.amber ? "#8a5d00" : "#475569"}
+            />
+            {waiting.label}
+          </span>
+        )}
+        {checkValues && (
+          <span className="aq-flag is-check">
+            <MaterialIcons name="error-outline" size={13} color="#c0392b" />
+            Check values
+          </span>
+        )}
+      </div>
+
+      <div className="aq-row-action">
+        <Link
+          className="aq-open-btn avq-open-link"
+          to={target}
+          aria-label={`Details and history for ${title}`}
+        >
+          <span>Details &amp; history</span>
+          <span className="avq-arrow" aria-hidden="true">
+            <MaterialIcons name="arrow-forward" size={15} color="#ffc21a" />
+          </span>
+        </Link>
+      </div>
+
+      {item.rejectionReason && (
+        <p className="avq-feedback avq-row-feedback">
+          <strong>Verification feedback</strong> {item.rejectionReason}
+        </p>
+      )}
+    </article>
+  );
+}
+
+function AdminTableView({
+  items,
+  labels,
+}: {
+  items: Listing[];
+  labels: Record<string, string>;
+}) {
+  const navigate = useNavigate();
+
+  return (
+    <div className="aq-table-scroll">
+      <table className="aq-table" aria-label="Property verification tracking table">
+        <thead>
+          <tr>
+            <th scope="col">Property</th>
+            <th scope="col">Type</th>
+            <th scope="col">Location</th>
+            <th scope="col">Price</th>
+            <th scope="col">Area</th>
+            <th scope="col">Status</th>
+            <th scope="col">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((item) => {
+            const stage = getAdminStageMeta(item, labels[item.status] || item.status || "—");
+            const title = getDisplayTitle(item);
+            const location = getFullLocation(item);
+            const area = getDisplayArea(item);
+            const dateInfo = getDateChipInfo(item);
+            const waiting = getWaitingInfo(item);
+            const checkValues = shouldCheckValues(item);
+            const target = "/verification/" + encodeURIComponent(item._id);
+
+            return (
+              <tr
+                key={item._id}
+                style={{ "--aq-accent": stage.accent } as React.CSSProperties}
+                onClick={(e) => {
+                  if ((e.target as HTMLElement).closest("a,button")) return;
+                  navigate(target);
+                }}
+              >
+                <td>
+                  <div className="aq-table-prop">
+                    <QueueThumbnail item={item} thumbnailWidth={160} />
+                    <div style={{ minWidth: 0 }}>
+                      <div className="aq-table-title">{title}</div>
+                      <div className="aq-table-date">{dateInfo.formatted}</div>
+                    </div>
+                  </div>
+                </td>
+                <td>{formatTypeLabel(item.type)}</td>
+                <td>
+                  <div className="aq-loc" style={{ maxWidth: 210 }}>
+                    <span>{location}</span>
+                  </div>
+                </td>
+                <td>
+                  <span className="aq-price" style={{ fontSize: 16 }}>
+                    {formatINR(item.price)}
+                  </span>
+                </td>
+                <td>
+                  <span className="aq-area">{formatArea(area)}</span>
+                </td>
+                <td>
+                  <div className="aq-badges">
+                    <span
+                      className="aq-status-pill"
+                      style={{ background: stage.bg, color: stage.color }}
+                    >
+                      {stage.label}
+                    </span>
+                    {waiting && (
+                      <span className={`aq-flag is-wait${waiting.amber ? " is-amber" : ""}`}>
+                        {waiting.label}
+                      </span>
+                    )}
+                    {checkValues && <span className="aq-flag is-check">Check values</span>}
+                  </div>
+                </td>
+                <td>
+                  <Link
+                    className="aq-open-btn avq-open-link"
+                    to={target}
+                    aria-label={`Details and history for ${title}`}
+                  >
+                    <span>Details &amp; history</span>
+                    <span className="avq-arrow" aria-hidden="true">
+                      <MaterialIcons name="arrow-forward" size={15} color="#ffc21a" />
+                    </span>
+                  </Link>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function QueuePagination({
+  page,
+  pageCount,
+  disabled,
+  onPageChange,
+}: {
+  page: number;
+  pageCount: number;
+  disabled: boolean;
+  onPageChange: (target: number) => void;
 }) {
   const [jump, setJump] = useState(String(page));
   const destination = Number(jump);
   const canJump = Number.isInteger(destination) && destination >= 1 && destination <= pageCount;
   const middle = Math.max(3, Math.min(pageCount - 2, page));
-  const numbers = pageCount <= 4 ? Array.from({ length: pageCount }, (_, index) => index + 1)
-    : page <= 2 ? [1, 2, 3, pageCount]
-    : page >= pageCount - 1 ? [1, pageCount - 2, pageCount - 1, pageCount]
-    : [1, middle, pageCount];
-  return <nav className="card vq-pager" aria-label="Property queue pages">
-    <form onSubmit={event => { event.preventDefault(); if (!disabled && canJump) onPageChange(destination); }}>
-      <label><span>Go to page</span>
-        {pageCount <= 200 ? <select aria-label="Go to page" value={jump} disabled={disabled} onChange={event => setJump(event.target.value)}>
-          {Array.from({ length: pageCount }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}
-        </select> : <input aria-label="Go to page" type="number" inputMode="numeric" min={1} max={pageCount} step={1} value={jump}
-          disabled={disabled} onChange={event => setJump(event.target.value)} />}
-      </label>
-      <button type="submit" className="vq-page-go" disabled={disabled || !canJump} aria-label="Go to selected page">Go</button>
-    </form>
-    <div className="vq-page-nav">
-      <button type="button" className="vq-page-arrow" aria-label="Previous page" disabled={disabled || page <= 1}
-        onClick={() => onPageChange(page - 1)}><MaterialIcons name="chevron-left" size={21} color="currentColor" /></button>
-      <div className="vq-page-numbers">{numbers.map((n, i) => <React.Fragment key={n}>
-        {i > 0 && numbers[i - 1] + 1 < n && <span aria-hidden="true">…</span>}
-        <button type="button" aria-label={`Page ${n}`} aria-current={page === n ? "page" : undefined}
-          disabled={disabled} onClick={() => onPageChange(n)}>{n}</button>
-      </React.Fragment>)}</div>
-      <button type="button" className="vq-page-arrow" aria-label="Next page" disabled={disabled || page >= pageCount}
-        onClick={() => onPageChange(page + 1)}><MaterialIcons name="chevron-right" size={21} color="currentColor" /></button>
-    </div>
-  </nav>;
+  const numbers =
+    pageCount <= 4
+      ? Array.from({ length: pageCount }, (_, index) => index + 1)
+      : page <= 2
+        ? [1, 2, 3, pageCount]
+        : page >= pageCount - 1
+          ? [1, pageCount - 2, pageCount - 1, pageCount]
+          : [1, middle, pageCount];
+
+  return (
+    <nav className="card vq-pager" aria-label="Property queue pages">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!disabled && canJump) onPageChange(destination);
+        }}
+      >
+        <label>
+          <span>Go to page</span>
+          {pageCount <= 200 ? (
+            <select
+              aria-label="Go to page"
+              value={jump}
+              disabled={disabled}
+              onChange={(event) => setJump(event.target.value)}
+            >
+              {Array.from({ length: pageCount }, (_, i) => (
+                <option key={i} value={i + 1}>
+                  {i + 1}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              aria-label="Go to page"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={pageCount}
+              step={1}
+              value={jump}
+              disabled={disabled}
+              onChange={(event) => setJump(event.target.value)}
+            />
+          )}
+        </label>
+        <button
+          type="submit"
+          className="vq-page-go"
+          disabled={disabled || !canJump}
+          aria-label="Go to selected page"
+        >
+          Go
+        </button>
+      </form>
+      <div className="vq-page-nav">
+        <button
+          type="button"
+          className="vq-page-arrow"
+          aria-label="Previous page"
+          disabled={disabled || page <= 1}
+          onClick={() => onPageChange(page - 1)}
+        >
+          <MaterialIcons name="chevron-left" size={21} color="currentColor" />
+        </button>
+        <div className="vq-page-numbers">
+          {numbers.map((n, i) => (
+            <React.Fragment key={n}>
+              {i > 0 && numbers[i - 1] + 1 < n && <span aria-hidden="true">…</span>}
+              <button
+                type="button"
+                aria-label={`Page ${n}`}
+                aria-current={page === n ? "page" : undefined}
+                disabled={disabled}
+                onClick={() => onPageChange(n)}
+              >
+                {n}
+              </button>
+            </React.Fragment>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="vq-page-arrow"
+          aria-label="Next page"
+          disabled={disabled || page >= pageCount}
+          onClick={() => onPageChange(page + 1)}
+        >
+          <MaterialIcons name="chevron-right" size={21} color="currentColor" />
+        </button>
+      </div>
+    </nav>
+  );
 }
 
 export default function VerificationQueue(props: QueueProps) {
-  const { listings, labels, filter, onFilter, error, refresh, page, pageCount,
-    search, appliedSearch, onSearch, onPageChange } = props;
+  const {
+    listings,
+    labels,
+    filter,
+    onFilter,
+    error,
+    refresh,
+    page,
+    pageCount,
+    total,
+    search,
+    appliedSearch,
+    onSearch,
+    onPageChange,
+  } = props;
   const loading = props.loading || search.trim() !== appliedSearch;
-  const heading = useRef<HTMLHeadingElement>(null);
+  const resultsTopRef = useRef<HTMLDivElement>(null);
+  const [layout, setLayout] = useState<AdvisorLayout>(readAdminLayout);
+  const [typeFilter, setTypeFilter] = useState("all");
+
+  useEffect(() => {
+    setTypeFilter("all");
+  }, [filter, appliedSearch, page]);
+
+  const handleLayoutChange = (next: AdvisorLayout) => {
+    setLayout(next);
+    writeAdminLayout(next);
+  };
+
+  const typeChips = useMemo(
+    () => getAvailableTypeChips(listings, typeFilter),
+    [listings, typeFilter],
+  );
+
+  const visibleListings = useMemo(() => {
+    if (typeFilter === "all") return listings;
+    return listings.filter(
+      (item) => String(item.type || "").trim().toLowerCase() === typeFilter,
+    );
+  }, [listings, typeFilter]);
+
   const first = (page - 1) * QUEUE_PAGE_SIZE + 1;
   const last = first + listings.length - 1;
+  const hasActiveFilters = filter !== "all" || search.trim().length > 0 || typeFilter !== "all";
+
+  function handleClearFilters() {
+    onSearch("");
+    setTypeFilter("all");
+    if (filter !== "all") onFilter("all");
+  }
+
   function move(target: number) {
     if (page === target) return;
     onPageChange(target);
-    heading.current?.focus({ preventScroll: true });
-    heading.current?.scrollIntoView({ block: "start", behavior: "instant" });
+    resultsTopRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
   }
-  return <StaffShell showPostPropertyBtn pageTitle="Property verification tracking">
-    <div className="verification-queue">
-      <header className="whero"><div className="wrap">
-        <div className="vq-actions">
-          <Link className="back" to="/admin/dashboard"><MaterialIcons name="arrow-back" size={17} color="currentColor" />Admin dashboard</Link>
-          <button className="btn-sun" disabled={loading} onClick={refresh}>
-            <MaterialIcons name="refresh" size={19} color="currentColor" />Refresh
-          </button>
+
+  return (
+    <StaffShell showPostPropertyBtn pageTitle="Property verification tracking">
+      <div className="aq-page avq-page">
+        <div className="aq-page-body">
+          {/* Single dark navy hero banner matching Advisor Queue */}
+          <section className="aq-hero">
+            <div className="aq-hero-ring" aria-hidden="true" />
+            <div className="aq-hero-in">
+              <div className="aq-hero-left">
+                <Link
+                  className="aq-icon-btn avq-back-link"
+                  to="/admin/dashboard"
+                  aria-label="Back to admin dashboard"
+                >
+                  <MaterialIcons name="arrow-back" size={20} color="#ffffff" />
+                </Link>
+                <div style={{ minWidth: 0 }}>
+                  <span className="aq-eyebrow">ADMIN QUEUE</span>
+                  <h1>Property verification tracking</h1>
+                  <p className="aq-hero-sub">
+                    Follow each listing from submission to publication across advisor and verifier reviews.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="aq-icon-btn is-refresh"
+                aria-label="Refresh property queue"
+                title="Refresh property queue"
+                disabled={loading}
+                onClick={refresh}
+              >
+                <span className={loading ? "aq-spin" : ""} style={{ display: "flex" }}>
+                  <MaterialIcons name="refresh" size={21} color="#14213d" />
+                </span>
+              </button>
+            </div>
+          </section>
+
+          <div className="aq-wrap">
+            {/* Clean white overlapping summary tiles (no colored bottom bars) */}
+            <QueueTotals filter={filter} onFilter={onFilter} revision={props.revision} />
+
+            {/* Pale yellow filter & layout toolbar matching Advisor Queue */}
+            <div ref={resultsTopRef} style={{ scrollMarginTop: 92 }}>
+              <div className="aq-toolbar" role="region" aria-label="Queue filters and view options">
+                <div className="aq-toolbar-top">
+                  <div className="aq-search">
+                    <span className="aq-search-icon" aria-hidden="true">
+                      <MaterialIcons name="search" size={18} color="#667085" />
+                    </span>
+                    <input
+                      type="text"
+                      role="searchbox"
+                      maxLength={120}
+                      value={search}
+                      onChange={(e) => onSearch(e.target.value)}
+                      placeholder="Search properties by name, location or ID…"
+                      aria-label="Search properties by name, location or ID"
+                    />
+                    {search.length > 0 && (
+                      <button
+                        type="button"
+                        className="aq-search-clear"
+                        aria-label="Clear search"
+                        onClick={() => onSearch("")}
+                      >
+                        <MaterialIcons name="close" size={15} color="#14213d" />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="aq-toolbar-controls avq-toolbar-controls">
+                    <QueueStatusFilter value={filter} labels={labels} onChange={onFilter} />
+
+                    <div className="aq-view-switch" role="group" aria-label="Choose queue layout">
+                      {(
+                        [
+                          ["cards", "grid-view", "Cards"],
+                          ["list", "view-agenda", "List"],
+                          ["table", "table-rows", "Table"],
+                        ] as const
+                      ).map(([key, icon, text]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          aria-pressed={layout === key}
+                          aria-label={`${text} layout`}
+                          onClick={() => handleLayoutChange(key)}
+                        >
+                          <MaterialIcons
+                            name={icon}
+                            size={16}
+                            color={layout === key ? "#14213d" : "#667085"}
+                          />
+                          <span>{text}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="aq-toolbar-bottom">
+                  <div className="aq-type-chips" role="group" aria-label="Filter loaded page by property type">
+                    {typeChips.map((chip) => {
+                      const active = typeFilter === chip.key;
+                      return (
+                        <button
+                          key={chip.key}
+                          type="button"
+                          aria-pressed={active}
+                          className={`aq-chip${active ? " is-active" : ""}`}
+                          onClick={() => setTypeFilter(chip.key)}
+                        >
+                          <span>{chip.label}</span>
+                          <span className="aq-chip-count">
+                            {chip.count.toLocaleString("en-IN")}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      className="aq-reset-link"
+                      onClick={handleClearFilters}
+                    >
+                      <MaterialIcons name="close" size={14} color="#14213d" />
+                      <span>Reset</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Count line + collapsible verification process guide */}
+            <div className="aq-count-line avq-count-row" aria-live="polite">
+              <span>
+                {loading ? (
+                  "Loading properties…"
+                ) : error ? (
+                  ""
+                ) : listings.length === 0 ? (
+                  "Showing 0 Properties"
+                ) : typeFilter !== "all" ? (
+                  <>
+                    Showing{" "}
+                    <strong>{visibleListings.length.toLocaleString("en-IN")}</strong> of{" "}
+                    <strong>{listings.length.toLocaleString("en-IN")}</strong> on page{" "}
+                    <strong>{page.toLocaleString("en-IN")}</strong>
+                  </>
+                ) : typeof total === "number" && total > 0 ? (
+                  <>
+                    Showing{" "}
+                    <strong>
+                      {first.toLocaleString("en-IN")}–{last.toLocaleString("en-IN")}
+                    </strong>{" "}
+                    of <strong>{total.toLocaleString("en-IN")}</strong>{" "}
+                    {total === 1 ? "Property" : "Properties"}
+                  </>
+                ) : (
+                  <>
+                    Showing{" "}
+                    <strong>
+                      {first.toLocaleString("en-IN")}–{last.toLocaleString("en-IN")}
+                    </strong>{" "}
+                    Properties
+                  </>
+                )}
+              </span>
+
+              <VerificationSteps />
+            </div>
+
+            {/* Error state */}
+            {error && (
+              <div role="alert" className="aq-state-card" style={{ marginBottom: 16 }}>
+                <div className="aq-state-icon is-err">
+                  <MaterialIcons name="error-outline" size={30} color="#c0392b" />
+                </div>
+                <h2>Could not load properties</h2>
+                <p>{error}</p>
+                <div className="aq-state-actions">
+                  <button
+                    type="button"
+                    className="aq-open-btn"
+                    disabled={loading}
+                    onClick={refresh}
+                  >
+                    Retry
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Loading skeletons */}
+            {loading && (
+              <div className="aq-cards-grid" aria-busy="true" aria-label="Loading properties">
+                {[0, 1, 2, 3].map((n) => (
+                  <div key={n} className="aq-skel aq-card-skel" />
+                ))}
+              </div>
+            )}
+
+            {/* Results across Cards / List / Table */}
+            {!loading && !error && visibleListings.length > 0 && (
+              <>
+                {layout === "cards" && (
+                  <div className="aq-cards-grid">
+                    {visibleListings.map((item) => (
+                      <AdminCardItem
+                        key={item._id}
+                        item={item}
+                        stageLabel={labels[item.status] || item.status || "—"}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {layout === "list" && (
+                  <div className="aq-list">
+                    {visibleListings.map((item) => (
+                      <AdminListItem
+                        key={item._id}
+                        item={item}
+                        stageLabel={labels[item.status] || item.status || "—"}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {layout === "table" && <AdminTableView items={visibleListings} labels={labels} />}
+              </>
+            )}
+
+            {/* Empty state */}
+            {!loading && !error && visibleListings.length === 0 && (
+              <div className="aq-state-card">
+                <div className="aq-state-icon">
+                  <MaterialIcons name="search" size={30} color="#14213d" />
+                </div>
+                <h2>
+                  {typeFilter !== "all"
+                    ? "No matching properties on this page"
+                    : appliedSearch
+                      ? "No matching properties"
+                      : filter === "all"
+                        ? "No properties yet"
+                        : "No properties in this queue"}
+                </h2>
+                <p>
+                  {typeFilter !== "all"
+                    ? "Switch back to All property types or move to another page."
+                    : "Try clearing your active search or status filter to view more listings."}
+                </p>
+                {hasActiveFilters && (
+                  <div className="aq-state-actions">
+                    <button
+                      type="button"
+                      className="aq-btn-outline"
+                      onClick={
+                        typeFilter !== "all" ? () => setTypeFilter("all") : handleClearFilters
+                      }
+                    >
+                      {typeFilter !== "all" ? "Show all types on page" : "Clear filters"}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Pagination (preserves Jump-to-page select/input) */}
+            {(listings.length > 0 || page > 1) && (
+              <QueuePagination
+                key={`${page}-${pageCount}-${filter}-${appliedSearch}`}
+                page={page}
+                pageCount={pageCount}
+                disabled={loading}
+                onPageChange={move}
+              />
+            )}
+          </div>
         </div>
-        <h1 className="disp">Property verification tracking</h1>
-        <p>Follow each listing from submission to publication.</p>
-      </div></header>
-      <div className="wrap">
-        <QueueTotals filter={filter} onFilter={onFilter} revision={props.revision} />
-        <div className="vq-heading">
-          <h2 className="disp" ref={heading} tabIndex={-1}>Property queue</h2>
-          <VerificationSteps />
-        </div>
-        <div className="card vq-tools">
-          <label><MaterialIcons name="search" size={22} color="currentColor" />
-            <input type="search" aria-label="Search properties by name, location or ID" maxLength={120}
-              placeholder="Search properties by name, location or ID" value={search} onChange={e => onSearch(e.target.value)} />
-          </label>
-          <QueueStatusFilter value={filter} labels={labels} onChange={onFilter} />
-        </div>
-        <div className="vq-results" aria-live="polite">
-          <span>{loading ? "Loading properties…" : error ? "" : listings.length
-            ? `Properties ${first.toLocaleString("en-IN")}–${last.toLocaleString("en-IN")}` : "0 properties"}</span>
-          {(filter !== "all" || search) && <button onClick={() => { onSearch(""); if (filter !== "all") onFilter("all"); }}>Reset filters</button>}
-        </div>
-        {error && <div role="alert" className="card vq-message">{error}
-          <button className="btn-sun" disabled={loading} onClick={refresh}>Retry</button></div>}
-        {loading ? [0,1,2].map(n => <div key={n} className="card vq-placeholder" />) :
-          listings.map(item => <PropertyRow key={item._id} item={item} status={labels[item.status] || item.status || "—"} />)}
-        {!loading && !error && !listings.length && <div className="card vq-message">
-          <MaterialIcons name="search" size={30} color="currentColor" />
-          <strong>{appliedSearch ? "No matching properties" : filter === "all" ? "No properties yet" : "No properties in this queue"}</strong>
-          {appliedSearch && <button className="btn-ghost" onClick={() => onSearch("")}>Clear search</button>}
-        </div>}
-        {(listings.length > 0 || page > 1) && <QueuePagination key={`${page}-${pageCount}-${filter}-${appliedSearch}`}
-          page={page} pageCount={pageCount} disabled={loading} onPageChange={move} />}
       </div>
-    </div>
-  </StaffShell>;
+    </StaffShell>
+  );
 }

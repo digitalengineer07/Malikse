@@ -275,6 +275,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
     return <VerificationQueue listings={properties} filter={filter} onFilter={setFilter}
       labels={statusShortLabels} error={error} loading={loading}
       search={search} onSearch={setSearch} appliedSearch={pagination.search}
+      total={total}
       revision={revision} refresh={() => setRevision(value => value + 1)}
       page={page} pageCount={pageCount} onPageChange={target => {
         if (loading || target === page || target < 1 || target > pageCount) return;
