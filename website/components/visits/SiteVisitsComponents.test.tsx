@@ -85,7 +85,7 @@ describe("Site Visits Queue components", () => {
         tx,
       }),
     );
-    expect(html).toContain('placeholder="Search property, area, advisor or date…"');
+    expect(html).toContain('placeholder="Search property or advisor…"');
     expect(html).toContain('aria-label="Cards layout"');
     expect(html).toContain('aria-label="List layout"');
     expect(html).toContain('aria-label="Table layout"');

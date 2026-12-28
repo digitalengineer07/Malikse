@@ -181,8 +181,12 @@
 
 .sv-search {
   flex: 1 1 220px;
-  max-width: 280px;
-  min-width: 190px;
+  max-width: 290px;
+  min-width: 200px;
+}
+
+.sv-search input {
+  padding-right: 38px;
 }
 
 .sv-type-chips {

@@ -53,8 +53,8 @@ export default function VisitsToolbar({
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder={tx(
-              "Search property, area, advisor or date…",
-              "प्रॉपर्टी, क्षेत्र, एडवाइज़र या तारीख खोजें…"
+              "Search property or advisor…",
+              "प्रॉपर्टी या एडवाइज़र खोजें…"
             )}
             aria-label={tx(
               "Search property, area, advisor or date",
