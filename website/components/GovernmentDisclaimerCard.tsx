@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Linking, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import React, { useId, useState } from "react";
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { MaterialIcons } from "@/web/icons";
 import { FONT_BODY, FONT_DISPLAY } from "../constants/typography";
 import {
@@ -8,6 +8,7 @@ import {
   type OfficialGovSource,
 } from "../src/constants/governmentDisclosure";
 import { useLanguageStore } from "../src/store/languageStore";
+import "./GovernmentDisclaimerCard.css";
 
 interface GovernmentDisclaimerCardProps {
   compact?: boolean;
@@ -16,6 +17,40 @@ interface GovernmentDisclaimerCardProps {
   showEstimatesNote?: boolean;
   variant?: "default" | "showcase" | "reference";
 }
+
+const PORTAL_META: Record<
+  OfficialGovSource["id"],
+  { icon: string; desc: { en: string; hi: string } }
+> = {
+  biharbhumi: {
+    icon: "description",
+    desc: {
+      en: "Khata, Khesra, Jamabandi & mutation",
+      hi: "खाता, खेसरा, जमाबंदी व दाखिल-खारिज",
+    },
+  },
+  enibandhan: {
+    icon: "fact-check",
+    desc: {
+      en: "Registry, certified copies & EC",
+      hi: "रजिस्ट्री, प्रमाणित प्रतियाँ व भार प्रमाण पत्र",
+    },
+  },
+  rera: {
+    icon: "apartment",
+    desc: {
+      en: "Project & agent registration checks",
+      hi: "प्रोजेक्ट और एजेंट पंजीकरण जांच",
+    },
+  },
+  survey: {
+    icon: "map",
+    desc: {
+      en: "General map reference portal",
+      hi: "सामान्य मानचित्र संदर्भ पोर्टल",
+    },
+  },
+};
 
 /** Website non-government entity disclaimer and clickable official .gov.in source links. */
 export default function GovernmentDisclaimerCard({
@@ -29,6 +64,7 @@ export default function GovernmentDisclaimerCard({
   const { width } = useWindowDimensions();
   const lang = language === "hi" ? "hi" : "en";
   const [expanded, setExpanded] = useState(false);
+  const panelId = useId();
 
   const sources: OfficialGovSource[] = OFFICIAL_GOV_SOURCES.filter((item) => {
     if (item.id === "survey") return includeSurveySource;
@@ -37,32 +73,6 @@ export default function GovernmentDisclaimerCard({
   });
 
   const shortHost = (url: string) => url.replace(/^https?:\/\/(?:www\.)?([^/]+).*$/, "$1");
-
-  const sourceLinks = (
-    <View style={styles.showcaseChipsRow}>
-      {sources.map((source) => (
-        <a
-          key={source.id}
-          href={source.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          title={source.label[lang]}
-          aria-label={`${source.label[lang]} (${source.url})`}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            minHeight: 36,
-            color: variant === "showcase" ? "#FCC61C" : "#174B85",
-            fontSize: 13,
-            fontWeight: 700,
-            textDecoration: "underline",
-          }}
-        >
-          {source.topic[lang]} ({shortHost(source.url)}) ↗
-        </a>
-      ))}
-    </View>
-  );
 
   if (variant === "showcase") {
     const isWide = width >= 820;
@@ -171,215 +181,123 @@ export default function GovernmentDisclaimerCard({
     );
   }
 
-  const reference = variant === "reference";
-  const isWideReference = reference && width >= 860;
   return (
-    <View
-      style={[
-        styles.card,
-        compact && styles.cardCompact,
-        reference && styles.referenceCard,
-        isWideReference && styles.referenceCardWide,
-      ]}
-    >
-      <View style={isWideReference ? styles.referenceLeftCol : styles.referenceBlockCol}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded }}
-          onPress={() => setExpanded((value) => !value)}
-          style={styles.headerRow}
-        >
-          <View style={[styles.iconWrap, reference && styles.referenceIcon]}>
-            <MaterialIcons name="info-outline" size={18} color={reference ? "#14263E" : "#92400E"} />
-          </View>
-          <Text style={[styles.title, reference && styles.referenceTitle]}>
-            {GOVERNMENT_DISCLAIMER.title[lang]}
-          </Text>
-          <MaterialIcons name={expanded ? "expand-less" : "expand-more"} size={22} color="#14263E" />
-        </Pressable>
+    <div className="gdc-shell">
+      <aside
+        aria-label={
+          lang === "hi"
+            ? "सरकारी अस्वीकरण और स्रोत"
+            : "Government disclaimer and official sources"
+        }
+        className={`gdc-card${compact ? " is-compact" : ""}`}
+      >
+        <div className="gdc-ring" aria-hidden="true" />
+
+        <div className="gdc-head">
+          <div className="gdc-head-main">
+            <span className="gdc-badge" aria-hidden="true">
+              <MaterialIcons name="info-outline" size={22} color="#ffc21a" />
+            </span>
+
+            <div className="gdc-copy">
+              <div className="gdc-tag-row">
+                <span className="gdc-tag">
+                  {lang === "hi" ? "सरकारी संस्था नहीं" : "Private Marketplace"}
+                </span>
+              </div>
+              <h3 className="gdc-title">{GOVERNMENT_DISCLAIMER.title[lang]}</h3>
+              <p className="gdc-sub">
+                {lang === "hi"
+                  ? "लेनदेन से पहले आधिकारिक सरकारी पोर्टल पर भूमि अभिलेखों की स्वतंत्र जाँच करें।"
+                  : "Always verify land records independently on official portals before transacting."}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className={`gdc-toggle-btn${expanded ? " is-open" : ""}`}
+            aria-expanded={expanded}
+            aria-controls={panelId}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            <span>
+              {expanded
+                ? lang === "hi" ? "विवरण छिपाएँ" : "Hide notice"
+                : lang === "hi" ? "पूरा विवरण पढ़ें" : "Read full notice"}
+            </span>
+            <span className={`gdc-toggle-icon${expanded ? " is-open" : ""}`} aria-hidden="true">
+              <MaterialIcons
+                name="expand-more"
+                size={18}
+                color={expanded ? "#ffc21a" : "#14213d"}
+              />
+            </span>
+          </button>
+        </div>
 
         {expanded && (
-          <>
-            <Text style={[styles.body, reference && styles.referenceBody]}>
-              {GOVERNMENT_DISCLAIMER.body[lang]}
-            </Text>
-
+          <div id={panelId} className="gdc-expand-panel">
+            <p className="gdc-body">{GOVERNMENT_DISCLAIMER.body[lang]}</p>
             {showEstimatesNote && (
-              <Text style={[styles.note, reference && styles.referenceNote]}>
-                {GOVERNMENT_DISCLAIMER.estimatesNote[lang]}
-              </Text>
+              <p className="gdc-note">{GOVERNMENT_DISCLAIMER.estimatesNote[lang]}</p>
             )}
-          </>
+          </div>
         )}
-      </View>
 
-      <View
-        style={[
-          styles.sourcesSection,
-          reference && styles.referenceSourcesSection,
-          isWideReference && styles.referenceRightCol,
-        ]}
-      >
-        <Text style={styles.sourcesHeading}>
-          {lang === "hi" ? "आधिकारिक सरकारी स्रोत" : "Official government sources"}
-        </Text>
-        {expanded ? (
-          <View style={styles.linksWrap}>
-            {sources.map((source) => (
-              <a
-                key={source.id}
-                href={source.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{ textDecoration: "none" }}
-              >
-                <View style={[styles.sourceLinkRow, reference && styles.referenceLink]}>
-                  <MaterialIcons name="open-in-new" size={15} color={reference ? "#14263E" : "#0A45B5"} />
-                  <View style={styles.sourceTextWrap}>
-                    <Text style={styles.sourceLabel}>{source.label[lang]}</Text>
-                    <Text style={[styles.sourceUrl, reference && styles.referenceUrl]}>{source.url}</Text>
-                  </View>
-                </View>
-              </a>
-            ))}
-          </View>
-        ) : (
-          sourceLinks
-        )}
-      </View>
-    </View>
+        <div className="gdc-tray">
+          <div className="gdc-tray-head">
+            <span className="gdc-tray-label">
+              <MaterialIcons name="verified-user" size={14} color="#8a5d00" />
+              <span>{lang === "hi" ? "आधिकारिक सरकारी स्रोत" : "Official government sources"}</span>
+            </span>
+            <span className="gdc-tray-meta">
+              <MaterialIcons name="public" size={13} color="#667085" />
+              <span>{lang === "hi" ? "बाहरी .gov.in पोर्टल" : "External .gov.in portals"}</span>
+            </span>
+          </div>
+
+          <div className="gdc-grid" data-count={sources.length}>
+            {sources.map((source) => {
+              const meta = PORTAL_META[source.id];
+              return (
+                <a
+                  key={source.id}
+                  href={source.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={source.label[lang]}
+                  aria-label={`${source.label[lang]} (${source.url})`}
+                  className="gdc-portal"
+                >
+                  <span className="gdc-portal-icon" aria-hidden="true">
+                    <MaterialIcons name={meta.icon} size={20} color="#14213d" />
+                  </span>
+
+                  <span className="gdc-portal-copy">
+                    <span className="gdc-portal-top">
+                      <span className="gdc-portal-title">{source.topic[lang]}</span>
+                      <span className="gdc-portal-host">{shortHost(source.url)}</span>
+                    </span>
+                    <span className="gdc-portal-desc">
+                      {expanded ? source.label[lang] : meta.desc[lang]}
+                    </span>
+                  </span>
+
+                  <span className="gdc-portal-arrow" aria-hidden="true">
+                    <MaterialIcons name="north-east" size={15} color="currentColor" />
+                  </span>
+                </a>
+              );
+            })}
+          </div>
+        </div>
+      </aside>
+    </div>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: "#FFFBEB",
-    borderWidth: 1,
-    borderColor: "#FDE68A",
-    borderRadius: 16,
-    padding: 16,
-    gap: 10,
-  },
-  referenceCard: {
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#E4E3DD",
-    padding: 20,
-    borderRadius: 22,
-    gap: 14,
-    shadowColor: "#14263E",
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.05,
-    shadowRadius: 16,
-    elevation: 1,
-  },
-  referenceCardWide: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 24,
-  },
-  referenceBlockCol: { gap: 8 },
-  referenceLeftCol: { flex: 1.25, minWidth: 0, gap: 8 },
-  referenceRightCol: {
-    flex: 1,
-    minWidth: 0,
-    paddingTop: 0,
-    borderTopWidth: 0,
-    paddingLeft: 20,
-    borderLeftWidth: 1,
-    borderLeftColor: "#ECEAE2",
-  },
-  referenceIcon: { width: 32, height: 32, borderRadius: 10, backgroundColor: "#FFF1C0" },
-  referenceTitle: { color: "#14263E", fontSize: 15, fontWeight: "700" },
-  referenceBody: { color: "#526478", fontSize: 13, lineHeight: 19.5 },
-  referenceNote: { color: "#526478", fontSize: 12.5, lineHeight: 18 },
-  referenceSourcesSection: { borderTopColor: "#ECEAE2", gap: 8 },
-  referenceLink: {
-    backgroundColor: "#F7F4EC",
-    borderColor: "#E4E3DD",
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-  },
-  referenceUrl: { color: "#526478", textDecorationLine: "none" },
-  cardCompact: {
-    padding: 14,
-    gap: 8,
-  },
-  headerRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  iconWrap: {
-    width: 30,
-    height: 30,
-    borderRadius: 10,
-    backgroundColor: "#FEF3C7",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  title: {
-    flex: 1,
-    fontSize: 13.5,
-    fontWeight: "800",
-    color: "#78350F",
-    lineHeight: 19,
-  },
-  body: {
-    fontSize: 12.5,
-    color: "#451A03",
-    lineHeight: 18.5,
-  },
-  note: {
-    fontSize: 12,
-    color: "#78350F",
-    lineHeight: 17.5,
-    fontWeight: "600",
-  },
-  sourcesSection: {
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: "#FDE68A",
-    gap: 6,
-  },
-  sourcesHeading: {
-    fontSize: 12,
-    fontWeight: "800",
-    color: "#14263E",
-  },
-  linksWrap: {
-    gap: 6,
-  },
-  sourceLinkRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 8,
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#FCD34D",
-    borderRadius: 10,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    minHeight: 44,
-  },
-  sourceTextWrap: {
-    flex: 1,
-    gap: 2,
-  },
-  sourceLabel: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#14263E",
-    lineHeight: 16.5,
-  },
-  sourceUrl: {
-    fontSize: 11.5,
-    fontWeight: "700",
-    color: "#0A45B5",
-    textDecorationLine: "underline",
-  },
-
   showcaseCard: {
     backgroundColor: "#14263E",
     borderRadius: 20,
@@ -503,10 +421,5 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     letterSpacing: 0.7,
     textTransform: "uppercase",
-  },
-  showcaseChipsRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
   },
 });

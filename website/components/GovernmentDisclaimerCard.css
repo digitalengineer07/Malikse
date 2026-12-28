@@ -1,0 +1,455 @@
+/* MalikSe — Government Disclaimer Card (elevated light-theme design)
+ * Architectural match to Hero, Trust Strip, Advisor Queue, Property Detail & KYC.
+ * Strictly light theme with subtle MalikSe navy + gold accents and container queries.
+ */
+
+.gdc-shell {
+  container-type: inline-size;
+  width: 100%;
+  color-scheme: light;
+}
+
+.gdc-shell *,
+.gdc-shell *::before,
+.gdc-shell *::after {
+  box-sizing: border-box;
+}
+
+.gdc-card {
+  --gdc-navy: #14213d;
+  --gdc-navy-2: #1d2f56;
+  --gdc-y: #ffc21a;
+  --gdc-y-soft: #fff8e4;
+  --gdc-y-pill: #fff3cc;
+  --gdc-y-line: #f0dfad;
+  --gdc-tile: #f7f4ee;
+  --gdc-line: #ece6d9;
+  --gdc-mut: #667085;
+  --gdc-serif: "Fraunces", Georgia, "Times New Roman", serif;
+  --gdc-sans: "Inter", "Manrope", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+
+  position: relative;
+  overflow: hidden;
+  background: #ffffff;
+  border: 1px solid var(--gdc-line);
+  border-radius: 28px;
+  padding: 24px 26px;
+  box-shadow: 0 1px 0 var(--gdc-line), 0 18px 34px -26px rgba(20, 33, 61, 0.38);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  font-family: var(--gdc-sans);
+  color: var(--gdc-navy);
+}
+
+.gdc-card.is-compact {
+  border-radius: 26px;
+  padding: 20px 22px;
+  gap: 15px;
+}
+
+/* Signature faint MalikSe ring echoing the Hero banner */
+.gdc-ring {
+  position: absolute;
+  top: -112px;
+  right: -88px;
+  width: 240px;
+  height: 240px;
+  border-radius: 50%;
+  border: 26px solid rgba(255, 194, 26, 0.14);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.gdc-ring::after {
+  content: "";
+  position: absolute;
+  inset: -38px;
+  border-radius: 50%;
+  border: 10px solid rgba(255, 194, 26, 0.07);
+}
+
+/* Header row */
+.gdc-head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.gdc-head-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+  width: 100%;
+}
+
+.gdc-badge {
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  background: var(--gdc-navy);
+  color: var(--gdc-y);
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-shadow: 0 10px 20px -12px rgba(20, 33, 61, 0.65);
+}
+
+.gdc-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.gdc-tag-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gdc-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--gdc-y-pill);
+  border: 1px solid var(--gdc-y-line);
+  color: #8a5d00;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1.3;
+}
+
+.gdc-title {
+  margin: 0;
+  font-family: var(--gdc-serif);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.24;
+  letter-spacing: -0.015em;
+  color: var(--gdc-navy);
+  overflow-wrap: anywhere;
+}
+
+.gdc-card.is-compact .gdc-title {
+  font-size: 18px;
+}
+
+.gdc-sub {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--gdc-mut);
+  max-width: 68ch;
+}
+
+/* Explicit toggle pill button */
+.gdc-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1.5px solid var(--gdc-line);
+  background: #ffffff;
+  color: var(--gdc-navy);
+  font-family: var(--gdc-sans);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: none;
+  box-shadow: 0 1px 0 var(--gdc-line);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.14s ease;
+}
+
+.gdc-toggle-btn:hover {
+  background: var(--gdc-y-soft);
+  border-color: #e6c66a;
+  transform: translateY(-1px);
+}
+
+.gdc-toggle-btn.is-open {
+  background: var(--gdc-navy);
+  border-color: var(--gdc-navy);
+  color: #ffffff;
+}
+
+.gdc-toggle-btn:focus-visible,
+.gdc-portal:focus-visible {
+  outline: 3px solid var(--gdc-y);
+  outline-offset: 2px;
+}
+
+.gdc-toggle-icon {
+  display: grid;
+  place-items: center;
+  transition: transform 0.2s ease;
+}
+
+.gdc-toggle-icon.is-open {
+  transform: rotate(180deg);
+}
+
+/* Expanded full notice panel */
+.gdc-expand-panel {
+  position: relative;
+  z-index: 1;
+  background: var(--gdc-y-soft);
+  border: 1px solid var(--gdc-y-line);
+  border-left: 5px solid var(--gdc-y);
+  border-radius: 18px;
+  padding: 15px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gdc-body {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.58;
+  color: #344054;
+  font-weight: 500;
+}
+
+.gdc-note {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--gdc-y-line);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--gdc-navy);
+  font-weight: 700;
+}
+
+/* Recessed Official Portals Tray */
+.gdc-tray {
+  position: relative;
+  z-index: 1;
+  background: var(--gdc-tile);
+  border: 1px solid var(--gdc-line);
+  border-radius: 20px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.gdc-tray-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 0 2px;
+}
+
+.gdc-tray-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--gdc-navy);
+}
+
+.gdc-tray-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--gdc-mut);
+}
+
+.gdc-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+
+/* Elevated Portal Cards */
+.gdc-portal {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 12px 13px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid #e9e2d2;
+  box-shadow: 0 1px 0 var(--gdc-line), 0 10px 20px -18px rgba(20, 33, 61, 0.35);
+  text-decoration: none;
+  color: var(--gdc-navy);
+  min-width: 0;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.gdc-portal:hover {
+  transform: translateY(-2px);
+  border-color: #e6c66a;
+  box-shadow: 0 14px 26px -18px rgba(20, 33, 61, 0.42);
+}
+
+.gdc-portal-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--gdc-y-soft);
+  border: 1px solid var(--gdc-y-line);
+  color: var(--gdc-navy);
+  display: grid;
+  place-items: center;
+  flex: none;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.gdc-portal:hover .gdc-portal-icon {
+  background: var(--gdc-y);
+  border-color: var(--gdc-y);
+}
+
+.gdc-portal-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gdc-portal-top {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.gdc-portal-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--gdc-navy);
+  line-height: 1.25;
+}
+
+.gdc-portal-host {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #1f5fbf;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.gdc-portal-desc {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--gdc-mut);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.gdc-portal-arrow {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  border-radius: 50%;
+  background: var(--gdc-tile);
+  border: 1px solid var(--gdc-line);
+  color: var(--gdc-navy);
+  display: grid;
+  place-items: center;
+  flex: none;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
+}
+
+.gdc-portal:hover .gdc-portal-arrow {
+  background: var(--gdc-navy);
+  border-color: var(--gdc-navy);
+  color: var(--gdc-y);
+  transform: translate(1px, -1px);
+}
+
+/* Container-query breakpoints (adapts to parent column width, not just viewport) */
+@container (min-width: 600px) {
+  .gdc-grid[data-count="2"],
+  .gdc-grid[data-count="4"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .gdc-grid[data-count="3"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container (min-width: 720px) {
+  .gdc-head {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+  }
+
+  .gdc-head-main {
+    width: auto;
+    flex: 1;
+  }
+
+  .gdc-grid[data-count="3"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 480px) {
+  .gdc-card,
+  .gdc-card.is-compact {
+    padding: 16px;
+    border-radius: 22px;
+    gap: 14px;
+  }
+
+  .gdc-badge {
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
+  }
+
+  .gdc-title,
+  .gdc-card.is-compact .gdc-title {
+    font-size: 16.5px;
+  }
+
+  .gdc-toggle-btn {
+    width: 100%;
+  }
+
+  .gdc-tray {
+    padding: 11px;
+    border-radius: 18px;
+  }
+
+  .gdc-portal {
+    padding: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gdc-shell * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
