@@ -58,6 +58,7 @@ describe("Advisor Queue components", () => {
     expect(html).toContain("All properties");
     expect(html).not.toContain("Correction Needed");
     expect(html).not.toContain("Rejected");
+    expect(html).not.toContain("aq-tile-bar");
     expect(html).toContain(">2<");
   });
 

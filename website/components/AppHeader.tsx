@@ -9,7 +9,7 @@ import { useUserListingsStore } from "../src/store/userListingsStore";
 import NotificationBell from "./NotificationBell";
 import { getAppStoreUrl, getPlayStoreUrl, IOS_APP_STORE_URL, IOS_STATUS } from "../src/config/appPromo";
 import { useAppPromo } from "../src/hooks/useAppPromo";
-import { dashboardRoutes } from "../src/utils/accountRoutes";
+import { dashboardRoutes, isDashboardRouteActive } from "../src/utils/accountRoutes";
 import { FONT_BODY, FONT_DISPLAY, FONT_MONO } from "../constants/typography";
 import { authService } from "../src/services/authService";
 import "./HeaderAccountMenu.css";
@@ -92,8 +92,11 @@ export default function AppHeader(props: AppHeaderProps) {
     cleanPath.startsWith("/my-properties/") ||
     (user?.role === "user" && (cleanPath === "/verification" || cleanPath.startsWith("/verification/")));
   const dashboardPath = user?.role ? dashboardRoutes[user.role] : "/dashboard";
-  const isDashboardActive = cleanPath === dashboardPath || cleanPath.startsWith(dashboardPath + "/");
-  const isProfileActive = user?.role === "verifier" ? isDashboardActive : cleanPath === "/profile";
+  const isDashboardActive = isDashboardRouteActive(cleanPath, user?.role);
+  const isProfileActive =
+    user?.role === "verifier"
+      ? cleanPath === dashboardPath
+      : cleanPath === "/profile";
   const isKycActive = cleanPath === "/kyc";
   const isSupportActive = cleanPath === "/support";
   const isPrivacyActive = cleanPath === "/privacy-policy";

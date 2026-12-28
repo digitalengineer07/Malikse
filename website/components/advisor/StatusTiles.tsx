@@ -50,7 +50,6 @@ export default function StatusTiles({
             >
               <span className="aq-tile-label">{meta.label}</span>
               <span className="aq-tile-count">{count.toLocaleString("en-IN")}</span>
-              <span className="aq-tile-bar" style={{ background: meta.accent }} />
             </button>
           );
         })}

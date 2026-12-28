@@ -195,8 +195,8 @@
   flex-direction: column;
   align-items: flex-start;
   justify-content: space-between;
-  min-height: 102px;
-  padding: 16px 16px 18px;
+  min-height: 98px;
+  padding: 16px 18px;
   border-radius: 26px;
   border: 2px solid transparent;
   background: var(--aq-card);
@@ -215,7 +215,7 @@
 
 .aq-tile[aria-selected="true"] {
   border-color: var(--aq-navy);
-  box-shadow: 0 0 0 1px var(--aq-navy), var(--aq-shadow-lg);
+  box-shadow: var(--aq-shadow-lg);
 }
 
 .aq-tile-label {
@@ -234,14 +234,6 @@
   color: var(--aq-navy);
   margin-top: 8px;
   font-variant-numeric: tabular-nums;
-}
-
-.aq-tile-bar {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 5px;
 }
 
 /* Pale yellow balanced 2-row toolbar */
