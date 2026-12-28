@@ -81,7 +81,7 @@ describe("Advisor Queue components", () => {
         onLayoutChange: () => {},
       }),
     );
-    expect(html).toContain('placeholder="Search title, area or PIN…"');
+    expect(html).toContain('placeholder="Search title, area, status or PIN…"');
     expect(html).toContain('aria-label="Cards layout"');
     expect(html).toContain('aria-label="List layout"');
     expect(html).toContain('aria-label="Table layout"');

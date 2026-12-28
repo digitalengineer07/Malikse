@@ -240,7 +240,10 @@ export function computeStatusCounts(items: Listing[]): Record<AdvisorStatusKey, 
   return counts;
 }
 
-export function getAvailableTypeChips(items: Listing[]): { key: string; label: string; count: number }[] {
+export function getAvailableTypeChips(
+  items: Listing[],
+  selectedType = "all",
+): { key: string; label: string; count: number }[] {
   const counts = new Map<string, number>();
   for (const item of items) {
     const raw = String(item.type || "").trim().toLowerCase();
@@ -251,10 +254,16 @@ export function getAvailableTypeChips(items: Listing[]): { key: string; label: s
     { key: "all", label: "All", count: items.length },
   ];
   const knownOrder = ["land", "flat", "house", "shop", "office"];
+  const selectedKey = selectedType.toLowerCase();
   const orderedKeys = [
-    ...knownOrder.filter((k) => (counts.get(k) || 0) > 0),
-    ...Array.from(counts.keys()).filter((k) => !knownOrder.includes(k) && (counts.get(k) || 0) > 0),
+    ...knownOrder.filter((k) => (counts.get(k) || 0) > 0 || k === selectedKey),
+    ...Array.from(counts.keys()).filter(
+      (k) => !knownOrder.includes(k) && ((counts.get(k) || 0) > 0 || k === selectedKey),
+    ),
   ];
+  if (selectedKey !== "all" && !orderedKeys.includes(selectedKey)) {
+    orderedKeys.push(selectedKey);
+  }
   for (const key of orderedKeys) {
     chips.push({ key, label: formatTypeLabel(key), count: counts.get(key) || 0 });
   }

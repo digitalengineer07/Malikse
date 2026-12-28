@@ -244,23 +244,28 @@
   height: 5px;
 }
 
-/* Pale yellow toolbar */
+/* Pale yellow balanced 2-row toolbar */
 .aq-toolbar {
   background: var(--aq-toolbar);
   border: 1px solid #f0dfad;
-  border-radius: 28px;
+  border-radius: 26px;
   padding: 14px 16px;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+  display: grid;
   gap: 12px;
   margin-bottom: 14px;
   box-shadow: var(--aq-shadow);
 }
 
+.aq-toolbar-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 .aq-search {
   position: relative;
-  flex: 1 1 240px;
+  flex: 1 1 280px;
   min-width: 200px;
 }
 
@@ -284,7 +289,11 @@
   font-family: var(--aq-sans);
   font-size: 14px;
   font-weight: 500;
-  padding: 0 38px 0 40px;
+  padding: 0 42px 0 42px;
+}
+
+.aq-search input:focus {
+  border-color: var(--aq-navy);
 }
 
 .aq-search input::placeholder {
@@ -293,7 +302,7 @@
 
 .aq-search-clear {
   position: absolute;
-  right: 8px;
+  right: 6px;
   top: 50%;
   transform: translateY(-50%);
   width: 32px;
@@ -307,11 +316,29 @@
   cursor: pointer;
 }
 
+.aq-toolbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: nowrap;
+  flex: none;
+}
+
+.aq-toolbar-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid #f0dfad;
+}
+
 .aq-type-chips {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
+  min-width: 0;
 }
 
 .aq-chip {
@@ -342,13 +369,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-.aq-chip.is-active .aq-chip-count {
-  background: var(--aq-y);
-  color: var(--aq-navy);
-}
-
 .aq-chip:hover {
   background: var(--aq-tile);
+  border-color: #dfbd57;
 }
 
 .aq-chip.is-active {
@@ -357,12 +380,31 @@
   color: #ffffff;
 }
 
-.aq-toolbar-right {
-  display: flex;
+.aq-chip.is-active .aq-chip-count {
+  background: var(--aq-y);
+  color: var(--aq-navy);
+}
+
+.aq-reset-link {
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-left: auto;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1.5px solid #e6c66a;
+  background: #ffffff;
+  color: var(--aq-navy);
+  font-family: var(--aq-sans);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: none;
+}
+
+.aq-reset-link:hover {
+  background: #fff3cc;
 }
 
 .aq-sort-wrap {
@@ -373,7 +415,7 @@
 
 .aq-sort {
   min-height: 44px;
-  padding: 0 34px 0 14px;
+  padding: 0 36px 0 15px;
   border-radius: 999px;
   border: 1.5px solid var(--aq-line);
   background: #ffffff;
@@ -387,7 +429,7 @@
 
 .aq-sort-caret {
   position: absolute;
-  right: 11px;
+  right: 12px;
   pointer-events: none;
   color: var(--aq-navy);
   display: flex;
@@ -399,11 +441,13 @@
   border-radius: 999px;
   background: #ffffff;
   border: 1.5px solid var(--aq-line);
+  height: 44px;
+  align-items: center;
 }
 
 .aq-view-switch button {
-  min-height: 38px;
-  padding: 0 12px;
+  height: 36px;
+  padding: 0 13px;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -415,7 +459,13 @@
   align-items: center;
   gap: 5px;
   cursor: pointer;
+  white-space: nowrap;
   transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.aq-view-switch button:hover:not([aria-pressed="true"]) {
+  color: var(--aq-navy);
+  background: var(--aq-tile);
 }
 
 .aq-view-switch button[aria-pressed="true"] {
@@ -1244,13 +1294,38 @@
 
   .aq-toolbar {
     padding: 12px;
-    border-radius: 24px;
+    border-radius: 22px;
+    gap: 10px;
   }
 
-  .aq-toolbar-right {
+  .aq-toolbar-controls {
     width: 100%;
-    margin-left: 0;
     justify-content: space-between;
+    flex-wrap: wrap;
+  }
+
+  .aq-sort-wrap {
+    flex: 1 1 150px;
+  }
+
+  .aq-sort {
+    width: 100%;
+  }
+
+  .aq-toolbar-bottom {
+    padding-top: 10px;
+    gap: 8px;
+  }
+
+  .aq-type-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+
+  .aq-type-chips::-webkit-scrollbar {
+    display: none;
   }
 
   .aq-card {

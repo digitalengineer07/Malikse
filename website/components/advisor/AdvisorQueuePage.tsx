@@ -185,7 +185,29 @@ export default function AdvisorQueuePage() {
   );
 
   const counts = useMemo(() => computeStatusCounts(items), [items]);
-  const typeChips = useMemo(() => getAvailableTypeChips(items), [items]);
+  const statusAndSearchMatches = useMemo(
+    () => filterAndSortListings(items, { status: statusFilter, type: "all", search, sort }),
+    [items, statusFilter, search, sort],
+  );
+  const typeChips = useMemo(
+    () => getAvailableTypeChips(statusAndSearchMatches, typeFilter),
+    [statusAndSearchMatches, typeFilter],
+  );
+
+  // Silent real-time refresh every 30s and when tab regains focus (never resets page/filters/drawer).
+  useEffect(() => {
+    if (!hydrated || authState !== "AUTHENTICATED" || user?.role !== "advisor") return;
+    const silentRefresh = () => {
+      if (document.visibilityState === "hidden") return;
+      setRevision((v) => v + 1);
+    };
+    const timer = setInterval(silentRefresh, 30_000);
+    document.addEventListener("visibilitychange", silentRefresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", silentRefresh);
+    };
+  }, [hydrated, authState, user?.role]);
 
   const filtered = useMemo(
     () => filterAndSortListings(items, { status: statusFilter, type: typeFilter, search, sort }),
@@ -364,6 +386,8 @@ export default function AdvisorQueuePage() {
                   onSortChange={handleSortChange}
                   layout={layout}
                   onLayoutChange={handleLayoutChange}
+                  hasActiveFilters={hasFilters}
+                  onClearFilters={handleClearFilters}
                 />
               </div>
 
