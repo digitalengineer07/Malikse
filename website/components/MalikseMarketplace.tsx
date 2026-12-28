@@ -46,6 +46,7 @@ import {
   isBiharPincode,
   isIndianPincode,
   isKnownBiharPlace,
+  matchesTitleTokens,
   resolveSearchAddress,
   type AddressCandidate,
 } from "../src/services/addressSearch";
@@ -1635,10 +1636,30 @@ export function HomeScreen() {
     const controller = new AbortController();
     homeResolveControllerRef.current = controller;
     try {
+      if (candidate.kind === "property") {
+        setHomeSearchSubmitted(true);
+        setHomeNearby(undefined);
+        setLocationInput("");
+        setDebouncedHomeLocation("");
+        setQuery(candidate.mainText);
+        setDebouncedHomeQuery(candidate.mainText);
+        homePickedRef.current = { query: candidate.mainText, candidate };
+        if (candidate.district) saveInterest(candidate.district, type);
+        scrollToHomeResults();
+        return;
+      }
       const resolved = await ensureCandidateCoordinates(candidate, controller.signal);
       if (controller.signal.aborted) return;
       setHomeSearchSubmitted(true);
-      if (resolved.kind === "district" || resolved.kind === "state") {
+      if (resolved.kind === "property") {
+        setHomeNearby(undefined);
+        setLocationInput("");
+        setDebouncedHomeLocation("");
+        setQuery(resolved.mainText);
+        setDebouncedHomeQuery(resolved.mainText);
+        homePickedRef.current = { query: resolved.mainText, candidate: resolved };
+        if (resolved.district) saveInterest(resolved.district, type);
+      } else if (resolved.kind === "district" || resolved.kind === "state") {
         const distName = resolved.kind === "state" ? "" : resolved.district || resolved.mainText;
         setHomeNearby(undefined);
         setQuery("");
@@ -1680,7 +1701,7 @@ export function HomeScreen() {
     const timer = setTimeout(() => {
       setDebouncedHomeQuery(query.trim());
       setDebouncedHomeLocation(locationInput.trim());
-    }, 300);
+    }, 180);
     return () => clearTimeout(timer);
   }, [query, locationInput]);
 
@@ -1752,10 +1773,7 @@ export function HomeScreen() {
     const clean = query.trim();
     if (!homeDropdownOpen || clean.length < 2) return;
     if (homePickedRef.current?.query === clean) return;
-    const lookupQuery =
-      activeDistrictParam && !clean.toLowerCase().includes(activeDistrictParam.toLowerCase())
-        ? `${clean}, ${activeDistrictParam}`
-        : clean;
+    const lookupQuery = clean;
     const controller = new AbortController();
     let active = true;
     const timer = setTimeout(() => {
@@ -1764,6 +1782,11 @@ export function HomeScreen() {
         type: (type || undefined) as any,
         signal: controller.signal,
         propertyPoints: homeKnownPointsRef.current,
+        onPartial: (partial) => {
+          if (!active || partial.length === 0) return;
+          setHomeSuggestions(partial);
+          setHomeSuggestionsQuery(lookupQuery);
+        },
       })
         .then((items) => {
           if (!active) return;
@@ -1776,7 +1799,7 @@ export function HomeScreen() {
         .finally(() => {
           if (active) setHomeSuggesting(false);
         });
-    }, 400);
+    }, 180);
     return () => {
       active = false;
       clearTimeout(timer);
@@ -3189,28 +3212,80 @@ async function resolveExploreSearch(
   district: string,
   includeAllStates = false,
 ) {
-  if (explorePincode.test(query)) return { kind: "keyword", query } as const;
+  if (explorePincode.test(query)) {
+    return { kind: "keyword", query, clearDistrict: false, outsideBihar: !isBiharPincode(query) } as const;
+  }
 
-  // Only treat as a direct listing-title search when it does not match a known Bihar city/district/landmark.
-  if (!isKnownBiharPlace(query)) {
-    const params = new URLSearchParams({ q: query, limit: "25", view: "cards" });
-    if (!includeAllStates && !district) params.set("state", "Bihar");
-    if (district) params.set("district", district);
-    try {
-      const { data } = await api.get(`/properties/search?${params}`, { signal: options.signal });
-      if (Array.isArray(data) && data.some((property) =>
-        String(property.title || "").toLowerCase().includes(query.toLowerCase())
-      )) return { kind: "keyword", query } as const;
-    } catch {
-      if (options.signal?.aborted) return { kind: "unmatched", query } as const;
-    }
+  // Fast path: reuse fresh autocomplete property matches with zero extra network round-trips.
+  const freshMatches =
+    options.suggestionsQuery?.trim().toLowerCase() === query.trim().toLowerCase()
+      ? (options.currentSuggestions || []).filter(
+          (item) => item.kind === "property" && matchesTitleTokens(item.mainText, query)
+        )
+      : [];
+  if (freshMatches.length > 0 && !isKnownBiharPlace(query)) {
+    const matchesCurrentDistrict =
+      !district ||
+      freshMatches.some((item) => item.district?.toLowerCase() === district.toLowerCase());
+    const outsideBihar = freshMatches.some(
+      (item) => item.state && item.state.toLowerCase() !== "bihar"
+    );
+    return {
+      kind: "keyword",
+      query,
+      clearDistrict: Boolean(district && !matchesCurrentDistrict),
+      outsideBihar,
+    } as const;
   }
 
   const address = district && !query.toLowerCase().includes(district.toLowerCase())
     ? `${query}, ${district}`
     : query;
+
+  // Run listing-title probe and address resolution in parallel to eliminate sequential waterfall delay.
+  if (!isKnownBiharPlace(query)) {
+    const probeGlobal = async () => {
+      const params = new URLSearchParams({ q: query, limit: "25", view: "cards" });
+      const { data } = await api.get(`/properties/search?${params}`, { signal: options.signal });
+      if (!Array.isArray(data)) return [] as any[];
+      return data.filter((property) => matchesTitleTokens(property.title, query));
+    };
+
+    const [titleMatches, geoResult] = await Promise.all([
+      probeGlobal().catch(() => [] as any[]),
+      resolveSearchAddress(address, options).catch(() => ({ kind: "unmatched", query } as const)),
+    ]);
+    if (options.signal?.aborted) return { kind: "unmatched", query } as const;
+
+    if (titleMatches.length > 0) {
+      const matchesCurrentDistrict =
+        !district ||
+        titleMatches.some(
+          (p) => String(p?.location?.district || "").toLowerCase() === district.toLowerCase()
+        );
+      const outsideBihar = titleMatches.some(
+        (p) => p?.location?.state && String(p.location.state).toLowerCase() !== "bihar"
+      );
+      return {
+        kind: "keyword",
+        query,
+        clearDistrict: Boolean(district && !matchesCurrentDistrict),
+        outsideBihar,
+      } as const;
+    }
+
+    if (includeAllStates && geoResult.kind === "keyword") {
+      return { kind: "keyword", query, clearDistrict: false, outsideBihar: false } as const;
+    }
+    return geoResult.kind === "keyword"
+      ? { kind: "keyword", query, clearDistrict: false, outsideBihar: false } as const
+      : geoResult;
+  }
+
   const result = await resolveSearchAddress(address, options);
-  return result.kind === "keyword" ? { kind: "keyword", query } as const : result;
+  return result.kind === "keyword"
+    ? { kind: "keyword", query, clearDistrict: false, outsideBihar: false } as const
+    : result;
 }
 
 function getCardFeature(property: any): string | undefined {
@@ -3442,7 +3517,14 @@ export function SearchScreen() {
           } else if (resolution.kind === "keyword") {
             setNearby(undefined);
             setRegionFocus(undefined);
-            setOutsideBiharFocus(isIndianPincode(resolution.query) && !isBiharPincode(resolution.query));
+            if (resolution.clearDistrict) {
+              setDistrict("");
+              setDebouncedDistrict("");
+            }
+            setOutsideBiharFocus(
+              Boolean(resolution.outsideBihar) ||
+                (isIndianPincode(resolution.query) && !isBiharPincode(resolution.query))
+            );
             setSubmitted(resolution.query);
           } else {
             setNearby(undefined);
@@ -3482,7 +3564,7 @@ export function SearchScreen() {
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedDistrict(district.trim());
-    }, 300);
+    }, 180);
     return () => clearTimeout(timer);
   }, [district]);
 
@@ -3522,10 +3604,8 @@ export function SearchScreen() {
     const clean = query.trim();
     if (!dropdownOpen || clean.length < 2) return;
     if (lastPickedRef.current?.query === clean) return;
-    const lookupQuery =
-      district.trim() && !clean.toLowerCase().includes(district.trim().toLowerCase())
-        ? `${clean}, ${district.trim()}`
-        : clean;
+    // Always send clean user text so listed property names are found across all districts/states.
+    const lookupQuery = clean;
     const controller = new AbortController();
     let active = true;
     const timer = setTimeout(() => {
@@ -3534,6 +3614,11 @@ export function SearchScreen() {
         type: (type || undefined) as any,
         signal: controller.signal,
         propertyPoints: knownPointsRef.current,
+        onPartial: (partial) => {
+          if (!active || partial.length === 0) return;
+          setSuggestions(partial);
+          setSuggestionsQuery(lookupQuery);
+        },
       })
         .then((items) => {
           if (!active) return;
@@ -3546,7 +3631,7 @@ export function SearchScreen() {
         .finally(() => {
           if (active) setSuggesting(false);
         });
-    }, 400);
+    }, 180);
     return () => {
       active = false;
       clearTimeout(timer);
@@ -3587,6 +3672,17 @@ export function SearchScreen() {
     setVisibleLimit(8);
     const isOutside = Boolean(candidate.state && candidate.state.toLowerCase() !== "bihar");
     setOutsideBiharFocus(isOutside);
+    if (candidate.kind === "property") {
+      setNearby(undefined);
+      setRegionFocus(undefined);
+      setDistrict("");
+      setDebouncedDistrict("");
+      setOutsideBiharFocus(isOutside);
+      setQuery(candidate.mainText);
+      setSubmitted(candidate.mainText);
+      saveSearchPreference(candidate.district || "");
+      return;
+    }
     if (candidate.kind === "district" || candidate.kind === "state") {
       const distName = candidate.kind === "state" ? "" : candidate.district || candidate.mainText;
       setNearby(undefined);
@@ -3630,6 +3726,11 @@ export function SearchScreen() {
     const controller = new AbortController();
     resolveControllerRef.current = controller;
     try {
+      if (candidate.kind === "property") {
+        lastPickedRef.current = { query: candidate.mainText, candidate };
+        applyResolvedCandidate(candidate);
+        return;
+      }
       const resolved = await ensureCandidateCoordinates(candidate, controller.signal);
       if (controller.signal.aborted) return;
       if (hasValidCoords(resolved) || (resolved.kind === "pincode" && /\b[1-9]\d{5}\b/.test(resolved.fullLabel))) {
@@ -3732,6 +3833,14 @@ export function SearchScreen() {
 
     if (lastPickedRef.current && lastPickedRef.current.query.trim().toLowerCase() === clean.toLowerCase()) {
       const picked = lastPickedRef.current.candidate;
+      if (picked.kind === "property") {
+        if (submitted === picked.mainText && !district.trim()) {
+          void feed.refresh();
+          return;
+        }
+        applyResolvedCandidate(picked);
+        return;
+      }
       const isRegion = picked.kind === "district" || picked.kind === "state";
       if (
         (isRegion && regionFocus?.lat === picked.lat && regionFocus?.lng === picked.lng) ||
@@ -3761,11 +3870,21 @@ export function SearchScreen() {
       if (resolution.kind === "keyword") {
         setNearby(undefined);
         setRegionFocus(undefined);
-        setOutsideBiharFocus(isIndianPincode(resolution.query) && !isBiharPincode(resolution.query));
+        if (resolution.clearDistrict) {
+          setDistrict("");
+          setDebouncedDistrict("");
+        }
+        setOutsideBiharFocus(
+          Boolean(resolution.outsideBihar) ||
+            (isIndianPincode(resolution.query) && !isBiharPincode(resolution.query))
+        );
         setSelected(null);
         setVisibleLimit(8);
-        if (submitted === resolution.query) void feed.refresh();
-        else setSubmitted(resolution.query);
+        if (submitted === resolution.query && (!resolution.clearDistrict || !district.trim())) {
+          void feed.refresh();
+        } else {
+          setSubmitted(resolution.query);
+        }
         saveSearchPreference(resolution.query);
       } else if (resolution.kind === "region") {
         const sameFocus =

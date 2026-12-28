@@ -7,7 +7,7 @@ import { searchGeneration, searchKey } from "./searchCache";
 export type RegionGroup = { key: string; name: string; count: number; lat: number; lng: number };
 export type RegionCounts = { level: "state" | "district" | "pincode"; groups: RegionGroup[] };
 export type LocationSuggestion = {
-  kind: "state" | "district" | "pincode" | "address";
+  kind: "state" | "district" | "pincode" | "address" | "property";
   label: string;
   state: string;
   district?: string;

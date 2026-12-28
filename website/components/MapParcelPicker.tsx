@@ -1066,6 +1066,11 @@ export default function MapParcelPicker({
         const results = await fetchAddressAvailability(trimmed, {
           includeGooglePlaces: true,
           signal: controller.signal,
+          onPartial: (partial) => {
+            if (controller.signal.aborted || !isMountedRef.current || partial.length === 0) return;
+            setSuggestions(partial);
+            setShowSuggestions(true);
+          },
         });
         if (controller.signal.aborted || !isMountedRef.current) return;
 
@@ -1102,7 +1107,7 @@ export default function MapParcelPicker({
       } finally {
         if (!controller.signal.aborted && isMountedRef.current) setIsSuggesting(false);
       }
-    }, 220);
+    }, 160);
   };
 
   // When a user selects a suggestion from the dropdown

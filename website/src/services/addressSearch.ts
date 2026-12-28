@@ -13,7 +13,7 @@ import { cachedRegionCounts, fetchRegionCounts, type LocationSuggestion } from "
 
 export type AddressCandidate = {
   id: string;
-  kind: "state" | "district" | "pincode" | "address";
+  kind: "state" | "district" | "pincode" | "address" | "property";
   source: "malikse" | "gazetteer" | "google" | "osm";
   mainText: string;
   secondaryText: string;
@@ -40,7 +40,7 @@ const BIHAR_CENTER = { lat: 25.61, lng: 85.13 };
 const RADIANS = Math.PI / 180;
 const EARTH_RADIUS_KM = 6371;
 const QUERY_CACHE_TTL_MS = 5 * 60 * 1000;
-const MAX_CACHE_ENTRIES = 40;
+const MAX_CACHE_ENTRIES = 100;
 
 const KEYWORD_ALIASES = new Set([
   "plot",
@@ -203,7 +203,7 @@ async function fetchBackendSuggestions(
     const res = await api.get("/properties/regions/suggest", {
       params: { q: clamped, ...(type ? { type } : {}) },
       signal,
-      timeout: 4000,
+      timeout: 2500,
     });
     return Array.isArray(res.data) ? (res.data as LocationSuggestion[]) : [];
   } catch {
@@ -216,7 +216,7 @@ async function fetchPhotonSuggestions(
   signal?: AbortSignal
 ): Promise<AddressCandidate[]> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 3500);
+  const timeout = setTimeout(() => controller.abort(), 1800);
   const onParentAbort = () => controller.abort();
   signal?.addEventListener("abort", onParentAbort, { once: true });
 
@@ -315,7 +315,7 @@ async function fetchNominatimSuggestions(
   signal?: AbortSignal
 ): Promise<AddressCandidate[]> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 4000);
+  const timeout = setTimeout(() => controller.abort(), 2500);
   const onParentAbort = () => controller.abort();
   signal?.addEventListener("abort", onParentAbort, { once: true });
 
@@ -440,7 +440,7 @@ async function fetchGooglePlacesV1Autocomplete(
   if (!key || q.trim().length < 2) return [];
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 3500);
+  const timeout = setTimeout(() => controller.abort(), 2400);
   const onParentAbort = () => controller.abort();
   signal?.addEventListener("abort", onParentAbort, { once: true });
 
@@ -895,11 +895,25 @@ function localDistrictCandidates(
   return results;
 }
 
+const SEARCH_STOP_WORDS = new Set(["in", "at", "near", "for", "of", "on", "the", "and", "to", "by", "with"]);
+
+/** Check whether a property title matches a user query via phrase or multi-token match. */
+export function matchesTitleTokens(title?: string, query?: string): boolean {
+  const cleanTitle = normalizeLookupKey(title);
+  const cleanQuery = normalizeLookupKey(query);
+  if (!cleanTitle || !cleanQuery) return false;
+  if (cleanTitle.includes(cleanQuery)) return true;
+  const tokens = tokenizeSearchQuery(cleanQuery).filter(
+    (token) => token.length >= 2 && !SEARCH_STOP_WORDS.has(token)
+  );
+  return tokens.length >= 2 && tokens.every((token) => cleanTitle.includes(token));
+}
+
 function normalizeBackendCandidate(
   row: LocationSuggestion,
   districtCounts: Map<string, number>
 ): AddressCandidate | null {
-  if (!hasValidCoords(row)) return null;
+  if (row.kind !== "property" && !hasValidCoords(row)) return null;
   const cleanState = normalizePlaceText(row.state) || "Bihar";
   const cleanDistrict = normalizePlaceText(row.district);
   const cleanPincode = normalizePlaceText(row.pincode);
@@ -914,6 +928,9 @@ function normalizeBackendCandidate(
   } else if (row.kind === "pincode") {
     mainText = cleanPincode || rawLabel.split("·")[0]?.trim() || rawLabel;
     secondaryText = [cleanDistrict, cleanState].filter(Boolean).join(", ");
+  } else if (row.kind === "property") {
+    mainText = rawLabel;
+    secondaryText = [cleanDistrict, cleanState, cleanPincode].filter(Boolean).join(", ");
   } else if (row.kind === "address") {
     const parts = rawLabel.split(",").map((p) => normalizePlaceText(p)).filter(Boolean);
     mainText = parts[0] || rawLabel;
@@ -931,16 +948,18 @@ function normalizeBackendCandidate(
     mainText,
     secondaryText,
     fullLabel:
-      row.kind === "pincode" && cleanPincode
-        ? `${cleanPincode}${cleanDistrict ? ` · ${cleanDistrict}` : ""}${cleanState ? `, ${cleanState}` : ""}`
-        : secondaryText && !mainText.toLowerCase().includes(secondaryText.toLowerCase())
-          ? `${mainText}, ${secondaryText}`
-          : mainText,
+      row.kind === "property"
+        ? mainText
+        : row.kind === "pincode" && cleanPincode
+          ? `${cleanPincode}${cleanDistrict ? ` · ${cleanDistrict}` : ""}${cleanState ? `, ${cleanState}` : ""}`
+          : secondaryText && !mainText.toLowerCase().includes(secondaryText.toLowerCase())
+            ? `${mainText}, ${secondaryText}`
+            : mainText,
     state: cleanState,
     district: cleanDistrict || undefined,
     pincode: cleanPincode || undefined,
-    lat: row.lat,
-    lng: row.lng,
+    lat: Number.isFinite(row.lat) ? row.lat : 0,
+    lng: Number.isFinite(row.lng) ? row.lng : 0,
     zoom: row.kind === "state" ? 7.5 : row.kind === "district" ? 11.5 : row.kind === "pincode" ? 13.5 : 14.5,
     availableCount: row.kind === "district" && districtCount > 0 ? districtCount : 1,
     availabilityScope: row.kind === "district" ? "district" : "direct",
@@ -1005,7 +1024,8 @@ function scoreCandidate(query: string, item: AddressCandidate): number {
     score += Math.round((matchedTokens / tokens.length) * 55);
   }
 
-  if (item.source === "malikse" && item.availableCount > 0) score += 32;
+  if (item.source === "malikse" && item.kind === "property") score += 45;
+  else if (item.source === "malikse" && item.availableCount > 0) score += 32;
   else if (item.availableCount > 0) score += 22;
 
   if (item.source === "gazetteer" && item.kind === "district" && main === q) score += 20;
@@ -1032,7 +1052,9 @@ function deduplicateAndRank(query: string, items: AddressCandidate[]): AddressCa
     const key =
       item.kind === "district"
         ? `district:${normalizedDist || normalizedMain}`
-        : `${item.kind}:${normalizedMain}:${normalizedDist}`;
+        : item.kind === "property"
+          ? `property:${normalizedMain}:${normalizedDist}`
+          : `${item.kind}:${normalizedMain}:${normalizedDist}`;
 
     const existing = deduped.get(key);
     if (!existing) {
@@ -1071,7 +1093,7 @@ function deduplicateAndRank(query: string, items: AddressCandidate[]): AddressCa
     .slice(0, 8);
 }
 
-/** Multi-source address search & availability lookup optimized for Google-Maps behavior. */
+/** Multi-source address search & availability lookup optimized for fast, progressive Google-Maps behavior. */
 export async function fetchAddressAvailability(
   query: string,
   options: {
@@ -1079,12 +1101,13 @@ export async function fetchAddressAvailability(
     signal?: AbortSignal;
     propertyPoints?: MapPoint[];
     includeGooglePlaces?: boolean;
+    onPartial?: (items: AddressCandidate[]) => void;
   } = {}
 ): Promise<AddressCandidate[]> {
   const cleanQuery = normalizePlaceText(query);
   if (cleanQuery.length < 2) return [];
 
-  const { type, signal, propertyPoints = [], includeGooglePlaces = true } = options;
+  const { type, signal, propertyPoints = [], includeGooglePlaces = true, onPartial } = options;
 
   if (!cachedRegionCounts({ state: "Bihar", ...(type ? { type } : {}) })) {
     void fetchRegionCounts({ state: "Bihar", ...(type ? { type } : {}) }, signal).catch(() => {});
@@ -1094,30 +1117,73 @@ export async function fetchAddressAvailability(
   const cacheKey = `${cleanQuery.toLowerCase()}::${type || "all"}`;
   const cached = suggestionCache.get(cacheKey);
   if (cached && Date.now() - cached.at < QUERY_CACHE_TTL_MS) {
-    return cached.items.map((item) => enrichAvailability(item, propertyPoints, districtCounts));
+    const hits = cached.items.map((item) => enrichAvailability(item, propertyPoints, districtCounts));
+    if (!signal?.aborted && hits.length > 0) onPartial?.(hits);
+    return hits;
   }
 
   const gazetteer = localDistrictCandidates(cleanQuery, districtCounts);
   const landmarks = localLandmarkCandidates(cleanQuery, districtCounts);
+  const rankNow = (items: AddressCandidate[]) =>
+    deduplicateAndRank(
+      cleanQuery,
+      items.map((item) => enrichAvailability(item, propertyPoints, districtCounts))
+    );
 
-  const [backendRows, googleRows, photonRows] = await Promise.all([
-    fetchBackendSuggestions(cleanQuery, type, signal),
-    fetchGoogleAutocompleteSafe(cleanQuery, includeGooglePlaces, signal),
-    fetchPhotonSuggestions(cleanQuery, signal),
-  ]);
+  // 0ms: Immediately surface local Bihar districts & landmarks.
+  const localHits = [...gazetteer, ...landmarks];
+  if (!signal?.aborted && localHits.length > 0 && onPartial) {
+    onPartial(rankNow(localHits));
+  }
 
+  // Launch backend MalikSe lookup and Google Places V1 in parallel.
+  // Avoid letting slow Photon (12s+ stalls) block the dropdown when Google Places is active and returns hits.
+  let backendCandidates: AddressCandidate[] = [];
+  let googleRows: AddressCandidate[] = [];
+  let photonRows: AddressCandidate[] = [];
+
+  const backendPromise = fetchBackendSuggestions(cleanQuery, type, signal).then((rows) => {
+    backendCandidates = rows
+      .map((row) => normalizeBackendCandidate(row, districtCounts))
+      .filter((item): item is AddressCandidate => Boolean(item));
+    if (!signal?.aborted && onPartial && (localHits.length > 0 || backendCandidates.length > 0)) {
+      onPartial(rankNow([...localHits, ...backendCandidates, ...googleRows]));
+    }
+  });
+
+  const googlePromise = fetchGoogleAutocompleteSafe(cleanQuery, includeGooglePlaces, signal).then(
+    (rows) => {
+      googleRows = rows;
+      if (!signal?.aborted && onPartial && googleRows.length > 0) {
+        onPartial(rankNow([...localHits, ...backendCandidates, ...googleRows]));
+      }
+    }
+  );
+
+  // When Google Places is disabled or no API key is configured, query Photon in parallel right away.
+  const shouldRunPhotonEagerly = !includeGooglePlaces || !getGoogleMapsKey();
+  const eagerPhotonPromise = shouldRunPhotonEagerly
+    ? fetchPhotonSuggestions(cleanQuery, signal).then((rows) => {
+        photonRows = rows;
+      })
+    : Promise.resolve();
+
+  await Promise.all([backendPromise, googlePromise, eagerPhotonPromise]);
   if (signal?.aborted) return [];
 
-  const backendCandidates = backendRows
-    .map((row) => normalizeBackendCandidate(row, districtCounts))
-    .filter((item): item is AddressCandidate => Boolean(item));
+  let combined = [...localHits, ...backendCandidates, ...googleRows, ...photonRows];
 
-  let combined = [...gazetteer, ...landmarks, ...backendCandidates, ...googleRows, ...photonRows];
+  // Fallback to Photon (capped at 1.8s) only when Google Places returned nothing and local/backend didn't yield real-world hits.
+  if (!shouldRunPhotonEagerly && googleRows.length === 0 && backendCandidates.length === 0 && landmarks.length === 0) {
+    photonRows = await fetchPhotonSuggestions(cleanQuery, signal);
+    if (signal?.aborted) return [];
+    combined = [...combined, ...photonRows];
+  }
 
   const realWorldHits = combined.filter(
     (item) => item.source === "osm" || item.source === "google" || item.id.startsWith("landmark:")
   );
-  if (realWorldHits.length === 0 && cleanQuery.length >= 2) {
+  if (realWorldHits.length === 0 && backendCandidates.length === 0 && cleanQuery.length >= 2) {
     let nominatimRows = await fetchNominatimSuggestions(cleanQuery, signal);
     if (signal?.aborted) return [];
     if (
@@ -1131,8 +1197,7 @@ export async function fetchAddressAvailability(
     combined = [...combined, ...nominatimRows];
   }
 
-  const enriched = combined.map((item) => enrichAvailability(item, propertyPoints, districtCounts));
-  const ranked = deduplicateAndRank(cleanQuery, enriched);
+  const ranked = rankNow(combined);
 
   if (!signal?.aborted && ranked.length > 0) {
     suggestionCache.delete(cacheKey);

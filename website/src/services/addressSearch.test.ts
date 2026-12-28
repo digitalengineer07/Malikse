@@ -9,6 +9,7 @@ import {
   isBiharPincode,
   isIndianPincode,
   isKnownBiharPlace,
+  matchesTitleTokens,
   resolveSearchAddress,
   splitMatchHighlight,
 } from "./addressSearch";
@@ -265,6 +266,105 @@ describe("website addressSearch service", () => {
       if (res.kind === "nearby") {
         expect(res.candidate.state).toBe("India");
       }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("matches property titles across non-adjacent tokens and keeps property suggestions without coords", async () => {
+    expect(matchesTitleTokens("DN City phase1", "dn phase")).toBe(true);
+    expect(matchesTitleTokens("Royal Enclave Plot in Patna", "royal patna")).toBe(true);
+    expect(matchesTitleTokens("Ansh Green City", "nalanda")).toBe(false);
+
+    vi.spyOn(api, "get").mockImplementation(async (url: string) => {
+      if (url === "/properties/regions/suggest") {
+        return {
+          data: [
+            {
+              kind: "property",
+              label: "Upcoming Heritage Enclave",
+              state: "Bihar",
+              district: "Patna",
+              pincode: "801109",
+              lat: Number.NaN,
+              lng: Number.NaN,
+            },
+          ],
+        } as any;
+      }
+      return { data: [] } as any;
+    });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({ features: [] }),
+    } as Response);
+
+    const candidates = await fetchAddressAvailability("heritage enclave", {
+      includeGooglePlaces: false,
+    });
+    expect(candidates.length).toBeGreaterThan(0);
+    expect(candidates[0].kind).toBe("property");
+    expect(candidates[0].mainText).toBe("Upcoming Heritage Enclave");
+    expect(candidates[0].secondaryText).toContain("Patna");
+  });
+
+  it("streams local/backend matches via onPartial and skips slow Photon when Google Places returns hits", async () => {
+    vi.stubEnv("VITE_GOOGLE_MAPS_API_KEY", "test-key");
+    const partialSnapshots: string[][] = [];
+    const seenUrls: string[] = [];
+
+    vi.spyOn(api, "get").mockImplementation(async (url: string) => {
+      if (url === "/properties/regions/suggest") {
+        return {
+          data: [
+            {
+              kind: "property",
+              label: "Fast Garden City",
+              state: "Bihar",
+              district: "Patna",
+              lat: 25.6,
+              lng: 85.1,
+            },
+          ],
+        } as any;
+      }
+      return { data: [] } as any;
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      seenUrls.push(url);
+      if (url.includes("places.googleapis.com")) {
+        return {
+          ok: true,
+          json: async () => ({
+            suggestions: [
+              {
+                placePrediction: {
+                  placeId: "place_fast_1",
+                  text: { text: "Fast Garden Road, Patna, Bihar" },
+                  structuredFormat: {
+                    mainText: { text: "Fast Garden Road" },
+                    secondaryText: { text: "Patna, Bihar" },
+                  },
+                },
+              },
+            ],
+          }),
+        } as Response;
+      }
+      return { ok: true, json: async () => ({ features: [] }) } as Response;
+    });
+
+    try {
+      const results = await fetchAddressAvailability("fast garden", {
+        includeGooglePlaces: true,
+        onPartial: (items) => partialSnapshots.push(items.map((item) => item.mainText)),
+      });
+      expect(partialSnapshots.length).toBeGreaterThanOrEqual(1);
+      expect(partialSnapshots[0]).toContain("Fast Garden City");
+      expect(results.some((r) => r.source === "google" && r.mainText === "Fast Garden Road")).toBe(true);
+      expect(seenUrls.some((u) => u.includes("photon.komoot.io"))).toBe(false);
     } finally {
       vi.unstubAllEnvs();
     }

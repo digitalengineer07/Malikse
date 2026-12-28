@@ -32,6 +32,7 @@ type Props = {
 };
 
 function iconForCandidate(item: AddressCandidate): keyof typeof MaterialIcons.glyphMap {
+  if (item.kind === "property") return "home-work";
   if (item.kind === "district" || item.kind === "state") return "location-city";
   if (item.kind === "pincode") return "pin-drop";
   if (item.source === "malikse") return "home-work";
@@ -72,11 +73,14 @@ export default function SearchAddressDropdown({
             const parts = splitMatchHighlight(item.mainText, query);
             const hasListings = item.availableCount > 0;
             const isLast = idx === suggestions.length - 1;
-            const availLabel = hasListings
-              ? item.availabilityScope === "nearby"
-                ? `${item.availableCount} nearby`
-                : `${item.availableCount} ${item.availableCount === 1 ? "listing" : "listings"}`
-              : null;
+            const availLabel =
+              item.kind === "property"
+                ? "Property"
+                : hasListings
+                  ? item.availabilityScope === "nearby"
+                    ? `${item.availableCount} nearby`
+                    : `${item.availableCount} ${item.availableCount === 1 ? "listing" : "listings"}`
+                  : null;
 
             return (
               <Pressable
@@ -121,7 +125,7 @@ export default function SearchAddressDropdown({
       ) : (
         <View style={styles.statusRow}>
           <MaterialIcons name="location-off" size={17} color={C.muted} />
-          <Text style={styles.statusText}>No address found. Try adding city or area.</Text>
+          <Text style={styles.statusText}>No property or address found. Try another name, city, or pincode.</Text>
         </View>
       )}
     </View>
