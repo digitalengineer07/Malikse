@@ -1,16 +1,18 @@
 import ManageVisit from "../../components/ManageVisit";
 import "../../components/ManageVisit.css";
+import "../../components/advisor/AdvisorQueue.css";
 import "./VisitDetail.css";
 import { MaterialIcons } from "@/web/icons";
 import * as Location from "@/web/location";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "@/web/navigation";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import AppHeader from "../../components/AppHeader";
 import AssignVisitAdvisorModal from "../../components/AssignVisitAdvisorModal";
 import PropertyImage from "../../components/PropertyImage";
 import VerifiedPropertyMap from "../../components/VerifiedPropertyMap";
 import WebFooter from "../../components/WebFooter";
+import { formatTypeLabel } from "../../components/advisor/advisorQueueUtils";
 import {
   clampVisitDate,
   isBookableVisitDate,
@@ -20,6 +22,7 @@ import {
   steps,
   visitState,
 } from "../../components/visitState";
+import { getVisitStatusMeta } from "../../components/visits/siteVisitsQueueUtils";
 import {
   extractSiteVisitError,
   siteVisitService,
@@ -103,8 +106,7 @@ function ParticipantVisit() {
     (en: string, hi: string) => (language === "hi" ? hi : en),
     [language]
   );
-  const user = useAuthStore((s) => s.user);
-  const authState = useAuthStore((s) => s.authState);
+  const { user, authState, hydrated } = useAuthStore();
   const authenticated = authState === "AUTHENTICATED" && Boolean(user);
 
   const [visit, setVisit] = useState<SiteVisit | null>(null);
@@ -114,6 +116,8 @@ function ParticipantVisit() {
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
   const [copiedCode, setCopiedCode] = useState(false);
+  const [toast, setToast] = useState("");
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [codeInput, setCodeInput] = useState("");
   const [outcome, setOutcome] =
@@ -129,6 +133,18 @@ function ParticipantVisit() {
   const [rescheduleReason, setRescheduleReason] = useState("");
   const [assignModalOpen, setAssignModalOpen] = useState(false);
 
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(""), 2400);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
   const loadVisit = useCallback(
     async (isRefresh = false) => {
       if (!authenticated || !id) {
@@ -141,6 +157,7 @@ function ParticipantVisit() {
       try {
         const data = await siteVisitService.getVisit(String(id));
         setVisit(data);
+        if (isRefresh) showToast(tx("Visit refreshed", "विज़िट रीफ्रेश हो गई"));
       } catch (e: any) {
         setError(
           extractSiteVisitError(
@@ -153,13 +170,14 @@ function ParticipantVisit() {
         setRefreshing(false);
       }
     },
-    [authenticated, id, tx]
+    [authenticated, id, tx, showToast]
   );
 
   useFocusEffect(
     useCallback(() => {
+      if (!hydrated) return;
       void loadVisit(false);
-    }, [loadVisit])
+    }, [hydrated, loadVisit])
   );
 
   useEffect(() => {
@@ -186,6 +204,7 @@ function ParticipantVisit() {
       const updated = await fn();
       setVisit(updated);
       setFeedback(successMsg);
+      showToast(successMsg);
     } catch (e: any) {
       setError(
         extractSiteVisitError(
@@ -235,17 +254,17 @@ function ParticipantVisit() {
       });
       setVisit(updated);
       if (trimmedCode) setCodeInput("");
-      setFeedback(
-        updated.staffCheckIn?.codeVerified
-          ? tx(
-              "On-site GPS check-in & buyer 4-digit code verified.",
-              "साइट पर GPS चेक-इन और खरीदार का 4-अंकीय कोड सत्यापित हो गया।"
-            )
-          : tx(
-              "On-site GPS check-in recorded successfully.",
-              "साइट पर GPS चेक-इन सफलतापूर्वक दर्ज हो गया।"
-            )
-      );
+      const msg = updated.staffCheckIn?.codeVerified
+        ? tx(
+            "On-site GPS check-in & buyer 4-digit code verified.",
+            "साइट पर GPS चेक-इन और खरीदार का 4-अंकीय कोड सत्यापित हो गया।"
+          )
+        : tx(
+            "On-site GPS check-in recorded successfully.",
+            "साइट पर GPS चेक-इन सफलतापूर्वक दर्ज हो गया।"
+          );
+      setFeedback(msg);
+      showToast(msg);
     } catch (e: any) {
       setError(
         extractSiteVisitError(
@@ -302,12 +321,12 @@ function ParticipantVisit() {
       });
       setVisit(updated);
       setCodeInput("");
-      setFeedback(
-        tx(
-          "4-digit code verified. Property location & Open in Google Maps are now unlocked.",
-          "4-अंकीय कोड सत्यापित हो गया। प्रॉपर्टी लोकेशन और Open in Google Maps अनलॉक हो गया है।"
-        )
+      const msg = tx(
+        "4-digit code verified. Property location & Open in Google Maps are now unlocked.",
+        "4-अंकीय कोड सत्यापित हो गया। प्रॉपर्टी लोकेशन और Open in Google Maps अनलॉक हो गया है।"
       );
+      setFeedback(msg);
+      showToast(tx("Code verified · Map unlocked", "कोड सत्यापित · मैप अनलॉक"));
     } catch (e: any) {
       setError(
         extractSiteVisitError(
@@ -391,7 +410,13 @@ function ParticipantVisit() {
 
   const copyMeetupCode = (code: string) => {
     if (typeof navigator !== "undefined" && navigator.clipboard) {
-      void navigator.clipboard.writeText(code).then(() => setCopiedCode(true)).catch(() => {});
+      void navigator.clipboard
+        .writeText(code)
+        .then(() => {
+          setCopiedCode(true);
+          showToast(tx("Code copied", "कोड कॉपी हो गया"));
+        })
+        .catch(() => {});
     }
   };
 
@@ -442,6 +467,7 @@ function ParticipantVisit() {
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 
   const state = visit ? visitState(visit, Date.now()) : null;
+  const statusMeta = visit ? getVisitStatusMeta(visit.status, tx) : null;
   const hasReport = Boolean(
     visit?.verificationReport?.outcome || visit?.verificationReport?.completedAt
   );
@@ -459,34 +485,16 @@ function ParticipantVisit() {
       : state.closed
         ? tx("Visit completed", "विज़िट पूर्ण हुई")
         : !visit.staffId?._id
-          ? tx(
-              "Awaiting advisor assignment",
-              "एडवाइज़र असाइनमेंट लंबित है"
-            )
+          ? tx("Awaiting advisor assignment", "एडवाइज़र असाइनमेंट लंबित है")
           : state.locked
-            ? tx(
-                "Verification code locked",
-                "सत्यापन कोड लॉक हो गया है"
-              )
+            ? tx("Verification code locked", "सत्यापन कोड लॉक हो गया है")
             : isCodeVerified
               ? isStaff && !isBuyer
-                ? tx(
-                    "Code verified — complete your report",
-                    "कोड सत्यापित — अपनी रिपोर्ट पूरी करें"
-                  )
-                : tx(
-                    "Meetup code verified",
-                    "मीटअप कोड सत्यापित हो गया"
-                  )
+                ? tx("Code verified — complete your report", "कोड सत्यापित — अपनी रिपोर्ट पूरी करें")
+                : tx("Meetup code verified", "मीटअप कोड सत्यापित हो गया")
               : isBuyer
-                ? tx(
-                    "Your site visit is confirmed",
-                    "आपकी साइट विज़िट पुष्ट हो गई है"
-                  )
-                : tx(
-                    "Meet the buyer to unlock location",
-                    "लोकेशन खोलने के लिए खरीदार से मिलें"
-                  );
+                ? tx("Your site visit is confirmed", "आपकी साइट विज़िट पुष्ट हो गई है")
+                : tx("Meet the buyer to unlock location", "लोकेशन खोलने के लिए खरीदार से मिलें");
 
   const guideSub = !visit || !state
     ? ""
@@ -524,260 +532,352 @@ function ParticipantVisit() {
                   "खरीदार से मिलकर नीचे 4-अंकीय कोड दर्ज करें और Google Maps खोलें।"
                 );
 
+  const showOpenListing = Boolean(prop?._id);
+  const showOpenChat = Boolean(visit?.inquiryId) && (isBuyer || isAssignedAdvisor);
+  const showAssignBtn = isActive && canAssignAdvisor;
+  const showConfirmBtn = Boolean(
+    isActive && ((visit?.status === "requested" && isStaff) || canConfirmReschedule)
+  );
+  const showRescheduleBtn = Boolean(
+    isActive &&
+      (isBuyer || isStaff) &&
+      visit &&
+      ["pending", "requested", "confirmed", "rescheduled"].includes(visit.status)
+  );
+  const showCancelBtn = Boolean(isActive && (isBuyer || isStaff));
+  const nonCancelCount = [showOpenListing, showOpenChat, showAssignBtn, showConfirmBtn, showRescheduleBtn].filter(Boolean).length;
+  const cancelShouldSpan = nonCancelCount % 2 === 0;
+
   return (
-    <div style={{ background: "#f5f1ea" }}>
-      <AppHeader showBack={false} />
-      <main className="mv vd-main">
-        <div className="wrap">
-          {!authenticated ? (
-            <section className="card vd-guest-card">
-              <span className="vd-locked-map-ic" aria-hidden="true">
-                <MaterialIcons name="lock-outline" size={24} color="#14213D" />
-              </span>
-              <h2 style={{ margin: 0 }}>
-                {tx("Sign in to view this site visit pass", "साइट विज़िट पास देखने के लिए साइन इन करें")}
-              </h2>
-              <p className="sub" style={{ margin: 0 }}>
-                {tx(
-                  "Sign in with your MalikSe account to view your schedule, 4-digit meetup code, or advisor tools.",
-                  "अपनी विज़िट और 4-अंकीय कोड देखने के लिए साइन इन करें।"
-                )}
-              </p>
+    <div className="aq-page">
+      <AppHeader showBack={false} showNavLinks showPostPropertyBtn />
+
+      <main className="aq-page-body">
+        {/* Single edge-to-edge dark navy hero banner matching Advisor Queue, Site Visits & Chats */}
+        <section className="aq-hero vdp-hero">
+          <div className="aq-hero-ring" aria-hidden="true" />
+          <div className="aq-hero-in">
+            <div className="aq-hero-left">
               <button
                 type="button"
-                className="btn"
-                onClick={() =>
-                  router.push({
-                    pathname: "/login",
-                    params: { returnTo: `/visits/${String(id || "")}` },
-                  } as any)
-                }
+                className="aq-icon-btn"
+                aria-label={tx("Back to site visits", "सभी साइट विज़िट पर लौटें")}
+                onClick={() => router.replace("/visits")}
               >
-                {tx("Go to sign in", "साइन इन करें")}
+                <MaterialIcons name="arrow-back" size={20} color="#ffffff" />
               </button>
-            </section>
-          ) : loading ? (
-            <div role="status">
-              <Link className="btn" to="/visits">
-                ← {tx("All site visits", "सभी साइट विज़िट")}
-              </Link>
-              <div className="skeleton" />
-              <div className="skeleton" />
+              <div style={{ minWidth: 0 }}>
+                <span className="aq-eyebrow">
+                  {isAssignedAdvisor && !isBuyer
+                    ? tx("ADVISOR WORKSPACE", "एडवाइज़र कार्यक्षेत्र")
+                    : tx("SITE VISIT PASS", "साइट विज़िट पास")}
+                </span>
+                <h1>{prop?.title || tx("Site Visit", "साइट विज़िट")}</h1>
+              </div>
             </div>
-          ) : !visit || !state ? (
-            <section className="card vd-guest-card">
-              <Link className="btn ghost sm" to="/visits">
-                ← {tx("All site visits", "सभी साइट विज़िट")}
-              </Link>
-              <h2 style={{ margin: 0 }}>
-                {error || tx("Site visit not found.", "साइट विज़िट नहीं मिली।")}
-              </h2>
-            </section>
-          ) : (
-            <>
-              {/* Staff-style Deep Navy Hero with Progress Stepper */}
-              <section className="hero">
-                <div className="ht">
-                  <Link
-                    className="back"
-                    aria-label={tx("Back to site visits", "सभी साइट विज़िट पर लौटें")}
-                    to="/visits"
-                  >
-                    <MaterialIcons name="arrow-back" size={20} color="#14213D" />
-                  </Link>
-                  <div>
-                    <div className="role">
-                      {isAssignedAdvisor && !isBuyer
-                        ? tx("Advisor workspace", "एडवाइज़र कार्यक्षेत्र")
-                        : tx("Site visit pass", "साइट विज़िट पास")}
-                    </div>
-                    <h1>{prop?.title || tx("Site Visit", "साइट विज़िट")}</h1>
-                  </div>
-                  <span className="sp" />
-                  <span className={"chip " + state.tone}>{state.label}</span>
+
+            {authenticated && visit && state && (
+              <div className="vdp-hero-right">
+                <span className={"vdp-status-chip " + state.tone}>{state.label}</span>
+                <button
+                  type="button"
+                  className="aq-icon-btn is-refresh"
+                  aria-label={tx("Refresh visit", "विज़िट रीफ्रेश करें")}
+                  title={tx("Refresh visit", "विज़िट रीफ्रेश करें")}
+                  disabled={refreshing || busy}
+                  onClick={() => void loadVisit(true)}
+                >
+                  <span className={refreshing ? "aq-spin" : ""} style={{ display: "flex" }}>
+                    <MaterialIcons name="refresh" size={21} color="#14213d" />
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {authenticated && visit && state && (
+            <ol className="vdp-steps">
+              {steps.map((s, i) => (
+                <li
+                  key={s}
+                  aria-label={s}
+                  aria-current={i === state.step ? "step" : undefined}
+                  className={
+                    "vdp-step " +
+                    (i < state.step
+                      ? "done"
+                      : i === state.step
+                        ? state.stopped
+                          ? "now bad"
+                          : "now"
+                        : "")
+                  }
+                >
+                  <i>{i + 1}</i>
+                  <span>{s}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+
+        <div className="aq-wrap">
+          {!hydrated ? (
+            <div style={{ marginTop: 24 }}>
+              <div className="aq-skel aq-card-skel" />
+            </div>
+          ) : !authenticated ? (
+            <div style={{ marginTop: 24 }}>
+              <div className="aq-state-card">
+                <div className="aq-state-icon">
+                  <MaterialIcons name="lock-outline" size={30} color="#14213d" />
+                </div>
+                <h2>
+                  {tx("Sign in to view this site visit pass", "साइट विज़िट पास देखने के लिए साइन इन करें")}
+                </h2>
+                <p>
+                  {tx(
+                    "Sign in with your MalikSe account to view your schedule, 4-digit meetup code, or advisor tools.",
+                    "अपनी विज़िट और 4-अंकीय कोड देखने के लिए साइन इन करें।"
+                  )}
+                </p>
+                <div className="aq-state-actions">
                   <button
                     type="button"
-                    disabled={refreshing || busy}
-                    className="btn"
-                    onClick={() => void loadVisit(true)}
+                    className="aq-open-btn"
+                    onClick={() =>
+                      router.push({
+                        pathname: "/login",
+                        params: { returnTo: `/visits/${String(id || "")}` },
+                      } as any)
+                    }
                   >
-                    <span className="vd-btn-row">
-                      <MaterialIcons name="refresh" size={16} color="#14213D" />
-                      {refreshing ? tx("Refreshing…", "रीफ्रेश…") : tx("Refresh", "रीफ्रेश")}
-                    </span>
+                    {tx("Go to sign in", "साइन इन करें")}
                   </button>
                 </div>
+              </div>
+            </div>
+          ) : loading ? (
+            <div aria-busy="true" aria-label="Loading site visit">
+              <div className="vdp-summary-tiles">
+                {[0, 1, 2, 3].map((idx) => (
+                  <div key={idx} className="aq-skel aq-tile-skel" />
+                ))}
+              </div>
+              <div className="aq-skel aq-card-skel" />
+            </div>
+          ) : !visit || !state ? (
+            <div style={{ marginTop: 24 }}>
+              <div className="aq-state-card" role="alert">
+                <div className="aq-state-icon is-err">
+                  <MaterialIcons name="error-outline" size={30} color="#c0392b" />
+                </div>
+                <h2>{error || tx("Site visit not found.", "साइट विज़िट नहीं मिली।")}</h2>
+                <div className="aq-state-actions">
+                  <Link className="aq-open-btn" to="/visits" style={{ textDecoration: "none" }}>
+                    ← {tx("All site visits", "सभी साइट विज़िट")}
+                  </Link>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Overlapping clean white 4-tile summary bar (no colored bottom bars) */}
+              <div className="vdp-summary-tiles">
+                <div className="vdp-sum-tile">
+                  <small>{tx("Visit date", "विज़िट तिथि")}</small>
+                  <b>{ist(visit.scheduledDate, true)}</b>
+                </div>
+                <div className="vdp-sum-tile">
+                  <small>{tx("Time slot (IST)", "समय स्लॉट (IST)")}</small>
+                  <b className="vdp-slot-single">
+                    {slot(visit).replace(/\s*IST$/i, "")}
+                  </b>
+                </div>
+                <div className="vdp-sum-tile">
+                  <small>{tx("Visitors", "आगंतुक")}</small>
+                  <b>
+                    {visit.visitorsCount}{" "}
+                    {visit.visitorsCount === 1
+                      ? tx("person", "व्यक्ति")
+                      : tx("people", "लोग")}
+                  </b>
+                </div>
+                <div className="vdp-sum-tile">
+                  <small>{tx("Assigned advisor", "असाइन एडवाइज़र")}</small>
+                  <b>{visit.staffId?.name || tx("Pending", "लंबित")}</b>
+                  {Boolean(visit.staffId?.advisorCode) && (
+                    <span className="vdp-advisor-code">{visit.staffId!.advisorCode}</span>
+                  )}
+                </div>
+              </div>
 
-                <ol className="steps">
-                  {steps.map((s, i) => (
-                    <li
-                      key={s}
-                      aria-label={s}
-                      aria-current={i === state.step ? "step" : undefined}
-                      className={
-                        "step " +
-                        (i < state.step
-                          ? "done"
-                          : i === state.step
-                            ? state.stopped
-                              ? "now bad"
-                              : "now"
-                            : "")
-                      }
-                    >
-                      <i>{i + 1}</i>
-                      <span>{s}</span>
-                    </li>
-                  ))}
-                </ol>
-              </section>
-
-              {/* Status Guide Banner */}
+              {/* Pale yellow guidance strip */}
               <div
-                className={"guide " + (state.stopped ? "bad" : state.closed ? "ok" : "")}
+                className={`vdp-guide${state.stopped ? " is-bad" : state.closed ? " is-ok" : ""}`}
                 role="status"
               >
-                <span className="guide-icon" aria-hidden="true">
+                <span className="vdp-guide-icon" aria-hidden="true">
                   <MaterialIcons
                     name={state.stopped ? "close" : state.closed || isCodeVerified ? "check" : "info-outline"}
                     size={21}
                     color="currentColor"
                   />
                 </span>
-                <div className="guide-copy">
+                <div className="vdp-guide-copy">
                   <strong>{guideHeading}</strong>
                   <small>{guideSub}</small>
                 </div>
                 {state.closed && hasReport && (
-                  <a className="guide-link" href="#visit-report">
+                  <a className="vdp-guide-link" href="#visit-report">
                     {tx("View report", "रिपोर्ट देखें")} <span aria-hidden="true">↓</span>
                   </a>
                 )}
               </div>
 
               {Boolean(error) && (
-                <div className="vd-banner is-bad" role="alert">
+                <div className="vdp-banner is-bad" role="alert">
                   <MaterialIcons name="error-outline" size={18} color="currentColor" />
                   <span>{error}</span>
                 </div>
               )}
               {Boolean(feedback) && (
-                <div className="vd-banner is-ok" role="status">
+                <div className="vdp-banner is-ok" role="status">
                   <MaterialIcons name="check-circle" size={18} color="currentColor" />
                   <span>{feedback}</span>
                 </div>
               )}
 
-              {/* 2-Column Staff-Panel Grid */}
-              <div className="grid">
-                <div>
-                  {/* Property Overview Card */}
-                  <section className="card vd-prop-card">
-                    <div className="prop">
-                      <div className="thumb">
+              {/* 2-Column Workspace Grid */}
+              <div className="vdp-grid">
+                <div className="vdp-main-col">
+                  {/* Horizontal Property Overview Card with status left accent */}
+                  <section
+                    className="vdp-card vdp-prop-card"
+                    style={{ "--aq-accent": statusMeta?.accent || "#14213d" } as React.CSSProperties}
+                  >
+                    <div className="vdp-prop-inner">
+                      <div className="vdp-prop-photo">
                         {prop?.media?.photos?.[0] ? (
                           <PropertyImage
                             source={{ uri: prop.media.photos[0] }}
-                            thumbnailWidth={360}
+                            thumbnailWidth={560}
                             resizeMode="cover"
                             style={{ width: "100%", height: "100%" }}
                           />
                         ) : (
-                          <div className="vd-thumb-fallback" aria-hidden="true">
-                            <MaterialIcons name="home-work" size={30} color="#14213D" />
+                          <div className="vdp-prop-fallback" aria-hidden="true">
+                            <MaterialIcons name="home-work" size={30} color="#7a8599" />
+                            <span>No photo</span>
                           </div>
                         )}
+                        {Boolean(prop?.type) && (
+                          <span className="aq-thumb-chip is-top">
+                            {formatTypeLabel(prop!.type)}
+                          </span>
+                        )}
                       </div>
-                      <div className="pi">
-                        <span className="vd-prop-kicker">
-                          <MaterialIcons name="verified" size={13} color="#1c7c4d" />
-                          {tx("Verified listing", "सत्यापित प्रॉपर्टी")}
-                        </span>
-                        <h2>{prop?.title || tx("Verified Property", "सत्यापित प्रॉपर्टी")}</h2>
-                        <div className="sub">
-                          {[loc?.block, loc?.district, loc?.state, loc?.pincode]
-                            .filter(Boolean)
-                            .join(", ") || tx("Location available after confirmation", "पुष्टि के बाद लोकेशन उपलब्ध")}
+
+                      <div className="vdp-prop-body">
+                        <div>
+                          <span className="vdp-prop-kicker">
+                            <MaterialIcons name="verified" size={13} color="#1c7c4d" />
+                            {tx("Verified listing", "सत्यापित प्रॉपर्टी")}
+                          </span>
+                          <h2 className="vdp-prop-title">
+                            {prop?.title || tx("Verified Property", "सत्यापित प्रॉपर्टी")}
+                          </h2>
+                          <div className="aq-loc">
+                            <span className="aq-loc-icon" aria-hidden="true">
+                              <MaterialIcons name="location-on" size={15} color="#1f5fbf" />
+                            </span>
+                            <span>
+                              {[loc?.block, loc?.district, loc?.state, loc?.pincode]
+                                .filter(Boolean)
+                                .join(", ") ||
+                                tx("Location available after confirmation", "पुष्टि के बाद लोकेशन उपलब्ध")}
+                            </span>
+                          </div>
                         </div>
-                        {Boolean(prop?._id) && (
-                          <Link className="btn dark sm" to={`/property/${prop!._id}`}>
-                            {tx("View property ↗", "प्रॉपर्टी देखें ↗")}
-                          </Link>
-                        )}
+
+                        <div className="vdp-prop-foot">
+                          {statusMeta && (
+                            <span
+                              className="aq-status-pill"
+                              style={{ background: statusMeta.bg, color: statusMeta.color }}
+                            >
+                              {statusMeta.label}
+                            </span>
+                          )}
+                          {Boolean(prop?._id) && (
+                            <Link
+                              className="aq-open-btn"
+                              to={`/property/${prop!._id}`}
+                              style={{ textDecoration: "none" }}
+                            >
+                              <span>{tx("View property", "प्रॉपर्टी देखें")}</span>
+                              <MaterialIcons name="arrow-forward" size={16} color="#ffc21a" />
+                            </Link>
+                          )}
+                        </div>
                       </div>
                     </div>
 
-                    <div className="vd-tiles">
-                      <div className="tile">
-                        <small>{tx("Visit date", "विज़िट तिथि")}</small>
-                        <b>{ist(visit.scheduledDate, true)}</b>
-                      </div>
-                      <div className="tile">
-                        <small>{tx("Time slot (IST)", "समय स्लॉट (IST)")}</small>
-                        <b className="vd-slot-value">
-                          {slot(visit).replace(/\s*IST$/i, "")}
-                        </b>
-                      </div>
-                      <div className="tile">
-                        <small>{tx("Visitors", "आगंतुक")}</small>
-                        <b>
-                          {visit.visitorsCount}{" "}
-                          {visit.visitorsCount === 1
-                            ? tx("person", "व्यक्ति")
-                            : tx("people", "लोग")}
-                        </b>
-                      </div>
-                      <div className="tile">
-                        <small>{tx("Assigned advisor", "असाइन एडवाइज़र")}</small>
-                        <b>{visit.staffId?.name || tx("Pending", "लंबित")}</b>
-                        {Boolean(visit.staffId?.advisorCode) && (
-                          <span className="vd-advisor-code">{visit.staffId!.advisorCode}</span>
+                    {(visit.buyerNote || visit.staffNote || visit.rescheduleReason || visit.cancelReason) && (
+                      <div className="vdp-notes">
+                        {Boolean(visit.buyerNote) && (
+                          <div className="vdp-note">
+                            <small>{tx("Buyer note", "खरीदार नोट")}</small>
+                            {visit.buyerNote}
+                          </div>
                         )}
-                      </div>
-                    </div>
-
-                    {Boolean(visit.buyerNote) && (
-                      <div className="note">
-                        <small>{tx("Buyer note", "खरीदार नोट")}</small>
-                        {visit.buyerNote}
-                      </div>
-                    )}
-                    {Boolean(visit.staffNote) && (
-                      <div className="note">
-                        <small>{tx("Advisor note", "एडवाइज़र नोट")}</small>
-                        {visit.staffNote}
-                      </div>
-                    )}
-                    {Boolean(visit.rescheduleReason) && (
-                      <div className="note">
-                        <small>{tx("Reschedule reason", "समय बदलने का कारण")}</small>
-                        {visit.rescheduleReason}
-                      </div>
-                    )}
-                    {Boolean(visit.cancelReason) && (
-                      <div className="note">
-                        <small>{tx("Closure reason", "बंद करने का कारण")}</small>
-                        {visit.cancelReason}
+                        {Boolean(visit.staffNote) && (
+                          <div className="vdp-note">
+                            <small>{tx("Advisor note", "एडवाइज़र नोट")}</small>
+                            {visit.staffNote}
+                          </div>
+                        )}
+                        {Boolean(visit.rescheduleReason) && (
+                          <div className="vdp-note">
+                            <small>{tx("Reschedule reason", "समय बदलने का कारण")}</small>
+                            {visit.rescheduleReason}
+                          </div>
+                        )}
+                        {Boolean(visit.cancelReason) && (
+                          <div className="vdp-note">
+                            <small>{tx("Closure reason", "बंद करने का कारण")}</small>
+                            {visit.cancelReason}
+                          </div>
+                        )}
                       </div>
                     )}
                   </section>
 
-                  {/* Check-in & Verification Tools (Advisor / Buyer Active Visits) */}
+                  {/* Check-in & Verification Tools */}
                   {isActive && ["confirmed", "rescheduled", "checked_in"].includes(visit.status) && (
-                    <section className="card">
+                    <section className="vdp-card">
                       <h2>{tx("Visit progress & check-in", "विज़िट प्रगति एवं चेक-इन")}</h2>
 
-                      <div className="three" style={{ marginBottom: 14 }}>
-                        <div className="vd-mon-card">
-                          <div className="vd-mon-head">
+                      <div className="vdp-mon-grid">
+                        <div className="vdp-mon-card">
+                          <div className="vdp-mon-head">
                             <h3>{tx("Buyer check-in", "खरीदार चेक-इन")}</h3>
-                            <span className={"chip " + (visit.buyerCheckIn?.checkedInAt ? "ok" : "mute")}>
+                            <span
+                              className={
+                                "aq-status-pill"
+                              }
+                              style={
+                                visit.buyerCheckIn?.checkedInAt
+                                  ? { background: "#e4f5ec", color: "#1c7c4d", padding: "3px 9px", fontSize: 11 }
+                                  : { background: "#f7f4ee", color: "#667085", padding: "3px 9px", fontSize: 11 }
+                              }
+                            >
                               {visit.buyerCheckIn?.checkedInAt
                                 ? tx("Recorded", "दर्ज")
                                 : tx("Pending", "लंबित")}
                             </span>
                           </div>
-                          <p className={"vd-mon-note" + (visit.buyerCheckIn?.checkedInAt ? " is-strong" : "")}>
+                          <p className={`vdp-mon-note${visit.buyerCheckIn?.checkedInAt ? " is-strong" : ""}`}>
                             {visit.buyerCheckIn?.checkedInAt
                               ? visit.buyerCheckIn.distanceMeters != null
                                 ? `${visit.buyerCheckIn.distanceMeters} m ${tx("from property", "दूरी पर")}`
@@ -786,16 +886,23 @@ function ParticipantVisit() {
                           </p>
                         </div>
 
-                        <div className="vd-mon-card">
-                          <div className="vd-mon-head">
+                        <div className="vdp-mon-card">
+                          <div className="vdp-mon-head">
                             <h3>{tx("Advisor check-in", "एडवाइज़र चेक-इन")}</h3>
-                            <span className={"chip " + (visit.staffCheckIn?.checkedInAt ? "ok" : "mute")}>
+                            <span
+                              className="aq-status-pill"
+                              style={
+                                visit.staffCheckIn?.checkedInAt
+                                  ? { background: "#e4f5ec", color: "#1c7c4d", padding: "3px 9px", fontSize: 11 }
+                                  : { background: "#f7f4ee", color: "#667085", padding: "3px 9px", fontSize: 11 }
+                              }
+                            >
                               {visit.staffCheckIn?.checkedInAt
                                 ? tx("Recorded", "दर्ज")
                                 : tx("Pending", "लंबित")}
                             </span>
                           </div>
-                          <p className={"vd-mon-note" + (visit.staffCheckIn?.checkedInAt ? " is-strong" : "")}>
+                          <p className={`vdp-mon-note${visit.staffCheckIn?.checkedInAt ? " is-strong" : ""}`}>
                             {visit.staffCheckIn?.checkedInAt
                               ? visit.staffCheckIn.distanceMeters != null
                                 ? `${visit.staffCheckIn.distanceMeters} m ${tx("from property", "दूरी पर")}`
@@ -804,10 +911,19 @@ function ParticipantVisit() {
                           </p>
                         </div>
 
-                        <div className="vd-mon-card">
-                          <div className="vd-mon-head">
+                        <div className="vdp-mon-card">
+                          <div className="vdp-mon-head">
                             <h3>{tx("Meetup code", "मीटअप कोड")}</h3>
-                            <span className={"chip " + (isCodeVerified ? "ok" : state.locked ? "bad" : "mute")}>
+                            <span
+                              className="aq-status-pill"
+                              style={
+                                isCodeVerified
+                                  ? { background: "#e4f5ec", color: "#1c7c4d", padding: "3px 9px", fontSize: 11 }
+                                  : state.locked
+                                    ? { background: "#fde7e4", color: "#c0392b", padding: "3px 9px", fontSize: 11 }
+                                    : { background: "#f7f4ee", color: "#667085", padding: "3px 9px", fontSize: 11 }
+                              }
+                            >
                               {isCodeVerified
                                 ? tx("Verified", "सत्यापित")
                                 : state.locked
@@ -815,7 +931,7 @@ function ParticipantVisit() {
                                   : tx("Ready", "तैयार")}
                             </span>
                           </div>
-                          <p className="vd-mon-note is-strong">
+                          <p className="vdp-mon-note is-strong">
                             {isCodeVerified
                               ? tx("Confirmed at site", "साइट पर सत्यापित")
                               : isBuyer
@@ -826,7 +942,7 @@ function ParticipantVisit() {
                       </div>
 
                       {isStaff && !isBuyer && !isCodeVerified ? (
-                        <div className="vd-panel-box">
+                        <div className="vdp-panel-box">
                           <h3>{tx("Verify Buyer 4-Digit Code", "खरीदार का 4-अंकीय कोड सत्यापित करें")}</h3>
                           <p>
                             {tx(
@@ -834,7 +950,7 @@ function ParticipantVisit() {
                               "प्रॉपर्टी लोकेशन और Google Maps खोलने के लिए खरीदार का 4-अंकीय कोड दर्ज करें।"
                             )}
                           </p>
-                          <div className="vd-code-input-row">
+                          <div className="vdp-code-input-row">
                             <input
                               type="text"
                               inputMode="numeric"
@@ -846,16 +962,16 @@ function ParticipantVisit() {
                               }}
                               placeholder="0000"
                               aria-label={tx("Buyer 4-digit meetup code", "खरीदार का 4-अंकीय कोड")}
-                              className="vd-code-input"
+                              className="vdp-code-input"
                             />
                             <button
                               type="button"
                               disabled={busy}
-                              className="btn dark"
+                              className="aq-open-btn"
                               onClick={() => void verifyBuyerCodeAndUnlock()}
                             >
-                              <span className="vd-btn-row">
-                                <MaterialIcons name="lock-open" size={18} color="#FFC21A" />
+                              <MaterialIcons name="lock-open" size={18} color="#ffc21a" />
+                              <span>
                                 {busy
                                   ? tx("Verifying…", "सत्यापन…")
                                   : tx("Verify & Unlock", "सत्यापित करें व खोलें")}
@@ -865,8 +981,8 @@ function ParticipantVisit() {
                         </div>
                       ) : (
                         ["confirmed", "checked_in"].includes(visit.status) && (
-                          <div className="vd-panel-box vd-gps-bar">
-                            <div className="vd-gps-copy">
+                          <div className="vdp-panel-box vdp-gps-bar">
+                            <div className="vdp-gps-copy">
                               <h3>{tx("On-Site GPS Check-In", "मौके पर GPS चेक-इन")}</h3>
                               <p>
                                 {tx(
@@ -878,11 +994,11 @@ function ParticipantVisit() {
                             <button
                               type="button"
                               disabled={busy}
-                              className="btn dark vd-gps-btn"
+                              className="aq-open-btn"
                               onClick={() => void captureGpsAndCheckIn()}
                             >
-                              <span className="vd-btn-row">
-                                <MaterialIcons name="my-location" size={18} color="#FFC21A" />
+                              <MaterialIcons name="my-location" size={18} color="#ffc21a" />
+                              <span>
                                 {busy
                                   ? tx("Capturing GPS…", "GPS लिया जा रहा है…")
                                   : tx("Record On-Site GPS Check-In", "साइट पर GPS चेक-इन दर्ज करें")}
@@ -895,7 +1011,7 @@ function ParticipantVisit() {
                       {isStaff &&
                         ["confirmed", "checked_in"].includes(visit.status) &&
                         (isCodeVerified || user?.role === "admin") && (
-                          <div className="vd-panel-box is-ok">
+                          <div className="vdp-panel-box is-ok">
                             <h3>{tx("Close & Complete Site Visit", "साइट विज़िट पूरी कर बंद करें")}</h3>
                             <p>
                               {tx(
@@ -903,7 +1019,7 @@ function ParticipantVisit() {
                                 "विज़िट का परिणाम चुनें और अपनी टिप्पणी दर्ज करें।"
                               )}
                             </p>
-                            <div className="vd-outcome-group">
+                            <div className="vdp-outcome-group">
                               {(
                                 [
                                   ["location_matched", tx("Location Matched", "लोकेशन मेल खाई")],
@@ -914,7 +1030,7 @@ function ParticipantVisit() {
                                 <button
                                   key={key}
                                   type="button"
-                                  className={`vd-outcome-chip${outcome === key ? " is-on" : ""}`}
+                                  className={`vdp-outcome-chip${outcome === key ? " is-on" : ""}`}
                                   onClick={() => setOutcome(key)}
                                 >
                                   {label}
@@ -922,7 +1038,7 @@ function ParticipantVisit() {
                               ))}
                             </div>
                             <textarea
-                              className="vd-textarea"
+                              className="vdp-textarea"
                               value={reportNotes}
                               onChange={(e) => setReportNotes(e.target.value)}
                               placeholder={tx(
@@ -933,8 +1049,8 @@ function ParticipantVisit() {
                             <button
                               type="button"
                               disabled={busy}
-                              className="btn"
-                              style={{ background: "#1c7c4d", color: "#fff" }}
+                              className="vdp-action-btn is-emerald"
+                              style={{ width: "auto", padding: "0 20px" }}
                               onClick={() => {
                                 const trimmedCode = codeInput.trim();
                                 if (trimmedCode && !/^\d{4}$/.test(trimmedCode)) {
@@ -959,17 +1075,12 @@ function ParticipantVisit() {
                                     if (trimmedCode) setCodeInput("");
                                     return updated;
                                   },
-                                  tx(
-                                    "Site visit verification completed.",
-                                    "साइट विज़िट सत्यापन पूरा हुआ।"
-                                  )
+                                  tx("Site visit verification completed.", "साइट विज़िट सत्यापन पूरा हुआ।")
                                 );
                               }}
                             >
-                              <span className="vd-btn-row">
-                                <MaterialIcons name="verified" size={18} color="#FFFFFF" />
-                                {tx("Complete & Close Visit", "विज़िट पूरी व बंद करें")}
-                              </span>
+                              <MaterialIcons name="verified" size={18} color="#ffffff" />
+                              <span>{tx("Complete & Close Visit", "विज़िट पूरी व बंद करें")}</span>
                             </button>
                           </div>
                         )}
@@ -978,13 +1089,15 @@ function ParticipantVisit() {
 
                   {/* Completed Verification Report */}
                   {visit.status === "completed" && visit.verificationReport && (
-                    <section className="card" id="visit-report" tabIndex={-1}>
+                    <section className="vdp-card" id="visit-report" tabIndex={-1}>
                       <h2>{tx("Final verification report", "अंतिम सत्यापन रिपोर्ट")}</h2>
-                      <div className="note" style={{ marginTop: 0 }}>
+                      <div className="vdp-note">
                         <span
-                          className={
-                            "chip " +
-                            (visit.verificationReport.outcome === "discrepancy_noted" ? "bad" : "ok")
+                          className="aq-status-pill"
+                          style={
+                            visit.verificationReport.outcome === "discrepancy_noted"
+                              ? { background: "#fde7e4", color: "#c0392b" }
+                              : { background: "#e4f5ec", color: "#1c7c4d" }
                           }
                         >
                           {visit.verificationReport.outcome?.replace(/_/g, " ")}
@@ -993,13 +1106,21 @@ function ParticipantVisit() {
                           <p style={{ margin: "10px 0 6px" }}>{visit.verificationReport.notes}</p>
                         )}
                         {visit.verificationReport.distanceMeters != null && (
-                          <small>
+                          <small style={{ textTransform: "none", letterSpacing: 0, fontWeight: 600 }}>
                             {tx("Verified GPS distance", "सत्यापित GPS दूरी")} ·{" "}
                             {visit.verificationReport.distanceMeters} m
                           </small>
                         )}
                         {Boolean(visit.verificationReport.codeVerified) && (
-                          <small style={{ color: "#1c7c4d", fontWeight: 700, marginTop: 4 }}>
+                          <small
+                            style={{
+                              color: "#1c7c4d",
+                              fontWeight: 800,
+                              marginTop: 4,
+                              textTransform: "none",
+                              letterSpacing: 0,
+                            }}
+                          >
                             ✓ {tx("Buyer 4-digit code verified", "खरीदार का 4-अंकीय कोड सत्यापित")}
                           </small>
                         )}
@@ -1007,13 +1128,13 @@ function ParticipantVisit() {
                     </section>
                   )}
 
-                  {/* Map & Directions Card */}
-                  <section className="card">
+                  {/* Property Location & Map */}
+                  <section className="vdp-card">
                     <h2>{tx("Property location", "प्रॉपर्टी लोकेशन")}</h2>
                     {prop && !locationUnlocked ? (
-                      <div className="vd-locked-map">
-                        <span className="vd-locked-map-ic" aria-hidden="true">
-                          <MaterialIcons name="lock-outline" size={24} color="#14213D" />
+                      <div className="vdp-locked-map">
+                        <span className="vdp-locked-map-ic" aria-hidden="true">
+                          <MaterialIcons name="lock-outline" size={24} color="#14213d" />
                         </span>
                         <b>
                           {tx(
@@ -1030,7 +1151,7 @@ function ParticipantVisit() {
                       </div>
                     ) : hasMapCoords && prop ? (
                       <>
-                        <div className="visit-map">
+                        <div className="vdp-map-frame">
                           <VerifiedPropertyMap
                             properties={[prop as any]}
                             onSelect={() => {}}
@@ -1038,26 +1159,24 @@ function ParticipantVisit() {
                             showControls
                           />
                         </div>
-                        <div className="mapbar">
-                          <span className="sub">
+                        <div className="vdp-map-bar">
+                          <span className="vdp-sub">
                             {lat.toFixed(5)}, {lng.toFixed(5)}
                           </span>
-                          <span className="sp" />
                           <a
-                            className="btn"
+                            className="vdp-action-btn is-yellow"
+                            style={{ width: "auto", padding: "0 18px" }}
                             target="_blank"
                             rel="noopener noreferrer"
                             href={`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`}
                           >
-                            <span className="vd-btn-row">
-                              <MaterialIcons name="directions" size={17} color="#14213D" />
-                              {tx("Open in Google Maps ↗", "Google Maps में खोलें ↗")}
-                            </span>
+                            <MaterialIcons name="directions" size={17} color="#14213d" />
+                            <span>{tx("Open in Google Maps ↗", "Google Maps में खोलें ↗")}</span>
                           </a>
                         </div>
                       </>
                     ) : (
-                      <div className="tile">
+                      <div className="vdp-note">
                         {tx("Property coordinates unavailable.", "प्रॉपर्टी निर्देशांक उपलब्ध नहीं हैं।")}
                       </div>
                     )}
@@ -1065,29 +1184,29 @@ function ParticipantVisit() {
                 </div>
 
                 {/* Sticky Right Sidebar */}
-                <aside className="side">
+                <aside className="vdp-side">
                   {/* Buyer-only 4-digit meetup code pass */}
                   {Boolean(visit.checkInCode) && isBuyer && (
-                    <section className="vd-code-card" aria-label={tx("Meetup code", "मीटअप कोड")}>
-                      <div className="vd-code-head">
-                        <span className="vd-code-kicker">
+                    <section className="vdp-code-card" aria-label={tx("Meetup code", "मीटअप कोड")}>
+                      <div className="vdp-code-head">
+                        <span className="vdp-code-kicker">
                           {tx("Meetup check-in code", "मीटअप चेक-इन कोड")}
                         </span>
                         <button
                           type="button"
-                          className="vd-copy-btn"
+                          className="vdp-copy-btn"
                           onClick={() => copyMeetupCode(visit.checkInCode!)}
                         >
                           <MaterialIcons
                             name={copiedCode ? "check" : "content-copy"}
                             size={13}
-                            color="#FFF3CC"
+                            color="#fff3cc"
                           />
-                          {copiedCode ? tx("Copied", "कॉपी हो गया") : tx("Copy", "कॉपी")}
+                          <span>{copiedCode ? tx("Copied", "कॉपी हो गया") : tx("Copy", "कॉपी")}</span>
                         </button>
                       </div>
-                      <div className="vd-code-digits">{visit.checkInCode}</div>
-                      <p className="vd-code-note">
+                      <div className="vdp-code-digits">{visit.checkInCode}</div>
+                      <p className="vdp-code-note">
                         {tx(
                           "Share this 4-digit code with your assigned advisor only when you meet in person at the site.",
                           "यह 4-अंकीय कोड केवल मौके पर अपने एडवाइज़र से मिलने पर ही साझा करें।"
@@ -1097,20 +1216,20 @@ function ParticipantVisit() {
                   )}
 
                   {/* Quick Actions Card */}
-                  <section className="card">
+                  <section className="vdp-card">
                     <h3>{tx("Quick actions", "त्वरित विकल्प")}</h3>
-                    <div className="vd-actions-grid">
-                      {Boolean(prop?._id) && (
-                        <Link className="btn ghost" to={`/property/${prop!._id}`}>
-                          <MaterialIcons name="home-work" size={16} color="#14213D" />
+                    <div className="vdp-actions-grid">
+                      {showOpenListing && (
+                        <Link className="vdp-action-btn" to={`/property/${prop!._id}`}>
+                          <MaterialIcons name="home-work" size={16} color="#14213d" />
                           <span>{tx("Open listing", "प्रॉपर्टी खोलें")}</span>
                         </Link>
                       )}
 
-                      {Boolean(visit.inquiryId) && (isBuyer || isAssignedAdvisor) && (
+                      {showOpenChat && (
                         <button
                           type="button"
-                          className="btn dark"
+                          className="vdp-action-btn is-navy"
                           onClick={() =>
                             router.push({
                               pathname: "/messages",
@@ -1118,19 +1237,19 @@ function ParticipantVisit() {
                             } as any)
                           }
                         >
-                          <MaterialIcons name="chat-bubble-outline" size={16} color="#FFC21A" />
+                          <MaterialIcons name="chat-bubble-outline" size={16} color="#ffc21a" />
                           <span>{tx("Open chat", "चैट खोलें")}</span>
                         </button>
                       )}
 
-                      {isActive && canAssignAdvisor && (
+                      {showAssignBtn && (
                         <button
                           type="button"
                           disabled={busy}
-                          className="btn"
+                          className="vdp-action-btn is-yellow"
                           onClick={() => setAssignModalOpen(true)}
                         >
-                          <MaterialIcons name="person-add-alt-1" size={16} color="#14213D" />
+                          <MaterialIcons name="person-add-alt-1" size={16} color="#14213d" />
                           <span>
                             {visit.staffId?.name
                               ? tx("Change advisor", "एडवाइज़र बदलें")
@@ -1139,11 +1258,11 @@ function ParticipantVisit() {
                         </button>
                       )}
 
-                      {isActive && ((visit.status === "requested" && isStaff) || canConfirmReschedule) && (
+                      {showConfirmBtn && (
                         <button
                           type="button"
                           disabled={busy}
-                          className="btn"
+                          className="vdp-action-btn is-yellow"
                           onClick={() =>
                             void runAction(
                               () => siteVisitService.confirmVisit(visit._id),
@@ -1154,7 +1273,7 @@ function ParticipantVisit() {
                             )
                           }
                         >
-                          <MaterialIcons name="event-available" size={16} color="#14213D" />
+                          <MaterialIcons name="event-available" size={16} color="#14213d" />
                           <span>
                             {visit.status === "rescheduled"
                               ? tx("Confirm slot", "समय पुष्ट करें")
@@ -1163,27 +1282,23 @@ function ParticipantVisit() {
                         </button>
                       )}
 
-                      {isActive &&
-                        (isBuyer || isStaff) &&
-                        ["pending", "requested", "confirmed", "rescheduled"].includes(
-                          visit.status
-                        ) && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            className="btn ghost"
-                            onClick={() => void openReschedule()}
-                          >
-                            <MaterialIcons name="edit-calendar" size={16} color="#14213D" />
-                            <span>{tx("Reschedule", "समय बदलें")}</span>
-                          </button>
-                        )}
-
-                      {isActive && (isBuyer || isStaff) && (
+                      {showRescheduleBtn && (
                         <button
                           type="button"
                           disabled={busy}
-                          className="btn danger"
+                          className="vdp-action-btn"
+                          onClick={() => void openReschedule()}
+                        >
+                          <MaterialIcons name="edit-calendar" size={16} color="#14213d" />
+                          <span>{tx("Reschedule", "समय बदलें")}</span>
+                        </button>
+                      )}
+
+                      {showCancelBtn && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          className={`vdp-action-btn is-danger${cancelShouldSpan ? " is-span2" : ""}`}
                           onClick={() =>
                             void runAction(
                               () =>
@@ -1204,14 +1319,14 @@ function ParticipantVisit() {
                     </div>
                   </section>
 
-                  {/* Staff-style Activity Timeline */}
-                  <section className="card">
+                  {/* Visit Activity Timeline */}
+                  <section className="vdp-card">
                     <h3>{tx("Visit activity", "विज़िट गतिविधि")}</h3>
-                    <div className="sub">
+                    <div className="vdp-sub">
                       {tx("Latest first", "नवीनतम पहले")} · {history.length}{" "}
                       {history.length === 1 ? tx("event", "इवेंट") : tx("events", "इवेंट")}
                     </div>
-                    <ul className="tl">
+                    <ul className="vdp-tl">
                       {history.map((entry, idx) => {
                         const dotClass = ["cancelled", "no_show", "code_locked"].includes(
                           entry.action
@@ -1224,11 +1339,11 @@ function ParticipantVisit() {
                             : "b";
                         return (
                           <li key={`${entry.action}-${idx}`} className={dotClass}>
-                            <div className="activity-head">
+                            <div className="vdp-act-head">
                               <b>{formatTimelineAction(entry.action, tx)}</b>
                               <time dateTime={entry.at}>{ist(entry.at)}</time>
                             </div>
-                            {Boolean(entry.note) && <div>{entry.note}</div>}
+                            {Boolean(entry.note) && <div style={{ marginTop: 3 }}>{entry.note}</div>}
                           </li>
                         );
                       })}
@@ -1240,111 +1355,112 @@ function ParticipantVisit() {
           )}
         </div>
       </main>
+
       <WebFooter />
+
+      <div className={`aq-toast${toast ? " is-show" : ""}`} role="status" aria-live="polite">
+        {toast}
+      </div>
 
       {/* Reschedule Modal */}
       {rescheduleOpen && (
         <div
-          className="mv"
-          style={{ minHeight: 0, background: "transparent" }}
+          className="vdp-modal-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setRescheduleOpen(false);
+          }}
         >
-          <div
-            className="vd-modal-backdrop"
-            role="presentation"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) setRescheduleOpen(false);
-            }}
-          >
-            <div className="vd-modal-sheet" role="dialog" aria-modal="true">
-              <div className="vd-modal-head">
-                <h2>{tx("Reschedule Site Visit (IST)", "विज़िट का समय बदलें (IST)")}</h2>
-                <button
-                  type="button"
-                  className="vd-close-btn"
-                  aria-label={tx("Close", "बंद करें")}
-                  onClick={() => setRescheduleOpen(false)}
-                >
-                  <MaterialIcons name="close" size={18} color="#14213D" />
-                </button>
-              </div>
+          <div className="vdp-modal-sheet" role="dialog" aria-modal="true">
+            <div className="vdp-modal-head">
+              <h2>{tx("Reschedule Site Visit (IST)", "विज़िट का समय बदलें (IST)")}</h2>
+              <button
+                type="button"
+                className="vdp-close-btn"
+                aria-label={tx("Close", "बंद करें")}
+                onClick={() => setRescheduleOpen(false)}
+              >
+                <MaterialIcons name="close" size={18} color="#14213d" />
+              </button>
+            </div>
 
-              <div className="vd-date-strip">
-                {Array.from(
-                  new Set([
-                    ...Array.from({ length: 10 }, (_, i) => istDateKey(i)),
-                    ...(newDate && isBookableVisitDate(newDate) ? [newDate] : []),
-                  ])
-                )
-                  .sort()
-                  .map((d) => (
+            <div className="vdp-date-strip">
+              {Array.from(
+                new Set([
+                  ...Array.from({ length: 10 }, (_, i) => istDateKey(i)),
+                  ...(newDate && isBookableVisitDate(newDate) ? [newDate] : []),
+                ])
+              )
+                .sort()
+                .map((d) => (
                   <button
                     key={d}
                     type="button"
-                    className={`vd-date-chip${newDate === d ? " is-on" : ""}`}
+                    className={`vdp-date-chip${newDate === d ? " is-on" : ""}`}
                     onClick={() => void refreshSlotsForDate(d)}
                   >
                     {d.slice(5)}
                   </button>
                 ))}
-              </div>
-
-              {loadingSlots ? (
-                <div className="sub" style={{ textAlign: "center", padding: 14 }}>
-                  {tx("Loading available slots…", "उपलब्ध स्लॉट लोड हो रहे हैं…")}
-                </div>
-              ) : slotError ? (
-                <div className="vd-banner is-bad" style={{ marginTop: 0 }}>
-                  <MaterialIcons name="error-outline" size={18} color="currentColor" />
-                  <span>{slotError}</span>
-                </div>
-              ) : (
-                <div className="vd-outcome-group" style={{ margin: 0 }}>
-                  {slots.map((s) => (
-                    <button
-                      key={s.slotStart}
-                      type="button"
-                      disabled={!s.available}
-                      style={!s.available ? { opacity: 0.4, cursor: "not-allowed" } : undefined}
-                      className={`vd-outcome-chip${newSlot === s.slotStart && s.available ? " is-on" : ""}`}
-                      onClick={() => setNewSlot(s.slotStart)}
-                    >
-                      {s.label.replace(" IST", "")}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <input
-                type="text"
-                value={rescheduleReason}
-                onChange={(e) => setRescheduleReason(e.target.value)}
-                placeholder={tx(
-                  "Reason for rescheduling (optional)",
-                  "समय बदलने का कारण (वैकल्पिक)"
-                )}
-              />
-
-              <button
-                type="button"
-                disabled={busy || !newSlot}
-                className="btn"
-                onClick={() => {
-                  if (!visit) return;
-                  setRescheduleOpen(false);
-                  void runAction(
-                    () =>
-                      siteVisitService.rescheduleVisit(visit._id, {
-                        scheduledDate: newDate,
-                        slotStart: newSlot,
-                        reason: rescheduleReason.trim() || undefined,
-                      }),
-                    tx("Site visit rescheduled.", "साइट विज़िट का समय बदल दिया गया।")
-                  );
-                }}
-              >
-                {tx("Save New Time Slot", "नया समय सहेजें")}
-              </button>
             </div>
+
+            {loadingSlots ? (
+              <div className="vdp-sub" style={{ textAlign: "center", padding: 14 }}>
+                {tx("Loading available slots…", "उपलब्ध स्लॉट लोड हो रहे हैं…")}
+              </div>
+            ) : slotError ? (
+              <div className="vdp-banner is-bad" style={{ marginBottom: 0 }}>
+                <MaterialIcons name="error-outline" size={18} color="currentColor" />
+                <span>{slotError}</span>
+              </div>
+            ) : (
+              <div className="vdp-outcome-group" style={{ margin: 0 }}>
+                {slots.map((s) => (
+                  <button
+                    key={s.slotStart}
+                    type="button"
+                    disabled={!s.available}
+                    style={!s.available ? { opacity: 0.4, cursor: "not-allowed" } : undefined}
+                    className={`vdp-outcome-chip${newSlot === s.slotStart && s.available ? " is-on" : ""}`}
+                    onClick={() => setNewSlot(s.slotStart)}
+                  >
+                    {s.label.replace(" IST", "")}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <input
+              type="text"
+              className="vdp-modal-input"
+              value={rescheduleReason}
+              onChange={(e) => setRescheduleReason(e.target.value)}
+              placeholder={tx(
+                "Reason for rescheduling (optional)",
+                "समय बदलने का कारण (वैकल्पिक)"
+              )}
+            />
+
+            <button
+              type="button"
+              disabled={busy || !newSlot}
+              className="vdp-action-btn is-yellow"
+              onClick={() => {
+                if (!visit) return;
+                setRescheduleOpen(false);
+                void runAction(
+                  () =>
+                    siteVisitService.rescheduleVisit(visit._id, {
+                      scheduledDate: newDate,
+                      slotStart: newSlot,
+                      reason: rescheduleReason.trim() || undefined,
+                    }),
+                  tx("Site visit rescheduled.", "साइट विज़िट का समय बदल दिया गया।")
+                );
+              }}
+            >
+              {tx("Save New Time Slot", "नया समय सहेजें")}
+            </button>
           </div>
         </div>
       )}
@@ -1355,12 +1471,12 @@ function ParticipantVisit() {
         onClose={() => setAssignModalOpen(false)}
         onAssigned={(updated) => {
           setVisit(updated);
-          setFeedback(
-            tx(
-              "Advisor assigned and visit confirmed. Both buyer and advisor notified.",
-              "एडवाइज़र असाइन कर दिया गया और दोनों को सूचना भेजी गई।"
-            )
+          const msg = tx(
+            "Advisor assigned and visit confirmed. Both buyer and advisor notified.",
+            "एडवाइज़र असाइन कर दिया गया और दोनों को सूचना भेजी गई।"
           );
+          setFeedback(msg);
+          showToast(tx("Advisor assigned", "एडवाइज़र असाइन हुआ"));
         }}
       />
     </div>
