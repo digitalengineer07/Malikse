@@ -186,6 +186,29 @@
   border-color: #fcc61c;
 }
 
+.verified-map-pin.is-area .verified-map-pin-area-pill {
+  background: #fff8e4;
+  color: #14263e;
+  border: 2px dashed #14263e;
+  box-shadow: 0 8px 18px -6px rgba(20, 38, 62, 0.34);
+}
+
+.verified-map-pin.is-area:hover .verified-map-pin-area-pill,
+.verified-map-pin.is-area:focus-visible .verified-map-pin-area-pill {
+  background: #fcc61c;
+  border-style: solid;
+}
+
+.verified-map-pin.is-area .verified-map-pin-count {
+  background: #14263e;
+  color: #fcc61c;
+  border-color: #fff8e4;
+}
+
+.verified-map-pin.is-area .verified-map-pin-area-arrow {
+  border-top-color: #14263e;
+}
+
 .leaflet-marker-icon.verified-map-pin-wrapper:hover {
   z-index: 1200 !important;
 }

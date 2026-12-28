@@ -151,6 +151,8 @@ export default function MapParcelPicker({
   } | null>(null);
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
+  const submitAbortRef = useRef<AbortController | null>(null);
+  const searchReqIdRef = useRef(0);
   const searchContainerRef = useRef<any>(null);
   const lastSearchPinRef = useRef<{ lat: number; lng: number; zoom?: number } | null>(null);
   const isMountedRef = useRef(true);
@@ -166,6 +168,10 @@ export default function MapParcelPicker({
       if (searchAbortRef.current) {
         searchAbortRef.current.abort();
         searchAbortRef.current = null;
+      }
+      if (submitAbortRef.current) {
+        submitAbortRef.current.abort();
+        submitAbortRef.current = null;
       }
     };
   }, []);
@@ -1091,7 +1097,7 @@ export default function MapParcelPicker({
       } catch {
         if (!controller.signal.aborted && isMountedRef.current) {
           setSuggestions([]);
-          setShowSuggestions(false);
+          setShowSuggestions(true);
         }
       } finally {
         if (!controller.signal.aborted && isMountedRef.current) setIsSuggesting(false);
@@ -1101,8 +1107,18 @@ export default function MapParcelPicker({
 
   // When a user selects a suggestion from the dropdown
   const handleSelectSuggestion = async (item: AddressCandidate) => {
+    if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+    if (searchAbortRef.current) searchAbortRef.current.abort();
+    if (submitAbortRef.current) submitAbortRef.current.abort();
+    const controller = new AbortController();
+    submitAbortRef.current = controller;
+    const reqId = ++searchReqIdRef.current;
+    const isActive = () =>
+      isMountedRef.current && reqId === searchReqIdRef.current && !controller.signal.aborted;
+
     setSearchLocation(item.fullLabel || item.mainText);
     setShowSuggestions(false);
+    setIsSuggesting(false);
     setHighlightedIndex(-1);
     setSearchError(null);
     setIsSearching(true);
@@ -1121,8 +1137,19 @@ export default function MapParcelPicker({
       }
 
       if (item.id.startsWith("pincode:") && item.pincode) {
+        const resolvedPin = await ensureCandidateCoordinates(item, controller.signal);
+        if (!isActive()) return;
+        if (hasValidCoords(resolvedPin)) {
+          displaySearchPin(
+            resolvedPin.lat,
+            resolvedPin.lng,
+            resolvedPin.fullLabel || `PIN ${item.pincode}`,
+            { zoom: 15, pincode: resolvedPin.pincode || item.pincode }
+          );
+          return;
+        }
         const pinGeo = await geocodeAddress(item.pincode);
-        if (!isMountedRef.current) return;
+        if (!isActive()) return;
         if (pinGeo) {
           displaySearchPin(pinGeo.lat, pinGeo.lng, pinGeo.formattedAddress || `PIN ${item.pincode}`, {
             zoom: 15,
@@ -1134,8 +1161,22 @@ export default function MapParcelPicker({
       }
 
       if (item.placeId) {
+        const resolvedPlace = await ensureCandidateCoordinates(item, controller.signal);
+        if (!isActive()) return;
+        if (hasValidCoords(resolvedPlace)) {
+          displaySearchPin(
+            resolvedPlace.lat,
+            resolvedPlace.lng,
+            resolvedPlace.fullLabel || resolvedPlace.mainText,
+            {
+              zoom: zoomForKind(resolvedPlace.kind, resolvedPlace.id),
+              pincode: resolvedPlace.pincode || item.pincode,
+            }
+          );
+          return;
+        }
         const sdkGeo = await geocodePlaceId(item.placeId);
-        if (!isMountedRef.current) return;
+        if (!isActive()) return;
         if (sdkGeo) {
           displaySearchPin(sdkGeo.lat, sdkGeo.lng, sdkGeo.formattedAddress || item.fullLabel, {
             zoom:
@@ -1159,8 +1200,8 @@ export default function MapParcelPicker({
         return;
       }
 
-      const resolved = await ensureCandidateCoordinates(item);
-      if (!isMountedRef.current) return;
+      const resolved = await ensureCandidateCoordinates(item, controller.signal);
+      if (!isActive()) return;
       if (hasValidCoords(resolved)) {
         displaySearchPin(resolved.lat, resolved.lng, resolved.fullLabel || resolved.mainText, {
           zoom: zoomForKind(resolved.kind, resolved.id),
@@ -1170,7 +1211,7 @@ export default function MapParcelPicker({
       }
 
       const addrGeocoded = await geocodeAddress(item.fullLabel || item.mainText);
-      if (!isMountedRef.current) return;
+      if (!isActive()) return;
       if (addrGeocoded) {
         displaySearchPin(
           addrGeocoded.lat,
@@ -1196,7 +1237,7 @@ export default function MapParcelPicker({
           : "Could not pinpoint that address. Try adding a landmark, pincode, or GPS coordinates."
       );
     } catch (e) {
-      if (!isMountedRef.current) return;
+      if (!isActive()) return;
       console.warn("Geocoding failed for suggestion:", e);
       setSearchError(
         language === "hi"
@@ -1204,15 +1245,18 @@ export default function MapParcelPicker({
           : "Unable to resolve this location right now. Please try again."
       );
     } finally {
-      if (isMountedRef.current) setIsSearching(false);
+      if (isActive()) setIsSearching(false);
     }
   };
 
-  // Search Location Dispatcher (GPS → Pincode/Google Maps Geocoder → Address Availability → Nominatim)
+  // Search Location Dispatcher (GPS → Address Availability/REST → Google SDK Geocoder → Nominatim with timeout)
   const handleSearchSubmit = async () => {
     const rawQuery = searchLocation.trim();
     if (!rawQuery) return;
     setSearchError(null);
+
+    if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+    if (searchAbortRef.current) searchAbortRef.current.abort();
 
     // If user highlighted a suggestion via keyboard arrows, pick it
     if (showSuggestions && highlightedIndex >= 0 && suggestions[highlightedIndex]) {
@@ -1221,48 +1265,39 @@ export default function MapParcelPicker({
     }
 
     setShowSuggestions(false);
+    setIsSuggesting(false);
     setHighlightedIndex(-1);
 
     // 1. Direct GPS coordinates: "lat, lng"
     const gps = parseGpsQuery(rawQuery);
     if (gps) {
+      if (submitAbortRef.current) submitAbortRef.current.abort();
+      searchReqIdRef.current++;
       displaySearchPin(gps.lat, gps.lng, `GPS: ${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)}`, {
         zoom: 19,
       });
       return;
     }
 
+    if (submitAbortRef.current) submitAbortRef.current.abort();
+    const controller = new AbortController();
+    submitAbortRef.current = controller;
+    const reqId = ++searchReqIdRef.current;
+    const isActive = () =>
+      isMountedRef.current && reqId === searchReqIdRef.current && !controller.signal.aborted;
+
     const isPincode = /^\d{6}$/.test(rawQuery);
     setIsSearching(true);
     try {
-      // 2. Google Maps Geocoder & Places Text Search (handles full addresses, landmarks, buildings, pincodes)
-      const googleRes = await geocodeAddress(rawQuery);
-      if (!isMountedRef.current) return;
-      if (googleRes) {
-        displaySearchPin(
-          googleRes.lat,
-          googleRes.lng,
-          googleRes.formattedAddress || rawQuery,
-          {
-            zoom:
-              isPincode || googleRes.locationType === "pincode"
-                ? 15
-                : googleRes.locationType === "district"
-                  ? 12
-                  : 18,
-            viewport: googleRes.viewport,
-            pincode: googleRes.pincode || (isPincode ? rawQuery : undefined),
-          }
-        );
-        return;
-      }
-
-      // 3. Multi-source Address Availability (Places V1 + Gazetteer + Photon + Nominatim)
-      const candidates = await fetchAddressAvailability(rawQuery, { includeGooglePlaces: true });
-      if (!isMountedRef.current) return;
+      // 2. Multi-source Address Availability (Places V1 REST + Gazetteer + Photon + Nominatim) — fast & never waits 15s for SDK load
+      const candidates = await fetchAddressAvailability(rawQuery, {
+        includeGooglePlaces: true,
+        signal: controller.signal,
+      });
+      if (!isActive()) return;
       if (candidates[0]) {
-        const resolved = await ensureCandidateCoordinates(candidates[0]);
-        if (!isMountedRef.current) return;
+        const resolved = await ensureCandidateCoordinates(candidates[0], controller.signal);
+        if (!isActive()) return;
         if (hasValidCoords(resolved)) {
           displaySearchPin(
             resolved.lat,
@@ -1282,35 +1317,72 @@ export default function MapParcelPicker({
         }
       }
 
-      // 4. OpenStreetMap Nominatim Geocoder (supports Indian postal codes directly)
-      const nominatimUrl = isPincode
-        ? `https://nominatim.openstreetmap.org/search?format=json&postalcode=${encodeURIComponent(rawQuery)}&countrycodes=in&addressdetails=1&limit=1`
-        : `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
-            rawQuery
-          )}&countrycodes=in&addressdetails=1&limit=1`;
-      const res = await fetch(nominatimUrl);
-      const data = await res.json();
-      if (!isMountedRef.current) return;
-      if (data && data[0]) {
-        const lat = parseFloat(data[0].lat);
-        const lon = parseFloat(data[0].lon);
-        const postcode = data[0].address?.postcode || (isPincode ? rawQuery : undefined);
+      // 3. Google Maps SDK Geocoder & Places Text Search (handles full addresses, landmarks, buildings, pincodes)
+      const googleRes = await geocodeAddress(rawQuery);
+      if (!isActive()) return;
+      if (googleRes) {
         displaySearchPin(
-          lat,
-          lon,
-          data[0].display_name || rawQuery,
-          { zoom: isPincode ? 15 : 17, pincode: postcode }
+          googleRes.lat,
+          googleRes.lng,
+          googleRes.formattedAddress || rawQuery,
+          {
+            zoom:
+              isPincode || googleRes.locationType === "pincode"
+                ? 15
+                : googleRes.locationType === "district"
+                  ? 12
+                  : 18,
+            viewport: googleRes.viewport,
+            pincode: googleRes.pincode || (isPincode ? rawQuery : undefined),
+          }
         );
         return;
       }
 
+      // 4. OpenStreetMap Nominatim Geocoder (supports Indian postal codes directly, bounded by timeout)
+      const nomController = new AbortController();
+      const nomTimeout = setTimeout(() => nomController.abort(), 5000);
+      const onParentAbort = () => nomController.abort();
+      controller.signal.addEventListener("abort", onParentAbort, { once: true });
+      try {
+        const nominatimUrl = isPincode
+          ? `https://nominatim.openstreetmap.org/search?format=jsonv2&postalcode=${encodeURIComponent(rawQuery)}&countrycodes=in&addressdetails=1&limit=1`
+          : `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(rawQuery)}&countrycodes=in&addressdetails=1&limit=1`;
+        const res = await fetch(nominatimUrl, {
+          signal: nomController.signal,
+          headers: { Accept: "application/json" },
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (!isActive()) return;
+          if (Array.isArray(data) && data[0]) {
+            const lat = parseFloat(data[0].lat);
+            const lon = parseFloat(data[0].lon);
+            if (Number.isFinite(lat) && Number.isFinite(lon)) {
+              const postcode = data[0].address?.postcode || (isPincode ? rawQuery : undefined);
+              displaySearchPin(lat, lon, data[0].display_name || rawQuery, {
+                zoom: isPincode ? 15 : 17,
+                pincode: postcode,
+              });
+              return;
+            }
+          }
+        }
+      } catch {
+        // Fall through to clean not-found message when optional fallback times out
+      } finally {
+        clearTimeout(nomTimeout);
+        controller.signal.removeEventListener("abort", onParentAbort);
+      }
+
+      if (!isActive()) return;
       setSearchError(
         language === "hi"
           ? "कोई सटीक स्थान नहीं मिला। पूरा पता, पिनकोड (जैसे 801503) या GPS लिखें।"
           : "No exact match found. Try a full address, 6-digit pincode (e.g. 801503), or GPS coordinates."
       );
     } catch (err) {
-      if (!isMountedRef.current) return;
+      if (!isActive()) return;
       console.warn("Location search error:", err);
       setSearchError(
         language === "hi"
@@ -1318,7 +1390,7 @@ export default function MapParcelPicker({
           : "Network issue while searching. Please try again."
       );
     } finally {
-      if (isMountedRef.current) setIsSearching(false);
+      if (isActive()) setIsSearching(false);
     }
   };
 
@@ -1649,7 +1721,7 @@ export default function MapParcelPicker({
           </View>
 
           {/* Live Google Places, Pincode & GPS Autocomplete Dropdown */}
-          {showSuggestions && (isSuggesting || suggestions.length > 0) && (
+          {showSuggestions && searchLocation.trim().length >= 2 && (
             <View style={styles.suggestionsDropdown}>
               {isSuggesting && suggestions.length === 0 ? (
                 <View style={styles.suggestionLoadingRow}>
@@ -1658,6 +1730,15 @@ export default function MapParcelPicker({
                     {language === "hi"
                       ? "Google Maps पर खोजा जा रहा है..."
                       : "Searching Google Maps..."}
+                  </Text>
+                </View>
+              ) : suggestions.length === 0 ? (
+                <View style={styles.suggestionLoadingRow}>
+                  <MaterialIcons name="location-off" size={16} color="#64748B" />
+                  <Text style={styles.suggestionLoadingText}>
+                    {language === "hi"
+                      ? "कोई सुझाव नहीं मिला। Enter दबाकर खोजें या पिनकोड/GPS लिखें।"
+                      : "No suggestions yet. Press Enter to search or try a pincode/GPS."}
                   </Text>
                 </View>
               ) : (

@@ -4,6 +4,7 @@ import "./VerifiedPropertyMap.css";
 import React, { useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import type { Property } from "../src/types/property.types";
+import type { ApproxAreaSummary } from "../src/utils/maskedAreaClusters";
 import { validMapPoint, type MapFocus } from "../src/utils/nativeMapHtml";
 import { addParcelBaseLayer, hasParcelBoundary, parcelStyle } from "../src/utils/parcelMap";
 
@@ -138,7 +139,8 @@ function fitPointsInMap(
   map: import("leaflet").Map,
   list: Property[],
   animate: boolean,
-  extraFocus?: MapFocus
+  extraFocus?: MapFocus,
+  approxAreas: ApproxAreaSummary[] = []
 ) {
   const fitPoints: [number, number][] = [];
   list.forEach((property) => {
@@ -155,6 +157,16 @@ function fitPointsInMap(
       property.parcelPoints!.forEach((pt) => fitPoints.push([pt.lat, pt.lng]));
     }
   });
+  approxAreas.forEach((area) => {
+    if (
+      Number.isFinite(area.lat) &&
+      Number.isFinite(area.lng) &&
+      Math.abs(area.lat) <= 90 &&
+      Math.abs(area.lng) <= 180
+    ) {
+      fitPoints.push([area.lat, area.lng]);
+    }
+  });
   if (extraFocus && validMapPoint(extraFocus) && Number.isFinite(extraFocus.zoom)) {
     fitPoints.push([extraFocus.lat, extraFocus.lng]);
   }
@@ -168,7 +180,7 @@ function fitPointsInMap(
   map.fitBounds(L.latLngBounds(fitPoints), {
     paddingTopLeft: narrow ? [44, 90] : [76, 102],
     paddingBottomRight: narrow ? [44, 62] : [76, 62],
-    maxZoom: list.length === 1 ? 19 : 14,
+    maxZoom: list.length === 1 && !approxAreas.length ? 19 : 14,
     animate,
   });
 }
@@ -185,6 +197,8 @@ function getPinAriaLabel(cluster: PinCluster, lead: Property): string {
 export default function VerifiedPropertyMap({
   properties,
   onSelect,
+  approxAreas = [],
+  onSelectArea,
   selectedId,
   focus,
   zoomRequest,
@@ -194,6 +208,8 @@ export default function VerifiedPropertyMap({
 }: {
   properties: Property[];
   onSelect: (property: Property, cluster?: Property[]) => void;
+  approxAreas?: ApproxAreaSummary[];
+  onSelectArea?: (area: ApproxAreaSummary) => void;
   selectedId?: string | null;
   focus?: MapFocus;
   zoomRequest?: { lat: number; lng: number; zoom?: number; nonce: number } | null;
@@ -217,6 +233,10 @@ export default function VerifiedPropertyMap({
   const focusLayerRef = useRef<import("leaflet").LayerGroup | undefined>(undefined);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const onSelectAreaRef = useRef(onSelectArea);
+  onSelectAreaRef.current = onSelectArea;
+  const approxAreasRef = useRef(approxAreas);
+  approxAreasRef.current = approxAreas;
   const propertiesRef = useRef(properties);
   propertiesRef.current = properties;
   const selectedIdRef = useRef(selectedId);
@@ -320,12 +340,15 @@ export default function VerifiedPropertyMap({
   }, [mapReady, mapLayer, useSingleParcelBase]);
 
   // 3. Render grouped property pins & parcel polygons cleanly; regroup smoothly on zoom changes.
-  const markersSignature = properties
-    .map((p) => {
-      const { lat, lng } = p.location || {};
-      return `${getPropertyKey(p)}:${p.price || 0}:${lat ?? ""},${lng ?? ""}`;
-    })
-    .join("|");
+  const markersSignature = [
+    properties
+      .map((p) => {
+        const { lat, lng } = p.location || {};
+        return `${getPropertyKey(p)}:${p.price || 0}:${lat ?? ""},${lng ?? ""}`;
+      })
+      .join("|"),
+    approxAreas.map((a) => `${a.key}:${a.count}`).join(","),
+  ].join("::");
 
   useEffect(() => {
     const L = leafletRef.current;
@@ -334,6 +357,7 @@ export default function VerifiedPropertyMap({
     if (!mapReady || !L || !map || !markersGroup) return;
 
     const list = propertiesRef.current;
+    const maskedAreas = approxAreasRef.current;
     const activeId = String(selectedIdRef.current || "");
     const markersChanged = markersSignature !== lastMarkersKeyRef.current;
     lastMarkersKeyRef.current = markersSignature;
@@ -341,7 +365,7 @@ export default function VerifiedPropertyMap({
     // Fit bounds before clustering when the filtered property set changes so groupings match the visible zoom.
     if (markersChanged) {
       const currentFocus = focusRef.current;
-      fitPointsInMap(L, map, list, false, currentFocus);
+      fitPointsInMap(L, map, list, false, currentFocus, maskedAreas);
     }
 
     markersGroup.clearLayers();
@@ -446,6 +470,63 @@ export default function VerifiedPropertyMap({
         if (propId) markerKeyByPropIdRef.current.set(propId, clusterKey);
       });
     });
+
+    // Render approximate district/city count bubbles for listings whose exact GPS is masked.
+    maskedAreas.forEach((area) => {
+      const handleAreaSelect = (event?: Event) => {
+        if (event) {
+          event.stopPropagation();
+          event.preventDefault();
+        }
+        onSelectAreaRef.current?.(area);
+      };
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "verified-map-pin is-area";
+      btn.setAttribute(
+        "aria-label",
+        `${area.count} ${area.count === 1 ? "listing" : "listings"} in ${area.label} (approximate area — exact pin hidden until check-in)`
+      );
+
+      const pill = document.createElement("span");
+      pill.className = "verified-map-pin-pill verified-map-pin-area-pill";
+      const areaLabel = document.createElement("span");
+      areaLabel.textContent = area.label;
+      const areaCount = document.createElement("span");
+      areaCount.className = "verified-map-pin-count";
+      areaCount.textContent = String(area.count);
+      areaCount.setAttribute("aria-hidden", "true");
+      pill.appendChild(areaLabel);
+      pill.appendChild(areaCount);
+
+      const arrow = document.createElement("span");
+      arrow.className = "verified-map-pin-arrow verified-map-pin-area-arrow";
+      const dot = document.createElement("span");
+      dot.className = "verified-map-pin-dot";
+      btn.appendChild(pill);
+      btn.appendChild(arrow);
+      btn.appendChild(dot);
+
+      btn.addEventListener("pointerdown", (event) => event.stopPropagation());
+      btn.addEventListener("mousedown", (event) => event.stopPropagation());
+      btn.addEventListener("touchstart", (event) => event.stopPropagation(), { passive: true });
+      btn.addEventListener("click", (event) => handleAreaSelect(event));
+
+      L.marker([area.lat, area.lng], {
+        title: `${area.label} · ${area.count} listings (approximate area)`,
+        zIndexOffset: 50,
+        interactive: true,
+        icon: L.divIcon({
+          html: btn,
+          className: "verified-map-pin-wrapper",
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
+        }),
+      })
+        .addTo(markersGroup)
+        .on("click", (e: any) => handleAreaSelect(e?.originalEvent));
+    });
   }, [mapReady, markersSignature, zoomVersion]);
 
   // 3b. Highlight the selected pin (and update cluster lead price if browsing inside a stack) without rebuilding markers.
@@ -508,7 +589,7 @@ export default function VerifiedPropertyMap({
     lastFitAllNonceRef.current = fitAllRequest.nonce;
 
     const animate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    fitPointsInMap(L, map, propertiesRef.current, animate);
+    fitPointsInMap(L, map, propertiesRef.current, animate, undefined, approxAreasRef.current);
   }, [mapReady, fitAllRequest]);
 
   // 4. Update landmark pin, radius circle, and smooth flyTo when search focus changes.

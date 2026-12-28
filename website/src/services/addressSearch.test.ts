@@ -2,9 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import api from "./authService";
 import {
   distanceKm,
+  ensureCandidateCoordinates,
   extractDistrictFromAddressText,
   fetchAddressAvailability,
   hasValidCoords,
+  isBiharPincode,
+  isIndianPincode,
+  isKnownBiharPlace,
   resolveSearchAddress,
   splitMatchHighlight,
 } from "./addressSearch";
@@ -146,5 +150,123 @@ describe("website addressSearch service", () => {
     expect(candidates[0].mainText).toBe("Digha Ghat");
     expect(candidates[0].availableCount).toBe(1);
     expect(candidates[0].availabilityScope).toBe("nearby");
+  });
+
+  it("validates Indian vs Bihar pincodes and recognizes known Bihar places", () => {
+    expect(isIndianPincode("801503")).toBe(true);
+    expect(isIndianPincode("110001")).toBe(true);
+    expect(isIndianPincode("012345")).toBe(false);
+    expect(isIndianPincode("80150")).toBe(false);
+    expect(isBiharPincode("801503")).toBe(true);
+    expect(isBiharPincode("110001")).toBe(false);
+    expect(isKnownBiharPlace("Patna")).toBe(true);
+    expect(isKnownBiharPlace("Danapur")).toBe(true);
+    expect(isKnownBiharPlace("RPS More")).toBe(true);
+    expect(isKnownBiharPlace("Golden Villa Plot #99")).toBe(false);
+  });
+
+  it("clamps queries longer than 80 chars before calling /properties/regions/suggest", async () => {
+    const seenParams: string[] = [];
+    vi.spyOn(api, "get").mockImplementation(async (url: string, config?: any) => {
+      if (url === "/properties/regions/suggest") {
+        seenParams.push(String(config?.params?.q || ""));
+      }
+      return { data: [] } as any;
+    });
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({ features: [] }),
+    } as Response);
+
+    const longQuery = `${"A".repeat(45)} Complex Near Main Road, Boring Road, Patna, Bihar 800001, India`;
+    expect(longQuery.length).toBeGreaterThan(80);
+
+    await fetchAddressAvailability(longQuery, { includeGooglePlaces: false });
+    expect(seenParams.length).toBe(1);
+    expect(seenParams[0].length).toBeLessThanOrEqual(80);
+    expect(seenParams[0].length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("uses postalcode= on Nominatim and strips 'PIN ' prefix for pincode candidates", async () => {
+    vi.spyOn(api, "get").mockResolvedValue({ data: [] } as any);
+    const seenUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      seenUrls.push(url);
+      if (url.includes("nominatim.openstreetmap.org") && url.includes("postalcode=110001")) {
+        return {
+          ok: true,
+          json: async () => [
+            {
+              place_id: 111,
+              lat: "28.6304",
+              lon: "77.2177",
+              name: "110001",
+              display_name: "Connaught Place, New Delhi, Delhi, 110001, India",
+              address: { city: "New Delhi", state: "Delhi", postcode: "110001" },
+            },
+          ],
+        } as Response;
+      }
+      return { ok: true, json: async () => ({ features: [] }) } as Response;
+    });
+
+    const resolved = await ensureCandidateCoordinates({
+      id: "pincode:110001",
+      kind: "pincode",
+      source: "google",
+      mainText: "110001",
+      secondaryText: "India PIN Code",
+      fullLabel: "PIN 110001, India",
+      state: "India",
+      pincode: "110001",
+      lat: 0,
+      lng: 0,
+      zoom: 15,
+      availableCount: 0,
+      availabilityScope: "map",
+    });
+
+    expect(seenUrls.some((u) => u.includes("postalcode=110001"))).toBe(true);
+    expect(seenUrls.some((u) => u.includes("PIN%20110001") || u.includes("PIN+110001"))).toBe(false);
+    expect(resolved.lat).toBeCloseTo(28.6304, 3);
+    expect(resolved.lng).toBeCloseTo(77.2177, 3);
+  });
+
+  it("does not append ', Bihar, India' when geocoding an explicit non-Bihar address", async () => {
+    vi.stubEnv("VITE_GOOGLE_MAPS_API_KEY", "test-key");
+    const seenUrls: string[] = [];
+    vi.spyOn(api, "get").mockResolvedValue({ data: [] } as any);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      seenUrls.push(url);
+      if (url.includes("maps.googleapis.com/maps/api/geocode/json")) {
+        return {
+          ok: true,
+          json: async () => ({
+            results: [
+              {
+                formatted_address: "Connaught Place, New Delhi, Delhi 110001, India",
+                geometry: { location: { lat: 28.6315, lng: 77.2167 } },
+              },
+            ],
+          }),
+        } as Response;
+      }
+      return { ok: true, json: async () => ({ features: [] }) } as Response;
+    });
+
+    try {
+      const res = await resolveSearchAddress("Connaught Place, Delhi");
+      const geocodeCall = seenUrls.find((u) => u.includes("geocode/json"));
+      expect(geocodeCall).toBeTruthy();
+      expect(decodeURIComponent(geocodeCall!)).not.toContain("Bihar");
+      expect(res.kind).toBe("nearby");
+      if (res.kind === "nearby") {
+        expect(res.candidate.state).toBe("India");
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

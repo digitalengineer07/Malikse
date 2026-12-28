@@ -77,16 +77,25 @@ export function normalizeSearch(input: Record<string, unknown>) {
     nearby = { lat, lng };
     const latitudeRadius = nearbyRadiusKm / (earthRadiusKm * radians);
     filters["location.lat"] = { $gte: lat - latitudeRadius, $lte: lat + latitudeRadius };
+    const longitudeRadius = latitudeRadius / Math.max(0.2, Math.cos(lat * radians));
+    if (lng - longitudeRadius >= -180 && lng + longitudeRadius <= 180) {
+      filters["location.lng"] = { $gte: lng - longitudeRadius, $lte: lng + longitudeRadius };
+    }
   }
 
   const district = scalar(input.district, "district");
-  if (district && district.toLowerCase() !== "all bihar" && district.toLowerCase() !== "all") {
-    filters["location.district"] = addressPattern(district);
+  const districtKey =
+    district && district.toLowerCase() !== "all bihar" && district.toLowerCase() !== "all"
+      ? district.toLowerCase()
+      : "";
+  if (districtKey) {
+    filters["location.district"] = addressPattern(district!);
   }
 
   const state = scalar(input.state, "state");
-  if (state && state.toLowerCase() !== "all") {
-    filters["location.state"] = addressPattern(state);
+  const stateKey = state && state.toLowerCase() !== "all" ? state.toLowerCase() : "";
+  if (stateKey) {
+    filters["location.state"] = addressPattern(state!);
   }
 
   const pincode = scalar(input.pincode, "pincode");
@@ -107,21 +116,53 @@ export function normalizeSearch(input: Record<string, unknown>) {
       } catch {}
     }
 
-    // Check if query is a property type synonym
+    // Property type synonyms and multi-word query matching (e.g. "patna bihar", "house patna", "2bhk flat")
     const typeKeywordMap: Record<string, string> = {
       plot: "land",
+      plots: "land",
       land: "land",
+      zameen: "land",
       apartment: "flat",
+      apartments: "flat",
       flat: "flat",
+      flats: "flat",
       house: "house",
+      houses: "house",
+      home: "house",
       villa: "house",
       shop: "shop",
+      shops: "shop",
       commercial: "shop",
       office: "office",
+      offices: "office",
     };
+    const stopWords = new Set(["in", "at", "near", "for", "of", "on", "the", "and", "to", "by", "with"]);
     const mapped = typeKeywordMap[rawQuery.toLowerCase()];
     if (mapped) {
       orList.push({ type: mapped });
+    }
+    const bhkMatch = rawQuery.trim().match(/^([1-9])\s*bhk$/i);
+    if (bhkMatch) {
+      orList.push(...addressFields(new RegExp(`${bhkMatch[1]}\\s*bhk`, "i")));
+    }
+
+    const tokens = rawQuery
+      .toLowerCase()
+      .split(/[\s,·/|]+/)
+      .map(token => token.trim())
+      .filter(token => token.length >= 2 && !stopWords.has(token))
+      .slice(0, 6);
+    if (tokens.length >= 2) {
+      const tokenAndClauses = tokens.map(token => {
+        const tokenPattern = token.match(/^([1-9])bhk$/i)
+          ? new RegExp(`${token[0]}\\s*bhk`, "i")
+          : addressPattern(token);
+        const tokenOr: any[] = addressFields(tokenPattern);
+        const tokenType = typeKeywordMap[token];
+        if (tokenType) tokenOr.push({ type: tokenType });
+        return { $or: tokenOr };
+      });
+      orList.push({ $and: tokenAndClauses });
     }
 
     if (filters.$or) {
@@ -134,11 +175,34 @@ export function normalizeSearch(input: Record<string, unknown>) {
 
   const cursor = pageInput(input).filter;
   if (input.cursor && page !== 1) throw new Error("Use a cursor or a page, not both");
-  return { filters, cursor, page, limit, view, nearby, address: rawQuery?.toLowerCase() || "" };
+  return {
+    filters,
+    cursor,
+    page,
+    limit,
+    view,
+    nearby,
+    address: rawQuery?.toLowerCase() || "",
+    // Explicit JSON-safe keys: RegExp instances in `filters` serialize to `{}` in JSON.stringify.
+    cacheKey: {
+      type: type || "",
+      min: min || "",
+      max: max || "",
+      district: districtKey,
+      state: stateKey,
+      pincode: pincode || "",
+      nearby: nearby ? `${nearby.lat.toFixed(4)},${nearby.lng.toFixed(4)}` : "",
+      q: rawQuery?.toLowerCase() || "",
+      page,
+      limit,
+      view,
+      cursor: typeof input.cursor === "string" ? input.cursor : "",
+    },
+  };
 }
 export function getPublicSearchResponse(input: Record<string, unknown>): Promise<PublicResponse> {
   const parsed = normalizeSearch(input);
-  return publicResponse({ db: Property.db.name, kind: "search", ...parsed }, async () => {
+  return publicResponse({ db: Property.db.name, kind: "search", ...parsed.cacheKey }, async () => {
     const { filters, page, limit, view, nearby } = parsed;
     // Project the thumbnail in MongoDB so lists never fetch full photo/video arrays.
     const fields = view === "cards" ? "title type location totalArea sellableArea price negotiable status badges createdAt updatedAt" : publicFields;

@@ -358,16 +358,19 @@ export async function geocodeAddress(address: string): Promise<GeocodeResult | n
     // 2. Google Places API (New) Text Search (handles addresses, landmarks, buildings, pincodes)
     try {
       const { Place } = await maps.importLibrary("places");
-      const { places } = await Place.searchByText({
+      const searchReq: Record<string, any> = {
         textQuery: trimmed,
         fields: ["location", "formattedAddress", "viewport", "addressComponents", "types"],
         region: "in",
-        locationBias: {
+        maxResultCount: 1,
+      };
+      if (!hasExplicitScope) {
+        searchReq.locationBias = {
           center: { lat: 25.61, lng: 85.13 },
           radius: 50000,
-        },
-        maxResultCount: 1,
-      });
+        };
+      }
+      const { places } = await Place.searchByText(searchReq);
       const place = places?.[0];
       const location = place?.location;
       if (location) {

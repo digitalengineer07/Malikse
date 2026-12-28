@@ -171,14 +171,37 @@ function buildDistrictCountsMap(type?: PropertyType): Map<string, number> {
   return counts;
 }
 
+export const INDIAN_PINCODE_RE = /^[1-9]\d{5}$/;
+export const BIHAR_PINCODE_RE = /^8[0-5]\d{4}$/;
+const EXPLICIT_INDIA_SCOPE_RE =
+  /\b(india|bihar|jharkhand|uttar pradesh|up|delhi|new delhi|mumbai|kolkata|bengaluru|bangalore|chennai|hyderabad|pune|west bengal|assam|odisha|mp|madhya pradesh|maharashtra|gujarat|rajasthan|punjab|haryana|kerala|tamil nadu|karnataka|telangana|uttarakhand|himachal|goa|lucknow|ranchi|varanasi|jaipur|noida|gurgaon|gurugram)\b/i;
+
+export function isIndianPincode(value?: string): boolean {
+  return INDIAN_PINCODE_RE.test(String(value || "").trim());
+}
+
+export function isBiharPincode(value?: string): boolean {
+  return BIHAR_PINCODE_RE.test(String(value || "").trim());
+}
+
+function clampBackendSuggestQuery(value: string): string {
+  const clean = normalizePlaceText(value);
+  if (clean.length <= 80) return clean;
+  const firstSegment = normalizePlaceText(clean.split(",")[0]);
+  if (firstSegment.length >= 2 && firstSegment.length <= 80) return firstSegment;
+  return clean.slice(0, 80).trim();
+}
+
 async function fetchBackendSuggestions(
   q: string,
   type?: PropertyType,
   signal?: AbortSignal
 ): Promise<LocationSuggestion[]> {
+  const clamped = clampBackendSuggestQuery(q);
+  if (clamped.length < 2) return [];
   try {
     const res = await api.get("/properties/regions/suggest", {
-      params: { q, ...(type ? { type } : {}) },
+      params: { q: clamped, ...(type ? { type } : {}) },
       signal,
       timeout: 4000,
     });
@@ -297,14 +320,26 @@ async function fetchNominatimSuggestions(
   signal?.addEventListener("abort", onParentAbort, { once: true });
 
   try {
-    const params = new URLSearchParams({
-      q: q.trim(),
-      format: "jsonv2",
-      countrycodes: "in",
-      addressdetails: "1",
-      limit: "5",
-      viewbox: "83.1,27.6,88.5,24.0",
-    });
+    const cleanQ = q.trim().replace(/^pin\s+/i, "").replace(/,\s*india$/i, "").trim();
+    const isPin = isIndianPincode(cleanQ);
+    const params = new URLSearchParams(
+      isPin
+        ? {
+            postalcode: cleanQ,
+            format: "jsonv2",
+            countrycodes: "in",
+            addressdetails: "1",
+            limit: "5",
+          }
+        : {
+            q: cleanQ,
+            format: "jsonv2",
+            countrycodes: "in",
+            addressdetails: "1",
+            limit: "5",
+            viewbox: "83.1,27.6,88.5,24.0",
+          }
+    );
     const res = await fetch(`https://nominatim.openstreetmap.org/search?${params.toString()}`, {
       signal: controller.signal,
       headers: { Accept: "application/json" },
@@ -549,11 +584,19 @@ async function geocodeGoogleAddressRest(
   signal?.addEventListener("abort", onParentAbort, { once: true });
 
   try {
-    const params = new URLSearchParams({
-      address: `${address.trim()}, Bihar, India`,
-      components: "country:IN",
-      key,
-    });
+    const trimmed = address.trim().replace(/^pin\s+/i, "").trim();
+    const isPin = isIndianPincode(trimmed);
+    const hasExplicitScope =
+      isPin || trimmed.includes(",") || EXPLICIT_INDIA_SCOPE_RE.test(trimmed);
+    const params = new URLSearchParams(
+      isPin
+        ? { components: `postal_code:${trimmed}|country:IN`, key }
+        : {
+            address: hasExplicitScope ? trimmed : `${trimmed}, Bihar, India`,
+            components: "country:IN",
+            key,
+          }
+    );
     const res = await fetch(
       `https://maps.googleapis.com/maps/api/geocode/json?${params.toString()}`,
       { signal: controller.signal }
@@ -750,6 +793,23 @@ const BIHAR_LANDMARKS_GAZETTEER: LandmarkEntry[] = [
     aliases: ["barauni", "barauni refinery", "zero mile begusarai"],
   },
 ];
+
+export function isKnownBiharPlace(query?: string): boolean {
+  const term = normalizeLookupKey(query);
+  if (term.length < 2) return false;
+  for (const d of BIHAR_DISTRICTS_DATA) {
+    if (d.name.toLowerCase() === term || d.headquarters.toLowerCase() === term) return true;
+  }
+  for (const lm of BIHAR_LANDMARKS_GAZETTEER) {
+    if (
+      lm.mainText.toLowerCase() === term ||
+      lm.aliases.some((alias) => alias.toLowerCase() === term)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function localLandmarkCandidates(
   q: string,
@@ -1060,7 +1120,11 @@ export async function fetchAddressAvailability(
   if (realWorldHits.length === 0 && cleanQuery.length >= 2) {
     let nominatimRows = await fetchNominatimSuggestions(cleanQuery, signal);
     if (signal?.aborted) return [];
-    if (nominatimRows.length === 0 && !/\b(bihar|india)\b/i.test(cleanQuery)) {
+    if (
+      nominatimRows.length === 0 &&
+      !isIndianPincode(cleanQuery) &&
+      !EXPLICIT_INDIA_SCOPE_RE.test(cleanQuery)
+    ) {
       nominatimRows = await fetchNominatimSuggestions(`${cleanQuery}, Bihar, India`, signal);
       if (signal?.aborted) return [];
     }
@@ -1100,15 +1164,23 @@ export async function ensureCandidateCoordinates(
     }
   }
 
-  const queryLabel = candidate.fullLabel || candidate.mainText;
+  const rawPin =
+    (candidate.pincode && isIndianPincode(candidate.pincode) ? candidate.pincode.trim() : "") ||
+    (isIndianPincode(candidate.mainText) ? candidate.mainText.trim() : "");
+  const queryLabel =
+    rawPin && (candidate.kind === "pincode" || candidate.id.startsWith("pincode:"))
+      ? rawPin
+      : (candidate.fullLabel || candidate.mainText).replace(/^pin\s+/i, "").trim();
   const restGeo = await geocodeGoogleAddressRest(queryLabel, signal);
   if (restGeo && hasValidCoords(restGeo)) {
     return { ...candidate, lat: restGeo.lat, lng: restGeo.lng };
   }
 
-  const [osm] = await fetchPhotonSuggestions(queryLabel, signal);
-  if (osm && hasValidCoords(osm)) {
-    return { ...candidate, lat: osm.lat, lng: osm.lng };
+  if (!rawPin || candidate.kind !== "pincode") {
+    const [osm] = await fetchPhotonSuggestions(queryLabel, signal);
+    if (osm && hasValidCoords(osm)) {
+      return { ...candidate, lat: osm.lat, lng: osm.lng };
+    }
   }
 
   const [nom] = await fetchNominatimSuggestions(queryLabel, signal);
@@ -1154,27 +1226,32 @@ export async function resolveSearchAddress(
 
   const primary = candidates[0];
   if (!primary) {
+    const cleanPin = isIndianPincode(cleanQuery) ? cleanQuery : undefined;
     const restDirect = await geocodeGoogleAddressRest(cleanQuery, options.signal);
     if (restDirect && hasValidCoords(restDirect)) {
+      const formatted = normalizePlaceText(restDirect.formattedAddress) || cleanQuery;
+      const inferredDistrict = extractDistrictFromAddressText(formatted);
+      const isBihar = /\bbihar\b/i.test(formatted) || Boolean(inferredDistrict) || (cleanPin ? isBiharPincode(cleanPin) : false);
       const candidate: AddressCandidate = {
         id: `google-direct:${restDirect.lat.toFixed(4)},${restDirect.lng.toFixed(4)}`,
-        kind: "address",
+        kind: cleanPin ? "pincode" : "address",
         source: "google",
         mainText: cleanQuery,
-        secondaryText: normalizePlaceText(restDirect.formattedAddress) || "Bihar, India",
-        fullLabel: normalizePlaceText(restDirect.formattedAddress) || cleanQuery,
-        state: "Bihar",
-        district: extractDistrictFromAddressText(restDirect.formattedAddress || cleanQuery),
+        secondaryText: formatted || (isBihar ? "Bihar, India" : "India"),
+        fullLabel: formatted,
+        state: isBihar ? "Bihar" : "India",
+        district: inferredDistrict,
+        pincode: cleanPin,
         lat: restDirect.lat,
         lng: restDirect.lng,
-        zoom: 14.5,
+        zoom: cleanPin ? 13.5 : 14.5,
         availableCount: 0,
         availabilityScope: "map",
       };
       return {
         kind: "nearby",
         query: cleanQuery,
-        focus: { lat: restDirect.lat, lng: restDirect.lng, zoom: 14.5, label: cleanQuery },
+        focus: { lat: restDirect.lat, lng: restDirect.lng, zoom: candidate.zoom, label: cleanQuery },
         candidate,
       };
     }
