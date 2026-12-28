@@ -1,0 +1,116 @@
+import React from "react";
+import { MaterialIcons } from "@/web/icons";
+import {
+  SORT_OPTIONS,
+  type AdvisorLayout,
+  type AdvisorSortKey,
+} from "./advisorQueueUtils";
+
+interface QueueToolbarProps {
+  search: string;
+  onSearchChange: (value: string) => void;
+  typeChips: { key: string; label: string }[];
+  selectedType: string;
+  onSelectType: (typeKey: string) => void;
+  sort: AdvisorSortKey;
+  onSortChange: (sort: AdvisorSortKey) => void;
+  layout: AdvisorLayout;
+  onLayoutChange: (layout: AdvisorLayout) => void;
+}
+
+export default function QueueToolbar({
+  search,
+  onSearchChange,
+  typeChips,
+  selectedType,
+  onSelectType,
+  sort,
+  onSortChange,
+  layout,
+  onLayoutChange,
+}: QueueToolbarProps) {
+  return (
+    <div className="aq-toolbar" role="region" aria-label="Queue filters and view options">
+      <div className="aq-search">
+        <span className="aq-search-icon" aria-hidden="true">
+          <MaterialIcons name="search" size={18} color="#667085" />
+        </span>
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => onSearchChange(e.target.value)}
+          placeholder="Search title, area or PIN…"
+          aria-label="Search title, area or PIN"
+        />
+        {search.length > 0 && (
+          <button
+            type="button"
+            className="aq-search-clear"
+            aria-label="Clear search"
+            onClick={() => onSearchChange("")}
+          >
+            <MaterialIcons name="close" size={15} color="#14213d" />
+          </button>
+        )}
+      </div>
+
+      <div className="aq-type-chips" role="group" aria-label="Filter by property type">
+        {typeChips.map((chip) => {
+          const active = selectedType === chip.key;
+          return (
+            <button
+              key={chip.key}
+              type="button"
+              aria-pressed={active}
+              className={`aq-chip${active ? " is-active" : ""}`}
+              onClick={() => onSelectType(chip.key)}
+            >
+              {chip.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="aq-toolbar-right">
+        <div className="aq-sort-wrap">
+          <select
+            className="aq-sort"
+            value={sort}
+            aria-label="Sort properties"
+            onChange={(e) => onSortChange(e.target.value as AdvisorSortKey)}
+          >
+            {SORT_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+          <span className="aq-sort-caret" aria-hidden="true">
+            <MaterialIcons name="expand-more" size={18} color="#14213d" />
+          </span>
+        </div>
+
+        <div className="aq-view-switch" role="group" aria-label="Choose queue layout">
+          {(
+            [
+              ["cards", "grid-view", "Cards"],
+              ["list", "view-agenda", "List"],
+              ["table", "table-rows", "Table"],
+            ] as const
+          ).map(([key, icon, text]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={layout === key}
+              aria-label={`${text} layout`}
+              onClick={() => onLayoutChange(key)}
+            >
+              <MaterialIcons name={icon} size={16} color={layout === key ? "#14213d" : "#667085"} />
+              <span>{text}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

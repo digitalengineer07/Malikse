@@ -68,6 +68,7 @@
   transition: background .18s;
 }
 .vq-card + .vq-card { border-top: 1px solid #14263e1a; }
+.vq-card.is-pending { box-shadow: inset 4px 0 0 #fcc61c; background: #fffdf5; }
 .vq-card:hover, .vq-card:focus-within { background: #fffdf6; }
 .vq-cover {
   grid-area: photo;

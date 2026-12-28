@@ -1,2 +1,5 @@
-import PropertyQueueScreen from "../../components/PropertyQueueScreen";
-export default function Properties() { return <PropertyQueueScreen role="advisor" />; }
+import AdvisorQueuePage from "../../components/advisor/AdvisorQueuePage";
+
+export default function Properties() {
+  return <AdvisorQueuePage />;
+}

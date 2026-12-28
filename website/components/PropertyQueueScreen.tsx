@@ -69,10 +69,44 @@ const reviewLabels: Record<string, string> = {
   pending: "Pending", in_review: "In Review", verified: "Verified", sold: "Sold",
   correction_required: "Correction Needed", rejected: "Rejected", queued: "Queued", draft: "Draft",
 };
+const advisorReviewLabels: Record<string, string> = {
+  all: "All",
+  pending: "Pending Advisor",
+  advisor_verified: "With Verifier",
+  correction_required: "Correction Needed",
+  verified: "Verified",
+  rejected: "Rejected",
+  sold: "Sold",
+};
 
 function reviewStatus(item: Listing) {
   if (item.status === "advisor_verified" || (item.status === "pending" && actorId(item.assignedVerifierId))) return "in_review";
   return item.status;
+}
+
+function parseTimestamp(value?: string): number {
+  if (!value) return 0;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function advisorStatusPriority(status?: string): number {
+  if (status === "pending") return 0;
+  if (status === "advisor_verified" || status === "correction_required") return 1;
+  return 2;
+}
+
+function sortAdvisorReviews(items: Listing[]): Listing[] {
+  return [...items].sort((a, b) => {
+    const priDiff = advisorStatusPriority(a.status) - advisorStatusPriority(b.status);
+    if (priDiff !== 0) return priDiff;
+    const latestA = Math.max(parseTimestamp(a.updatedAt), parseTimestamp(a.createdAt));
+    const latestB = Math.max(parseTimestamp(b.updatedAt), parseTimestamp(b.createdAt));
+    if (latestB !== latestA) return latestB - latestA;
+    const createdDiff = parseTimestamp(b.createdAt) - parseTimestamp(a.createdAt);
+    if (createdDiff !== 0) return createdDiff;
+    return String(b._id || "").localeCompare(String(a._id || ""));
+  });
 }
 
 export default function PropertyQueueScreen({ role }: { role: UserRole }) {
@@ -135,8 +169,8 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
       setError("");
 
       const read = async () => {
-        if (role === "verifier") {
-          // The task API returns cursor batches without totals or verifier filters.
+        if (role === "verifier" || role === "advisor") {
+          // The task API returns cursor batches without totals or full review-sequence ordering.
           const records = new Map<string, Listing>();
           const seen = new Set<string>();
           let cursor: string | undefined;
@@ -148,7 +182,8 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
             if (cursor && seen.has(cursor)) throw new Error("Repeated queue cursor");
             if (cursor) seen.add(cursor);
           } while (cursor);
-          return Array.from(records.values());
+          const list = Array.from(records.values());
+          return role === "advisor" ? sortAdvisorReviews(list) : list;
         }
         if (role !== "admin") return workflowService.queue(role);
         const key = JSON.stringify([user.id, serverFilter, pagination.search, revision]);
@@ -250,13 +285,17 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
   }
 
   const isVerifierQueue = role === "verifier";
-  const filtered = properties.filter((property) => filter === "all" || (isVerifierQueue ? reviewStatus(property) : property.status) === filter);
+  const isAdvisorQueue = role === "advisor";
+  const isReviewQueue = isVerifierQueue || isAdvisorQueue;
+  const activeReviewLabels = isAdvisorQueue ? advisorReviewLabels : reviewLabels;
+  const matchingItems = properties.filter((property) => filter === "all" || (isVerifierQueue ? reviewStatus(property) : property.status) === filter);
+  const filtered = isAdvisorQueue ? sortAdvisorReviews(matchingItems) : matchingItems;
   const reviewPages = Math.max(1, Math.ceil(filtered.length / reviewsPerPage));
   const currentReviewPage = Math.min(reviewPage, reviewPages);
   const start = (currentReviewPage - 1) * reviewsPerPage;
   const reviewCounts: Record<string, number> = {};
-  if (isVerifierQueue) for (const item of properties) {
-    const status = reviewStatus(item);
+  if (isReviewQueue) for (const item of properties) {
+    const status = isVerifierQueue ? reviewStatus(item) : item.status;
     reviewCounts[status] = (reviewCounts[status] || 0) + 1;
   }
   const legacyFilterOptions = [
@@ -274,7 +313,9 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
 
   const filterOptions = isVerifierQueue
     ? ["all", ...new Set([...Object.keys(reviewLabels), ...Object.keys(reviewCounts)])]
-    : legacyFilterOptions;
+    : isAdvisorQueue
+      ? ["all", ...new Set([...Object.keys(advisorReviewLabels).filter(key => key !== "all"), ...Object.keys(reviewCounts)])]
+      : legacyFilterOptions;
 
   const getStatusBadgeStyle = (status: string) => {
     switch (status) {
@@ -327,14 +368,14 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView
-          testID={isVerifierQueue ? "marketplace-page-scroll" : undefined}
+          testID={isReviewQueue ? "marketplace-page-scroll" : undefined}
           keyboardShouldPersistTaps="handled"
           style={{ flex: 1 }}
           contentContainerStyle={{ flexGrow: 1, justifyContent: "space-between" }}
         >
           <View style={[styles.content, isMobile && styles.contentMobile]}>
           {/* Topline Breadcrumb & Role Badge */}
-          {!isVerifierQueue && <View style={styles.topline}>
+          {!isReviewQueue && <View style={styles.topline}>
             <View style={styles.breadcrumbRow}>
               <Text style={styles.eyebrow}>MALIKSE</Text>
               <Text style={styles.eyebrowDivider}>/</Text>
@@ -348,20 +389,23 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
             </View>
           </View>}
 
-          {isVerifierQueue ? (
+          {isReviewQueue ? (
             <header className="vq-header">
               <div className="vq-heading">
-                <button aria-label="Back to dashboard" onClick={() => router.replace(dashboardRoutes.verifier)}>
+                <button aria-label="Back to dashboard" onClick={() => router.replace(dashboardRoutes[role])}>
                   <MaterialIcons name="arrow-back" size={20} color="#FFFFFF" />
                 </button>
                 <div>
-                  <span className="vq-kicker"><MaterialIcons name="fact-check" size={16} color="#ffda69" />Verifier queue</span>
-                  <h1>Property reviews</h1>
+                  <span className="vq-kicker">
+                    <MaterialIcons name={isAdvisorQueue ? "assignment-ind" : "fact-check"} size={16} color="#ffda69" />
+                    {isAdvisorQueue ? "Advisor queue" : "Verifier queue"}
+                  </span>
+                  <h1>{isAdvisorQueue ? "Pending reviews & history" : "Property reviews"}</h1>
                 </div>
               </div>
-                <button aria-label={language === "hi" ? "ताज़ा करें" : "Refresh"} title="Refresh" disabled={loading} onClick={() => setRevision(v => v + 1)}>
-                  <MaterialIcons name="refresh" size={20} />
-                </button>
+              <button aria-label={language === "hi" ? "ताज़ा करें" : "Refresh"} title="Refresh" disabled={loading} onClick={() => setRevision(v => v + 1)}>
+                <MaterialIcons name="refresh" size={20} />
+              </button>
             </header>
           ) : <>
           {/* Title Row with Properly Positioned Back Button & Count Badge */}
@@ -487,7 +531,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
 
           </>}
           {/* Verification Pipeline Stages Tracker Banner */}
-          {!isVerifierQueue && <View style={styles.pipelineCard}>
+          {!isReviewQueue && <View style={styles.pipelineCard}>
             <View style={styles.pipelineHeader}>
               <View style={styles.pipelineTitleRow}>
                 <MaterialIcons name="verified-user" size={18} color="#0873B9" />
@@ -548,7 +592,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
           </View>}
 
           {/* Quick Filter Status Tabs */}
-          {!isVerifierQueue && properties.length > 0 && (
+          {!isReviewQueue && properties.length > 0 && (
             <View style={styles.quickChipsRow}>
               <TouchableOpacity
                 onPress={() => setFilter("all")}
@@ -611,19 +655,28 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
             </View>
           )}
 
-          {isVerifierQueue && !loading && !error && (
+          {isReviewQueue && !loading && !error && (
             <div className="review-toolbar" ref={reviewTop}>
               <div className="review-summary">
                 <QueueStatusFilter value={filter} onChange={setFilter}
-                  labels={Object.fromEntries(filterOptions.map(key => [key, reviewLabels[key] || key]))} />
+                  labels={Object.fromEntries(filterOptions.map(key => [key, activeReviewLabels[key] || statusShortLabels[key] || key]))} />
                 <strong aria-live="polite">{filtered.length > 0 && `${start + 1}–${Math.min(start + reviewsPerPage, filtered.length)} of `}{filtered.length} {filtered.length === 1 ? "Property" : "Properties"}</strong>
               </div>
               <div className="review-tabs">
-                {filterOptions.filter(key => ["pending", "in_review", "verified", "sold"].includes(key) || reviewCounts[key] || (filter !== "all" && filter === key)).map(key => (
-                  <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
-                    {reviewLabels[key] || key} <b>{reviewCounts[key] || 0}</b>
+                {isAdvisorQueue && (
+                  <button key="all" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>
+                    All <b>{properties.length}</b>
                   </button>
-                ))}
+                )}
+                {filterOptions
+                  .filter(key => key !== "all" && (isAdvisorQueue
+                    ? ["pending", "advisor_verified", "correction_required", "verified", "rejected"].includes(key) || reviewCounts[key] || filter === key
+                    : ["pending", "in_review", "verified", "sold"].includes(key) || reviewCounts[key] || (filter !== "all" && filter === key)))
+                  .map(key => (
+                    <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>
+                      {activeReviewLabels[key] || statusShortLabels[key] || key} <b>{reviewCounts[key] || 0}</b>
+                    </button>
+                  ))}
               </div>
             </div>
           )}
@@ -653,16 +706,22 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
 
               <Text style={styles.emptyTitle}>
                 {filter === "all"
-                  ? language === "hi"
-                    ? "आपके पास अभी कोई लिस्टिंग नहीं है"
-                    : "No properties listed yet"
-                  : `No properties found in "${(isVerifierQueue ? reviewLabels : statusShortLabels)[filter] || filter}"`}
+                  ? isReviewQueue
+                    ? "No review properties yet"
+                    : language === "hi"
+                      ? "आपके पास अभी कोई लिस्टिंग नहीं है"
+                      : "No properties listed yet"
+                  : `No properties found in "${(isReviewQueue ? activeReviewLabels : statusShortLabels)[filter] || filter}"`}
               </Text>
 
               <Text style={styles.emptySubtitle}>
                 {filter === "all"
-                  ? "List your residential plot, commercial space, or agricultural land in Bihar. Get verified by MalikSe advisors and discover genuine buyers."
-                  : "Try switching to 'All' or a different status to view your other listings."}
+                  ? isReviewQueue
+                    ? "New properties assigned to your review queue will appear at the top here."
+                    : "List your residential plot, commercial space, or agricultural land in Bihar. Get verified by MalikSe advisors and discover genuine buyers."
+                  : isReviewQueue
+                    ? "Try switching to 'All' or another review status to view your other properties."
+                    : "Try switching to 'All' or a different status to view your other listings."}
               </Text>
 
               <View style={styles.emptyActionsRow}>
@@ -707,18 +766,23 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
           )}
 
           {/* Property Cards List */}
-          {!loading && isVerifierQueue && filtered.length > 0 && (
-            <section className="vq-grid" aria-label="Property reviews">
+          {!loading && isReviewQueue && filtered.length > 0 && (
+            <section className="vq-grid" aria-label={isAdvisorQueue ? "Advisor property reviews" : "Property reviews"}>
               {filtered.slice(start, start + reviewsPerPage).map(property => {
                 const badge = getStatusBadgeStyle(property.status);
-                const assigned = actorId(property.assignedVerifierId);
+                const assigned = actorId(isAdvisorQueue ? property.assignedAdvisorId : property.assignedVerifierId);
                 const photo = property.media?.photos?.find(Boolean);
                 const area = property.sellableArea || property.totalArea;
                 const location = property.location;
                 const address = [location?.block, location?.district, location?.state, location?.pincode].filter(Boolean).join(", ");
-                const date = property.createdAt && new Date(property.createdAt);
+                const createdMs = parseTimestamp(property.createdAt);
+                const updatedMs = parseTimestamp(property.updatedAt);
+                const showUpdated = isAdvisorQueue && updatedMs > createdMs + 60_000;
+                const date = (showUpdated ? property.updatedAt : property.createdAt) ? new Date((showUpdated ? property.updatedAt : property.createdAt)!) : null;
+                const statusKey = isVerifierQueue ? reviewStatus(property) : property.status;
+                const isNewPending = isAdvisorQueue && property.status === "pending";
                 return (
-                  <article className="vq-card" key={property._id}>
+                  <article className={`vq-card${isNewPending ? " is-pending" : ""}`} key={property._id}>
                     <div className="vq-cover">
                       <svg viewBox="0 0 360 144" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
                         <circle cx="265" cy="53" r="28" fill="#ffcf42" />
@@ -744,7 +808,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                     <div className="vq-body">
                       <div className="vq-info">
                         {property.type && <strong>{property.type}</strong>}
-                        {date && Number.isFinite(date.getTime()) && <time dateTime={date.toISOString()}>Added {date.toLocaleDateString("en-IN", {day:"numeric", month:"short", year:"numeric", timeZone:"Asia/Kolkata"})}</time>}
+                        {date && Number.isFinite(date.getTime()) && <time dateTime={date.toISOString()}>{showUpdated ? "Updated" : "Added"} {date.toLocaleDateString("en-IN", {day:"numeric", month:"short", year:"numeric", timeZone:"Asia/Kolkata"})}</time>}
                       </div>
                       <h2>{property.title || property.type || "Untitled property"}</h2>
                       {address && <div className="vq-address"><MaterialIcons name="location-on" size={16} />{address}</div>}
@@ -756,7 +820,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                       </div>
                     <div className="vq-controls">
                       <span className="vq-status" style={{ background: badge.bg, color: badge.text }}>
-                        <MaterialIcons name={badge.icon} size={14} color={badge.text} />{reviewLabels[reviewStatus(property)] || property.status}
+                        <MaterialIcons name={badge.icon} size={14} color={badge.text} />{activeReviewLabels[statusKey] || property.status}
                       </span>
                       {assigned ? (
                         <button onClick={() => router.push({ pathname: "/verification/[id]", params: { id: property._id } })}>
@@ -774,12 +838,9 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
             </section>
           )}
 
-          {!loading && !isVerifierQueue &&
+          {!loading && !isReviewQueue &&
             filtered.map((property) => {
-              const assigned = actorId(
-                role === "advisor" ? property.assignedAdvisorId : property.assignedVerifierId
-              );
-              const unassigned = ["advisor", "verifier"].includes(role) && !assigned;
+              const unassigned = false;
               const badge = getStatusBadgeStyle(property.status);
               const locality = [property.location?.block, property.location?.district, property.location?.state, property.location?.pincode].filter(Boolean).join(", ");
               const area = property.sellableArea || property.totalArea;
@@ -901,7 +962,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
               );
             })}
 
-          {isVerifierQueue && !loading && reviewPages > 1 && (
+          {isReviewQueue && !loading && reviewPages > 1 && (
             <div className="review-pagination">
               <QueuePagination key={currentReviewPage} page={currentReviewPage} pageCount={reviewPages} disabled={busy}
                 onPageChange={target => {
@@ -931,7 +992,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
       </KeyboardAvoidingView>
 
       {/* Two Corner Watermark Images Shifted Towards Center */}
-      {Platform.OS === "web" && !isVerifierQueue ? (
+      {Platform.OS === "web" && !isReviewQueue ? (
         <>
           {/* 1st Image: Left Watermark */}
           <div

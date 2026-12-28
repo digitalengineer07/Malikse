@@ -2,6 +2,7 @@ import api from "./authService";
 
 export type Listing = {
   _id: string;
+  referenceCode?: string;
   title?: string;
   description?: string;
   streetAddress?: string;
