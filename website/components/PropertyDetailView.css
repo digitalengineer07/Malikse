@@ -1126,52 +1126,6 @@
   min-width: 0;
 }
 
-/* Lightbox */
-.pd-lightbox {
-  position: fixed;
-  inset: 0;
-  z-index: 980;
-  background: rgba(11, 20, 38, 0.92);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-}
-
-.pd-lightbox-stage {
-  position: relative;
-  width: min(1100px, 100%);
-  height: min(76vh, 720px);
-  border-radius: 18px;
-  overflow: hidden;
-  background: rgba(255, 255, 255, 0.04);
-}
-
-.pd-lightbox-top {
-  width: min(1100px, 100%);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: #ffffff;
-  margin-bottom: 12px;
-  font-family: var(--pd-sans);
-  font-size: 14px;
-  font-weight: 700;
-}
-
-.pd-lightbox-close {
-  width: 40px;
-  height: 40px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: rgba(255, 255, 255, 0.12);
-  color: #ffffff;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-}
-
 /* Toast */
 .pd-toast {
   position: fixed;

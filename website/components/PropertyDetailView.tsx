@@ -6,6 +6,7 @@ import { hasParcelBoundary } from "../src/utils/parcelMap";
 import { getFallbackPropertyPhotoUrl } from "../src/utils/propertyImages";
 import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
 import PropertyImage from "./PropertyImage";
+import PropertyLightbox from "./PropertyLightbox";
 import SellerCommissionNotice from "./SellerCommissionNotice";
 import VerifiedPropertyMap from "./VerifiedPropertyMap";
 import "./PropertyDetailView.css";
@@ -211,22 +212,18 @@ export default function PropertyDetailView({
     prevCopiedRef.current = copied;
   }, [copied]);
 
-  // Keyboard navigation for modals & lightbox.
+  // Keyboard Escape handling for offer & share modals (PropertyLightbox manages its own shortcuts).
   useEffect(() => {
-    if (!lightboxOpen && !offerOpen && !showShareModal) return;
+    if (!offerOpen && !showShareModal) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        setLightboxOpen(false);
         setOfferOpen(false);
         onCloseShareModal();
-      } else if (lightboxOpen && photos.length > 1) {
-        if (e.key === "ArrowLeft") onSelectPhoto((selectedPhotoIndex + photos.length - 1) % photos.length);
-        if (e.key === "ArrowRight") onSelectPhoto((selectedPhotoIndex + 1) % photos.length);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [lightboxOpen, offerOpen, showShareModal, photos.length, selectedPhotoIndex, onSelectPhoto, onCloseShareModal]);
+  }, [offerOpen, showShareModal, onCloseShareModal]);
 
   const coordsAvailable = hasValidCoords(p);
   const parcelAvailable = coordsAvailable && hasParcelBoundary(p?.parcelPoints);
@@ -1252,61 +1249,15 @@ export default function PropertyDetailView({
       )}
 
       {/* Fullscreen Photo Lightbox */}
-      {lightboxOpen && heroPhotoUrl && (
-        <div
-          className="pd-lightbox"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Photo gallery viewer"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setLightboxOpen(false);
-          }}
-        >
-          <div className="pd-lightbox-top">
-            <span>
-              {selectedPhotoIndex + 1} / {photos.length} · {displayTitle}
-            </span>
-            <button
-              type="button"
-              className="pd-lightbox-close"
-              aria-label="Close fullscreen gallery"
-              onClick={() => setLightboxOpen(false)}
-            >
-              <MaterialIcons name="close" size={22} color="#ffffff" />
-            </button>
-          </div>
-          <div className="pd-lightbox-stage">
-            <PropertyImage
-              source={{ uri: heroPhotoUrl }}
-              fallbackUri={getFallbackPropertyPhotoUrl(p, selectedPhotoIndex)}
-              thumbnailWidth={1600}
-              isPublic
-              style={StyleSheet.absoluteFill}
-              resizeMode="contain"
-            />
-            {photos.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  className="pd-gal-nav is-prev"
-                  aria-label="Previous photo"
-                  onClick={() => onSelectPhoto((selectedPhotoIndex + photos.length - 1) % photos.length)}
-                >
-                  <MaterialIcons name="chevron-left" size={26} color="#14263e" />
-                </button>
-                <button
-                  type="button"
-                  className="pd-gal-nav is-next"
-                  aria-label="Next photo"
-                  onClick={() => onSelectPhoto((selectedPhotoIndex + 1) % photos.length)}
-                >
-                  <MaterialIcons name="chevron-right" size={26} color="#14263e" />
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      )}
+      <PropertyLightbox
+        open={lightboxOpen && Boolean(heroPhotoUrl)}
+        title={displayTitle}
+        photos={photos.length > 0 ? photos : heroPhotoUrl ? [heroPhotoUrl] : []}
+        selectedIndex={selectedPhotoIndex}
+        getFallbackUrl={(idx) => getFallbackPropertyPhotoUrl(p, idx)}
+        onSelectIndex={onSelectPhoto}
+        onClose={() => setLightboxOpen(false)}
+      />
 
       {/* Toast Feedback */}
       <div className={`pd-toast${toastMsg ? " is-show" : ""}`} role="status" aria-live="polite">
