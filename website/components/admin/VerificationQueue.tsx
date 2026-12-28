@@ -78,28 +78,49 @@ function propertyLocation({ location }: Listing) {
   return [location?.block, location?.district, location?.state].map(s => s?.trim()).filter(Boolean).join(", ");
 }
 
+function formatPropertyDate(value?: string) {
+  if (!value) return "";
+  try {
+    const d = new Date(value);
+    return Number.isNaN(d.getTime())
+      ? ""
+      : d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  } catch {
+    return "";
+  }
+}
+
 function PropertyRow({ item, status }: { item: Listing; status: string }) {
   const [failed, setFailed] = useState(false);
   const photo = item.media?.photos?.find(Boolean);
   const area = item.sellableArea || item.totalArea;
   const stage = item.status === "advisor_verified" || (item.status === "pending" && item.assignedVerifierId) ? "Pending verifier" : status;
   const title = item.title?.trim() || [item.type, item.location?.district].filter(Boolean).join(" in ") || "Untitled property";
-  return <article className="card vq-row">
+  const dateRaw = item.updatedAt || item.createdAt;
+  const dateLabel = formatPropertyDate(dateRaw);
+  const datePrefix = item.updatedAt && item.updatedAt !== item.createdAt ? "Updated" : "Added";
+  const locationText = propertyLocation(item) || "—";
+  return <article className="card vq-row" data-status={item.status}>
     <div className="vq-info">
       <div className="vq-photo" aria-hidden="true">
         {photo && !failed ? <img src={photo} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} /> :
-          <MaterialIcons name={item.type === "land" ? "landscape" : item.type === "house" ? "home" : "apartment"} size={34} color="currentColor" />}
+          <MaterialIcons name={item.type === "land" ? "landscape" : item.type === "house" ? "home" : "apartment"} size={30} color="currentColor" />}
       </div>
-      <div><span className="vq-type">{item.type?.replaceAll("_", " ") || "—"}</span>
+      <div className="vq-copy">
+        <div className="vq-meta">
+          <span className="vq-type">{item.type?.replaceAll("_", " ") || "Property"}</span>
+          {dateLabel && <span className="vq-date">{datePrefix} {dateLabel}</span>}
+        </div>
         <h3>{title}</h3>
-        <span className="vq-location"><MaterialIcons name="location-on" size={16} color="currentColor" />{propertyLocation(item) || "—"}</span>
+        <span className="vq-location"><MaterialIcons name="location-on" size={15} color="currentColor" />{locationText}</span>
       </div>
     </div>
     <div className="vq-price"><strong>{item.price > 0 ? "₹" + item.price.toLocaleString("en-IN") : "Price on request"}</strong>
       <span>{area ? area.toLocaleString("en-IN") + " sq ft" : "—"}</span></div>
     <span className="vq-status" data-status={item.status}>{stage}</span>
     <Link className="vq-link" to={"/verification/" + encodeURIComponent(item._id)} aria-label={"Details and history for " + title}>
-      Details &amp; history <MaterialIcons name="arrow-forward" size={17} color="currentColor" />
+      <span>Details &amp; history</span>
+      <span className="vq-link-arrow" aria-hidden="true"><MaterialIcons name="arrow-forward" size={16} color="currentColor" /></span>
     </Link>
     {item.rejectionReason && <p className="vq-note"><b>Verification feedback</b> {item.rejectionReason}</p>}
   </article>;

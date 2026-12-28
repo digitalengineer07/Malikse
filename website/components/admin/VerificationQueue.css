@@ -140,42 +140,129 @@
   .vq-results { min-height: 52px; font-size: 14px; color: var(--slate); font-weight: 700; padding: 0 6px; }
   .vq-results button { min-height: 40px; border: 0; background: transparent; font-weight: 800; color: var(--navy); text-decoration: underline; }
   .vq-row {
+    --vq-accent: #cbd5e1;
     display: grid;
-    grid-template-columns: minmax(0,1fr) minmax(132px,.36fr) 166px 176px;
+    grid-template-columns: minmax(0, 1fr) minmax(136px, auto) auto auto;
+    grid-template-areas: "info price status action";
     align-items: center;
-    gap: 18px;
-    padding: 18px 22px 18px 18px;
+    gap: 18px 22px;
+    padding: 18px 20px;
     margin-bottom: 14px;
-    box-shadow: 0 12px 28px -22px #14263e66;
+    background: #ffffff;
+    border: 1px solid #ece6d9;
+    border-left: 5px solid var(--vq-accent);
+    border-radius: 22px;
+    box-shadow: 0 1px 0 #ece6d9, 0 14px 28px -24px rgba(20, 38, 62, 0.35);
   }
-  .vq-info { display: flex; gap: 18px; align-items: center; min-width: 0; }
-  .vq-photo { width: 108px; height: 88px; overflow: hidden; background: var(--cream); }
-  .vq-photo img { width: 100%; height: 100%; object-fit: cover; }
-  .vq-type { font-size: 11px; font-weight: 800; color: var(--slate); letter-spacing: .11em; text-transform: uppercase; }
-  .vq-row h3 { margin: 3px 0 6px; font-size: 18px; line-height: 1.3; font-weight: 800; }
-  .vq-location, .vq-price { font-size: 14px; font-weight: 600; color: var(--slate); }
-  .vq-location { display: flex; gap: 4px; align-items: baseline; }
-  .vq-location > :first-child { flex: none; transform: translateY(2px); }
-  .vq-price strong { display: block; font-size: 17px; font-weight: 800; margin-bottom: 4px; color: var(--navy); }
+  .vq-row[data-status=verified] { --vq-accent: #1c7c4d; }
+  .vq-row:is([data-status=pending],[data-status=queued],[data-status=advisor_verified]) { --vq-accent: #e5a305; }
+  .vq-row:is([data-status=rejected],[data-status=correction_required]) { --vq-accent: #c0392b; }
+  .vq-row[data-status=sold] { --vq-accent: #6b3fa0; }
+  .vq-info {
+    grid-area: info;
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 16px;
+    align-items: center;
+    min-width: 0;
+    font-size: inherit;
+    color: inherit;
+  }
+  .vq-copy { min-width: 0; flex: 1; }
+  .vq-photo {
+    width: 108px;
+    height: 84px;
+    border-radius: 16px;
+    overflow: hidden;
+    background: linear-gradient(135deg, #f7f4ee 0%, #efe9dc 100%);
+    border: 1px solid #e7e0d2;
+    color: #8b95a5;
+  }
+  .vq-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .vq-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+  .vq-type {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #fff8e4;
+    border: 1px solid #f0dfad;
+    font-size: 10.5px;
+    font-weight: 800;
+    color: #8a5d00;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+  .vq-date { font-size: 12px; font-weight: 600; color: var(--slate); white-space: nowrap; }
+  .vq-row h3 {
+    margin: 0 0 4px;
+    font-family: Fraunces, Georgia, "Times New Roman", serif;
+    font-size: 19px;
+    line-height: 1.25;
+    font-weight: 700;
+    color: var(--navy);
+    overflow-wrap: anywhere;
+  }
+  .vq-location, .vq-price { font-size: 13.5px; font-weight: 600; color: var(--slate); }
+  .vq-location { display: flex; gap: 4px; align-items: center; min-width: 0; color: #1f5fbf; }
+  .vq-location > :first-child { flex: none; }
+  .vq-price {
+    grid-area: price;
+    text-align: right;
+    justify-self: end;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .vq-price strong {
+    display: block;
+    font-family: Fraunces, Georgia, "Times New Roman", serif;
+    font-size: 19px;
+    font-weight: 700;
+    line-height: 1.2;
+    margin-bottom: 3px;
+    color: var(--navy);
+  }
   .vq-status {
+    grid-area: status;
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    justify-self: start;
-    padding: 7px 12px;
-    border-radius: 99px;
+    justify-self: end;
+    padding: 7px 13px;
+    border-radius: 999px;
+    border: 1px solid #dce2ea;
     color: #47566a;
-    background: #eef1f5;
-    font-size: 13px;
-    font-weight: 800;
+    background: #f1f4f8;
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
   }
   .vq-status::before { content: ""; width: 7px; height: 7px; flex: none; border-radius: 50%; background: currentColor; }
-  .vq-status[data-status=verified] { color: #087337; background: #e3f4e9; }
-  .vq-status:is([data-status=pending],[data-status=queued],[data-status=advisor_verified]) { color: #895000; background: #fff1ce; }
-  .vq-status:is([data-status=rejected],[data-status=correction_required]), .vq-note { color: #ac1e38; background: #fde9ed; }
-  .vq-link { background: var(--soft); color: var(--navy); border: 1px solid #fcc61c99; font-size: 14px; padding: 0 14px; }
+  .vq-status[data-status=verified] { color: #16653e; background: #e4f5ec; border-color: #b7e2c9; }
+  .vq-status:is([data-status=pending],[data-status=queued],[data-status=advisor_verified]) { color: #8a5d00; background: #fff3cc; border-color: #f0d78e; }
+  .vq-status:is([data-status=rejected],[data-status=correction_required]), .vq-note { color: #a3261c; background: #fde7e4; border-color: #f5c2bc; }
+  .vq-link {
+    grid-area: action;
+    justify-self: end;
+    background: #fff3cc;
+    color: var(--navy);
+    border: 1px solid #edd078;
+    font-size: 13.5px;
+    font-weight: 800;
+    min-height: 44px;
+    padding: 0 18px;
+    border-radius: 999px;
+    white-space: nowrap;
+    flex-shrink: 0;
+    text-decoration: none;
+    box-shadow: 0 6px 14px -10px rgba(20, 38, 62, 0.35);
+  }
+  .vq-link-arrow { display: inline-flex; transition: transform .16s ease; }
   .vq-link:hover, .vq-link:focus-visible { background: var(--navy); color: var(--sun); border-color: var(--navy); }
-  .vq-note { grid-column: 1/-1; margin: 0; padding: 12px 16px; font-size: 14px; border-radius: 14px; }
+  .vq-link:hover .vq-link-arrow { transform: translateX(3px); }
+  .vq-note { grid-column: 1/-1; margin: 0; padding: 11px 14px; font-size: 13px; border-radius: 14px; border: 1px solid #f5c2bc; }
   .vq-note b { margin-right: 8px; }
   .vq-message { padding: 36px 18px; display: grid; justify-items: center; text-align: center; gap: 14px; }
   .vq-placeholder { height: 124px; margin-bottom: 14px; background: linear-gradient(105deg, white 35%, #f1f3f5 50%, white 65%); background-size: 300% 100%; }
@@ -224,30 +311,46 @@
 .staff-page .verification-queue {
   @media (prefers-reduced-motion: no-preference) {
     .vq-row, .vq-totals button, .vq-link { transition: transform .2s, border-color .2s, background-color .2s; }
-    .vq-row:hover, .vq-totals button:hover { transform: translateY(-2px); border-color: var(--sun); }
+    .vq-row:hover, .vq-totals button:hover { transform: translateY(-2px); box-shadow: 0 2px 0 #ece6d9, 0 20px 34px -22px rgba(20, 38, 62, 0.42); }
+    .vq-totals button:hover { border-color: var(--sun); }
     .vq-placeholder { animation: vq-loading 1.4s linear infinite; }
     .vq-actions button:disabled > span { animation: vq-spin 1s linear infinite; }
   }
-  @media (max-width: 1050px) {
+  @media (max-width: 1080px) {
     .vq-totals, .vq-steps ol { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
     .vq-totals button { padding: 16px; }
-    .vq-row { grid-template-columns: minmax(0,1fr) 150px 176px; gap: 10px 16px; }
-    .vq-info, .vq-price { grid-row: span 2; }
-    .vq-status { justify-self: center; }
+    .vq-row {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        "info price"
+        "status action";
+      gap: 14px 18px;
+      padding: 18px;
+    }
+    .vq-status { justify-self: start; }
+    .vq-link { justify-self: end; }
   }
-  @media (max-width: 760px) {
+  @media (max-width: 720px) {
     .whero { padding: 26px 0 74px; }
     .whero h1 { font-size: clamp(34px,7vw,46px); }
     .whero p { font-size: 16px; }
     .vq-totals { margin-top: -44px; }
     .vq-tools { flex-direction: column; padding: 12px; gap: 10px; }
     .vq-filter { width: 100%; }
-    .vq-row { grid-template-columns: minmax(0,1fr) auto; padding: 16px; gap: 14px 8px; }
-    .vq-info { grid-column: 1/-1; gap: 12px; }
-    .vq-price, .vq-info { grid-row: auto; }
-    .vq-photo { width: 82px; height: 82px; }
-    .vq-status { justify-self: end; font-size: 12px; padding: 6px 10px; }
-    .vq-link { grid-column: 1/-1; }
+    .vq-row {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        "info info"
+        "price status"
+        "action action";
+      padding: 16px;
+      gap: 12px 10px;
+    }
+    .vq-info { gap: 12px; }
+    .vq-photo { width: 84px; height: 74px; border-radius: 14px; }
+    .vq-price { text-align: left; justify-self: start; }
+    .vq-status { justify-self: end; font-size: 12px; padding: 6px 11px; }
+    .vq-link { justify-self: stretch; width: 100%; }
     .vq-heading { margin-top: 24px; gap: 4px; }
     .vq-tools input { font-size: 16px; }
   }
