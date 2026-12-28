@@ -39,6 +39,7 @@ export default function PropertyLightbox({
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const thumbsRef = useRef<HTMLDivElement | null>(null);
   const thumbRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const dragStartRef = useRef<{ x: number; y: number; originX: number; originY: number } | null>(null);
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -91,28 +92,38 @@ export default function PropertyLightbox({
     resetView();
   }, [safeIndex, open, resetView]);
 
-  // Keep active thumbnail visible in filmstrip.
+  // Keep active thumbnail visible by scrolling ONLY the filmstrip container (never the page or modal).
   useEffect(() => {
     if (!open) return;
-    thumbRefs.current[safeIndex]?.scrollIntoView?.({
+    const container = thumbsRef.current;
+    const activeThumb = thumbRefs.current[safeIndex];
+    if (!container || !activeThumb) return;
+    if (container.scrollWidth <= container.clientWidth) return;
+    const targetLeft =
+      activeThumb.offsetLeft - container.clientWidth / 2 + activeThumb.offsetWidth / 2;
+    container.scrollTo({
+      left: Math.max(0, Math.min(targetLeft, container.scrollWidth - container.clientWidth)),
       behavior: "smooth",
-      inline: "center",
-      block: "nearest",
     });
   }, [open, safeIndex]);
 
-  // Lock background scroll & manage focus return on open/close.
+  // Lock background scroll & manage focus return without triggering browser scroll jumps.
   useEffect(() => {
     if (!open || typeof document === "undefined") return;
     prevFocusedRef.current = document.activeElement as HTMLElement | null;
-    const prevOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    const prevBodyOverflow = document.body.style.overflow;
+    document.documentElement.style.overflow = "hidden";
     document.body.style.overflow = "hidden";
-    const raf = requestAnimationFrame(() => closeBtnRef.current?.focus());
+    const raf = requestAnimationFrame(() =>
+      closeBtnRef.current?.focus({ preventScroll: true })
+    );
 
     return () => {
       cancelAnimationFrame(raf);
-      document.body.style.overflow = prevOverflow;
-      prevFocusedRef.current?.focus?.();
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      document.body.style.overflow = prevBodyOverflow;
+      prevFocusedRef.current?.focus?.({ preventScroll: true });
     };
   }, [open]);
 
@@ -321,6 +332,18 @@ export default function PropertyLightbox({
           onPointerCancel={handlePointerUp}
           title={isZoomed ? "Drag to pan · Double-click to reset" : "Double-click or scroll to zoom"}
         >
+          {/* Soft ambient fill inside the uniform stage so portrait & square images fill the frame cohesively */}
+          <div className="ms-lb-stage-bg" aria-hidden="true">
+            <PropertyImage
+              source={{ uri: activeUrl }}
+              fallbackUri={fallback}
+              thumbnailWidth={320}
+              isPublic
+              style={StyleSheet.absoluteFill}
+              resizeMode="cover"
+            />
+          </div>
+          <div className="ms-lb-stage-tint" aria-hidden="true" />
           <div
             className={`ms-lb-canvas${dragging ? " is-dragging" : ""}`}
             style={{
@@ -358,7 +381,7 @@ export default function PropertyLightbox({
         }}
       >
         {total > 1 && (
-          <div className="ms-lb-thumbs" role="tablist" aria-label="Property photo thumbnails">
+          <div ref={thumbsRef} className="ms-lb-thumbs" role="tablist" aria-label="Property photo thumbnails">
             {photos.map((url, idx) => {
               const active = idx === safeIndex;
               return (

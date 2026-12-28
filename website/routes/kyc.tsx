@@ -1,24 +1,11 @@
 import * as DocumentPicker from "@/web/files";
 import { MaterialIcons } from "@/web/icons";
 import { useRouter } from "@/web/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type DragEvent } from "react";
 import { Navigate } from "react-router-dom";
-import {
-  ActivityIndicator,
-  Image,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  useWindowDimensions,
-  View,
-} from "react-native";
 import AppHeader from "../components/AppHeader";
 import GovernmentDisclaimerCard from "../components/GovernmentDisclaimerCard";
 import WebFooter from "../components/WebFooter";
-import { FONT_BODY, FONT_DISPLAY, premiumStyles } from "../constants/typography";
 import { authService } from "../src/services/authService";
 import {
   appendKycDetailsToFormData,
@@ -37,40 +24,21 @@ import {
 } from "../src/services/kycService";
 import { prepareUpload } from "../src/services/prepareUpload";
 import { useAuthStore } from "../src/store/authStore";
-
-const C = {
-  bg: "#F7F4EC",
-  bgSoft: "#FCF9F1",
-  navy: "#14263E",
-  gold: "#FCC61C",
-  goldBg: "#FFF4CC",
-  goldBorder: "rgba(232, 174, 0, 0.35)",
-  white: "#FFFFFF",
-  border: "rgba(20, 38, 62, 0.09)",
-  muted: "rgba(20, 38, 62, 0.65)",
-  green: "#0B8A3E",
-  greenBg: "#EBF9F1",
-  amber: "#B45309",
-  amberBg: "#FEF3C7",
-  danger: "#B91C1C",
-  dangerBg: "#FEF2F2",
-};
+import "../components/advisor/AdvisorQueue.css";
+import "./KycPage.css";
 
 export default function KycRoute() {
-  const role = useAuthStore(state => state.user?.role);
+  const role = useAuthStore((state) => state.user?.role);
   return role === "verifier" ? <Navigate to="/verifier/dashboard#account-settings" replace /> : <KycScreen />;
 }
 
 function KycScreen() {
   const router = useRouter();
   const { user, authState } = useAuthStore();
-  const { width } = useWindowDimensions();
-  const isMobile = width < 640;
-  const isTablet = width >= 640 && width < 1024;
-  const isWide = width >= 992;
 
   const [kycData, setKycData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
@@ -103,26 +71,37 @@ function KycScreen() {
   }, []);
 
   const userId = user?.id;
-  const fetchStatus = useCallback(async () => {
-    if (!userId) return;
-    try {
-      setLoading(true);
-      setError("");
-      const data = await kycService.getMyKyc();
-      setKycData(data);
-    } catch (err: any) {
-      setError(err?.response?.data?.message || err?.message || "Failed to load verification status");
-    } finally {
-      setLoading(false);
-    }
-  }, [userId]);
+  const fetchStatus = useCallback(
+    async (isManualRefresh = false) => {
+      if (!userId) return;
+      try {
+        if (isManualRefresh) {
+          setRefreshing(true);
+        } else {
+          setLoading(true);
+        }
+        setError("");
+        const data = await kycService.getMyKyc();
+        setKycData(data);
+      } catch (err: any) {
+        setError(err?.response?.data?.message || err?.message || "Failed to load verification status");
+      } finally {
+        if (isManualRefresh) {
+          setRefreshing(false);
+        } else {
+          setLoading(false);
+        }
+      }
+    },
+    [userId]
+  );
 
   useEffect(() => {
     resetFormFields();
     setKycData(null);
     setSuccessMsg("");
     if (authState === "AUTHENTICATED" && userId) {
-      void fetchStatus();
+      void fetchStatus(false);
     } else {
       setLoading(false);
     }
@@ -130,8 +109,8 @@ function KycScreen() {
 
   const isVerified = Boolean(
     user?.isVerifiedIdentity ||
-    kycData?.isVerifiedIdentity ||
-    kycData?.kycStatus === "approved"
+      kycData?.isVerifiedIdentity ||
+      kycData?.kycStatus === "approved"
   );
   const isPending = !isVerified && kycData?.kycStatus === "pending";
   const isCorrection =
@@ -197,16 +176,15 @@ function KycScreen() {
     }
   };
 
-  const handleDrop = async (e: any) => {
-    if (Platform.OS !== "web") return;
-    e.preventDefault?.();
-    e.stopPropagation?.();
+  const handleDrop = async (e: DragEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
     setIsDragging(false);
     setError("");
     setSuccessMsg("");
 
     try {
-      const droppedFiles: File[] = Array.from(e?.dataTransfer?.files || []);
+      const droppedFiles: File[] = Array.from(e.dataTransfer?.files || []);
       if (!droppedFiles.length) return;
 
       for (const file of droppedFiles) {
@@ -287,1287 +265,938 @@ function KycScreen() {
       appendKycDetailsToFormData(form, detailsInput);
       for (const asset of files) {
         const prepared = await prepareUpload(asset, true);
-        if (Platform.OS === "web") {
-          form.append("files", prepared.file, prepared.name);
-        } else {
-          form.append("files", prepared.file as any);
-        }
+        form.append("files", prepared.file, prepared.name);
       }
 
       await kycService.submitMyKyc(form);
       resetFormFields();
       setSuccessMsg("KYC details and documents submitted. A verifier will review your record shortly.");
-      await fetchStatus();
+      await fetchStatus(false);
       await authService.getMe();
     } catch (err: any) {
       setError(
         err?.response?.status === 413
           ? `Uploaded file exceeds the server size limit. Please upload smaller images or a PDF under ${maxFileSizeMb} MB.`
           : err?.response?.data?.message ||
-          err?.message ||
-          `Submission failed. Check your details and upload files under ${maxFileSizeMb} MB.`
+              err?.message ||
+              `Submission failed. Check your details and upload files under ${maxFileSizeMb} MB.`
       );
     } finally {
       setSubmitting(false);
     }
   };
 
+  // Signed-out gate keeping the same light cream + navy hero aesthetic
   if (authState !== "AUTHENTICATED" || !user) {
     return (
-      <View style={styles.screen}>
+      <div className="aq-page kyc-page">
         <AppHeader showBack={false} />
-        <View style={styles.accessWrap}>
-          <View style={styles.accessPanel}>
-            <View style={styles.goldIconTile}>
-              <MaterialIcons name="lock" size={24} color={C.navy} />
-            </View>
-            <Text style={styles.accessTitle}>Sign in to submit KYC</Text>
-            <Text style={styles.accessSubtitle}>
-              Please sign in to submit your identity details and documents for verifier review.
-            </Text>
-            <TouchableOpacity
-              style={styles.navyBtn}
-              onPress={() => router.replace("/login")}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.navyBtnText}>Go to sign in</Text>
-              <MaterialIcons name="arrow-forward" size={16} color={C.white} />
-            </TouchableOpacity>
-          </View>
-        </View>
+        <main className="aq-page-body">
+          <section className="aq-hero">
+            <div className="aq-hero-ring" aria-hidden="true" />
+            <div className="aq-hero-in">
+              <div className="aq-hero-left">
+                <button
+                  type="button"
+                  className="aq-icon-btn"
+                  aria-label="Back to home"
+                  onClick={() => router.replace("/")}
+                >
+                  <MaterialIcons name="arrow-back" size={20} color="#ffffff" />
+                </button>
+                <div style={{ minWidth: 0 }}>
+                  <span className="aq-eyebrow">IDENTITY &amp; KYC</span>
+                  <h1>Identity &amp; KYC Verification</h1>
+                  <p className="aq-hero-sub">
+                    Sign in to submit your government ID details and documents for verifier review.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <div className="aq-wrap kyc-access-wrap">
+            <div className="aq-state-card">
+              <div className="aq-state-icon">
+                <MaterialIcons name="lock-outline" size={30} color="#14213d" />
+              </div>
+              <h2>Sign in to submit KYC</h2>
+              <p>
+                Please sign in to submit your identity details and documents for review by a MalikSe verifier.
+              </p>
+              <div className="aq-state-actions">
+                <button
+                  type="button"
+                  className="aq-open-btn"
+                  onClick={() => router.replace("/login")}
+                >
+                  <span>Go to sign in</span>
+                  <MaterialIcons name="arrow-forward" size={16} color="#ffffff" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </main>
         <WebFooter />
-      </View>
+      </div>
     );
   }
 
   const submittedDetails = kycData?.kycDetails;
+  const submittedDocCount = Array.isArray(kycData?.kycDocuments) ? kycData.kycDocuments.length : 0;
+
+  // Overlapping summary tile values (all real data from state/API)
+  const statusTileValue = loading
+    ? "—"
+    : isVerified
+      ? "Verified"
+      : isPending
+        ? kycData?.isClaimedByVerifier
+          ? "In review"
+          : "Pending"
+        : kycData?.kycStatus === "rejected"
+          ? "Declined"
+          : kycData?.kycStatus === "correction_required"
+            ? "Needs fix"
+            : "Not started";
+
+  const statusTileSub = loading
+    ? "Checking status"
+    : isVerified
+      ? "Listings & offers unlocked"
+      : isPending
+        ? kycData?.isClaimedByVerifier
+          ? "Verifier reviewing record"
+          : "Queued for verifier"
+        : isCorrection
+          ? "Review verifier note below"
+          : "Submit details & ID";
+
+  const idTileValue =
+    (isVerified || isPending) && submittedDetails?.documentType
+      ? kycDocumentLabel(submittedDetails.documentType)
+      : activeDocOption.label;
+
+  const idTileSub =
+    (isVerified || isPending) && submittedDetails?.documentNumberMasked
+      ? submittedDetails.documentNumberMasked
+      : isVerified || isPending
+        ? "Submitted ID document"
+        : "Selected ID type";
+
+  const filesTileValue =
+    isVerified || isPending
+      ? `${submittedDocCount}`
+      : `${files.length} / ${maxFiles}`;
+
+  const filesTileSub =
+    isVerified || isPending
+      ? submittedDocCount === 1
+        ? "Document on file"
+        : "Documents on file"
+      : `Max ${maxFileSizeMb} MB per file`;
+
+  const dateTileLabel = isVerified
+    ? "Verified On"
+    : isPending
+      ? "Submitted On"
+      : "Review Mode";
+  const dateTileValue =
+    isVerified && kycData?.identityReview?.reviewedAt
+      ? formatDate(kycData.identityReview.reviewedAt)
+      : isPending && kycData?.kycSubmittedAt
+        ? formatDate(kycData.kycSubmittedAt)
+        : "Human review";
+  const dateTileSub = isVerified
+    ? "Approved by verifier"
+    : isPending
+      ? "Awaiting verifier decision"
+      : "No auto-approval";
 
   return (
-    <View style={styles.screen}>
-      <AppHeader showBack={false} showNavLinks={true} showPostPropertyBtn={true} />
+    <div className="aq-page kyc-page">
+      <AppHeader showBack={false} showNavLinks showPostPropertyBtn />
 
-      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
-        {/* Deep Navy Hero Header matching MalikSe Theme */}
-        <View
-          style={[
-            styles.heroBand,
-            {
-              paddingTop: isMobile ? 20 : 28,
-              paddingBottom: isMobile ? 28 : 38,
-            },
-          ]}
-        >
-          <View
-            style={[
-              styles.container,
-              { paddingHorizontal: isMobile ? 16 : isTablet ? 20 : 28 },
-            ]}
-          >
-            <TouchableOpacity
-              style={styles.backPill}
-              onPress={() => router.push("/dashboard")}
-              activeOpacity={0.75}
-            >
-              <MaterialIcons name="arrow-back" size={15} color={C.white} />
-              <Text style={styles.backPillText}>Dashboard</Text>
-            </TouchableOpacity>
-
-            <Text accessibilityRole="header" style={[styles.heroTitle, isMobile && { fontSize: 26, lineHeight: 32 }]}>
-              Identity & KYC Verification
-            </Text>
-            <Text style={styles.heroSubtitle}>
-              Submit your government ID details and supporting document for review by a MalikSe verifier before posting listings or making property offers.
-            </Text>
-          </View>
-        </View>
-
-        <View
-          style={[
-            styles.container,
-            {
-              paddingHorizontal: isMobile ? 16 : isTablet ? 20 : 28,
-              paddingVertical: isMobile ? 20 : 28,
-            },
-          ]}
-        >
-          {(loading || isVerified || isPending) && error ? (
-            <View accessibilityRole="alert" style={styles.errorAlert}>
-              <MaterialIcons name="error-outline" size={18} color={C.danger} />
-              <Text style={styles.errorAlertText}>{error}</Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Dismiss alert"
-                onPress={() => setError("")}
-                style={{ padding: 2 }}
+      <main className="aq-page-body">
+        {/* Single dark navy hero banner matching Advisor Queue */}
+        <section className="aq-hero">
+          <div className="aq-hero-ring" aria-hidden="true" />
+          <div className="aq-hero-in">
+            <div className="aq-hero-left">
+              <button
+                type="button"
+                className="aq-icon-btn"
+                aria-label="Back to dashboard"
+                onClick={() => router.push("/dashboard")}
               >
-                <MaterialIcons name="close" size={16} color={C.danger} />
-              </Pressable>
-            </View>
+                <MaterialIcons name="arrow-back" size={20} color="#ffffff" />
+              </button>
+              <div style={{ minWidth: 0 }}>
+                <span className="aq-eyebrow">IDENTITY &amp; KYC</span>
+                <h1>Identity &amp; KYC Verification</h1>
+                <p className="aq-hero-sub">
+                  Submit your government ID details and supporting document for review by a MalikSe verifier before posting listings or making property offers.
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="aq-icon-btn is-refresh"
+              aria-label="Refresh KYC status"
+              title="Refresh KYC status"
+              disabled={loading || refreshing || submitting}
+              onClick={() => void fetchStatus(true)}
+            >
+              <span className={refreshing ? "aq-spin" : ""} style={{ display: "flex" }}>
+                <MaterialIcons name="refresh" size={21} color="#14213d" />
+              </span>
+            </button>
+          </div>
+        </section>
+
+        <div className="aq-wrap">
+          {/* 4 clean white overlapping summary tiles (no colored bottom bars) */}
+          <div className="kyc-tiles-wrap" aria-label="KYC summary">
+            <div className="kyc-tiles">
+              <div className="kyc-tile">
+                <div className="kyc-tile-top">
+                  <span className="kyc-tile-label">Status</span>
+                  <span className="kyc-tile-icon" aria-hidden="true">
+                    <MaterialIcons
+                      name={
+                        isVerified
+                          ? "verified"
+                          : isPending
+                            ? "schedule"
+                            : isCorrection
+                              ? "error-outline"
+                              : "assignment"
+                      }
+                      size={16}
+                      color="#14213d"
+                    />
+                  </span>
+                </div>
+                <div className="kyc-tile-value">{statusTileValue}</div>
+                <div className="kyc-tile-sub">{statusTileSub}</div>
+              </div>
+
+              <div className="kyc-tile">
+                <div className="kyc-tile-top">
+                  <span className="kyc-tile-label">ID Document</span>
+                  <span className="kyc-tile-icon" aria-hidden="true">
+                    <MaterialIcons name="badge" size={16} color="#14213d" />
+                  </span>
+                </div>
+                <div className="kyc-tile-value">{idTileValue}</div>
+                <div className="kyc-tile-sub">{idTileSub}</div>
+              </div>
+
+              <div className="kyc-tile">
+                <div className="kyc-tile-top">
+                  <span className="kyc-tile-label">Attachments</span>
+                  <span className="kyc-tile-icon" aria-hidden="true">
+                    <MaterialIcons name="attach-file" size={16} color="#14213d" />
+                  </span>
+                </div>
+                <div className="kyc-tile-value">{filesTileValue}</div>
+                <div className="kyc-tile-sub">{filesTileSub}</div>
+              </div>
+
+              <div className="kyc-tile">
+                <div className="kyc-tile-top">
+                  <span className="kyc-tile-label">{dateTileLabel}</span>
+                  <span className="kyc-tile-icon" aria-hidden="true">
+                    <MaterialIcons name="verified-user" size={16} color="#14213d" />
+                  </span>
+                </div>
+                <div className="kyc-tile-value">{dateTileValue}</div>
+                <div className="kyc-tile-sub">{dateTileSub}</div>
+              </div>
+            </div>
+          </div>
+
+          {/* Top-level error / success banners */}
+          {(loading || isVerified || isPending) && error ? (
+            <div role="alert" className="kyc-alert is-error">
+              <MaterialIcons name="error-outline" size={18} color="#c0392b" style={{ flexShrink: 0, marginTop: 1 }} />
+              <span className="kyc-alert-text">{error}</span>
+              <button
+                type="button"
+                className="kyc-alert-dismiss"
+                aria-label="Dismiss alert"
+                onClick={() => setError("")}
+              >
+                <MaterialIcons name="close" size={16} color="#9e2a20" />
+              </button>
+            </div>
           ) : null}
 
           {successMsg ? (
-            <View style={styles.successAlert}>
-              <MaterialIcons name="check-circle" size={18} color={C.green} />
-              <Text style={styles.successAlertText}>{successMsg}</Text>
-            </View>
+            <div role="status" className="kyc-alert is-success">
+              <MaterialIcons name="check-circle" size={18} color="#1c7c4d" style={{ flexShrink: 0, marginTop: 1 }} />
+              <span className="kyc-alert-text">{successMsg}</span>
+              <button
+                type="button"
+                className="kyc-alert-dismiss"
+                aria-label="Dismiss message"
+                onClick={() => setSuccessMsg("")}
+              >
+                <MaterialIcons name="close" size={16} color="#16653e" />
+              </button>
+            </div>
           ) : null}
 
-          <View style={[styles.contentGrid, isWide && styles.contentGridRow]}>
+          {/* Main 2-column content */}
+          <div className="kyc-grid">
             {/* Left Column: Status / Submission Form */}
-            <View style={[styles.columnWrapper, isWide && styles.columnWrapperWide]}>
+            <section aria-label="KYC submission" style={{ minWidth: 0 }}>
               {loading ? (
-                <View style={[styles.card, styles.loadingCard]}>
-                  <ActivityIndicator size="large" color={C.navy} />
-                  <Text style={styles.loadingText}>Loading KYC status…</Text>
-                </View>
+                <div className="kyc-card" aria-busy="true" aria-label="Loading KYC status">
+                  <div className="kyc-skel-stack">
+                    <div className="aq-skel kyc-skel-bar is-short" />
+                    <div className="aq-skel kyc-skel-bar" />
+                    <div className="aq-skel kyc-skel-bar" />
+                    <div className="aq-skel kyc-skel-bar is-tall" />
+                    <div className="aq-skel kyc-skel-bar" />
+                  </div>
+                </div>
               ) : isVerified ? (
                 /* STATE 1: VERIFIED */
-                <View style={styles.card}>
-                  <View>
-                    <View style={styles.statusHero}>
-                      <View style={[styles.statusBadgeCircle, { backgroundColor: C.greenBg, borderColor: "rgba(11,138,62,0.25)" }]}>
-                        <MaterialIcons name="verified" size={38} color={C.green} />
-                      </View>
-                      <Text style={styles.statusMainTitle}>KYC Verified</Text>
-                      <Text style={styles.statusMainSubtitle}>
-                        Your identity record has been reviewed and verified. You can post property listings and submit offers.
-                      </Text>
-                    </View>
+                <div className="kyc-card">
+                  <div className="kyc-status-hero">
+                    <div className="kyc-status-circle is-verified">
+                      <MaterialIcons name="verified" size={38} color="#1c7c4d" />
+                    </div>
+                    <span className="kyc-status-pill is-verified" style={{ marginBottom: 10 }}>
+                      Verified Identity
+                    </span>
+                    <h2 className="kyc-status-title">KYC Verified</h2>
+                    <p className="kyc-status-sub">
+                      Your identity record has been reviewed and verified. You can post property listings and submit offers.
+                    </p>
+                  </div>
 
-                    <View style={styles.summaryBox}>
-                      {[
-                        { label: "Legal Name", value: submittedDetails?.fullName || user.name || "Member" },
-                        ...(submittedDetails?.documentType
-                          ? [
+                  <div className="kyc-summary-box">
+                    {[
+                      { label: "Legal Name", value: submittedDetails?.fullName || user.name || "Member" },
+                      ...(submittedDetails?.documentType
+                        ? [
                             {
                               label: "Document Checked",
-                              value: `${kycDocumentLabel(submittedDetails.documentType)}${submittedDetails.documentNumberMasked
-                                ? ` (${submittedDetails.documentNumberMasked})`
-                                : ""
-                                }`,
+                              value: `${kycDocumentLabel(submittedDetails.documentType)}${
+                                submittedDetails.documentNumberMasked
+                                  ? ` (${submittedDetails.documentNumberMasked})`
+                                  : ""
+                              }`,
                             },
                           ]
-                          : []),
-                        ...(submittedDetails?.dateOfBirth
-                          ? [{ label: "Date of Birth", value: toDdMmYyyy(submittedDetails.dateOfBirth) }]
-                          : []),
-                        ...(submittedDetails?.district
-                          ? [
+                        : []),
+                      ...(submittedDetails?.dateOfBirth
+                        ? [{ label: "Date of Birth", value: toDdMmYyyy(submittedDetails.dateOfBirth) }]
+                        : []),
+                      ...(submittedDetails?.district
+                        ? [
                             {
                               label: "District / Pincode",
                               value: `${submittedDetails.district} — ${submittedDetails.pincode}`,
                             },
                           ]
-                          : []),
-                        ...(kycData?.identityReview?.reviewedAt
-                          ? [{ label: "Verified On", value: formatDate(kycData.identityReview.reviewedAt) }]
-                          : []),
-                      ].map((row) => (
-                        <View key={row.label} style={styles.summaryRow}>
-                          <Text style={styles.summaryLabel}>{row.label}</Text>
-                          <Text style={styles.summaryValue}>{row.value}</Text>
-                        </View>
-                      ))}
-                    </View>
+                        : []),
+                      ...(kycData?.identityReview?.reviewedAt
+                        ? [{ label: "Verified On", value: formatDate(kycData.identityReview.reviewedAt) }]
+                        : []),
+                    ].map((row) => (
+                      <div key={row.label} className="kyc-summary-row">
+                        <span className="kyc-summary-label">{row.label}</span>
+                        <span className="kyc-summary-value">{row.value}</span>
+                      </div>
+                    ))}
+                  </div>
 
-                    <View style={[styles.ctaRow, isMobile && { flexDirection: "column" }]}>
-                      <TouchableOpacity
-                        style={[styles.goldBtn, !isMobile && { flex: 1 }]}
-                        onPress={() => router.push("/post")}
-                        activeOpacity={0.85}
-                      >
-                        <MaterialIcons name="add" size={18} color={C.navy} />
-                        <Text style={styles.goldBtnText}>Post a Property</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[styles.outlineBtn, !isMobile && { flex: 1 }]}
-                        onPress={() => router.push("/dashboard")}
-                        activeOpacity={0.85}
-                      >
-                        <Text style={styles.outlineBtnText}>Go to Dashboard</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
+                  <div className="kyc-cta-row">
+                    <button
+                      type="button"
+                      className="kyc-gold-btn"
+                      onClick={() => router.push("/post")}
+                    >
+                      <MaterialIcons name="add" size={18} color="#14213d" />
+                      <span>Post a Property</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="aq-btn-outline"
+                      style={{ minHeight: 48 }}
+                      onClick={() => router.push("/dashboard")}
+                    >
+                      Go to Dashboard
+                    </button>
+                  </div>
 
-                  <View style={styles.securityFootnote}>
-                    <MaterialIcons name="verified-user" size={14} color={C.green} />
-                    <Text style={styles.securityFootnoteText}>
-                      Verified after staff review of submitted KYC details and documents.
-                    </Text>
-                  </View>
-                </View>
+                  <div className="kyc-footnote">
+                    <MaterialIcons name="verified-user" size={15} color="#1c7c4d" style={{ flexShrink: 0, marginTop: 2 }} />
+                    <span>Verified after staff review of submitted KYC details and documents.</span>
+                  </div>
+                </div>
               ) : isPending ? (
                 /* STATE 2: PENDING VERIFIER REVIEW */
-                <View style={styles.card}>
-                  <View>
-                    <View style={styles.statusHero}>
-                      <View style={[styles.statusBadgeCircle, { backgroundColor: C.amberBg, borderColor: "rgba(180,83,9,0.28)" }]}>
-                        <MaterialIcons name="schedule" size={36} color={C.amber} />
-                      </View>
-                      <Text style={styles.statusMainTitle}>
-                        {kycData?.isClaimedByVerifier ? "Verifier Checking Your Record" : "Waiting for Verifier Review"}
-                      </Text>
-                      <Text style={styles.statusMainSubtitle}>
-                        Your KYC details and documents have been routed to our verification team. You will be unlocked automatically once the verifier records their decision.
-                      </Text>
-                    </View>
+                <div className="kyc-card">
+                  <div className="kyc-status-hero">
+                    <div className="kyc-status-circle is-pending">
+                      <MaterialIcons name="schedule" size={36} color="#8a5d00" />
+                    </div>
+                    <span className="kyc-status-pill is-pending" style={{ marginBottom: 10 }}>
+                      {kycData?.isClaimedByVerifier ? "In Verifier Review" : "Pending Review"}
+                    </span>
+                    <h2 className="kyc-status-title">
+                      {kycData?.isClaimedByVerifier
+                        ? "Verifier Checking Your Record"
+                        : "Waiting for Verifier Review"}
+                    </h2>
+                    <p className="kyc-status-sub">
+                      Your KYC details and documents have been routed to our verification team. You will be unlocked automatically once the verifier records their decision.
+                    </p>
+                  </div>
 
-                    {submittedDetails ? (
-                      <View style={styles.summaryBox}>
-                        {[
-                          { label: "Full Name", value: submittedDetails.fullName },
-                          {
-                            label: "Document Type",
-                            value: `${kycDocumentLabel(submittedDetails.documentType)}${submittedDetails.documentNumberMasked
+                  {submittedDetails ? (
+                    <div className="kyc-summary-box">
+                      {[
+                        { label: "Full Name", value: submittedDetails.fullName },
+                        {
+                          label: "Document Type",
+                          value: `${kycDocumentLabel(submittedDetails.documentType)}${
+                            submittedDetails.documentNumberMasked
                               ? ` · ${submittedDetails.documentNumberMasked}`
                               : ""
-                              }`,
-                          },
-                          { label: "Date of Birth", value: toDdMmYyyy(submittedDetails.dateOfBirth) },
-                          ...(submittedDetails.fatherOrSpouseName
-                            ? [{ label: "Father / Spouse", value: submittedDetails.fatherOrSpouseName }]
-                            : []),
-                          {
-                            label: "District / Pincode",
-                            value: `${submittedDetails.district} — ${submittedDetails.pincode}`,
-                          },
-                          ...(submittedDetails.address
-                            ? [{ label: "Residential Address", value: submittedDetails.address }]
-                            : []),
-                          ...(Array.isArray(kycData?.kycDocuments) && kycData.kycDocuments.length > 0
-                            ? [{ label: "Attached Documents", value: `${kycData.kycDocuments.length} file(s)` }]
-                            : []),
-                          { label: "Submitted", value: formatDate(kycData?.kycSubmittedAt) },
-                        ].map((row) => (
-                          <View key={row.label} style={styles.summaryRow}>
-                            <Text style={styles.summaryLabel}>{row.label}</Text>
-                            <Text style={styles.summaryValue}>{row.value}</Text>
-                          </View>
-                        ))}
-                      </View>
-                    ) : null}
+                          }`,
+                        },
+                        { label: "Date of Birth", value: toDdMmYyyy(submittedDetails.dateOfBirth) },
+                        ...(submittedDetails.fatherOrSpouseName
+                          ? [{ label: "Father / Spouse", value: submittedDetails.fatherOrSpouseName }]
+                          : []),
+                        {
+                          label: "District / Pincode",
+                          value: `${submittedDetails.district} — ${submittedDetails.pincode}`,
+                        },
+                        ...(submittedDetails.address
+                          ? [{ label: "Residential Address", value: submittedDetails.address }]
+                          : []),
+                        ...(submittedDocCount > 0
+                          ? [{ label: "Attached Documents", value: `${submittedDocCount} file(s)` }]
+                          : []),
+                        { label: "Submitted", value: formatDate(kycData?.kycSubmittedAt) },
+                      ].map((row) => (
+                        <div key={row.label} className="kyc-summary-row">
+                          <span className="kyc-summary-label">{row.label}</span>
+                          <span className="kyc-summary-value">{row.value}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
 
-                    <View style={[styles.ctaRow, isMobile && { flexDirection: "column" }]}>
-                      <TouchableOpacity
-                        style={[styles.navyBtn, !isMobile && { flex: 1 }]}
-                        onPress={fetchStatus}
-                        activeOpacity={0.85}
-                      >
-                        <MaterialIcons name="refresh" size={16} color={C.white} />
-                        <Text style={styles.navyBtnText}>Refresh Status</Text>
-                      </TouchableOpacity>
-                      <TouchableOpacity
-                        style={[styles.outlineBtn, !isMobile && { flex: 1 }]}
-                        onPress={() => router.push("/dashboard")}
-                        activeOpacity={0.85}
-                      >
-                        <Text style={styles.outlineBtnText}>Dashboard</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
+                  <div className="kyc-cta-row">
+                    <button
+                      type="button"
+                      className="aq-open-btn"
+                      style={{ minHeight: 48 }}
+                      disabled={refreshing}
+                      onClick={() => void fetchStatus(true)}
+                    >
+                      <span className={refreshing ? "aq-spin" : ""} style={{ display: "flex" }}>
+                        <MaterialIcons name="refresh" size={18} color="#ffffff" />
+                      </span>
+                      <span>Refresh Status</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="aq-btn-outline"
+                      style={{ minHeight: 48 }}
+                      onClick={() => router.push("/dashboard")}
+                    >
+                      Dashboard
+                    </button>
+                  </div>
 
-                  <View style={styles.securityFootnote}>
-                    <MaterialIcons name="hourglass-top" size={14} color={C.amber} />
-                    <Text style={styles.securityFootnoteText}>
-                      Submissions cannot be auto-approved; verifier review is required.
-                    </Text>
-                  </View>
-                </View>
+                  <div className="kyc-footnote">
+                    <MaterialIcons name="hourglass-top" size={15} color="#8a5d00" style={{ flexShrink: 0, marginTop: 2 }} />
+                    <span>Submissions cannot be auto-approved; verifier review is required.</span>
+                  </div>
+                </div>
               ) : (
                 /* STATE 3: STRUCTURED FORM + UPLOAD */
-                <View style={styles.card}>
-                  <View>
-                    {isCorrection && kycData?.identityReview?.notes ? (
-                      <View style={styles.notesBox}>
-                        <MaterialIcons name="error-outline" size={18} color={C.amber} />
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.notesTitle}>
-                            {kycData?.kycStatus === "rejected"
-                              ? "Submission declined by verifier"
-                              : "Correction requested by verifier"}
-                          </Text>
-                          <Text style={styles.notesText}>
-                            <Text style={{ fontWeight: "700" }}>
-                              {kycData?.kycStatus === "rejected" ? "Rejection Note: " : "Correction Note: "}
-                            </Text>
-                            {kycData.identityReview.notes}
-                          </Text>
-                          {kycData?.kycStatus === "correction_required" && kycData?.kycDetails ? (
-                            <Pressable
-                              onPress={() => {
-                                const prev = kycData.kycDetails;
-                                clearFormError();
-                                setFullName(prev.fullName || "");
-                                if (prev.documentType) setDocumentType(prev.documentType);
-                                setDocumentNumber("");
-                                setDateOfBirth(toDdMmYyyy(prev.dateOfBirth) || "");
-                                setFatherOrSpouseName(prev.fatherOrSpouseName || "");
-                                setDistrict(prev.district || "");
-                                setPincode(prev.pincode || "");
-                                setAddress(prev.address || "");
-                              }}
-                              style={{ marginTop: 6, alignSelf: "flex-start" }}
-                            >
-                              <Text style={{ fontSize: 12, fontWeight: "700", color: C.navy, textDecorationLine: "underline" }}>
-                                Fill from previous submission
-                              </Text>
-                            </Pressable>
-                          ) : null}
-                        </View>
-                      </View>
-                    ) : null}
-
-                    <View style={styles.cardHeaderRow}>
-                      <View style={styles.headerLeft}>
-                        <View style={styles.goldIconTile}>
-                          <MaterialIcons name="badge" size={22} color={C.navy} />
-                        </View>
-                        <View>
-                          <Text style={styles.cardHeaderTitle}>Applicant KYC Details</Text>
-                          <Text style={styles.cardHeaderSub}>Fill details matching your ID document</Text>
-                        </View>
-                      </View>
-                      {kycData?.kycStatus && kycData.kycStatus !== "not_submitted" ? (
-                        <View
-                          style={[
-                            styles.statusCornerTag,
-                            kycData.kycStatus === "rejected" && styles.statusCornerTagDanger,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.statusCornerTagText,
-                              kycData.kycStatus === "rejected" && { color: C.danger },
-                            ]}
+                <div className="kyc-card">
+                  {isCorrection && kycData?.identityReview?.notes ? (
+                    <div
+                      className={`kyc-notes-box${
+                        kycData?.kycStatus === "rejected" ? " is-rejected" : ""
+                      }`}
+                    >
+                      <MaterialIcons
+                        name="error-outline"
+                        size={20}
+                        color={kycData?.kycStatus === "rejected" ? "#c0392b" : "#b45309"}
+                        style={{ flexShrink: 0, marginTop: 1 }}
+                      />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <p className="kyc-notes-title">
+                          {kycData?.kycStatus === "rejected"
+                            ? "Submission declined by verifier"
+                            : "Correction requested by verifier"}
+                        </p>
+                        <p className="kyc-notes-text">
+                          <strong>
+                            {kycData?.kycStatus === "rejected" ? "Rejection Note: " : "Correction Note: "}
+                          </strong>
+                          {kycData.identityReview.notes}
+                        </p>
+                        {kycData?.kycStatus === "correction_required" && kycData?.kycDetails ? (
+                          <button
+                            type="button"
+                            className="kyc-prefill-btn"
+                            onClick={() => {
+                              const prev = kycData.kycDetails;
+                              clearFormError();
+                              setFullName(prev.fullName || "");
+                              if (prev.documentType) setDocumentType(prev.documentType);
+                              setDocumentNumber("");
+                              setDateOfBirth(toDdMmYyyy(prev.dateOfBirth) || "");
+                              setFatherOrSpouseName(prev.fatherOrSpouseName || "");
+                              setDistrict(prev.district || "");
+                              setPincode(prev.pincode || "");
+                              setAddress(prev.address || "");
+                            }}
                           >
-                            {kycData.kycStatus === "rejected" ? "Rejected" : "Correction Required"}
-                          </Text>
-                        </View>
-                      ) : null}
-                    </View>
+                            Fill from previous submission
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  ) : null}
 
-                    {/* Structured Form Fields */}
-                    <View style={styles.formGroup}>
-                      <Text style={styles.fieldLabel}>Full Legal Name (as on ID) *</Text>
-                      <TextInput
-                        style={styles.textInput}
+                  <div className="kyc-card-head">
+                    <div className="kyc-card-head-left">
+                      <div className="kyc-icon-tile" aria-hidden="true">
+                        <MaterialIcons name="badge" size={22} color="#14213d" />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <h2 className="kyc-card-title">Applicant KYC Details</h2>
+                        <p className="kyc-card-sub">Fill details matching your ID document</p>
+                      </div>
+                    </div>
+
+                    {kycData?.kycStatus && kycData.kycStatus !== "not_submitted" ? (
+                      <span
+                        className={`kyc-status-pill ${
+                          kycData.kycStatus === "rejected" ? "is-rejected" : "is-correction"
+                        }`}
+                      >
+                        {kycData.kycStatus === "rejected" ? "Rejected" : "Correction Required"}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <div className="kyc-form">
+                    <div className="kyc-field">
+                      <label htmlFor="kyc-full-name" className="kyc-label">
+                        Full Legal Name (as on ID)<span className="kyc-req">*</span>
+                      </label>
+                      <input
+                        id="kyc-full-name"
+                        type="text"
+                        className="kyc-input"
+                        autoComplete="name"
                         value={fullName}
-                        onChangeText={(value) => {
+                        onChange={(e) => {
                           clearFormError();
-                          setFullName(value);
+                          setFullName(e.target.value);
                         }}
                         placeholder="Enter full name exactly as on ID"
-                        placeholderTextColor="rgba(20,38,62,0.4)"
                       />
-                    </View>
+                    </div>
 
-                    <View style={styles.formGroup}>
-                      <Text style={styles.fieldLabel}>Government ID Type *</Text>
-                      <View style={styles.docTypeChips}>
+                    <div className="kyc-field">
+                      <span id="kyc-doc-type-label" className="kyc-label">
+                        Government ID Type<span className="kyc-req">*</span>
+                      </span>
+                      <div
+                        className="kyc-doc-chips"
+                        role="radiogroup"
+                        aria-labelledby="kyc-doc-type-label"
+                      >
                         {KYC_DOCUMENT_OPTIONS.map((opt) => {
                           const active = documentType === opt.id;
                           return (
-                            <Pressable
+                            <button
                               key={opt.id}
-                              onPress={() => {
+                              type="button"
+                              role="radio"
+                              aria-checked={active}
+                              className={`kyc-doc-chip${active ? " is-active" : ""}`}
+                              onClick={() => {
                                 clearFormError();
                                 setDocumentType(opt.id);
                                 setDocumentNumber("");
                               }}
-                              style={[styles.docTypeChip, active && styles.docTypeChipActive]}
                             >
-                              <Text
-                                style={[
-                                  styles.docTypeChipText,
-                                  active && styles.docTypeChipTextActive,
-                                ]}
-                              >
-                                {opt.label}
-                              </Text>
-                            </Pressable>
+                              {opt.label}
+                            </button>
                           );
                         })}
-                      </View>
-                    </View>
+                      </div>
+                    </div>
 
-                    <View style={[styles.twoColRow, isMobile && { flexDirection: "column" }]}>
-                      <View style={[styles.formGroup, !isMobile && { flex: 1.25 }]}>
-                        <Text style={styles.fieldLabel}>{activeDocOption.label} Number *</Text>
-                        <TextInput
-                          style={styles.textInput}
+                    <div className="kyc-field-row">
+                      <div className="kyc-field">
+                        <label htmlFor="kyc-doc-number" className="kyc-label">
+                          {activeDocOption.label} Number<span className="kyc-req">*</span>
+                        </label>
+                        <input
+                          id="kyc-doc-number"
+                          type="text"
+                          className="kyc-input"
+                          inputMode={activeDocOption.numericOnly ? "numeric" : "text"}
+                          autoCapitalize={activeDocOption.numericOnly ? "none" : "characters"}
                           value={documentNumber}
-                          onChangeText={(text) => {
+                          onChange={(e) => {
                             clearFormError();
-                            setDocumentNumber(formatKycDocumentNumber(documentType, text));
+                            setDocumentNumber(formatKycDocumentNumber(documentType, e.target.value));
                           }}
                           placeholder={activeDocOption.placeholder}
-                          placeholderTextColor="rgba(20,38,62,0.4)"
-                          autoCapitalize={activeDocOption.numericOnly ? "none" : "characters"}
                           maxLength={activeDocOption.maxInputLength}
                         />
-                        <Text style={styles.fieldHint}>{activeDocOption.hint}</Text>
-                      </View>
+                        <span className="kyc-hint">{activeDocOption.hint}</span>
+                      </div>
 
-                      <View style={[styles.formGroup, !isMobile && { flex: 0.75 }]}>
-                        <Text style={styles.fieldLabel}>Date of Birth (DD-MM-YYYY) *</Text>
-                        <TextInput
-                          style={styles.textInput}
+                      <div className="kyc-field">
+                        <label htmlFor="kyc-dob" className="kyc-label">
+                          Date of Birth (DD-MM-YYYY)<span className="kyc-req">*</span>
+                        </label>
+                        <input
+                          id="kyc-dob"
+                          type="text"
+                          className="kyc-input"
+                          inputMode="numeric"
                           value={dateOfBirth}
-                          onChangeText={(text) => {
+                          onChange={(e) => {
                             clearFormError();
-                            setDateOfBirth(formatKycDobInput(text, dateOfBirth));
+                            setDateOfBirth(formatKycDobInput(e.target.value, dateOfBirth));
                           }}
                           placeholder="DD-MM-YYYY"
-                          placeholderTextColor="rgba(20,38,62,0.4)"
                           maxLength={10}
                         />
-                        <Text style={styles.fieldHint}>Format: DD-MM-YYYY (auto-formatted)</Text>
-                      </View>
-                    </View>
+                        <span className="kyc-hint">Format: DD-MM-YYYY (auto-formatted)</span>
+                      </div>
+                    </div>
 
-                    <View style={styles.formGroup}>
-                      <Text style={styles.fieldLabel}>Father / Spouse Name</Text>
-                      <TextInput
-                        style={styles.textInput}
+                    <div className="kyc-field">
+                      <label htmlFor="kyc-father-spouse" className="kyc-label">
+                        Father / Spouse Name
+                      </label>
+                      <input
+                        id="kyc-father-spouse"
+                        type="text"
+                        className="kyc-input"
                         value={fatherOrSpouseName}
-                        onChangeText={(value) => {
+                        onChange={(e) => {
                           clearFormError();
-                          setFatherOrSpouseName(value);
+                          setFatherOrSpouseName(e.target.value);
                         }}
                         placeholder="Optional if printed on ID"
-                        placeholderTextColor="rgba(20,38,62,0.4)"
                       />
-                    </View>
+                    </div>
 
-                    <View style={[styles.twoColRow, isMobile && { flexDirection: "column" }]}>
-                      <View style={[styles.formGroup, !isMobile && { flex: 1 }]}>
-                        <Text style={styles.fieldLabel}>District *</Text>
-                        <TextInput
-                          style={styles.textInput}
+                    <div className="kyc-field-row is-equal">
+                      <div className="kyc-field">
+                        <label htmlFor="kyc-district" className="kyc-label">
+                          District<span className="kyc-req">*</span>
+                        </label>
+                        <input
+                          id="kyc-district"
+                          type="text"
+                          className="kyc-input"
                           value={district}
-                          onChangeText={(value) => {
+                          onChange={(e) => {
                             clearFormError();
-                            setDistrict(value);
+                            setDistrict(e.target.value);
                           }}
                           placeholder="e.g. Patna"
-                          placeholderTextColor="rgba(20,38,62,0.4)"
                         />
-                      </View>
+                      </div>
 
-                      <View style={[styles.formGroup, !isMobile && { flex: 0.8 }]}>
-                        <Text style={styles.fieldLabel}>Pincode *</Text>
-                        <TextInput
-                          style={styles.textInput}
+                      <div className="kyc-field">
+                        <label htmlFor="kyc-pincode" className="kyc-label">
+                          Pincode<span className="kyc-req">*</span>
+                        </label>
+                        <input
+                          id="kyc-pincode"
+                          type="text"
+                          className="kyc-input"
+                          inputMode="numeric"
                           value={pincode}
-                          onChangeText={(value) => {
+                          onChange={(e) => {
                             clearFormError();
-                            setPincode(value.replace(/\D/g, "").slice(0, 6));
+                            setPincode(e.target.value.replace(/\D/g, "").slice(0, 6));
                           }}
                           placeholder="6-digit pincode"
-                          placeholderTextColor="rgba(20,38,62,0.4)"
-                          keyboardType="number-pad"
                           maxLength={6}
                         />
-                      </View>
-                    </View>
+                      </div>
+                    </div>
 
-                    <View style={styles.formGroup}>
-                      <Text style={styles.fieldLabel}>Residential Address *</Text>
-                      <TextInput
-                        style={[styles.textInput, { minHeight: 72, textAlignVertical: "top" }]}
+                    <div className="kyc-field">
+                      <label htmlFor="kyc-address" className="kyc-label">
+                        Residential Address<span className="kyc-req">*</span>
+                      </label>
+                      <textarea
+                        id="kyc-address"
+                        className="kyc-textarea"
+                        rows={3}
                         value={address}
-                        onChangeText={(value) => {
+                        onChange={(e) => {
                           clearFormError();
-                          setAddress(value);
+                          setAddress(e.target.value);
                         }}
                         placeholder="House no., street/locality, village/town"
-                        placeholderTextColor="rgba(20,38,62,0.4)"
-                        multiline
                       />
-                    </View>
+                    </div>
 
-                    {/* Document Drop Zone */}
-                    <Text style={[styles.fieldLabel, { marginBottom: 8 }]}>
-                      Upload {activeDocOption.label} Image or PDF *
-                    </Text>
-                    <View style={styles.docSpecRow}>
-                      <MaterialIcons name="info-outline" size={16} color={C.navy} style={{ marginTop: 1 }} />
-                      <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={styles.docSpecText}>
-                          Accepted files: JPG, PNG, WebP, or PDF
-                        </Text>
-                        <Text style={styles.docSpecSubText}>
-                          Max size: {maxFileSizeMb} MB per file · Up to {maxFiles} files
-                        </Text>
-                      </View>
-                    </View>
-                    <TouchableOpacity
-                      style={[styles.dropZone, isDragging && styles.dropZoneActive]}
-                      onPress={handlePickFiles}
-                      activeOpacity={0.88}
-                      // @ts-ignore Web drag and drop events
-                      onDragOver={(e: any) => {
-                        if (Platform.OS === "web") {
+                    {/* Upload Zone */}
+                    <div className="kyc-field">
+                      <span className="kyc-label">
+                        Upload {activeDocOption.label} Image or PDF<span className="kyc-req">*</span>
+                      </span>
+
+                      <div className="kyc-spec-bar">
+                        <MaterialIcons name="info-outline" size={17} color="#8a5d00" style={{ flexShrink: 0, marginTop: 1 }} />
+                        <div>
+                          <strong>Accepted files: JPG, PNG, WebP, or PDF</strong>
+                          <span>
+                            Max size: {maxFileSizeMb} MB per file · Up to {maxFiles} files
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        className={`kyc-dropzone${isDragging ? " is-dragging" : ""}`}
+                        onClick={handlePickFiles}
+                        onDragOver={(e) => {
                           e.preventDefault();
                           setIsDragging(true);
-                        }
-                      }}
-                      onDragLeave={() => setIsDragging(false)}
-                      onDrop={handleDrop}
-                    >
-                      <View style={styles.goldIconTile}>
-                        <MaterialIcons name="cloud-upload" size={22} color={C.navy} />
-                      </View>
-                      <Text style={styles.dropZoneTitle}>
-                        {files.length > 0
-                          ? files.length < maxFiles
-                            ? `Add another document page (${files.length}/${maxFiles})`
-                            : `Maximum ${maxFiles} files attached`
-                          : "Select or drag & drop ID document"}
-                      </Text>
-                      <Text style={styles.dropZoneSub}>
-                        Make sure all details and corners are clearly visible
-                      </Text>
-                    </TouchableOpacity>
+                        }}
+                        onDragLeave={() => setIsDragging(false)}
+                        onDrop={handleDrop}
+                      >
+                        <span className="kyc-icon-tile" aria-hidden="true">
+                          <MaterialIcons name="cloud-upload" size={22} color="#14213d" />
+                        </span>
+                        <span className="kyc-dropzone-title">
+                          {files.length > 0
+                            ? files.length < maxFiles
+                              ? `Add another document page (${files.length}/${maxFiles})`
+                              : `Maximum ${maxFiles} files attached`
+                            : "Select or drag & drop ID document"}
+                        </span>
+                        <span className="kyc-dropzone-sub">
+                          Make sure all details and corners are clearly visible
+                        </span>
+                      </button>
 
-                    {files.length > 0 ? (
-                      <View style={styles.filesList}>
-                        {files.map((file, idx) => {
-                          const kind = kycFileKindLabel(file);
-                          const isPdf = kind === "PDF";
-                          const sizeLabel = formatKycFileSize(file.size);
-                          return (
-                            <View key={file.uri + idx} style={styles.fileRow}>
-                              {isPdf ? (
-                                <View style={styles.filePdfIconBox}>
-                                  <MaterialIcons name="picture-as-pdf" size={18} color={C.danger} />
-                                </View>
-                              ) : (
-                                <Image source={{ uri: file.uri }} style={styles.fileThumb} resizeMode="cover" />
-                              )}
-                              <View style={{ flex: 1, minWidth: 0 }}>
-                                <Text style={styles.fileNameText} numberOfLines={1}>
-                                  {file.name}
-                                </Text>
-                                <Text style={styles.fileSizeText}>
-                                  {sizeLabel ? `${kind} · ${sizeLabel}` : kind}
-                                </Text>
-                              </View>
-                              <TouchableOpacity onPress={() => removeFile(idx)} style={{ padding: 4 }}>
-                                <MaterialIcons name="delete-outline" size={18} color={C.danger} />
-                              </TouchableOpacity>
-                            </View>
-                          );
-                        })}
-                      </View>
-                    ) : null}
+                      {files.length > 0 ? (
+                        <div className="kyc-files-list">
+                          {files.map((file, idx) => {
+                            const kind = kycFileKindLabel(file);
+                            const isPdf = kind === "PDF";
+                            const sizeLabel = formatKycFileSize(file.size);
+                            return (
+                              <div key={file.uri + idx} className="kyc-file-row">
+                                {isPdf ? (
+                                  <div className="kyc-file-pdf" aria-hidden="true">
+                                    <MaterialIcons name="picture-as-pdf" size={20} color="#c0392b" />
+                                  </div>
+                                ) : (
+                                  <img
+                                    src={file.uri}
+                                    alt={file.name}
+                                    className="kyc-file-thumb"
+                                  />
+                                )}
+                                <div className="kyc-file-info">
+                                  <div className="kyc-file-name">{file.name}</div>
+                                  <div className="kyc-file-meta">
+                                    {sizeLabel ? `${kind} · ${sizeLabel}` : kind}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  className="kyc-file-remove"
+                                  aria-label={`Remove ${file.name}`}
+                                  onClick={() => removeFile(idx)}
+                                >
+                                  <MaterialIcons name="delete-outline" size={20} color="#c0392b" />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : null}
+                    </div>
 
                     {/* Declaration */}
-                    <Pressable
-                      style={styles.declarationRow}
-                      onPress={() => {
-                        clearFormError();
-                        setDeclarationAccepted((prev) => !prev);
-                      }}
-                    >
-                      <MaterialIcons
-                        name={declarationAccepted ? "check-box" : "check-box-outline-blank"}
-                        size={22}
-                        color={declarationAccepted ? C.navy : C.muted}
+                    <label className="kyc-declaration">
+                      <input
+                        type="checkbox"
+                        checked={declarationAccepted}
+                        onChange={(e) => {
+                          clearFormError();
+                          setDeclarationAccepted(e.target.checked);
+                        }}
                       />
-                      <Text style={styles.declarationText}>
+                      <span>
                         I confirm that the personal details and attached document belong to me and consent to verification review by a MalikSe verifier.
-                      </Text>
-                    </Pressable>
+                      </span>
+                    </label>
 
                     {error ? (
-                      <View accessibilityRole="alert" style={styles.errorInline}>
-                        <MaterialIcons name="error-outline" size={16} color={C.danger} style={{ marginTop: 1 }} />
-                        <Text style={styles.errorInlineText}>{error}</Text>
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel="Dismiss alert"
-                          onPress={() => setError("")}
-                          style={{ padding: 2 }}
+                      <div role="alert" className="kyc-inline-alert">
+                        <MaterialIcons name="error-outline" size={17} color="#c0392b" style={{ flexShrink: 0, marginTop: 1 }} />
+                        <span className="kyc-alert-text">{error}</span>
+                        <button
+                          type="button"
+                          className="kyc-alert-dismiss"
+                          aria-label="Dismiss alert"
+                          onClick={() => setError("")}
                         >
-                          <MaterialIcons name="close" size={15} color={C.danger} />
-                        </Pressable>
-                      </View>
+                          <MaterialIcons name="close" size={15} color="#9e2a20" />
+                        </button>
+                      </div>
                     ) : null}
 
                     {/* Submit */}
-                    <TouchableOpacity
-                      style={[
-                        styles.goldBtn,
-                        styles.fullBtn,
-                        submitting && styles.disabledBtn,
-                      ]}
+                    <button
+                      type="button"
+                      className="kyc-gold-btn is-full"
                       disabled={submitting}
-                      onPress={handleSubmitKyc}
-                      activeOpacity={0.85}
+                      onClick={handleSubmitKyc}
                     >
                       {submitting ? (
                         <>
-                          <ActivityIndicator size="small" color={C.navy} />
-                          <Text style={styles.goldBtnText}>Submitting for Verifier Review…</Text>
+                          <span className="kyc-spinner" aria-hidden="true" />
+                          <span>Submitting for Verifier Review…</span>
                         </>
                       ) : (
                         <>
-                          <MaterialIcons name="verified-user" size={18} color={C.navy} />
-                          <Text style={styles.goldBtnText}>Submit KYC to Verifier</Text>
+                          <MaterialIcons name="verified-user" size={19} color="#14213d" />
+                          <span>Submit KYC to Verifier</span>
                         </>
                       )}
-                    </TouchableOpacity>
-                  </View>
+                    </button>
+                  </div>
 
-                  <View style={styles.securityFootnote}>
-                    <MaterialIcons name="lock" size={13} color={C.green} />
-                    <Text style={styles.securityFootnoteText}>
+                  <div className="kyc-footnote">
+                    <MaterialIcons name="lock" size={15} color="#1c7c4d" style={{ flexShrink: 0, marginTop: 2 }} />
+                    <span>
                       Sent over HTTPS/TLS directly to authorized MalikSe verifiers. Never auto-approved.
-                    </Text>
-                  </View>
-                </View>
+                    </span>
+                  </div>
+                </div>
               )}
-            </View>
+            </section>
 
-            {/* Right Column: Review Process & Privacy */}
-            <View style={[styles.columnWrapper, isWide && styles.columnWrapperWide]}>
-              <View style={styles.card}>
-                <View>
-                  <View style={styles.cardHeaderRow}>
-                    <View style={styles.headerLeft}>
-                      <View style={[styles.goldIconTile, { backgroundColor: C.greenBg, borderColor: "rgba(11,138,62,0.22)" }]}>
-                        <MaterialIcons name="security" size={22} color={C.green} />
-                      </View>
-                      <View>
-                        <Text style={styles.cardHeaderTitle}>How Verification Works</Text>
-                        <Text style={styles.cardHeaderSub}>Human verifier inspection & data protection</Text>
-                      </View>
-                    </View>
-                  </View>
+            {/* Right Column: Review Process & Checklist */}
+            <aside aria-label="How verification works" className="kyc-card kyc-side-card">
+              <div className="kyc-card-head">
+                <div className="kyc-card-head-left">
+                  <div className="kyc-icon-tile is-green" aria-hidden="true">
+                    <MaterialIcons name="security" size={22} color="#1c7c4d" />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <h2 className="kyc-card-title">How Verification Works</h2>
+                    <p className="kyc-card-sub">Human verifier inspection &amp; data protection</p>
+                  </div>
+                </div>
+              </div>
 
-                  <View style={styles.privacyFeatureBox}>
-                    {[
-                      {
-                        title: "1. Submit Details & ID",
-                        body: "Enter your legal name, ID reference, address, and upload a legible JPG, PNG, or PDF scan.",
-                      },
-                      {
-                        title: "2. Verifier Cross-Check",
-                        body: "A MalikSe verifier claims your record and checks your entered details against your uploaded ID.",
-                      },
-                      {
-                        title: "3. Approval or Feedback",
-                        body: "Once approved, seller posting and direct offers unlock. If blurry or mismatched, you receive exact notes to resubmit.",
-                      },
-                      {
-                        title: "Strict Data Privacy",
-                        body: "Documents are never shared with brokers or ad networks, and are removed upon account deletion (/delete-account).",
-                      },
-                    ].map((step) => (
-                      <View key={step.title} style={styles.privacyFeatureItem}>
-                        <MaterialIcons name="check-circle" size={16} color={C.green} style={{ marginTop: 2 }} />
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.featureItemBold}>{step.title}</Text>
-                          <Text style={styles.featureItemText}>{step.body}</Text>
-                        </View>
-                      </View>
-                    ))}
-                  </View>
+              <div className="kyc-steps">
+                {[
+                  {
+                    badge: "1",
+                    title: "Submit Details & ID",
+                    body: "Enter your legal name, ID reference, address, and upload a legible JPG, PNG, or PDF scan.",
+                  },
+                  {
+                    badge: "2",
+                    title: "Verifier Cross-Check",
+                    body: "A MalikSe verifier claims your record and checks your entered details against your uploaded ID.",
+                  },
+                  {
+                    badge: "3",
+                    title: "Approval or Feedback",
+                    body: "Once approved, seller posting and direct offers unlock. If blurry or mismatched, you receive exact notes to resubmit.",
+                  },
+                  {
+                    badge: "shield",
+                    title: "Strict Data Privacy",
+                    body: "Documents are never shared with brokers or ad networks, and are removed upon account deletion (/delete-account).",
+                  },
+                ].map((step) => (
+                  <div key={step.title} className="kyc-step-row">
+                    <span className="kyc-step-dot" aria-hidden="true">
+                      {step.badge === "shield" ? (
+                        <MaterialIcons name="check-circle" size={16} color="#1c7c4d" />
+                      ) : (
+                        step.badge
+                      )}
+                    </span>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div className="kyc-step-title">{step.title}</div>
+                      <div className="kyc-step-body">{step.body}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
 
-                  <View style={styles.guidelinesBox}>
-                    <Text style={styles.guidelineHeaderTitle}>Submission Checklist</Text>
-                    <Text style={styles.guidelineText}>• Ensure all 4 corners of the document are visible with clear text.</Text>
-                    <Text style={styles.guidelineText}>• Legal name, DOB, and ID reference must match the attached ID.</Text>
-                    <Text style={styles.guidelineText}>• Upload front & back sides if using Aadhaar Card or Voter ID.</Text>
-                  </View>
-                </View>
+              <div className="kyc-checklist-box">
+                <h3 className="kyc-checklist-title">Submission Checklist</h3>
+                <ul className="kyc-checklist-list">
+                  {[
+                    "Ensure all 4 corners of the document are visible with clear text.",
+                    "Legal name, DOB, and ID reference must match the attached ID.",
+                    "Upload front & back sides if using Aadhaar Card or Voter ID.",
+                  ].map((line) => (
+                    <li key={line} className="kyc-checklist-item">
+                      <MaterialIcons name="check" size={16} color="#8a5d00" style={{ flexShrink: 0, marginTop: 2 }} />
+                      <span>{line}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
 
-                <View style={styles.securityFootnote}>
-                  <MaterialIcons name="verified" size={13} color={C.green} />
-                  <Text style={styles.securityFootnoteText}>
-                    Private platform screening. Verify official land records at land.bihar.gov.in/landbihar/Default.aspx.
-                  </Text>
-                </View>
-              </View>
-            </View>
-          </View>
-          <View style={{ marginTop: 22 }}>
+              <div className="kyc-footnote">
+                <MaterialIcons name="verified" size={15} color="#1c7c4d" style={{ flexShrink: 0, marginTop: 2 }} />
+                <span>
+                  Private platform screening. Verify official land records at{" "}
+                  <a
+                    href="https://land.bihar.gov.in/landbihar/Default.aspx"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    land.bihar.gov.in/landbihar/Default.aspx
+                  </a>
+                  .
+                </span>
+              </div>
+            </aside>
+          </div>
+
+          <div className="kyc-disclaimer-wrap">
             <GovernmentDisclaimerCard compact />
-          </View>
-        </View>
+          </div>
+        </div>
+      </main>
 
-        <WebFooter />
-      </ScrollView>
-    </View>
+      <WebFooter />
+    </div>
   );
 }
-
-const styles = premiumStyles({
-  screen: {
-    flex: 1,
-    backgroundColor: C.bg,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    justifyContent: "space-between",
-  },
-  heroBand: {
-    backgroundColor: C.navy,
-  },
-  container: {
-    width: "100%",
-    maxWidth: 1180,
-    alignSelf: "center",
-  },
-  backPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    alignSelf: "flex-start",
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    backgroundColor: "rgba(255, 255, 255, 0.12)",
-    marginBottom: 12,
-  },
-  backPillText: {
-    fontFamily: FONT_BODY,
-    color: C.white,
-    fontSize: 12.5,
-    fontWeight: "700",
-  },
-  heroTitle: {
-    fontFamily: FONT_DISPLAY,
-    color: C.white,
-    fontSize: 34,
-    lineHeight: 40,
-    fontWeight: "600",
-    letterSpacing: -0.7,
-  },
-  heroSubtitle: {
-    fontFamily: FONT_BODY,
-    color: "rgba(255, 255, 255, 0.78)",
-    fontSize: 14.5,
-    lineHeight: 22,
-    marginTop: 6,
-    maxWidth: 720,
-  },
-  errorAlert: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: C.dangerBg,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#FECACA",
-    padding: 12,
-    marginBottom: 16,
-  },
-  errorAlertText: {
-    flex: 1,
-    color: C.danger,
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  errorInline: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 6,
-    marginBottom: 10,
-    paddingHorizontal: 2,
-  },
-  errorInlineText: {
-    flex: 1,
-    color: C.danger,
-    fontSize: 12.5,
-    lineHeight: 18,
-    fontWeight: "600",
-  },
-  successAlert: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: C.greenBg,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#A7F3D0",
-    padding: 12,
-    marginBottom: 16,
-  },
-  successAlertText: {
-    flex: 1,
-    color: C.green,
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  contentGrid: {
-    width: "100%",
-    gap: 20,
-  },
-  contentGridRow: {
-    flexDirection: "row",
-    alignItems: "stretch",
-    gap: 22,
-  },
-  columnWrapper: {
-    width: "100%",
-  },
-  columnWrapperWide: {
-    flex: 1,
-  },
-  card: {
-    flex: 1,
-    backgroundColor: C.white,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: C.border,
-    padding: 22,
-    justifyContent: "space-between",
-    gap: 18,
-  },
-  loadingCard: {
-    alignItems: "center",
-    justifyContent: "center",
-    minHeight: 360,
-    gap: 12,
-  },
-  loadingText: {
-    color: C.muted,
-    fontSize: 13.5,
-  },
-  statusHero: {
-    alignItems: "center",
-    paddingVertical: 10,
-    marginBottom: 16,
-  },
-  statusBadgeCircle: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 12,
-  },
-  statusMainTitle: {
-    fontFamily: FONT_DISPLAY,
-    fontSize: 22,
-    fontWeight: "600",
-    color: C.navy,
-    textAlign: "center",
-  },
-  statusMainSubtitle: {
-    fontFamily: FONT_BODY,
-    fontSize: 13.5,
-    color: C.muted,
-    textAlign: "center",
-    marginTop: 6,
-    maxWidth: 460,
-    lineHeight: 20,
-  },
-  summaryBox: {
-    backgroundColor: C.bgSoft,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: C.border,
-    padding: 14,
-    gap: 10,
-    marginBottom: 18,
-  },
-  summaryRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 12,
-    flexWrap: "wrap",
-  },
-  summaryLabel: {
-    fontFamily: FONT_BODY,
-    fontSize: 12.5,
-    fontWeight: "600",
-    color: C.muted,
-  },
-  summaryValue: {
-    fontFamily: FONT_BODY,
-    fontSize: 13,
-    fontWeight: "700",
-    color: C.navy,
-  },
-  ctaRow: {
-    flexDirection: "row",
-    gap: 10,
-  },
-  cardHeaderRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: 10,
-    marginBottom: 16,
-  },
-  statusCornerTag: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: C.amberBg,
-    borderWidth: 1,
-    borderColor: "rgba(180, 83, 9, 0.25)",
-  },
-  statusCornerTagDanger: {
-    backgroundColor: C.dangerBg,
-    borderColor: "#FECACA",
-  },
-  statusCornerTagText: {
-    fontSize: 11.5,
-    fontWeight: "700",
-    color: C.amber,
-  },
-  headerLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  goldIconTile: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: C.goldBg,
-    borderWidth: 1,
-    borderColor: C.goldBorder,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  cardHeaderTitle: {
-    fontFamily: FONT_DISPLAY,
-    fontSize: 19,
-    fontWeight: "600",
-    color: C.navy,
-  },
-  cardHeaderSub: {
-    fontFamily: FONT_BODY,
-    fontSize: 12.5,
-    color: C.muted,
-    marginTop: 2,
-  },
-  notesBox: {
-    flexDirection: "row",
-    gap: 10,
-    backgroundColor: C.amberBg,
-    borderWidth: 1,
-    borderColor: "rgba(180,83,9,0.28)",
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 16,
-  },
-  notesTitle: {
-    fontSize: 12.5,
-    fontWeight: "800",
-    color: C.navy,
-  },
-  notesText: {
-    fontSize: 13,
-    color: C.navy,
-    marginTop: 2,
-    lineHeight: 19,
-  },
-  formGroup: {
-    marginBottom: 12,
-  },
-  twoColRow: {
-    flexDirection: "row",
-    gap: 12,
-  },
-  fieldLabel: {
-    fontFamily: FONT_BODY,
-    fontSize: 12.5,
-    fontWeight: "700",
-    color: C.navy,
-    marginBottom: 6,
-  },
-  fieldHint: {
-    fontSize: 11.5,
-    color: C.muted,
-    marginTop: 4,
-  },
-  textInput: {
-    borderWidth: 1,
-    borderColor: C.border,
-    backgroundColor: C.bgSoft,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: C.navy,
-    fontFamily: FONT_BODY,
-  },
-  docTypeChips: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 7,
-  },
-  docTypeChip: {
-    paddingVertical: 6,
-    paddingHorizontal: 11,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: C.border,
-    backgroundColor: C.bgSoft,
-    cursor: "pointer",
-  },
-  docTypeChipActive: {
-    backgroundColor: C.navy,
-    borderColor: C.navy,
-  },
-  docTypeChipText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: C.navy,
-  },
-  docTypeChipTextActive: {
-    color: C.gold,
-    fontWeight: "700",
-  },
-  docSpecRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 8,
-    backgroundColor: C.bgSoft,
-    borderWidth: 1,
-    borderColor: C.border,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    marginBottom: 10,
-  },
-  docSpecText: {
-    fontSize: 12,
-    lineHeight: 17,
-    fontWeight: "700",
-    color: C.navy,
-  },
-  docSpecSubText: {
-    fontSize: 12,
-    lineHeight: 17,
-    fontWeight: "600",
-    color: C.muted,
-  },
-  dropZone: {
-    borderWidth: 1.5,
-    borderColor: "rgba(20, 38, 62, 0.22)",
-    borderStyle: "dashed",
-    backgroundColor: C.bgSoft,
-    borderRadius: 14,
-    paddingVertical: 18,
-    paddingHorizontal: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    marginBottom: 12,
-    cursor: "pointer",
-  },
-  dropZoneActive: {
-    borderColor: C.gold,
-    backgroundColor: C.goldBg,
-  },
-  dropZoneTitle: {
-    fontSize: 13.5,
-    fontWeight: "700",
-    color: C.navy,
-  },
-  dropZoneSub: {
-    fontSize: 12,
-    color: C.muted,
-    textAlign: "center",
-  },
-  filesList: {
-    gap: 8,
-    marginBottom: 14,
-  },
-  fileRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    backgroundColor: C.bgSoft,
-    borderWidth: 1,
-    borderColor: C.border,
-    borderRadius: 10,
-    padding: 10,
-  },
-  fileThumb: {
-    width: 38,
-    height: 38,
-    borderRadius: 8,
-    backgroundColor: "#E5E7EB",
-  },
-  filePdfIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 8,
-    backgroundColor: "#FFF1F2",
-    borderWidth: 1,
-    borderColor: "#FECDD3",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  fileNameText: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: C.navy,
-  },
-  fileSizeText: {
-    fontSize: 11.5,
-    color: C.muted,
-  },
-  declarationRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-    marginBottom: 16,
-    cursor: "pointer",
-  },
-  declarationText: {
-    flex: 1,
-    fontSize: 12.5,
-    lineHeight: 18,
-    color: C.muted,
-    fontWeight: "500",
-  },
-  goldBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 7,
-    backgroundColor: C.gold,
-    borderRadius: 12,
-    paddingVertical: 13,
-    paddingHorizontal: 18,
-    cursor: "pointer",
-  },
-  goldBtnText: {
-    fontFamily: FONT_BODY,
-    color: C.navy,
-    fontSize: 14,
-    fontWeight: "800",
-  },
-  navyBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 7,
-    backgroundColor: C.navy,
-    borderRadius: 12,
-    paddingVertical: 13,
-    paddingHorizontal: 18,
-    cursor: "pointer",
-  },
-  navyBtnText: {
-    fontFamily: FONT_BODY,
-    color: C.white,
-    fontSize: 14,
-    fontWeight: "700",
-  },
-  outlineBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    backgroundColor: C.bgSoft,
-    borderWidth: 1,
-    borderColor: C.border,
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    cursor: "pointer",
-  },
-  outlineBtnText: {
-    fontFamily: FONT_BODY,
-    color: C.navy,
-    fontSize: 13.5,
-    fontWeight: "700",
-  },
-  fullBtn: {
-    width: "100%",
-  },
-  disabledBtn: {
-    opacity: 0.55,
-  },
-  securityFootnote: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: C.border,
-  },
-  securityFootnoteText: {
-    flex: 1,
-    fontSize: 12,
-    color: C.muted,
-  },
-  privacyFeatureBox: {
-    gap: 14,
-    marginBottom: 18,
-  },
-  privacyFeatureItem: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-  },
-  featureItemBold: {
-    fontSize: 13.5,
-    fontWeight: "700",
-    color: C.navy,
-  },
-  featureItemText: {
-    fontSize: 12.5,
-    lineHeight: 18,
-    color: C.muted,
-    marginTop: 2,
-  },
-  guidelinesBox: {
-    backgroundColor: C.bgSoft,
-    borderWidth: 1,
-    borderColor: C.border,
-    borderRadius: 14,
-    padding: 14,
-    gap: 6,
-  },
-  guidelineHeaderTitle: {
-    fontSize: 13.5,
-    fontWeight: "800",
-    color: C.navy,
-    marginBottom: 2,
-  },
-  guidelineText: {
-    fontSize: 12.5,
-    lineHeight: 18,
-    color: C.muted,
-  },
-  accessWrap: {
-    flex: 1,
-    justifyContent: "center",
-    paddingHorizontal: 16,
-  },
-  accessPanel: {
-    maxWidth: 460,
-    width: "100%",
-    alignSelf: "center",
-    backgroundColor: C.white,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: C.border,
-    padding: 26,
-    gap: 12,
-    alignItems: "flex-start",
-  },
-  accessTitle: {
-    fontFamily: FONT_DISPLAY,
-    fontSize: 22,
-    color: C.navy,
-  },
-  accessSubtitle: {
-    fontSize: 13.5,
-    lineHeight: 20,
-    color: C.muted,
-  },
-});
