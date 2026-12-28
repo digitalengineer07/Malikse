@@ -1,21 +1,27 @@
-import "./VisitCards.css";
-import { Link } from "react-router-dom";
-import { dashboardRoutes } from "../../src/utils/accountRoutes";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MaterialIcons } from "@/web/icons";
 import { useFocusEffect, useRouter } from "@/web/navigation";
-import React, { useCallback, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import PropertyImage from "../../components/PropertyImage";
 import AppHeader from "../../components/AppHeader";
 import WebFooter from "../../components/WebFooter";
-import { FONT_BODY, FONT_DISPLAY } from "../../constants/typography";
+import { buildPaginationRange } from "../../components/advisor/advisorQueueUtils";
+import "../../components/advisor/AdvisorQueue.css";
+import "../../components/visits/SiteVisitsPage.css";
+import {
+  VISITS_PAGE_SIZE,
+  computeVisitBucketCounts,
+  filterAndSortVisits,
+  getVisitTypeChips,
+  loadVisitsLayoutPreference,
+  saveVisitsLayoutPreference,
+  type VisitsLayout,
+  type VisitsSortKey,
+  type VisitStatusBucket,
+} from "../../components/visits/siteVisitsQueueUtils";
+import VisitCard from "../../components/visits/VisitCard";
+import VisitRow from "../../components/visits/VisitRow";
+import VisitStatusTiles from "../../components/visits/VisitStatusTiles";
+import VisitsToolbar from "../../components/visits/VisitsToolbar";
+import VisitTable from "../../components/visits/VisitTable";
 import {
   IST_DEFAULT_HOURS,
   extractSiteVisitError,
@@ -23,70 +29,63 @@ import {
 } from "../../src/services/siteVisitService";
 import { useAuthStore } from "../../src/store/authStore";
 import { useLanguageStore } from "../../src/store/languageStore";
-import type { SiteVisit, SiteVisitStatus } from "../../src/types/siteVisit.types";
+import type { SiteVisit } from "../../src/types/siteVisit.types";
+import { dashboardRoutes } from "../../src/utils/accountRoutes";
 
-const NAVY = "#14263E";
-const SUN = "#FCC61C";
-const SUN_SOFT = "#FFF1C0";
-const CREAM = "#F7F4EC";
-const MUTED = "#536174";
-const OK = "#0B8A3E";
+function VisitsPagination({
+  page,
+  totalPages,
+  onPageChange,
+}: {
+  page: number;
+  totalPages: number;
+  onPageChange: (next: number) => void;
+}) {
+  if (totalPages <= 1) return null;
+  const tokens = buildPaginationRange(page, totalPages);
 
-type FilterKey = "all" | "requested" | "active" | "completed" | "closed";
+  return (
+    <nav className="aq-pager" aria-label="Site visits pages">
+      <button
+        type="button"
+        className="aq-page-btn"
+        aria-label="Previous page"
+        disabled={page <= 1}
+        onClick={() => onPageChange(page - 1)}
+      >
+        <MaterialIcons name="chevron-left" size={18} color="#14213d" />
+      </button>
 
-function statusStyle(status: SiteVisitStatus) {
-  switch (status) {
-    case "confirmed":
-      return { bg: "#ECFDF3", fg: OK };
-    case "checked_in":
-      return { bg: "#E7EDF8", fg: "#0A45B5" };
-    case "completed":
-      return { bg: "#DCFCE7", fg: "#065F46" };
-    case "rescheduled":
-      return { bg: "#FEF3C7", fg: "#B45309" };
-    case "cancelled":
-    case "no_show":
-      return { bg: "#FEE2E2", fg: "#B42318" };
-    default:
-      return { bg: SUN_SOFT, fg: NAVY };
-  }
-}
+      {tokens.map((token, idx) =>
+        token === "ellipsis" ? (
+          <span key={`e-${idx}`} className="aq-page-ellipsis" aria-hidden="true">
+            …
+          </span>
+        ) : (
+          <button
+            key={token}
+            type="button"
+            className="aq-page-btn"
+            aria-current={token === page ? "page" : undefined}
+            aria-label={`Page ${token}`}
+            onClick={() => onPageChange(token)}
+          >
+            {token}
+          </button>
+        ),
+      )}
 
-function localizeVisitStatus(
-  status: SiteVisitStatus,
-  tx: (en: string, hi: string) => string
-) {
-  switch (status) {
-    case "pending":
-      return tx("Pending", "लंबित");
-    case "requested":
-      return tx("Requested", "अनुरोधित");
-    case "confirmed":
-      return tx("Confirmed", "पुष्ट");
-    case "rescheduled":
-      return tx("Rescheduled", "पुनर्निर्धारित");
-    case "checked_in":
-      return tx("On-Site Check-In", "साइट पर चेक-इन");
-    case "completed":
-      return tx("Verified & Completed", "सत्यापित व पूर्ण");
-    case "cancelled":
-      return tx("Cancelled", "रद्द");
-    case "no_show":
-      return tx("No-show", "अनुपस्थित");
-    default:
-      return status;
-  }
-}
-
-function formatVisitDate(dateStr: string) {
-  const parsed = new Date(`${dateStr}T12:00:00+05:30`);
-  if (!Number.isFinite(parsed.getTime())) return dateStr;
-  return parsed.toLocaleDateString("en-IN", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
+      <button
+        type="button"
+        className="aq-page-btn"
+        aria-label="Next page"
+        disabled={page >= totalPages}
+        onClick={() => onPageChange(page + 1)}
+      >
+        <MaterialIcons name="chevron-right" size={18} color="#14213d" />
+      </button>
+    </nav>
+  );
 }
 
 export default function SiteVisitsListScreen() {
@@ -94,638 +93,561 @@ export default function SiteVisitsListScreen() {
   const language = useLanguageStore((s) => s.language);
   const tx = useCallback(
     (en: string, hi: string) => (language === "hi" ? hi : en),
-    [language]
+    [language],
   );
-  const user = useAuthStore((s) => s.user);
-  const authState = useAuthStore((s) => s.authState);
+  const { user, authState, hydrated } = useAuthStore();
   const authenticated = authState === "AUTHENTICATED" && Boolean(user);
-
-  const [items, setItems] = useState<SiteVisit[]>([]);
-  const [nextCursor, setNextCursor] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState("");
-  const [filter, setFilter] = useState<FilterKey>("all");
-  const requestVersion = useRef(0);
   const canAssignAdvisor = user?.role === "verifier" || user?.role === "admin";
 
-  const loadVisits = useCallback(
-    async (mode: "initial" | "refresh" | "more" = "initial", cursor?: string) => {
-      const version = ++requestVersion.current;
-      if (!authenticated) {
-        setItems([]);
-        setNextCursor("");
-        setError("");
-        setRefreshing(false);
-        setLoadingMore(false);
-        setLoading(false);
-        return;
-      }
-      if (mode === "refresh") setRefreshing(true);
-      else if (mode === "more") setLoadingMore(true);
-      else setLoading(true);
-      setError("");
-      try {
-        const res = await siteVisitService.listVisits(
-          mode === "more" && cursor ? { cursor } : undefined
-        );
-        if (version !== requestVersion.current) return;
-        setItems((prev) =>
-          mode === "more" ? [...prev, ...res.items] : res.items
-        );
-        setNextCursor(res.nextCursor);
-      } catch (e: any) {
-        if (version !== requestVersion.current) return;
-        setError(
-          extractSiteVisitError(
-            e,
-            tx("Unable to load site visits.", "साइट विज़िट लोड नहीं हो सकीं।")
-          ).message
-        );
-      } finally {
-        if (version === requestVersion.current) {
-          setLoading(false);
-          setRefreshing(false);
-          setLoadingMore(false);
-        }
-      }
-    },
-    [authenticated, user?.id, user?.role, tx]
-  );
+  const [items, setItems] = useState<SiteVisit[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+
+  const [bucketFilter, setBucketFilter] = useState<VisitStatusBucket>("all");
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<VisitsSortKey>("newest");
+  const [layout, setLayout] = useState<VisitsLayout>(() => loadVisitsLayoutPreference());
+  const [page, setPage] = useState(1);
+  const [toast, setToast] = useState("");
+
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const resultsTopRef = useRef<HTMLDivElement>(null);
+  const hasLoadedOnceRef = useRef(false);
+  const manualRefreshRef = useRef(false);
+  const lastUserIdRef = useRef<string | undefined>(undefined);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(""), 2400);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (lastUserIdRef.current !== user?.id) {
+      lastUserIdRef.current = user?.id;
+      hasLoadedOnceRef.current = false;
+      setItems([]);
+      setPage(1);
+    }
+  }, [user?.id]);
+
+  const handleLayoutChange = (next: VisitsLayout) => {
+    setLayout(next);
+    saveVisitsLayoutPreference(next);
+  };
 
   useFocusEffect(
     useCallback(() => {
-      setItems([]);
-      setNextCursor("");
-      void loadVisits("initial");
-      return () => { requestVersion.current += 1; };
-    }, [loadVisits])
+      if (!hydrated) return;
+      if (!authenticated) {
+        setItems([]);
+        setError("");
+        setLoading(false);
+        setRefreshing(false);
+        hasLoadedOnceRef.current = false;
+        return;
+      }
+
+      let active = true;
+      const showSkeleton = !hasLoadedOnceRef.current;
+      if (showSkeleton) setLoading(true);
+      else setRefreshing(true);
+      setError("");
+
+      const loadAll = async () => {
+        // Load all cursor pages so stat tile counts, live type chips, search, sort & pagination stay exact.
+        const records = new Map<string, SiteVisit>();
+        const seenCursors = new Set<string>();
+        let cursor: string | undefined;
+        do {
+          const res = await siteVisitService.listVisits({
+            limit: 100,
+            ...(cursor ? { cursor } : {}),
+          });
+          if (!active) return;
+          for (const row of res.items) records.set(row._id, row);
+          cursor = res.nextCursor || undefined;
+          if (cursor && seenCursors.has(cursor)) {
+            throw new Error("Repeated visits cursor");
+          }
+          if (cursor) seenCursors.add(cursor);
+        } while (cursor);
+
+        if (!active) return;
+        const list = Array.from(records.values());
+        setItems(list);
+        hasLoadedOnceRef.current = true;
+        if (manualRefreshRef.current) {
+          manualRefreshRef.current = false;
+          showToast(
+            tx(
+              `Visits refreshed · ${list.length.toLocaleString("en-IN")} ${list.length === 1 ? "visit" : "visits"}`,
+              `विज़िट रीफ्रेश · ${list.length.toLocaleString("en-IN")}`,
+            ),
+          );
+        }
+      };
+
+      void loadAll()
+        .catch((e: any) => {
+          if (!active) return;
+          manualRefreshRef.current = false;
+          setError(
+            extractSiteVisitError(
+              e,
+              tx("Unable to load site visits.", "साइट विज़िट लोड नहीं हो सकीं।"),
+            ).message,
+          );
+        })
+        .finally(() => {
+          if (!active) return;
+          setLoading(false);
+          setRefreshing(false);
+        });
+
+      return () => {
+        active = false;
+      };
+    }, [hydrated, authenticated, user?.id, user?.role, revision, showToast, tx]),
   );
 
-  const filtered = useMemo(() => {
-    return items.filter((v) => {
-      if (filter === "requested") {
-        return v.status === "pending" || v.status === "requested";
-      }
-      if (filter === "active") {
-        return [
-          "pending",
-          "requested",
-          "confirmed",
-          "rescheduled",
-          "checked_in",
-        ].includes(v.status);
-      }
-      if (filter === "completed") return v.status === "completed";
-      if (filter === "closed") return ["cancelled", "no_show"].includes(v.status);
-      return true;
-    });
-  }, [items, filter]);
+  // Silent real-time refresh every 30s and when tab regains focus.
+  useEffect(() => {
+    if (!hydrated || !authenticated) return;
+    const silentRefresh = () => {
+      if (document.visibilityState === "hidden") return;
+      setRevision((v) => v + 1);
+    };
+    const timer = setInterval(silentRefresh, 30_000);
+    document.addEventListener("visibilitychange", silentRefresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", silentRefresh);
+    };
+  }, [hydrated, authenticated]);
 
-  const requestedCount = useMemo(
+  const counts = useMemo(() => computeVisitBucketCounts(items), [items]);
+  const bucketAndSearchMatches = useMemo(
     () =>
-      items.filter((v) => v.status === "pending" || v.status === "requested")
-        .length,
-    [items]
+      filterAndSortVisits(items, {
+        bucket: bucketFilter,
+        type: "all",
+        search,
+        sort,
+      }),
+    [items, bucketFilter, search, sort],
   );
+  const typeChips = useMemo(
+    () => getVisitTypeChips(bucketAndSearchMatches, typeFilter, tx),
+    [bucketAndSearchMatches, typeFilter, tx],
+  );
+  const filtered = useMemo(
+    () =>
+      filterAndSortVisits(items, {
+        bucket: bucketFilter,
+        type: typeFilter,
+        search,
+        sort,
+      }),
+    [items, bucketFilter, typeFilter, search, sort],
+  );
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / VISITS_PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = (safePage - 1) * VISITS_PAGE_SIZE;
+  const pageItems = filtered.slice(startIdx, startIdx + VISITS_PAGE_SIZE);
+
+  const hasFilters = bucketFilter !== "all" || typeFilter !== "all" || search.trim().length > 0;
+  const backTarget = user?.role ? dashboardRoutes[user.role] : "/";
+
+  const eyebrow = canAssignAdvisor
+    ? tx("STAFF VISITS", "स्टाफ विज़िट")
+    : user?.role === "advisor"
+      ? tx("ADVISOR VISITS", "एडवाइज़र विज़िट")
+      : tx("SITE VISITS", "साइट विज़िट");
+
+  const subtitle = canAssignAdvisor
+    ? tx(
+        "Review pending site visits, track meetup progress, and assign available field advisors.",
+        "लंबित साइट विज़िट देखें, प्रगति ट्रैक करें और उपलब्ध एडवाइज़र असाइन करें।",
+      )
+    : user?.role === "advisor"
+      ? tx(
+          "Chat with buyers, verify their 4-digit meetup code, unlock property maps & complete inspections.",
+          "खरीदारों से चैट करें, 4-अंकीय कोड सत्यापित करें, प्रॉपर्टी मैप खोलें और विज़िट पूरी करें।",
+        )
+      : tx(
+          `Track your requested site visits, 4-digit meetup passcodes, and advisor updates (${IST_DEFAULT_HOURS}).`,
+          `अपनी बुक की गई साइट विज़िट, 4-अंकीय कोड और एडवाइज़र अपडेट देखें (${IST_DEFAULT_HOURS})।`,
+        );
+
+  const handleBucketChange = (next: VisitStatusBucket) => {
+    setBucketFilter(next);
+    setPage(1);
+  };
+
+  const handleTypeChange = (next: string) => {
+    setTypeFilter(next);
+    setPage(1);
+  };
+
+  const handleSearchChange = (value: string) => {
+    setSearch(value);
+    setPage(1);
+  };
+
+  const handleSortChange = (next: VisitsSortKey) => {
+    setSort(next);
+    setPage(1);
+  };
+
+  const handleClearFilters = () => {
+    setBucketFilter("all");
+    setTypeFilter("all");
+    setSearch("");
+    setSort("newest");
+    setPage(1);
+  };
+
+  const handleRefresh = () => {
+    if (loading || refreshing) return;
+    manualRefreshRef.current = true;
+    setRevision((v) => v + 1);
+  };
+
+  const handlePageChange = (target: number) => {
+    const clamped = Math.min(totalPages, Math.max(1, target));
+    setPage(clamped);
+    resultsTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const handleOpenVisit = (visit: SiteVisit) => {
+    router.push(`/visits/${visit._id}` as any);
+  };
 
   return (
-    <View style={styles.screen}>
-      <AppHeader showBack={false} />
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        <View style={styles.container}>
-          <div className="visits-banner">
-              <div className="visits-heading-row">
-                {authenticated && user && (
-                  <Link
-                    className="visits-dashboard-link"
-                    to={dashboardRoutes[user.role]}
-                    aria-label={tx("Back to dashboard", "डैशबोर्ड पर वापस जाएं")}
-                    title={tx("Back to dashboard", "डैशबोर्ड पर वापस जाएं")}
-                  >
-                    <span aria-hidden="true"><MaterialIcons name="arrow-back" size={17} color="currentColor" /></span>
-                  </Link>
-                )}
-                <div>
-                <Text accessibilityRole="header" style={styles.heroTitle}>
-                  {tx("Property site visits", "प्रॉपर्टी साइट विज़िट")}
-                </Text>
-              <Text style={styles.heroSub}>
-                {canAssignAdvisor
-                  ? tx(
-                      "Review pending site visits and assign an available field advisor.",
-                      "लंबित साइट विज़िट देखें और उपलब्ध एडवाइज़र असाइन करें।"
-                    )
-                  : user?.role === "advisor"
-                    ? tx(
-                        "Chat with buyers, verify their 4-digit meetup code, unlock property maps & complete inspections.",
-                        "खरीदारों से चैट करें, 4-अंकीय कोड सत्यापित करें, प्रॉपर्टी मैप खोलें और विज़िट पूरी करें।"
-                      )
-                    : tx(
-                        `Track your requested site visits, 4-digit meetup passcodes, and advisor updates (${IST_DEFAULT_HOURS}).`,
-                        `अपनी बुक की गई साइट विज़िट, 4-अंकीय कोड और एडवाइज़र अपडेट देखें (${IST_DEFAULT_HOURS})।`
-                      )}
-              </Text>
-                </div>
+    <div className="aq-page">
+      <AppHeader showBack={false} showNavLinks showPostPropertyBtn />
+
+      <main className="aq-page-body">
+        {/* Single dark hero banner */}
+        <section className="aq-hero">
+          <div className="aq-hero-ring" aria-hidden="true" />
+          <div className="aq-hero-in">
+            <div className="aq-hero-left">
+              {authenticated && user && (
+                <button
+                  type="button"
+                  className="aq-icon-btn"
+                  aria-label={tx("Back to dashboard", "डैशबोर्ड पर वापस जाएं")}
+                  onClick={() => router.replace(backTarget)}
+                >
+                  <MaterialIcons name="arrow-back" size={20} color="#ffffff" />
+                </button>
+              )}
+              <div style={{ minWidth: 0 }}>
+                <span className="aq-eyebrow">{eyebrow}</span>
+                <h1>{tx("Property site visits", "प्रॉपर्टी साइट विज़िट")}</h1>
+                <p className="aq-hero-sub">{subtitle}</p>
               </div>
+            </div>
+
             {authenticated && (
-              <TouchableOpacity
-                testID="visits-refresh"
-                accessibilityRole="button"
-                accessibilityLabel={tx("Refresh visits", "विज़िट रीफ्रेश करें")}
-                accessibilityState={{ busy: refreshing }}
-                style={styles.refreshBtn}
-                disabled={refreshing || loading}
-                onPress={() => void loadVisits("refresh")}
+              <button
+                type="button"
+                data-testid="visits-refresh"
+                className="aq-icon-btn is-refresh"
+                aria-label={tx("Refresh visits", "विज़िट रीफ्रेश करें")}
+                title={tx("Refresh visits", "विज़िट रीफ्रेश करें")}
+                disabled={loading || refreshing}
+                onClick={handleRefresh}
               >
-                <MaterialIcons name="refresh" size={18} color={NAVY} />
-                <Text testID="visits-refresh-label" style={styles.refreshBtnText}>
-                  {refreshing ? tx("Refreshing...", "रीफ्रेश...") : tx("Refresh", "रीफ्रेश")}
-                </Text>
-              </TouchableOpacity>
+                <span className={refreshing ? "aq-spin" : ""} style={{ display: "flex" }}>
+                  <MaterialIcons name="refresh" size={21} color="#14213d" />
+                </span>
+              </button>
             )}
           </div>
+        </section>
 
-          {!authenticated ? (
-            <View style={styles.centerCard}>
-              <MaterialIcons name="lock-outline" size={32} color={NAVY} />
-              <Text style={styles.emptyTitle}>
-                {tx("Sign in to view your site visits", "साइट विज़िट देखने के लिए साइन इन करें")}
-              </Text>
-              <TouchableOpacity
-                style={styles.primaryBtn}
-                onPress={() =>
-                  router.push({ pathname: "/login", params: { returnTo: "/visits" } } as any)
-                }
-              >
-                <Text style={styles.primaryBtnText}>{tx("Go to sign in", "साइन इन करें")}</Text>
-              </TouchableOpacity>
-            </View>
+        <div className="aq-wrap">
+          {!hydrated ? (
+            <div style={{ marginTop: 28 }}>
+              <div className="aq-skel aq-card-skel" />
+            </div>
+          ) : !authenticated ? (
+            <div style={{ marginTop: 28 }}>
+              <div className="aq-state-card">
+                <div className="aq-state-icon">
+                  <MaterialIcons name="lock-outline" size={30} color="#14213d" />
+                </div>
+                <h2>
+                  {tx("Sign in to view your site visits", "साइट विज़िट देखने के लिए साइन इन करें")}
+                </h2>
+                <p>
+                  {tx(
+                    "Log in to check scheduled slots, meetup passcodes, and advisor updates.",
+                    "निर्धारित स्लॉट, मीटअप कोड और एडवाइज़र अपडेट देखने के लिए लॉग इन करें।",
+                  )}
+                </p>
+                <div className="aq-state-actions">
+                  <button
+                    type="button"
+                    className="aq-open-btn"
+                    onClick={() =>
+                      router.push({ pathname: "/login", params: { returnTo: "/visits" } } as any)
+                    }
+                  >
+                    {tx("Go to sign in", "साइन इन करें")}
+                  </button>
+                </div>
+              </div>
+            </div>
           ) : (
             <>
+              {/* Overlapping clean white status tiles (no colored bottom bars) */}
+              <VisitStatusTiles
+                counts={counts}
+                selectedBucket={bucketFilter}
+                onSelectBucket={handleBucketChange}
+                loading={loading}
+                tx={tx}
+              />
+
+              {/* Optional KYC reminder for unverified buyers */}
               {user?.role === "user" && !user?.isVerifiedIdentity && (
-                <TouchableOpacity
-                  style={styles.kycCallout}
-                  onPress={() => router.push("/kyc")}
+                <button
+                  type="button"
+                  className="sv-kyc"
+                  onClick={() => router.push("/kyc")}
                 >
-                  <MaterialIcons name="verified-user" size={22} color={NAVY} />
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text style={styles.kycTitle}>
-                      {tx("Complete KYC to book new site visits", "नई साइट विज़िट बुक करने के लिए KYC पूरा करें")}
-                    </Text>
-                    <Text style={styles.kycSub}>
+                  <span className="sv-kyc-icon" aria-hidden="true">
+                    <MaterialIcons name="verified-user" size={22} color="#14213d" />
+                  </span>
+                  <span className="sv-kyc-body">
+                    <strong>
+                      {tx(
+                        "Complete KYC to book new site visits",
+                        "नई साइट विज़िट बुक करने के लिए KYC पूरा करें",
+                      )}
+                    </strong>
+                    <span>
                       {tx(
                         "Only KYC-verified users are allowed to schedule physical property visits.",
-                        "केवल KYC-सत्यापित यूज़र ही प्रॉपर्टी विज़िट शेड्यूल कर सकते हैं।"
+                        "केवल KYC-सत्यापित यूज़र ही प्रॉपर्टी विज़िट शेड्यूल कर सकते हैं।",
                       )}
-                    </Text>
-                  </View>
-                  <MaterialIcons name="chevron-right" size={22} color={NAVY} />
-                </TouchableOpacity>
+                    </span>
+                  </span>
+                  <MaterialIcons name="chevron-right" size={22} color="#14213d" />
+                </button>
               )}
 
-              <View testID="visits-filters" style={styles.filterRow}>
-                {(
-                  [
-                    ["all", tx("All", "सभी")],
-                    [
-                      "requested",
-                      requestedCount > 0
-                        ? `${tx("Pending", "लंबित")} (${requestedCount})`
-                        : tx("Pending", "लंबित"),
-                    ],
-                    ["active", tx("Upcoming / Active", "आगामी / सक्रिय")],
-                    ["completed", tx("Verified", "सत्यापित")],
-                    ["closed", tx("Cancelled", "रद्द")],
-                  ] as const
-                ).map(([key, label]) => {
-                  const active = filter === key;
-                  return (
-                    <TouchableOpacity
-                      key={key}
-                      accessibilityRole="button" accessibilityState={{selected:active}}
-                      style={[styles.filterChip, active && styles.filterChipActive]}
-                      onPress={() => setFilter(key)}
-                    >
-                      <Text
-                        style={[
-                          styles.filterText,
-                          active && styles.filterTextActive,
-                        ]}
-                      >
-                        {label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
+              {/* Pale yellow filter & layout toolbar */}
+              <div ref={resultsTopRef}>
+                <VisitsToolbar
+                  search={search}
+                  onSearchChange={handleSearchChange}
+                  typeChips={typeChips}
+                  selectedType={typeFilter}
+                  onSelectType={handleTypeChange}
+                  sort={sort}
+                  onSortChange={handleSortChange}
+                  layout={layout}
+                  onLayoutChange={handleLayoutChange}
+                  hasActiveFilters={hasFilters}
+                  onClearFilters={handleClearFilters}
+                  tx={tx}
+                />
+              </div>
 
-              {Boolean(error) && (
-                <View style={styles.errorBanner}>
-                  <MaterialIcons name="error-outline" size={18} color="#B42318" />
-                  <Text style={styles.errorText}>{error}</Text>
-                </View>
-              )}
-
-              {loading ? (
-                <View style={styles.loaderBox}>
-                  <ActivityIndicator color={NAVY} size="large" />
-                </View>
-              ) : error && items.length === 0 ? (
-                <View style={styles.emptyCard}>
-                  <TouchableOpacity style={styles.primaryBtn} disabled={refreshing} onPress={() => void loadVisits("refresh")}>
-                    <Text style={styles.primaryBtnText}>{tx("Retry loading visits", "विज़िट फिर लोड करें")}</Text>
-                  </TouchableOpacity>
-                </View>
-              ) : filtered.length === 0 ? (
-                <View style={styles.emptyCard}>
-                  <MaterialIcons name="event-available" size={32} color={MUTED} />
-                  <Text style={styles.emptyTitle}>
-                    {tx("No site visits found", "कोई साइट विज़िट नहीं मिली")}
-                  </Text>
-                  <Text style={styles.emptySub}>
-                    {user?.role === "user"
-                      ? tx(
-                          "Open any verified listing and click Book Property Site Visit to schedule an on-site visit.",
-                          "किसी भी सत्यापित प्रॉपर्टी पर जाएं और 'प्रॉपर्टी साइट विज़िट बुक करें' पर क्लिक करें।"
-                        )
-                      : tx(
-                          "Requested and assigned property site visits will appear here.",
-                          "अनुरोधित और असाइन की गई साइट विज़िट यहाँ दिखेंगी।"
-                        )}
-                  </Text>
-                  <TouchableOpacity
-                    style={styles.primaryBtn}
-                    onPress={() => router.push("/search")}
-                  >
-                    <Text style={styles.primaryBtnText}>
-                      {tx("Explore Properties", "प्रॉपर्टी देखें")}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              ) : (
-                <div className="visit-agenda-list">
-                  {filtered.map((visit) => {
-                    const pill = statusStyle(visit.status);
-                    const prop = visit.propertyId;
-                    const advisorSummary = visit.staffId?.name
-                      ? `${visit.staffId.name}${visit.staffId.advisorCode ? ` (${visit.staffId.advisorCode})` : ""}`
-                      : tx("Pending assignment", "असाइनमेंट लंबित");
-
-                    return (
-                      <article key={visit._id} className="visit-agenda-card">
-                        <div className="visit-photo" aria-hidden="true">
-                          <MaterialIcons name="event" size={30} color={NAVY} />
-                          {prop?.media?.photos?.[0] && (
-                            <PropertyImage source={{ uri: prop.media.photos[0] }} thumbnailWidth={360} resizeMode="cover" style={StyleSheet.absoluteFill} />
-                          )}
-                        </div>
-                        <div className="visit-agenda-details">
-                          {prop?.type && <strong>{prop.type}</strong>}
-                        <TouchableOpacity
-                          style={{ gap: 4 }}
-                          accessibilityRole="link"
-                          onPress={() => router.push(`/visits/${visit._id}` as any)}
-                        >
-                          <Text style={styles.visitTitle} >
-                            {prop?.title || tx("Verified Property", "सत्यापित प्रॉपर्टी")}
-                          </Text>
-                          {Boolean(prop?.location?.district) && (
-                            <Text style={styles.locText}>
-                              {prop?.location?.district}
-                              {prop?.location?.state ? `, ${prop.location.state}` : ""}
-                            </Text>
-                          )}
-                        </TouchableOpacity>
-
-                          <View style={{ gap: 2 }}>
-                            <Text style={styles.metaText}>
-                              {tx("Advisor", "एडवाइज़र")}: {advisorSummary}
-                            </Text>
-                            {canAssignAdvisor && Boolean(visit.buyerId?.name) && (
-                              <Text style={styles.metaText}>
-                                {tx("Buyer", "खरीदार")}: {visit.buyerId?.name}
-                              </Text>
-                            )}
-                          </View>
-                        </div>
-                        <div className="visit-agenda-time">
-                          <strong>{formatVisitDate(visit.scheduledDate)}</strong>
-                          <span>{visit.slotLabel}</span>
-                        </div>
-                        <div className="visit-agenda-status">
-                          {prop?.type && <strong className="visit-mobile-type">{prop.type}</strong>}
-                          <View style={[styles.statusPill, { backgroundColor: pill.bg }]}>
-                            <Text style={[styles.statusText, { color: pill.fg }]}>
-                              {localizeVisitStatus(visit.status, tx)}
-                            </Text>
-                          </View>
-                          {Boolean(visit.checkInCode) &&
-                            user?.id &&
-                            visit.buyerId?._id === user.id && (
-                              <View style={styles.codePill}>
-                                <Text style={styles.codeLabel}>{tx("CODE", "कोड")}</Text>
-                                <Text style={styles.codeDigits}>{visit.checkInCode}</Text>
-                              </View>
-                            )}
-                        </div>
-                          <div className="visit-actions">
-
-                            <TouchableOpacity
-                              style={styles.manageBtn}
-                              onPress={() => router.push(`/visits/${visit._id}` as any)}
-                            >
-                              <Text style={styles.manageBtnText}>
-                                {tx("Manage Visit", "विज़िट प्रबंधन")}
-                              </Text>
-                              <MaterialIcons name="chevron-right" size={18} color={SUN} />
-                            </TouchableOpacity>
-                          </div>
-                      </article>
-                    );
-                  })}
+              {Boolean(error) && items.length > 0 && (
+                <div className="sv-error-inline" role="alert">
+                  <MaterialIcons name="error-outline" size={18} color="#c0392b" />
+                  <span>{error}</span>
                 </div>
               )}
 
-              {Boolean(nextCursor) && (
-                <TouchableOpacity
-                  style={styles.loadMoreBtn}
-                  disabled={loadingMore}
-                  onPress={() => void loadVisits("more", nextCursor)}
-                >
-                  {loadingMore ? (
-                    <ActivityIndicator color={NAVY} />
-                  ) : (
-                    <Text style={styles.loadMoreText}>
-                      {tx("Load older visits", "पुरानी विज़िट लोड करें")}
-                    </Text>
+              {/* Count line */}
+              {!loading && !(error && items.length === 0) && (
+                <div className="aq-count-line" aria-live="polite">
+                  <span>
+                    {filtered.length === 0 ? (
+                      tx("Showing 0 Site Visits", "0 साइट विज़िट दिख रही हैं")
+                    ) : (
+                      <>
+                        {tx("Showing", "दिखा रहे हैं")}{" "}
+                        <strong>
+                          {(startIdx + 1).toLocaleString("en-IN")}–
+                          {Math.min(startIdx + VISITS_PAGE_SIZE, filtered.length).toLocaleString(
+                            "en-IN",
+                          )}
+                        </strong>{" "}
+                        {tx("of", "में से")}{" "}
+                        <strong>{filtered.length.toLocaleString("en-IN")}</strong>{" "}
+                        {filtered.length === 1
+                          ? tx("Site Visit", "साइट विज़िट")
+                          : tx("Site Visits", "साइट विज़िट")}
+                      </>
+                    )}
+                  </span>
+                  {hasFilters && (
+                    <button
+                      type="button"
+                      className="aq-btn-outline"
+                      style={{ minHeight: 36, padding: "0 14px", fontSize: 12.5 }}
+                      onClick={handleClearFilters}
+                    >
+                      {tx("Clear filters", "फ़िल्टर साफ़ करें")}
+                    </button>
                   )}
-                </TouchableOpacity>
+                </div>
+              )}
+
+              {/* Loading skeleton */}
+              {loading && (
+                <div className="aq-cards-grid" aria-busy="true" aria-label="Loading site visits">
+                  {Array.from({ length: 4 }, (_, i) => (
+                    <div key={i} className="aq-skel aq-card-skel" />
+                  ))}
+                </div>
+              )}
+
+              {/* Error state */}
+              {!loading && Boolean(error) && items.length === 0 && (
+                <div className="aq-state-card" role="alert">
+                  <div className="aq-state-icon is-err">
+                    <MaterialIcons name="error-outline" size={30} color="#c0392b" />
+                  </div>
+                  <h2>{tx("Could not load site visits", "साइट विज़िट लोड नहीं हो सकीं")}</h2>
+                  <p>{error}</p>
+                  <div className="aq-state-actions">
+                    <button type="button" className="aq-open-btn" onClick={handleRefresh}>
+                      {tx("Retry", "फिर प्रयास करें")}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Empty state */}
+              {!loading && !(error && items.length === 0) && filtered.length === 0 && (
+                <div className="aq-state-card">
+                  <div className="aq-state-icon">
+                    <MaterialIcons name="event-available" size={30} color="#14213d" />
+                  </div>
+                  <h2>
+                    {hasFilters
+                      ? tx("No matching site visits", "कोई मिलती-जुलती साइट विज़िट नहीं")
+                      : tx("No site visits found", "कोई साइट विज़िट नहीं मिली")}
+                  </h2>
+                  <p>
+                    {hasFilters
+                      ? tx(
+                          "Try adjusting your status tile, property type, or search text.",
+                          "अधिक विज़िट देखने के लिए स्थिति, प्रकार या खोज शब्द बदलें।",
+                        )
+                      : user?.role === "user"
+                        ? tx(
+                            "Open any verified listing and click Book Property Site Visit to schedule an on-site visit.",
+                            "किसी भी सत्यापित प्रॉपर्टी पर जाएं और 'प्रॉपर्टी साइट विज़िट बुक करें' पर क्लिक करें।",
+                          )
+                        : tx(
+                            "Requested and assigned property site visits will appear here.",
+                            "अनुरोधित और असाइन की गई साइट विज़िट यहाँ दिखेंगी।",
+                          )}
+                  </p>
+                  <div className="aq-state-actions">
+                    {hasFilters ? (
+                      <button type="button" className="aq-open-btn" onClick={handleClearFilters}>
+                        {tx("Clear filters", "फ़िल्टर साफ़ करें")}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="aq-open-btn"
+                        onClick={() => router.push("/search")}
+                      >
+                        {tx("Explore Properties", "प्रॉपर्टी देखें")}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Active Layout Results */}
+              {!loading && !(error && items.length === 0) && pageItems.length > 0 && (
+                <>
+                  {layout === "cards" && (
+                    <section
+                      className="aq-cards-grid"
+                      aria-label={tx("Site visits cards", "साइट विज़िट कार्ड")}
+                    >
+                      {pageItems.map((visit) => (
+                        <VisitCard
+                          key={visit._id}
+                          visit={visit}
+                          currentUserId={user?.id}
+                          showBuyerName={canAssignAdvisor}
+                          onOpen={handleOpenVisit}
+                          tx={tx}
+                        />
+                      ))}
+                    </section>
+                  )}
+
+                  {layout === "list" && (
+                    <section
+                      className="aq-list"
+                      aria-label={tx("Site visits list", "साइट विज़िट सूची")}
+                    >
+                      {pageItems.map((visit) => (
+                        <VisitRow
+                          key={visit._id}
+                          visit={visit}
+                          currentUserId={user?.id}
+                          showBuyerName={canAssignAdvisor}
+                          onOpen={handleOpenVisit}
+                          tx={tx}
+                        />
+                      ))}
+                    </section>
+                  )}
+
+                  {layout === "table" && (
+                    <VisitTable
+                      items={pageItems}
+                      currentUserId={user?.id}
+                      showBuyerName={canAssignAdvisor}
+                      onOpen={handleOpenVisit}
+                      tx={tx}
+                    />
+                  )}
+
+                  <VisitsPagination
+                    page={safePage}
+                    totalPages={totalPages}
+                    onPageChange={handlePageChange}
+                  />
+                </>
               )}
             </>
           )}
-        </View>
-        <WebFooter />
-      </ScrollView>
+        </div>
+      </main>
 
+      <WebFooter />
 
-    </View>
+      <div className={`aq-toast${toast ? " is-show" : ""}`} role="status" aria-live="polite">
+        {toast}
+      </div>
+    </div>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    minHeight: "100%" as any,
-    backgroundColor: CREAM,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    justifyContent: "space-between",
-  },
-  container: {
-    width: "100%",
-    maxWidth: 1080,
-    alignSelf: "center",
-    paddingHorizontal: 18,
-    paddingVertical: 22,
-    gap: 16,
-  },
-  heroTitle: {
-    fontFamily: FONT_DISPLAY,
-    fontWeight: "700",
-    fontSize: 28,
-    lineHeight: 34,
-    color: "#FFFFFF",
-  },
-  heroSub: {
-    fontFamily: FONT_BODY,
-    fontSize: 14,
-    lineHeight: 20,
-    color: "#E2E8F0",
-    maxWidth: 680,
-  },
-  refreshBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: SUN,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 999,
-  },
-  refreshBtnText: {
-    fontFamily: FONT_BODY,
-    fontWeight: "800",
-    fontSize: 13,
-    color: NAVY,
-  },
-  kycCallout: {
-    backgroundColor: SUN_SOFT,
-    borderRadius: 16,
-    padding: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    borderWidth: 1,
-    borderColor: SUN,
-  },
-  kycTitle: {
-    fontFamily: FONT_BODY,
-    fontWeight: "800",
-    fontSize: 14,
-    color: NAVY,
-  },
-  kycSub: {
-    fontFamily: FONT_BODY,
-    fontSize: 12.5,
-    color: MUTED,
-  },
-  filterRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  filterChip: {
-    backgroundColor: "#FFFFFF",
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.12)",
-  },
-  filterChipActive: {
-    backgroundColor: NAVY,
-    borderColor: NAVY,
-  },
-  filterText: {
-    fontFamily: FONT_BODY,
-    fontWeight: "700",
-    fontSize: 13,
-    color: NAVY,
-  },
-  filterTextActive: {
-    color: "#FFFFFF",
-  },
-  cardsGrid: {
-    gap: 12,
-  },
-  rowBetween: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-  },
-  statusPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  statusText: {
-    fontFamily: FONT_BODY,
-    fontWeight: "800",
-    fontSize: 11.5,
-  },
-  codePill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: NAVY,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  codeLabel: {
-    fontFamily: FONT_BODY,
-    fontWeight: "700",
-    fontSize: 10,
-    color: "#CBD5E1",
-  },
-  codeDigits: {
-    fontFamily: FONT_BODY,
-    fontWeight: "800",
-    fontSize: 13,
-    color: SUN,
-    letterSpacing: 1.5,
-  },
-  visitTitle: {
-    textTransform: "capitalize",
-    fontFamily: FONT_DISPLAY,
-    fontWeight: "700",
-    fontSize: 18,
-    lineHeight: 24,
-    color: NAVY,
-  },
-  locText: {
-    textTransform: "capitalize",
-    fontFamily: FONT_BODY,
-    fontSize: 13,
-    color: MUTED,
-  },
-  metaText: {
-    fontFamily: FONT_BODY,
-    fontWeight: "600",
-    fontSize: 13,
-    color: MUTED,
-  },
-  cardActions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: 8,
-  },
-  manageBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: NAVY,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    minHeight: 44,
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.12)",
-  },
-  manageBtnText: {
-    fontFamily: FONT_BODY,
-    fontWeight: "800",
-    fontSize: 12.5,
-    color: SUN,
-  },
-  loaderBox: {
-    paddingVertical: 48,
-    alignItems: "center",
-  },
-  centerCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 20,
-    padding: 28,
-    alignItems: "center",
-    gap: 12,
-  },
-  emptyCard: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 20,
-    padding: 28,
-    alignItems: "center",
-    gap: 10,
-  },
-  emptyTitle: {
-    fontFamily: FONT_DISPLAY,
-    fontWeight: "700",
-    fontSize: 18,
-    color: NAVY,
-    textAlign: "center",
-  },
-  emptySub: {
-    fontFamily: FONT_BODY,
-    fontSize: 13.5,
-    lineHeight: 20,
-    color: MUTED,
-    textAlign: "center",
-    maxWidth: 460,
-  },
-  primaryBtn: {
-    backgroundColor: SUN,
-    borderRadius: 999,
-    paddingHorizontal: 20,
-    paddingVertical: 11,
-    marginTop: 4,
-  },
-  primaryBtnText: {
-    fontFamily: FONT_BODY,
-    fontWeight: "800",
-    fontSize: 14,
-    color: NAVY,
-  },
-  errorBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: "#FEF3F2",
-    borderRadius: 12,
-    padding: 12,
-  },
-  errorText: {
-    flex: 1,
-    fontFamily: FONT_BODY,
-    fontWeight: "700",
-    fontSize: 13,
-    color: "#B42318",
-  },
-  loadMoreBtn: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 999,
-    paddingVertical: 12,
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "rgba(20, 38, 62, 0.12)",
-  },
-  loadMoreText: {
-    fontFamily: FONT_BODY,
-    fontWeight: "800",
-    fontSize: 13.5,
-    color: NAVY,
-  },
-});

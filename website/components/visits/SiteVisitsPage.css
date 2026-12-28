@@ -1,0 +1,267 @@
+/* Site visits queue-specific extensions built on AdvisorQueue.css design tokens. */
+
+.sv-kyc {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  text-align: left;
+  padding: 15px 18px;
+  margin-bottom: 16px;
+  border-radius: 22px;
+  border: 1.5px solid var(--aq-y);
+  background: var(--aq-toolbar);
+  color: var(--aq-navy);
+  cursor: pointer;
+  box-shadow: var(--aq-shadow);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.sv-kyc:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--aq-shadow-lg);
+}
+
+.sv-kyc-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: #fff1c0;
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+
+.sv-kyc-body {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.sv-kyc-body strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--aq-navy);
+}
+
+.sv-kyc-body span {
+  font-size: 12.5px;
+  color: var(--aq-mut);
+  line-height: 1.4;
+}
+
+.sv-meta-list {
+  display: grid;
+  gap: 3px;
+  margin-top: 2px;
+}
+
+.sv-meta-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--aq-mut);
+  overflow-wrap: anywhere;
+}
+
+.sv-meta-line strong {
+  color: var(--aq-navy);
+  font-weight: 700;
+}
+
+.sv-schedule {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex: none;
+  text-align: right;
+}
+
+.sv-schedule-date {
+  font-family: var(--aq-serif);
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--aq-navy);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.sv-schedule-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--aq-mut);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.sv-schedule-price {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1c7c4d;
+  font-variant-numeric: tabular-nums;
+}
+
+.sv-code-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--aq-navy);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.sv-code-pill b {
+  color: var(--aq-y);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  font-variant-numeric: tabular-nums;
+}
+
+.sv-row-schedule {
+  display: grid;
+  gap: 2px;
+}
+
+.sv-row-schedule .sv-schedule-date {
+  font-size: 15.5px;
+}
+
+.sv-table-sub {
+  font-size: 12px;
+  color: var(--aq-mut);
+  margin-top: 2px;
+}
+
+.sv-table-date {
+  font-family: var(--aq-serif);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--aq-navy);
+  white-space: nowrap;
+}
+
+.sv-error-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #fde7e4;
+  border: 1px solid #f7c5be;
+  border-radius: 18px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  color: #c0392b;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+/* Site visits single-row compact toolbar */
+.sv-toolbar {
+  padding: 12px 14px;
+}
+
+.sv-toolbar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sv-search {
+  flex: 1 1 220px;
+  max-width: 280px;
+  min-width: 190px;
+}
+
+.sv-type-chips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.sv-toolbar-controls {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: nowrap;
+  flex: none;
+}
+
+.sv-row-grid {
+  grid-template-columns: 92px minmax(0, 1.4fr) minmax(175px, 0.85fr) minmax(150px, 0.85fr) auto;
+}
+
+@media (max-width: 1020px) {
+  .sv-toolbar-controls {
+    margin-left: 0;
+  }
+
+  .sv-row-grid {
+    grid-template-columns: 82px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "thumb main action"
+      "thumb nums badges";
+  }
+}
+
+@media (max-width: 680px) {
+  .sv-search {
+    flex: 1 1 100%;
+    max-width: none;
+    min-width: 0;
+  }
+
+  .sv-type-chips {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .sv-toolbar-controls {
+    width: 100%;
+    margin-left: 0;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+
+  .sv-schedule {
+    align-items: flex-start;
+    text-align: left;
+    width: 100%;
+    padding-top: 8px;
+    border-top: 1px dashed var(--aq-line);
+  }
+
+  .sv-schedule-date {
+    font-size: 16.5px;
+  }
+
+  .sv-row-grid {
+    grid-template-columns: 76px minmax(0, 1fr);
+    grid-template-areas:
+      "thumb main"
+      "nums nums"
+      "badges badges"
+      "action action";
+  }
+
+  .sv-row-schedule {
+    border-top: 1px dashed var(--aq-line);
+    padding-top: 8px;
+  }
+}
