@@ -256,7 +256,11 @@ export default function PropertyDetailView({
     .filter(Boolean)
     .join(" · ");
 
-  // Status badge logic
+  // Status & listing source logic
+  const listingSource = p?.listingSource === "malikse" ? "malikse" : p?.listingSource === "agent" ? "agent" : "owner";
+  const isMalikSeListing = listingSource === "malikse";
+  const isAgentListing = listingSource === "agent";
+  const isDirectListing = isMalikSeListing || isAgentListing;
   const isVerified = p?.status === "verified" || Boolean(p?.badges?.fullyVerified);
   const isSold = p?.status === "sold";
   const bhkText =
@@ -577,6 +581,16 @@ export default function PropertyDetailView({
                     <MaterialIcons name="sell" size={13} color="#b42318" />
                     Sold
                   </span>
+                ) : isMalikSeListing ? (
+                  <span className="pd-tag is-green">
+                    <MaterialIcons name="verified" size={13} color="#0b8a3e" />
+                    Verified by MalikSe Team
+                  </span>
+                ) : isAgentListing ? (
+                  <span className="pd-tag is-blue">
+                    <MaterialIcons name="badge" size={13} color="#1f5fbf" />
+                    Posted by Agent
+                  </span>
                 ) : (
                   <span className={`pd-tag ${isVerified ? "is-green" : "is-amber"}`}>
                     <MaterialIcons
@@ -587,10 +601,12 @@ export default function PropertyDetailView({
                     {isVerified ? "Platform-Reviewed Property" : "Under MalikSe Review"}
                   </span>
                 )}
-                <span className="pd-tag is-blue">
-                  <MaterialIcons name="person-outline" size={13} color="#6f4b00" />
-                  Owner listing
-                </span>
+                {!isAgentListing && (
+                  <span className="pd-tag is-blue">
+                    <MaterialIcons name={isMalikSeListing ? "verified-user" : "person-outline"} size={13} color="#6f4b00" />
+                    {isMalikSeListing ? "Posted by MalikSe" : "Owner listing"}
+                  </span>
+                )}
                 <span className="pd-tag">{TYPE_SHORT_TAGS[rawType] || rawType.toUpperCase()}</span>
                 {bhkText && <span className="pd-tag">{bhkText}</span>}
                 {mauza && <span className="pd-tag">Mauza: {mauza}</span>}
@@ -797,32 +813,54 @@ export default function PropertyDetailView({
               </div>
             </section>
 
-            {/* 4. MalikSe Platform Review Summary Card */}
-            <section className="pd-card pd-rev">
-              <h3 className="pd-rev-head">
-                <MaterialIcons name="verified-user" size={18} color="#0b6e32" />
-                <span>MalikSe Platform Review Summary</span>
-              </h3>
-              <div className="pd-checks">
-                {reviewItems.map((item) => (
-                  <div key={item.text} className="pd-check">
-                    <span
-                      className={`pd-check-icon${item.tone === "pending" ? " is-pending" : item.tone === "warn" ? " is-warn" : ""}`}
-                    >
-                      <MaterialIcons
-                        name={item.tone === "warn" ? "priority-high" : item.tone === "pending" ? "schedule" : "check"}
-                        size={14}
-                        color={item.tone === "pending" ? "#4d6255" : "#ffffff"}
-                      />
-                    </span>
-                    <span>{item.text}</span>
-                  </div>
-                ))}
-              </div>
-              <p className="pd-rev-note">
-                MalikSe staff check owner KYC IDs, submitted property documents, and map coordinates (with site visits when applicable). A Verified badge means MalikSe reviewed the listing and does not guarantee legal title.
-              </p>
-            </section>
+            {/* 4. Review Summary (Owner/MalikSe) or Simple Notice (Agent listings are never verified by MalikSe) */}
+            {isAgentListing ? (
+              <section className="pd-card pd-rev is-agent" aria-label="Agent listing notice">
+                <h3 className="pd-rev-head">
+                  <MaterialIcons name="info-outline" size={18} color="#8a5d00" />
+                  <span>Agent Listing · Please Verify</span>
+                </h3>
+                <p className="pd-rev-note">
+                  This property is posted directly by an independent agent, not verified by MalikSe. MalikSe is not responsible for agent-listed properties. Please visit the site and verify all property details and original documents yourself before making any decision.
+                </p>
+              </section>
+            ) : isMalikSeListing ? (
+              <section className="pd-card pd-rev" aria-label="MalikSe Team verification notice">
+                <h3 className="pd-rev-head">
+                  <MaterialIcons name="verified-user" size={18} color="#0b6e32" />
+                  <span>Verified by MalikSe Team</span>
+                </h3>
+                <p className="pd-rev-note" style={{ marginTop: 0, color: "#0b6e32", fontWeight: 500 }}>
+                  This property is verified and listed directly by the MalikSe Team.
+                </p>
+              </section>
+            ) : (
+              <section className="pd-card pd-rev">
+                <h3 className="pd-rev-head">
+                  <MaterialIcons name="verified-user" size={18} color="#0b6e32" />
+                  <span>MalikSe Platform Review Summary</span>
+                </h3>
+                <div className="pd-checks">
+                  {reviewItems.map((item) => (
+                    <div key={item.text} className="pd-check">
+                      <span
+                        className={`pd-check-icon${item.tone === "pending" ? " is-pending" : item.tone === "warn" ? " is-warn" : ""}`}
+                      >
+                        <MaterialIcons
+                          name={item.tone === "warn" ? "priority-high" : item.tone === "pending" ? "schedule" : "check"}
+                          size={14}
+                          color={item.tone === "pending" ? "#4d6255" : "#ffffff"}
+                        />
+                      </span>
+                      <span>{item.text}</span>
+                    </div>
+                  ))}
+                </div>
+                <p className="pd-rev-note">
+                  MalikSe staff check owner KYC IDs, submitted property documents, and map coordinates (with site visits when applicable). A Verified badge means MalikSe reviewed the listing and does not guarantee legal title.
+                </p>
+              </section>
+            )}
 
             {/* 5. Overview & Specifications Card */}
             <section className="pd-card">
@@ -951,7 +989,13 @@ export default function PropertyDetailView({
                 )}
               </div>
               <div className="pd-price-meta">
-                <span className="pd-price-support">Owner listing · Advisor support</span>
+                <span className="pd-price-support">
+                  {isDirectListing
+                    ? isMalikSeListing
+                      ? "MalikSe direct · Advisor support"
+                      : "Agent listing · Advisor support"
+                    : "Owner listing · Advisor support"}
+                </span>
                 {p?.negotiable && <span className="pd-tag is-green">Negotiable</span>}
               </div>
 
@@ -1012,12 +1056,20 @@ export default function PropertyDetailView({
                 </button>
               </div>
 
-              <div className="pd-note">
+              <div className={`pd-note${isAgentListing ? " is-agent" : ""}`}>
                 <span className="pd-note-icon">
-                  <MaterialIcons name="shield" size={18} color="#0b8a3e" />
+                  <MaterialIcons
+                    name={isAgentListing ? "info-outline" : "shield"}
+                    size={18}
+                    color={isAgentListing ? "#8a5d00" : "#0b8a3e"}
+                  />
                 </span>
                 <span>
-                  MalikSe reviews owner submissions. Check the original documents independently before purchasing.
+                  {isAgentListing
+                    ? "Posted directly by an independent agent, not verified by MalikSe. Verify all details and original documents yourself before purchasing."
+                    : isMalikSeListing
+                      ? "Verified and listed directly by the MalikSe Team."
+                      : "MalikSe reviews owner submissions. Check the original documents independently before purchasing."}
                 </span>
               </div>
             </section>

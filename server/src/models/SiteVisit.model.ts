@@ -58,6 +58,7 @@ export interface ISiteVisit extends Document {
   propertyId: Types.ObjectId;
   buyerId: Types.ObjectId;
   ownerId: Types.ObjectId;
+  assignedVerifierId?: Types.ObjectId;
   staffId?: Types.ObjectId;
   inquiryId?: Types.ObjectId;
   scheduledDate: string;
@@ -130,6 +131,7 @@ const siteVisitSchema = new Schema<ISiteVisit>(
     propertyId: { type: Schema.Types.ObjectId, ref: "Property", required: true },
     buyerId: { type: Schema.Types.ObjectId, ref: "User", required: true },
     ownerId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    assignedVerifierId: { type: Schema.Types.ObjectId, ref: "User", required: false },
     staffId: { type: Schema.Types.ObjectId, ref: "User", required: false },
     inquiryId: { type: Schema.Types.ObjectId, ref: "Inquiry" },
     scheduledDate: { type: String, required: true },
@@ -172,6 +174,7 @@ siteVisitSchema.index(
 siteVisitSchema.index({ propertyId: 1, scheduledDate: 1, slotStart: 1, status: 1 });
 siteVisitSchema.index({ staffId: 1, scheduledDate: 1, slotStart: 1, status: 1 });
 siteVisitSchema.index({ buyerId: 1, createdAt: -1, _id: -1 });
+siteVisitSchema.index({ assignedVerifierId: 1, createdAt: -1, _id: -1 });
 siteVisitSchema.index({ staffId: 1, createdAt: -1, _id: -1 });
 siteVisitSchema.index({ propertyId: 1, createdAt: -1, _id: -1 });
 siteVisitSchema.index({ status: 1, slotStartUtc: 1 });

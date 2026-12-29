@@ -37,6 +37,7 @@ export default function RoleDashboard({ role, title, subtitle: _subtitle, sectio
   const compact = width < 680;
   const cardWidth = compact ? "100%" : width < 1000 || sections.length === 2 ? "48%" : "31.8%";
   const isAdvisor = role === "advisor";
+  const usesFloatingDock = ["user", "agent", "malikse"].includes(role);
   const fixedStatusInset = isAdvisor || role === "admin";
   const reviewRoute = isAdvisor ? sections[0]?.route : undefined;
   const hasAccess = authState === "AUTHENTICATED" && user?.role === role;
@@ -51,7 +52,7 @@ export default function RoleDashboard({ role, title, subtitle: _subtitle, sectio
   return <View style={styles.screen}>
     {focused && <StatusBar style="light" />}
     {fixedStatusInset && <View pointerEvents="none" style={[styles.advisorStatusInset, { height: insets.top }]} />}
-    <ScrollView contentContainerStyle={{ paddingBottom: hasAccess ? 20 : insets.bottom + 20 }}>
+    <ScrollView contentContainerStyle={{ paddingBottom: hasAccess ? (usesFloatingDock ? Math.max(insets.bottom, 16) + 108 : 20) : insets.bottom + 24 }}>
       <View style={[styles.header, { paddingTop: fixedStatusInset ? 14 : insets.top + 14 }]}>
         <View style={styles.sun} pointerEvents="none" />
         <View style={styles.ray} pointerEvents="none" />
@@ -65,19 +66,19 @@ export default function RoleDashboard({ role, title, subtitle: _subtitle, sectio
               onPress={() => router.replace("/home")}>
               <BrandLockup />
             </TouchableOpacity>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={language === "en" ? "Switch to Hindi" : "Switch to English"}
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={language === "en" ? "Switch language to Hindi" : "Switch language to English"}
               style={styles.language} onPress={toggleLanguage}>
-              <Text style={styles.buttonLabel}>{language === "en" ? "H" : "E"}</Text>
+              <MaterialIcons name="translate" size={16} color="#fff" />
+              <Text style={styles.languageText}>{language === "en" ? "हि" : "EN"}</Text>
             </TouchableOpacity>
             {hasAccess && <NotificationBell />}
           </View>
-          {hasAccess && <>
-            {!workspace && <View style={styles.workspace}>
-              <Text style={[styles.eyebrow, styles.onNavy]}>{tx("MALIKSE / YOUR WORKSPACE", "MALIKSE / आपका कार्यक्षेत्र")}</Text>
+          {hasAccess && (
+            <View style={styles.titleRow}>
+              <Text accessibilityRole="header" style={styles.title}>{title}</Text>
               <View style={styles.rolePill}><View style={styles.roleDot} /><Text style={styles.roleText}>{localizedRole}</Text></View>
-            </View>}
-            <Text accessibilityRole="header" style={styles.title}>{title}</Text>
-          </>}
+            </View>
+          )}
         </View>
       </View>
       <View style={[styles.content, compact && styles.horizontalCompact]}>
@@ -251,19 +252,20 @@ const styles = StyleSheet.create({
   header: { backgroundColor: navy, borderBottomLeftRadius: 34, borderBottomRightRadius: 34, overflow: "hidden" },
   headerInner: { width: "100%", maxWidth: 1200, alignSelf: "center", paddingHorizontal: 32, paddingBottom: 24, gap: 8 },
   horizontalCompact: { paddingHorizontal: 20 },
-  sun: { position: "absolute", width: 176, height: 176, borderRadius: 88, right: -55, top: -65, backgroundColor: yellow },
+  sun: { position: "absolute", width: 150, height: 150, borderRadius: 75, right: -64, top: -72, backgroundColor: "rgba(252,198,28,0.22)" },
   ray: { position: "absolute", width: 76, height: 214, borderRadius: 40, right: 62, top: 66, backgroundColor: "#1C3556", transform: [{ rotate: "-30deg" }] },
-  topline: { flexDirection: "row", gap: 10, alignItems: "center", marginBottom: 10 },
-  back: { width: 44, height: 44, borderRadius: 22, backgroundColor: "#244268", alignItems: "center", justifyContent: "center" },
-  brand: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44 },
-  language: { width: 44, height: 44, borderRadius: 22, backgroundColor: "#FFF1C0", alignItems: "center", justifyContent: "center" },
-  toplineWithContent: { marginBottom: brandHeader.gap - 4 },
-  workspace: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" },
+  topline: { flexDirection: "row", gap: 8, alignItems: "center", marginBottom: 10 },
+  back: { width: 42, height: 42, borderRadius: 21, backgroundColor: "#244268", alignItems: "center", justifyContent: "center" },
+  brand: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8, minHeight: 42, minWidth: 0 },
+  language: { flexDirection: "row", gap: 4, minWidth: 52, height: 40, paddingHorizontal: 10, borderRadius: 20, backgroundColor: "rgba(255,255,255,0.14)", borderWidth: 1, borderColor: "rgba(255,255,255,0.24)", alignItems: "center", justifyContent: "center" },
+  languageText: { color: "#fff", fontSize: 12.5, fontFamily: "ManropeExtraBold" },
+  toplineWithContent: { marginBottom: brandHeader.gap - 6 },
+  titleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" },
   eyebrow: { color: muted, fontFamily: "ManropeExtraBold", fontSize: 10, letterSpacing: 1.3 },
   onNavy: { color: "#E7EDF5" },
-  rolePill: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 6, paddingHorizontal: 12, backgroundColor: "#FFF1C0", borderRadius: 20 },
+  rolePill: { flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 5, paddingHorizontal: 11, backgroundColor: "#FCC61C", borderRadius: 20 },
   roleDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: navy },
-  roleText: { textTransform: "capitalize", color: navy, fontSize: 12, fontFamily: "ManropeBold" },
+  roleText: { textTransform: "capitalize", color: navy, fontSize: 12, fontFamily: "ManropeExtraBold" },
   title: { color: "#fff", fontSize: brandHeader.headingSize, lineHeight: brandHeader.headingLineHeight, fontFamily: "Fraunces" },
   subtitle: { color: "#E7EDF5", fontFamily: "Manrope", fontSize: 14, lineHeight: 21, maxWidth: 680 },
   content: { width: "100%", maxWidth: 1200, alignSelf: "center", paddingHorizontal: 32, paddingTop: 20, gap: 18 },

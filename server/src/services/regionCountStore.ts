@@ -4,6 +4,7 @@ import { Property } from "../models/Property.model";
 import { User } from "../models/User.model";
 import { invalidatePublicResponses, publicBusy } from "./publicCacheGeneration";
 import { publishedFilter } from "./marketplace";
+import { kycDemoMode } from "./security";
 
 const id = "public-regions-v1";
 let timer: NodeJS.Timeout | undefined;
@@ -60,10 +61,37 @@ async function rebuild() {
   try {
     // Recount only in this background job, never in the map's request handler.
     // First collapse listings by owner/location/type to keep the owner join small.
+    const kycExpr = kycDemoMode()
+      ? { $or: [{ $eq: ["$isVerifiedIdentity", true] }, { $eq: ["$demoKycComplete", true] }] }
+      : { $eq: ["$isVerifiedIdentity", true] };
     const buckets = await Property.aggregate([
       { $match: publishedFilter },
-      { $group: { _id: { owner: "$ownerId", state: "$location.state", district: "$location.district", pincode: { $ifNull: ["$location.pincode", ""] }, type: "$type" }, count: { $sum: 1 }, latSum: { $sum: "$location.lat" }, lngSum: { $sum: "$location.lng" } } },
-      { $lookup: { from: User.collection.name, localField: "_id.owner", foreignField: "_id", pipeline: [{ $match: { isSuspended: { $ne: true }, isActive: { $ne: false } } }, { $project: { _id: 1 } }], as: "owner" } },
+      { $group: { _id: {
+        owner: "$ownerId",
+        needsKyc: { $and: [{ $eq: ["$listingSource", "agent"] }, { $ne: ["$badges.fullyVerified", true] }] },
+        state: "$location.state",
+        district: "$location.district",
+        pincode: { $ifNull: ["$location.pincode", ""] },
+        type: "$type",
+      }, count: { $sum: 1 }, latSum: { $sum: "$location.lat" }, lngSum: { $sum: "$location.lng" } } },
+      { $lookup: {
+        from: User.collection.name,
+        let: { ownerId: "$_id.owner", needsKyc: "$_id.needsKyc" },
+        pipeline: [
+          { $match: {
+            $expr: {
+              $and: [
+                { $eq: ["$_id", "$$ownerId"] },
+                { $ne: ["$isSuspended", true] },
+                { $ne: ["$isActive", false] },
+                { $cond: ["$$needsKyc", kycExpr, true] },
+              ],
+            },
+          } },
+          { $project: { _id: 1 } },
+        ],
+        as: "owner",
+      } },
       { $match: { "owner.0": { $exists: true } } },
       { $group: { _id: { state: "$_id.state", district: "$_id.district", pincode: "$_id.pincode", type: "$_id.type" }, count: { $sum: "$count" }, latSum: { $sum: "$latSum" }, lngSum: { $sum: "$lngSum" } } },
     ]).option({ maxTimeMS: 30_000, allowDiskUse: true });

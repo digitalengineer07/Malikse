@@ -238,16 +238,26 @@ export function sanitizeKycRecordForReviewer(
   const canInspectFullRecord = claimedByViewer;
   const locked = row.kycStatus === "pending" && !claimedByViewer;
   if (locked) {
-    // Never expose a previous submission's notes or applicant identifiers in an open queue.
+    // Show applicant display name and account role so verifiers can identify the request
+    // while keeping contact details, ID fields, scans, and prior notes strictly locked until claimed.
+    const applicantName = String(row.kycDetails?.fullName || row.name || "").trim();
     return {
-      _id: String(row._id), name: "", createdAt: row.createdAt,
-      kycStatus: row.kycStatus, kycSubmittedAt: row.kycSubmittedAt,
-      kycRevision: row.kycRevision ?? 0, isVerifiedIdentity:false,
-      kycAssignedVerifierId: assignedId, canInspectFullRecord:false,
-      kycDocumentsCount: row.kycDocuments?.length || 0,
-      kycHistory: (row.kycHistory || []).map((event:any)=>({
-        action:event.action, actorRole:event.actorRole, at:event.at
-      }))
+      _id: String(row._id),
+      name: applicantName,
+      role: row.role === "agent" ? "agent" : "user",
+      createdAt: row.createdAt,
+      kycStatus: row.kycStatus,
+      kycSubmittedAt: row.kycSubmittedAt,
+      kycRevision: row.kycRevision ?? 0,
+      isVerifiedIdentity: false,
+      kycAssignedVerifierId: assignedId,
+      canInspectFullRecord: false,
+      kycDocumentsCount: Array.isArray(row.kycDocuments) ? row.kycDocuments.length : 0,
+      kycHistory: (row.kycHistory || []).map((event: any) => ({
+        action: event.action,
+        actorRole: event.actorRole,
+        at: event.at,
+      })),
     };
   }
   const canSeeDecisionTrail = isAdmin || claimedByViewer || reviewedByViewer;
@@ -267,6 +277,7 @@ export function sanitizeKycRecordForReviewer(
   return {
     _id: String(row._id),
     name: row.name,
+    role: row.role === "agent" ? "agent" : "user",
     ...(canInspectFullRecord ? { mobile: row.mobile, email: row.email } : {}),
     createdAt: row.createdAt,
     kycStatus: row.kycStatus || "not_submitted",

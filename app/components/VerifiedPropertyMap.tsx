@@ -6,7 +6,7 @@ import { addParcelBaseLayer, hasParcelBoundary, parcelStyle } from "../src/utils
 import { propertyZoomStyles, validMapPoint, type MapFocus } from "../src/utils/nativeMapHtml";
 import { useL } from "../src/i18n/localize";
 
-export default function VerifiedPropertyMap({ properties, onSelect, focus, zoomControls = false, twoFingerPan = false }: { properties: Property[]; onSelect: (property: Property) => void; focus?: MapFocus; zoomControls?: boolean; twoFingerPan?: boolean; selectedId?: string | null; onGestureChange?: (active: boolean) => void }) {
+export default function VerifiedPropertyMap({ properties, onSelect, focus, zoomControls = false, twoFingerPan = false, fixedPreview = false }: { properties: Property[]; onSelect: (property: Property) => void; focus?: MapFocus; zoomControls?: boolean; twoFingerPan?: boolean; fixedPreview?: boolean; selectedId?: string | null; onGestureChange?: (active: boolean) => void }) {
   const { tx } = useL();
   const container = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
@@ -26,9 +26,10 @@ export default function VerifiedPropertyMap({ properties, onSelect, focus, zoomC
         zoomDelta: 0.5,
         bounceAtZoomLimits: false,
         fadeAnimation: false,
-        scrollWheelZoom: !twoFingerPan && !zoomControls,
-        zoomControl: zoomControls,
-        ...(twoFingerPan && { dragging: false, touchZoom: true, doubleClickZoom: false, boxZoom: false }),
+        scrollWheelZoom: !twoFingerPan && !zoomControls && !fixedPreview,
+        zoomControl: zoomControls && !fixedPreview,
+        ...(fixedPreview && { dragging: false, touchZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false }),
+        ...(twoFingerPan && !fixedPreview && { dragging: false, touchZoom: true, doubleClickZoom: false, boxZoom: false }),
       }).setView([25.6, 85.1], 7);
       
       // Use satellite base layer if viewing a single property (popup from details), else use OSM for marketplace.
@@ -74,12 +75,22 @@ export default function VerifiedPropertyMap({ properties, onSelect, focus, zoomC
         }
         map.flyTo([focus.lat, focus.lng], Math.max(1, Math.min(19, focus.zoom)), { animate: true, duration: 0.55 });
       }
-      else if (points.length) map.fitBounds(L.latLngBounds(points), { padding: [65, 65], maxZoom: properties.length === 1 ? 19 : 14 });
-      resize = new ResizeObserver(() => map?.invalidateSize());
+      else if (points.length) {
+        const hasBoundary = properties.some(property => hasParcelBoundary(property.parcelPoints));
+        map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [48, 64], paddingBottomRight: [48, 36], maxZoom: properties.length === 1 ? (hasBoundary ? 19 : 17) : 14 });
+      }
+      resize = new ResizeObserver(() => {
+        if (!map) return;
+        map.invalidateSize({ pan: false });
+        if (fixedPreview && points.length) {
+          const hasBoundary = properties.some(property => hasParcelBoundary(property.parcelPoints));
+          map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [48, 64], paddingBottomRight: [48, 36], maxZoom: properties.length === 1 ? (hasBoundary ? 19 : 17) : 14, animate: false });
+        }
+      });
       resize.observe(container.current);
     }).catch(() => { if (active) setFailed(true); });
     return () => { active = false; resize?.disconnect(); removeLeafletMap(map); };
-  }, [properties, onSelect, focus, zoomControls, twoFingerPan]);
+  }, [properties, onSelect, focus, zoomControls, twoFingerPan, fixedPreview]);
   return <View style={styles.map}>
     {Platform.OS === "web" && <>
       {zoomControls && <style>{propertyZoomStyles}</style>}

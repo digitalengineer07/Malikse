@@ -49,7 +49,7 @@ export function nativeMapHtml(options: NativeMapOptions, assets?: NativeMapAsset
   const leaflet = assets ? inlineScript(assets.leafletJs) : '<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" onerror="send(\'error\')"></script>';
   const vectorGrid = !options.regions ? "" : assets ? inlineScript(assets.vectorGridJs) : '<script src="https://unpkg.com/leaflet.vectorgrid@1.3.0/dist/Leaflet.VectorGrid.bundled.min.js" onerror="send(\'boundaryError\')"></script>';
   return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">${css}<style>
-html,body,#map{height:100%;width:100%;margin:0}body{background:#F7F4EC;font-family:Arial,sans-serif}.leaflet-zoom-animated,.leaflet-tile{will-change:transform}.price{display:inline-block;background:#14263E;color:#FCC61C;padding:8px 12px;border:2px solid white;border-radius:22px;font-size:13px;font-weight:bold;white-space:nowrap;box-shadow:0 2px 4px #0003}.price.selected{background:#FCC61C;color:#14263E;border-color:#14263E}.search-pin{display:flex;flex-direction:column;align-items:center;width:168px;pointer-events:none}.search-pin-label{background:#DC2626;color:#fff;padding:4px 9px;border-radius:14px;border:2px solid #fff;font-size:11px;font-weight:bold;white-space:nowrap;max-width:162px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 3px 8px #0004}.search-pin-dot{width:14px;height:14px;margin-top:3px;border-radius:7px;background:#DC2626;border:3px solid #fff;box-shadow:0 2px 6px #0005}.vertex{background:#fff;border:3px solid #059669;border-radius:50%;box-sizing:border-box}.tools{position:absolute;bottom:25px;left:10px;right:10px;z-index:1000;display:flex;gap:8px;justify-content:center}.tools button{min-height:44px;padding:8px 16px;background:white;border:1px solid #cbd5e1;border-radius:12px;color:#19334a;font-weight:bold}.tools button:disabled{opacity:.5}.leaflet-control-attribution{font-size:9px}
+html,body,#map{height:100%;width:100%;margin:0}body{background:#F7F4EC;font-family:Arial,sans-serif}.leaflet-zoom-animated,.leaflet-tile{will-change:transform}.pin-wrap{display:flex;flex-direction:column;align-items:center;width:max-content;transform:translate(-50%,-100%);pointer-events:auto}.price{display:inline-block;background:#14263E;color:#FCC61C;padding:6px 12px;border:2px solid white;border-radius:20px;font-size:12.5px;font-weight:bold;white-space:nowrap;box-shadow:0 3px 8px #0004;line-height:1.2}.price.selected{background:#FCC61C;color:#14263E;border-color:#14263E}.price-stem{width:0;height:0;border-left:5px solid transparent;border-right:5px solid transparent;border-top:6px solid #14263E;margin-top:-1px}.price.selected+.price-stem{border-top-color:#14263E}.price-dot{width:10px;height:10px;border-radius:50%;background:#FCC61C;border:2.5px solid #14263E;box-shadow:0 0 0 2px #fff,0 2px 5px #0005;margin-top:1px}.search-pin{display:flex;flex-direction:column;align-items:center;width:168px;pointer-events:none}.search-pin-label{background:#DC2626;color:#fff;padding:4px 9px;border-radius:14px;border:2px solid #fff;font-size:11px;font-weight:bold;white-space:nowrap;max-width:162px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 3px 8px #0004}.search-pin-dot{width:14px;height:14px;margin-top:3px;border-radius:7px;background:#DC2626;border:3px solid #fff;box-shadow:0 2px 6px #0005}.vertex{background:#fff;border:3px solid #059669;border-radius:50%;box-sizing:border-box}.tools{position:absolute;bottom:25px;left:10px;right:10px;z-index:1000;display:flex;gap:8px;justify-content:center}.tools button{min-height:44px;padding:8px 16px;background:white;border:1px solid #cbd5e1;border-radius:12px;color:#19334a;font-weight:bold}.tools button:disabled{opacity:.5}.leaflet-control-attribution{font-size:9px}
 ${options.zoomControls ? propertyZoomStyles : ""}
 </style></head><body><div id="map" class="${options.zoomControls ? "property-zoom-map" : ""}" aria-label="Property map"></div><script>
 function send(type,payload){window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({type,payload}));}
@@ -58,7 +58,14 @@ try {
 const data=${data};
 const mapEl=document.getElementById('map');
 if(data.twoFingerPan)mapEl.style.touchAction='pan-y pinch-zoom';
-const map=L.map('map',{preferCanvas:true,zoomSnap:0,zoomDelta:0.5,bounceAtZoomLimits:false,fadeAnimation:false,inertia:true,inertiaDeceleration:3000,scrollWheelZoom:false,zoomControl:!!data.zoomControls,...(data.editable?{touchZoom:false,doubleClickZoom:false,boxZoom:false}:{}),...(data.twoFingerPan?{dragging:false,touchZoom:true,doubleClickZoom:false,boxZoom:false}:{}),...(data.fixedPreview?{dragging:false,touchZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,zoomControl:false}:{}),...(data.marketplace?{minZoom:3.8,maxZoom:18,maxBounds:[[4,64],[39,101]]}:{})}).setView([25.6,85.1],7);
+const map=L.map('map',{preferCanvas:true,zoomSnap:0,zoomDelta:0.5,bounceAtZoomLimits:false,fadeAnimation:false,inertia:!data.fixedPreview,inertiaDeceleration:3000,scrollWheelZoom:false,zoomControl:!!data.zoomControls,...(data.editable?{touchZoom:false,doubleClickZoom:false,boxZoom:false}:{}),...(data.twoFingerPan?{dragging:false,touchZoom:true,doubleClickZoom:false,boxZoom:false}:{}),...(data.fixedPreview?{dragging:false,touchZoom:false,doubleClickZoom:false,boxZoom:false,keyboard:false,zoomControl:false,tap:false}:{}),...(data.marketplace?{minZoom:3.8,maxZoom:18,maxBounds:[[4,64],[39,101]]}:{})}).setView([25.6,85.1],7);
+let isProgrammaticMove=false;
+let hasFittedBounds=false;
+let userInteracted=false;
+let lastFitW=0;
+let lastFitH=0;
+const hasValidCoords=p=>p&&Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&Math.abs(p.lat)<=90&&Math.abs(p.lng)<=180&&(Math.abs(p.lat)>0.001||Math.abs(p.lng)>0.001);
+map.on('dragstart zoomstart',()=>{if(!isProgrammaticMove&&hasFittedBounds)userInteracted=true;});
 if(data.twoFingerPan){
  let twoActive=false;
  mapEl.addEventListener('touchstart',e=>{
@@ -111,19 +118,31 @@ setLayer(!!data.satellite);
 window.setParcelSatellite=(sat)=>{setLayer(!!sat);};
 let loaded=false;
 tiles.on('tileload',()=>{if(!loaded){loaded=true;send('ready');}});
-let points=data.points.slice(),closed=points.length>=3;
+let points=(data.points||[]).filter(hasValidCoords),closed=points.length>=3;
 const parcel=L.layerGroup().addTo(map);
 let undoButton,clearButton,finishButton;
 function draw(){
  parcel.clearLayers();
- if(points.length>=2){const coordinates=points.map(p=>[p.lat,p.lng]);(closed?L.polygon(coordinates,{color:'#059669',fillOpacity:.25}):L.polyline(coordinates,{color:'#059669'})).addTo(parcel);}
- points.forEach((p,i)=>{
-  const marker=L.marker([p.lat,p.lng],{draggable:!!data.editable,icon:L.divIcon({className:'vertex',iconSize:[18,18],iconAnchor:[9,9]})}).addTo(parcel);
-  marker.on('dragend',()=>{const p=marker.getLatLng();points[i]={lat:p.lat,lng:p.lng};draw();send('points',points);});
- });
+ if(points.length>=2){
+  const coordinates=points.map(p=>[p.lat,p.lng]);
+  if(closed){
+   L.polygon(coordinates,{color:'#ffffff',weight:5,opacity:0.8,fill:false,lineJoin:'round',interactive:false}).addTo(parcel);
+   L.polygon(coordinates,{color:'#10B981',weight:3,fillColor:'#059669',fillOpacity:.28,lineJoin:'round'}).addTo(parcel);
+  }else{
+   L.polyline(coordinates,{color:'#059669',weight:3}).addTo(parcel);
+  }
+ }
+ if(!data.fixedPreview){
+  points.forEach((p,i)=>{
+   const marker=L.marker([p.lat,p.lng],{draggable:!!data.editable,icon:L.divIcon({className:'vertex',iconSize:[18,18],iconAnchor:[9,9]})}).addTo(parcel);
+   marker.on('dragend',()=>{const p=marker.getLatLng();points[i]={lat:p.lat,lng:p.lng};draw();send('points',points);});
+  });
+ }
  if(undoButton){undoButton.disabled=!points.length;clearButton.disabled=!points.length;finishButton.disabled=points.length<3||closed;}
 }
 const bounds=[];
+let renderedParcelCount=0;
+let renderedPinCount=0;
 const propertyLayer=L.layerGroup().addTo(map);
 const propertyLabels=new Map();
 window.selectPropertyPin=id=>{
@@ -134,30 +153,79 @@ function updateProperties(pins,parcels){
 propertyLayer.clearLayers();
 propertyLabels.clear();
 bounds.length=0;
+renderedParcelCount=0;
+renderedPinCount=0;
 (parcels || []).forEach(parcel=>{
- const coordinates=parcel.points.filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&Math.abs(p.lat)<=90&&Math.abs(p.lng)<=180).map(p=>[p.lat,p.lng]);
+ const coordinates=(parcel.points||[]).filter(hasValidCoords).map(p=>[p.lat,p.lng]);
  if(coordinates.length<3)return;
- L.polygon(coordinates,{color:data.marketplace?'#0284C7':'#10B981',weight:2.5,fillColor:data.marketplace?'#38BDF8':'#059669',fillOpacity:.25}).addTo(propertyLayer).on('click',()=>send('select',parcel.id));
+ renderedParcelCount++;
+ if(!data.marketplace){
+  L.polygon(coordinates,{color:'#ffffff',weight:5,opacity:0.85,fill:false,lineJoin:'round',interactive:false}).addTo(propertyLayer);
+ }
+ L.polygon(coordinates,{color:data.marketplace?'#0284C7':'#10B981',weight:data.marketplace?2.5:3,fillColor:data.marketplace?'#38BDF8':'#059669',fillOpacity:data.marketplace?.25:.28,lineJoin:'round'}).addTo(propertyLayer).on('click',()=>send('select',parcel.id));
  coordinates.forEach(p=>bounds.push(p));
 });
-pins.forEach(pin=>{
+(pins || []).filter(hasValidCoords).forEach(pin=>{
+ renderedPinCount++;
+ const wrap=document.createElement('div');wrap.className='pin-wrap';
  const label=document.createElement('div');label.className='price';label.textContent=pin.label;
+ const stem=document.createElement('div');stem.className='price-stem';
+ const dot=document.createElement('div');dot.className='price-dot';
+ wrap.appendChild(label);wrap.appendChild(stem);wrap.appendChild(dot);
  propertyLabels.set(pin.id,label);
- const marker=L.marker([pin.lat,pin.lng],{title:pin.title,icon:L.divIcon({html:label,className:'',iconSize:[90,40],iconAnchor:[45,40]})}).addTo(propertyLayer);
+ const marker=L.marker([pin.lat,pin.lng],{title:pin.title,icon:L.divIcon({html:wrap,className:'',iconSize:[0,0],iconAnchor:[0,0]})}).addTo(propertyLayer);
  marker.on('click',()=>{
   window.selectPropertyPin(pin.id);
   send('select',pin.id);
  });
  bounds.push([pin.lat,pin.lng]);
 });
+points.forEach(p=>bounds.push([p.lat,p.lng]));
 }
 function fitPropertyBounds(){
  if(!bounds.length)return;
  map.invalidateSize({pan:false});
  const size=map.getSize();
- if(size.x<=0||size.y<=0)return;
- const padding=Math.min(50,Math.floor(Math.min(size.x,size.y)/5));
- map.fitBounds(bounds,{padding:[padding,padding],maxZoom:18,animate:false});
+ // Android WebView frequently initializes at 0x0 before layout completes; wait for real dimensions.
+ if(size.x<40||size.y<40)return;
+ lastFitW=size.x;
+ lastFitH=size.y;
+ const hasBoundary=renderedParcelCount>0||points.length>=3;
+ const singlePinOnly=!hasBoundary&&renderedPinCount===1&&bounds.length===1;
+ const padX=Math.min(54,Math.max(28,Math.floor(size.x*0.14)));
+ const padTop=Math.min(72,Math.max(52,Math.floor(size.y*0.2)));
+ const padBottom=Math.min(48,Math.max(28,Math.floor(size.y*0.12)));
+ const maxZoom=singlePinOnly?17:(hasBoundary?19:14);
+ isProgrammaticMove=true;
+ try{
+  if(singlePinOnly){
+   map.setView(bounds[0],maxZoom,{animate:false});
+  }else{
+   map.fitBounds(bounds,{paddingTopLeft:[padX,padTop],paddingBottomRight:[padX,padBottom],maxZoom,animate:false});
+  }
+  hasFittedBounds=true;
+ }finally{
+  isProgrammaticMove=false;
+ }
+}
+function applyInitialView(force){
+ if(data.focus&&Number.isFinite(data.focus.lat)&&Number.isFinite(data.focus.lng)&&Math.abs(data.focus.lat)<=90&&Math.abs(data.focus.lng)<=180&&Number.isFinite(data.focus.zoom)){
+  map.invalidateSize({pan:false});
+  const size=map.getSize();
+  if(size.x<40||size.y<40)return;
+  if(!force&&hasFittedBounds&&size.x===lastFitW&&size.y===lastFitH)return;
+  lastFitW=size.x;lastFitH=size.y;
+  renderFocusPin(data.focus.lat,data.focus.lng,data.focus.label);
+  isProgrammaticMove=true;
+  try{map.setView([data.focus.lat,data.focus.lng],Math.max(1,Math.min(19,data.focus.zoom)),{animate:false});hasFittedBounds=true;}
+  finally{isProgrammaticMove=false;}
+  return;
+ }
+ if(!bounds.length)return;
+ const size=map.getSize();
+ if(!force&&hasFittedBounds&&!data.fixedPreview)return;
+ if(!force&&hasFittedBounds&&data.fixedPreview&&size.x===lastFitW&&size.y===lastFitH)return;
+ fitPropertyBounds();
 }
 window.fitPropertyBounds=fitPropertyBounds;
 window.updatePropertyData=(pins,parcels,fit)=>{
@@ -188,12 +256,7 @@ let satellite=false;
 const layerButton=control('Satellite',()=>{satellite=!satellite;setLayer(satellite);layerButton.textContent=satellite?'Street':'Satellite';});
 document.body.appendChild(controls);
 ` : ""}
-points.forEach(p=>bounds.push([p.lat,p.lng]));
-if(data.focus && Number.isFinite(data.focus.lat) && Number.isFinite(data.focus.lng) && Math.abs(data.focus.lat)<=90 && Math.abs(data.focus.lng)<=180 && Number.isFinite(data.focus.zoom)){
- renderFocusPin(data.focus.lat,data.focus.lng,data.focus.label);
- map.setView([data.focus.lat,data.focus.lng],Math.max(1,Math.min(19,data.focus.zoom)));
-}
-else if(bounds.length)map.fitBounds(bounds,data.fixedPreview ? {padding:[38,38],maxZoom:points.length>=3?17:14,animate:false} : {padding:[50,50],maxZoom:points.length || data.parcels?.length ?18:14});
+applyInitialView(true);
 if(data.editable){
  const tools=document.createElement('div');tools.className='tools';
  let editMode='boundary', pin;
@@ -221,9 +284,24 @@ if(data.editable){
  });
 }
 draw();
+applyInitialView(false);
+// Re-fit after WebView layout completes so pins & parcel boundaries never stick at (0,0).
+const refitIfNeeded=()=>{
+ map.invalidateSize({pan:false});
+ if(data.fixedPreview||(!userInteracted&&!hasFittedBounds)){
+  applyInitialView(!!data.fixedPreview);
+ }
+};
+requestAnimationFrame(refitIfNeeded);
+setTimeout(refitIfNeeded,120);
+setTimeout(refitIfNeeded,400);
+if(typeof ResizeObserver!=='undefined'){
+ new ResizeObserver(refitIfNeeded).observe(mapEl);
+}
+window.addEventListener('load',refitIfNeeded);
+window.addEventListener('resize',refitIfNeeded);
 // The controls are usable before slow tile servers deliver their first image.
 send('ready');
-window.addEventListener('resize',()=>{map.invalidateSize({pan:false});});
 } catch(error){send('error');}
 </script></body></html>`;
 }

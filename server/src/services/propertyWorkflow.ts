@@ -117,6 +117,46 @@ export function validateListing(data: any) {
   return null;
 }
 
+export function validateMalikSeListingBounds(data: any) {
+  const object = (v: any) => v && typeof v === "object" && !Array.isArray(v);
+  if (!object(data) || !object(data.location)) return "Provide valid listing and location objects";
+  if (!["land", "flat", "house", "shop", "office"].includes(data.type)) return "Invalid property type";
+  if (typeof data.location.state !== "string" || !data.location.state.trim() || data.location.state.length > 500) {
+    return "State is required";
+  }
+  if (typeof data.location.district !== "string" || !data.location.district.trim() || data.location.district.length > 500) {
+    return "District is required";
+  }
+  const { lat, lng } = data.location;
+  if (!Number.isFinite(lat) || Math.abs(lat) > 90 || !Number.isFinite(lng) || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) {
+    return "Provide valid non-zero GPS coordinates";
+  }
+  if (![data.price, data.totalArea, data.sellableArea].every((n) => Number.isFinite(n) && n > 0)) {
+    return "Price and areas must be positive numbers";
+  }
+  if (data.sellableArea > data.totalArea) return "Sellable area cannot exceed total area";
+  if (data.title !== undefined && (typeof data.title !== "string" || data.title.length > 500)) return "Invalid title";
+  if (data.description !== undefined && (typeof data.description !== "string" || data.description.length > 10000)) return "Invalid description";
+  if (data.roadWidth !== undefined && (!Number.isFinite(data.roadWidth) || data.roadWidth < 0)) return "Invalid road width";
+  if (
+    data.parcelPoints !== undefined &&
+    (!Array.isArray(data.parcelPoints) ||
+      data.parcelPoints.length > 500 ||
+      data.parcelPoints.some(
+        (p: any) =>
+          !object(p) ||
+          !Number.isFinite(p.lat) ||
+          Math.abs(p.lat) > 90 ||
+          !Number.isFinite(p.lng) ||
+          Math.abs(p.lng) > 180 ||
+          (p.lat === 0 && p.lng === 0)
+      ))
+  ) {
+    return "Invalid boundary coordinates";
+  }
+  return null;
+}
+
 export const activeStaffFilter = { isActive: { $ne: false }, isSuspended: { $ne: true }, passwordHash: { $exists: true, $nin: [null, ""] } };
 export const operationalStaffFilter = { isActive: { $ne: false }, isSuspended: { $ne: true } };
 
@@ -272,7 +312,10 @@ export function hasActiveReviewClaim(
   return false;
 }
 
-export function photoEditState(property: Partial<IProperty> & { verificationHistory?: any[] }): PhotoEditState {
+export function photoEditState(
+  property: Partial<IProperty> & { verificationHistory?: any[] },
+  actorRole?: string
+): PhotoEditState {
   const status = property.status || "draft";
   if (status === "draft" || status === "correction_required") {
     return { canReplacePhotos: true, claimed: false, lockReason: "" };
@@ -304,6 +347,23 @@ export function photoEditState(property: Partial<IProperty> & { verificationHist
     };
   }
   if (status === "verified") {
+    if (isDirectListingSource(property.listingSource)) {
+      if (property.listingSource !== "malikse" && property.badges?.fullyVerified) {
+        return {
+          canReplacePhotos: false,
+          claimed: true,
+          lockReason: "This listing was verified by MalikSe staff. Photos are locked to preserve its Verified badge.",
+        };
+      }
+      if (actorRole !== undefined && !["agent", "malikse"].includes(actorRole)) {
+        return {
+          canReplacePhotos: false,
+          claimed: true,
+          lockReason: "Only active Agent or MalikSe accounts can edit photos on a live direct listing.",
+        };
+      }
+      return { canReplacePhotos: true, claimed: false, lockReason: "" };
+    }
     return {
       canReplacePhotos: false,
       claimed: true,
@@ -325,4 +385,18 @@ export async function transition(property: IProperty, changes: object, event: ob
   return updated;
 }
 
-export const publicFields = "referenceCode title description bedrooms bathrooms furnishing type location parcelPoints totalArea sellableArea boundary roadWidth price negotiable media disclosures status badges firstPublishedAt createdAt updatedAt";
+export function isDirectListingSource(source?: string | null): boolean {
+  return source === "agent" || source === "malikse";
+}
+
+export function canEditListingInStatus(
+  property: { listingSource?: string | null; status?: string; badges?: { fullyVerified?: boolean } | null },
+  actorRole?: string
+): boolean {
+  if (property.status === "draft" || property.status === "correction_required") return true;
+  if (property.listingSource !== "malikse" && property.badges?.fullyVerified) return false;
+  if (actorRole !== undefined && !["agent", "malikse"].includes(actorRole)) return false;
+  return isDirectListingSource(property.listingSource) && property.status === "verified";
+}
+
+export const publicFields = "referenceCode listingSource directPublishedAt title description bedrooms bathrooms furnishing type location parcelPoints totalArea sellableArea boundary roadWidth price negotiable media disclosures status badges firstPublishedAt createdAt updatedAt";

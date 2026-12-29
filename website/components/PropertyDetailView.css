@@ -563,6 +563,22 @@
   border-left: 4px solid var(--pd-g);
 }
 
+.pd-rev.is-agent {
+  background: #fffdf5;
+  border: 1px solid #ebd7a7;
+  border-left: 4px solid #d9730d;
+}
+
+.pd-rev.is-agent .pd-rev-head {
+  color: #8a5d00;
+  margin-bottom: 8px;
+}
+
+.pd-rev.is-agent .pd-rev-note {
+  margin-top: 0;
+  color: #536174;
+}
+
 .pd-rev-head {
   display: flex;
   align-items: center;

@@ -4,7 +4,6 @@ import React, { useState } from "react";
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Linking } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { t } from "../src/i18n/translations";
-import SellerCommissionNotice from "./SellerCommissionNotice";
 import { useL } from "../src/i18n/localize";
 import { useAuthStore } from "../src/store/authStore";
 import { userService } from "../src/services/userService";
@@ -20,7 +19,7 @@ interface OfferSheetProps {
 export default function OfferSheet({ askingPrice, onSubmit, onCancel }: OfferSheetProps) {
   const { language, tx } = useL();
   const user = useAuthStore((s) => s.user);
-  const needsTerms = Boolean(user?.role === "user" && !user?.termsAcceptedAt);
+  const needsTerms = Boolean((user?.role === "user" || user?.role === "agent") && !user?.termsAcceptedAt);
   const [termsAccepted, setTermsAccepted] = useState(!needsTerms);
   const [offer, setOffer] = useState(askingPrice.toString());
   const [loading, setLoading] = useState(false);
@@ -61,8 +60,6 @@ export default function OfferSheet({ askingPrice, onSubmit, onCancel }: OfferShe
         keyboardType="numeric"
         placeholder={tx("Enter amount in ₹", "राशि ₹ में दर्ज करें")}
       />
-
-      <SellerCommissionNotice price={parsedOffer} />
 
       {needsTerms && (
         <TouchableOpacity

@@ -5,21 +5,96 @@ import { Property } from "../models/Property.model";
 import SiteVisit from "../models/SiteVisit.model";
 import { User } from "../models/User.model";
 import { resolveFallbackStaff } from "./propertyWorkflow";
-import { accountEnabled, identityApproved } from "./security";
+import { accountEnabled, identityApproved, kycDemoMode } from "./security";
+
+export type ListingSource = "owner" | "agent" | "malikse";
+
+export function listingSourceMatch(source?: string): Record<string, any> {
+  const clean = String(source || "").trim().toLowerCase();
+  if (clean === "owner") return { listingSource: { $nin: ["agent", "malikse"] as ("agent" | "malikse")[] } };
+  if (clean === "agent") return { listingSource: "agent" as const };
+  if (clean === "malikse") return { listingSource: "malikse" as const };
+  return {};
+}
 
 export const publishedFilter = {
   status: "verified" as const,
   reservedDealId: null,
-  "badges.fullyVerified": true,
-  "advisorReview.decision": { $ne: "reject" as const },
-  "verifierReview.decision": "approve" as const,
+  $or: [
+    {
+      listingSource: { $nin: ["agent", "malikse"] as ("agent" | "malikse")[] },
+      "badges.fullyVerified": true,
+      "advisorReview.decision": { $ne: "reject" as const },
+      "verifierReview.decision": "approve" as const,
+    },
+    { listingSource: "agent" as const },
+    { listingSource: "malikse" as const },
+  ],
 };
+
+export function isListingPublished(property: {
+  status?: string;
+  reservedDealId?: unknown;
+  listingSource?: string | null;
+  badges?: { fullyVerified?: boolean } | null;
+  advisorReview?: { decision?: string } | null;
+  verifierReview?: { decision?: string } | null;
+} | null | undefined): boolean {
+  if (!property || property.status !== "verified") return false;
+  if (property.listingSource === "agent" || property.listingSource === "malikse") {
+    return true;
+  }
+  return Boolean(
+    property.badges?.fullyVerified &&
+    property.verifierReview?.decision === "approve" &&
+    property.advisorReview?.decision !== "reject"
+  );
+}
+export function isDirectAgentUnverified(property: {
+  listingSource?: string | null;
+  badges?: { fullyVerified?: boolean } | null;
+} | null | undefined): boolean {
+  return Boolean(property && property.listingSource === "agent" && !property.badges?.fullyVerified);
+}
+
+export function isOwnerEligibleForPublicListing(
+  owner: { isSuspended?: boolean; isActive?: boolean; isVerifiedIdentity?: boolean; demoKycComplete?: boolean } | null | undefined,
+  property: { listingSource?: string | null; badges?: { fullyVerified?: boolean } | null } | null | undefined
+): boolean {
+  if (!owner || !accountEnabled(owner)) return false;
+  if (isDirectAgentUnverified(property) && !identityApproved(owner)) return false;
+  return true;
+}
+
 export function enabledOwnerStages(populateOwner: boolean | "name" = false): PipelineStage[] {
+  const kycExpr = kycDemoMode()
+    ? { $or: [{ $eq: ["$isVerifiedIdentity", true] }, { $eq: ["$demoKycComplete", true] }] }
+    : { $eq: ["$isVerifiedIdentity", true] };
   return [
-    { $lookup: { from: User.collection.name, localField: "ownerId", foreignField: "_id", pipeline: [
-      { $match: { isSuspended: { $ne: true }, isActive: { $ne: false } } },
-      { $project: populateOwner === "name" ? { name: 1 } : populateOwner ? { _id: 1, name: 1, mobile: 1 } : { _id: 1 } },
-    ], as: "availableOwner" } },
+    { $lookup: {
+      from: User.collection.name,
+      let: { ownerId: "$ownerId", src: "$listingSource", fullVer: "$badges.fullyVerified" },
+      pipeline: [
+        { $match: {
+          $expr: {
+            $and: [
+              { $eq: ["$_id", "$$ownerId"] },
+              { $ne: ["$isSuspended", true] },
+              { $ne: ["$isActive", false] },
+              {
+                $cond: [
+                  { $and: [{ $eq: ["$$src", "agent"] }, { $ne: ["$$fullVer", true] }] },
+                  kycExpr,
+                  true,
+                ],
+              },
+            ],
+          },
+        } },
+        { $project: populateOwner === "name" ? { name: 1 } : populateOwner ? { _id: 1, name: 1, mobile: 1 } : { _id: 1 } },
+      ],
+      as: "availableOwner",
+    } },
     { $match: { "availableOwner.0": { $exists: true } } },
     ...(populateOwner === "name" ? [{ $set: { sellerName: { $arrayElemAt: ["$availableOwner.name", 0] } } }] : populateOwner ? [{ $set: { ownerId: { $arrayElemAt: ["$availableOwner", 0] } } }] : []),
     { $unset: "availableOwner" },
@@ -48,7 +123,7 @@ export async function offerProperty(
   options?: { termsAccepted?: unknown },
 ) {
   const buyer = await User.findById(actorId);
-  if (!buyer || buyer.role !== "user" || !accountEnabled(buyer) || !identityApproved(buyer)) throw new OfferError(403, "Complete identity verification before contacting assigned staff or making an offer");
+  if (!buyer || !["user", "agent"].includes(buyer.role) || !accountEnabled(buyer) || !identityApproved(buyer)) throw new OfferError(403, "Complete identity verification before contacting assigned staff or making an offer");
   if (!buyer.termsAcceptedAt) {
     if (options?.termsAccepted === true) {
       buyer.termsAcceptedAt = new Date();
@@ -61,8 +136,9 @@ export async function offerProperty(
   const property = await Property.findById(propertyId);
   if (!property) throw new OfferError(404, "Property not found");
   const seller = await User.findById(property.ownerId);
-  if (property.status !== "verified" || !property.badges.fullyVerified || property.verifierReview?.decision !== "approve" || property.advisorReview?.decision === "reject" || !seller || !accountEnabled(seller)) throw new OfferError(409, "Offers are available only for fully approved published properties");
-  if (property.ownerId.toString() === actorId) throw new OfferError(400, "You cannot make an offer on your own property");
+  if (!isListingPublished(property) || !isOwnerEligibleForPublicListing(seller, property)) throw new OfferError(409, "Offers are available only for published properties");
+  const jointOwners = Array.isArray(property.jointOwnerIds) ? property.jointOwnerIds.map(String) : [];
+  if (property.ownerId.toString() === actorId || jointOwners.includes(actorId)) throw new OfferError(400, "You cannot make an offer on your own property");
   if (amount !== undefined && (typeof amount !== "number" || !Number.isFinite(amount) || amount <= 0)) throw new OfferError(400, "Enter a positive offer amount");
   if (property.reservedDealId) throw new OfferError(409, "This property is reserved");
   const staff = await assignedStaff(property);

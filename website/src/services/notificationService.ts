@@ -13,6 +13,7 @@ export type NotificationTargetKind =
 export interface NotificationTarget {
   kind: NotificationTargetKind;
   id: string;
+  listingAnnouncement?: boolean;
 }
 
 export interface NotificationItem {
@@ -148,7 +149,7 @@ export function resolveNotificationRoute(
     case "deal":
       return `/deal/${encodedId}`;
     case "property":
-      if (role === "admin" || role === "advisor" || role === "verifier") {
+      if (!target.listingAnnouncement && (role === "admin" || role === "advisor" || role === "verifier")) {
         return `/verification/${encodedId}`;
       }
       return `/property/${encodedId}`;

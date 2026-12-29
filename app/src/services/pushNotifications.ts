@@ -102,15 +102,16 @@ export async function unregisterPushDevice(userId: string) {
   await api.delete("/push/devices", { data: { token }, timeout: 3000 });
 }
 
-export async function observePushOpens(onOpen: (kind: "inquiry" | "deal" | "property" | "listings" | "site_visit" | "kyc" | "verifier_kyc", id: string) => void, onReceipt: (kind: unknown) => void) {
+export async function observePushOpens(onOpen: (kind: "inquiry" | "deal" | "property" | "listings" | "site_visit" | "kyc" | "verifier_kyc", id: string, listingAnnouncement?: boolean) => void, onReceipt: (kind: unknown) => void) {
   const Notifications = await notificationsModule();
   if (!Notifications) return () => {};
   const open = (response: import("expo-notifications").NotificationResponse) => {
     if (response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
-    const { kind, id } = response.notification.request.content.data || {};
+    const { kind, id, listingAnnouncement } = response.notification.request.content.data || {};
     onReceipt(kind);
+    const isAnnouncement = listingAnnouncement === true || listingAnnouncement === "true";
     if ((kind === "inquiry" || kind === "deal" || kind === "property" || kind === "listings" || kind === "site_visit" || kind === "kyc" || kind === "verifier_kyc")
-      && typeof id === "string" && /^[0-9a-f]{24}$/i.test(id)) onOpen(kind, id);
+      && typeof id === "string" && /^[0-9a-f]{24}$/i.test(id)) onOpen(kind, id, isAnnouncement);
   };
   const rotation = Notifications.addPushTokenListener(token => {
     // Android emits this event during a token read too. Use the supplied token directly.

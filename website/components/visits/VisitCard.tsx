@@ -5,6 +5,7 @@ import {
   formatVisitAdvisorSummary,
   formatVisitDateLong,
   formatVisitSlot,
+  formatVisitVerifierSummary,
   getVisitHints,
   getVisitLocation,
   getVisitPriceLabel,
@@ -35,6 +36,7 @@ export default function VisitCard({
   const title = getVisitPropertyTitle(visit, tx);
   const location = getVisitLocation(visit, tx);
   const advisor = formatVisitAdvisorSummary(visit, tx);
+  const verifier = formatVisitVerifierSummary(visit);
   const priceLabel = getVisitPriceLabel(visit);
   const hints = getVisitHints(visit, nowMs, tx);
   const showBuyerCode = Boolean(
@@ -67,6 +69,14 @@ export default function VisitCard({
                   {tx("Advisor", "एडवाइज़र")}: <strong>{advisor}</strong>
                 </span>
               </div>
+              {!visit.staffId?.name && verifier && (
+                <div className="sv-meta-line">
+                  <MaterialIcons name="verified-user" size={14} color="#667085" />
+                  <span>
+                    {tx("Verifier", "वेरिफायर")}: <strong>{verifier}</strong>
+                  </span>
+                </div>
+              )}
               {showBuyerName && Boolean(visit.buyerId?.name) && (
                 <div className="sv-meta-line">
                   <MaterialIcons name="person" size={14} color="#667085" />

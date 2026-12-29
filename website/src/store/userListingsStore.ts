@@ -34,8 +34,8 @@ export const useUserListingsStore = create<UserListingsStore>((set, get) => ({
       set({ listingsCount: 0, hasListings: false, lastUserId: null, isLoading: false });
       return 0;
     }
-    // Only regular users own properties/listings in MalikSe
-    if (role && role !== "user") {
+    // Only clients, agents, and the official MalikSe account own properties/listings in MalikSe
+    if (role && !["user", "agent", "malikse"].includes(role)) {
       set({ listingsCount: 0, hasListings: false, lastUserId: userId, isLoading: false });
       return 0;
     }

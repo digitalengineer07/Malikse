@@ -2,6 +2,7 @@ import { Queue } from "bullmq";
 import Redis from "ioredis";
 import mongoose, { Types, type ClientSession } from "mongoose";
 import { Notification } from "../models/Notification.model";
+import { drainListingBroadcastWithoutQueue } from "./listingBroadcast";
 import { invalidateUnreadCache } from "./realtime";
 
 export type NotificationInput = {
@@ -42,10 +43,11 @@ let warnedMissingQueueUrl = false;
  * strictly in sync with identical notification IDs and read state, even if a client
  * is offline or Redis/BullMQ is unavailable.
  */
-async function persistInboxNotifications(items: NotificationInput[]): Promise<{ assignedIds: Map<number, string>; recipientsToInvalidate: Set<string> }> {
+async function persistInboxNotifications(items: NotificationInput[]): Promise<{ assignedIds: Map<number, string>; recipientsToInvalidate: Set<string>; broadcastIds: string[] }> {
   const assignedIds = new Map<number, string>();
   const recipientsToInvalidate = new Set<string>();
-  const toInsert: Array<{ index: number; doc: Record<string, unknown>; recipientStr: string }> = [];
+  const broadcastIds: string[] = [];
+  const toInsert: Array<{ index: number; doc: Record<string, unknown>; recipientStr: string; isBroadcast: boolean }> = [];
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
@@ -53,7 +55,7 @@ async function persistInboxNotifications(items: NotificationInput[]): Promise<{ 
     if (!Types.ObjectId.isValid(recipientStr)) {
       continue;
     }
-    if (item.data?.actorId && recipientStr === String(item.data.actorId)) {
+    if (!item.listingBroadcast && item.data?.actorId && recipientStr === String(item.data.actorId)) {
       continue;
     }
     if (item.persistedId && Types.ObjectId.isValid(String(item.persistedId))) {
@@ -61,15 +63,33 @@ async function persistInboxNotifications(items: NotificationInput[]): Promise<{ 
       recipientsToInvalidate.add(recipientStr);
       continue;
     }
-    if (item.listingBroadcast) {
-      assignedIds.set(i, String(new Types.ObjectId()));
-      continue;
-    }
     const id = new Types.ObjectId();
     assignedIds.set(i, String(id));
+    if (item.listingBroadcast) {
+      // Store as a durable broadcast parent job in MongoDB so every registered member
+      // (website + mobile, online + offline, Google + password) receives the alert.
+      broadcastIds.push(String(id));
+      toInsert.push({
+        index: i,
+        recipientStr,
+        isBroadcast: true,
+        doc: {
+          _id: id,
+          eventVersion: 1,
+          recipient: new Types.ObjectId(recipientStr),
+          title: item.title,
+          body: item.body,
+          data: item.data,
+          listingBroadcast: true,
+          realtimeAt: new Date(),
+        },
+      });
+      continue;
+    }
     toInsert.push({
       index: i,
       recipientStr,
+      isBroadcast: false,
       doc: {
         _id: id,
         eventVersion: 1,
@@ -93,7 +113,9 @@ async function persistInboxNotifications(items: NotificationInput[]): Promise<{ 
         toInsert.map((entry) => entry.doc),
         { ordered: false }
       );
-      for (const entry of toInsert) recipientsToInvalidate.add(entry.recipientStr);
+      for (const entry of toInsert) {
+        if (!entry.isBroadcast) recipientsToInvalidate.add(entry.recipientStr);
+      }
     } catch (error) {
       console.error(
         "[Notifications] Could not persist inbox notifications",
@@ -102,12 +124,12 @@ async function persistInboxNotifications(items: NotificationInput[]): Promise<{ 
     }
   }
 
-  return { assignedIds, recipientsToInvalidate };
+  return { assignedIds, recipientsToInvalidate, broadcastIds };
 }
 
 export async function sendNotifications(items: NotificationInput[]) {
   if (!items.length) return;
-  const { assignedIds, recipientsToInvalidate } = await persistInboxNotifications(items);
+  const { assignedIds, recipientsToInvalidate, broadcastIds } = await persistInboxNotifications(items);
   if (recipientsToInvalidate.size > 0) {
     await Promise.all([...recipientsToInvalidate].map((uid) => invalidateUnreadCache(uid)));
   }
@@ -117,6 +139,13 @@ export async function sendNotifications(items: NotificationInput[]) {
     if (process.env.NODE_ENV === "production" && !warnedMissingQueueUrl) {
       warnedMissingQueueUrl = true;
       console.warn("[Notifications] QUEUE_REDIS_URL not configured; live/push delivery skipped (inbox saved to MongoDB)");
+    }
+    if (broadcastIds.length && mongoose.connection.readyState === 1) {
+      for (const jobId of broadcastIds) {
+        void drainListingBroadcastWithoutQueue(jobId).catch((error) => {
+          console.error("[Notifications] Inline broadcast failed", error instanceof Error ? error.message : "");
+        });
+      }
     }
     return;
   }
@@ -137,6 +166,8 @@ export async function sendNotifications(items: NotificationInput[]) {
       queue.on("error", () => {});
     }
     const jobs = items.flatMap((item, index) => {
+      // Broadcast parent rows are expanded durably by the notificationJobs broadcast worker.
+      if (item.listingBroadcast) return [];
       const recipientStr = String(item.recipient || "");
       if (!Types.ObjectId.isValid(recipientStr)) {
         return [];

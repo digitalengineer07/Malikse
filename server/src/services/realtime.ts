@@ -75,17 +75,19 @@ export async function unreadCount(userId: string): Promise<number> {
       count = await Notification.countDocuments(baseFilter).read("primary").maxTimeMS(3000);
     } else {
       const items = await Notification.find(baseFilter)
-        .select("title data.kind messageId")
+        .select("title data.kind data.listingAnnouncement messageId")
         .read("primary")
         .maxTimeMS(3000)
         .lean();
-      count = items.filter((item) =>
-        isAlertCategoryEnabled(
+      count = items.filter((item) => {
+        const data = item.data as { kind?: string; listingAnnouncement?: boolean } | undefined;
+        return isAlertCategoryEnabled(
           prefs,
-          (item.data as { kind?: string } | undefined)?.kind,
-          item.messageId ? "New message" : item.title
-        )
-      ).length;
+          data?.kind,
+          item.messageId ? "New message" : item.title,
+          { listingAnnouncement: Boolean(data?.listingAnnouncement) }
+        );
+      }).length;
     }
     if (cacheAvailable) await liveRedis().set(key, String(count), "EX", 30).catch(() => {});
     return count;

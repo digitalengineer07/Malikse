@@ -147,6 +147,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
   const [reviewPage, setReviewPage] = useState(1);
   const reviewTop = useRef<HTMLDivElement>(null);
   const [localFilter, setLocalFilter] = useState("all");
+  const [adminSourceFilter, setAdminSourceFilter] = useState<"all" | "owner" | "agent" | "malikse">("all");
   const filter = role === "admin" ? (Object.hasOwn(statusShortLabels, view) ? view : "all") : localFilter;
   const setFilter = (value: string) => {
     if (role === "admin") setSearchParams(value === "all" ? {} : { view: value });
@@ -186,11 +187,11 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
           return role === "advisor" ? sortAdvisorReviews(list) : list;
         }
         if (role !== "admin") return workflowService.queue(role);
-        const key = JSON.stringify([user.id, serverFilter, pagination.search, revision]);
+        const key = JSON.stringify([user.id, serverFilter, adminSourceFilter, pagination.search, revision]);
         const cached = legacy.current?.key === key ? legacy.current.items : undefined;
         const result = cached
           ? { items: cached.slice((page - 1) * QUEUE_PAGE_SIZE, page * QUEUE_PAGE_SIZE), total: cached.length }
-          : await workflowService.adminQueuePage(serverFilter, pagination.search, page, QUEUE_PAGE_SIZE, controller.signal);
+          : await workflowService.adminQueuePage(serverFilter, pagination.search, page, QUEUE_PAGE_SIZE, controller.signal, adminSourceFilter);
         if (!active) return [];
         if ("legacyItems" in result && result.legacyItems) legacy.current = { key, items: result.legacyItems };
         const lastPage = Math.max(1, Math.ceil(result.total / QUEUE_PAGE_SIZE));
@@ -204,7 +205,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
             if (!active) return;
             setProperties(data);
             setNextCursor((data as any).nextCursor);
-            if (role === "user") {
+            if (["user", "agent", "malikse"].includes(role)) {
               setListingsCount(data.length);
             }
             if (data.some((property) => property.status === "queued")) {
@@ -228,7 +229,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
         controller.abort();
         clearTimeout(timer);
       };
-    }, [user?.id, user?.role, authState, role, revision, serverFilter, page, pagination.search, setListingsCount])
+    }, [user?.id, user?.role, authState, role, revision, serverFilter, adminSourceFilter, page, pagination.search, setListingsCount])
   );
 
   if (!hydrated) {
@@ -276,6 +277,12 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
       labels={statusShortLabels} error={error} loading={loading}
       search={search} onSearch={setSearch} appliedSearch={pagination.search}
       total={total}
+      listingSource={adminSourceFilter}
+      onListingSourceChange={next => {
+        setAdminSourceFilter(next);
+        setLoading(true);
+        setPagination(current => ({ ...current, page: 1 }));
+      }}
       revision={revision} refresh={() => setRevision(value => value + 1)}
       page={page} pageCount={pageCount} onPageChange={target => {
         if (loading || target === page || target < 1 || target > pageCount) return;
@@ -299,6 +306,8 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
     const status = isVerifierQueue ? reviewStatus(item) : item.status;
     reviewCounts[status] = (reviewCounts[status] || 0) + 1;
   }
+  const isSelfListingRole = ["user", "agent", "malikse"].includes(role);
+  const canPostNow = role === "malikse" || user.isVerifiedIdentity;
   const legacyFilterOptions = [
     "all",
     "draft",
@@ -309,7 +318,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
     "rejected",
     "verified",
   ].filter(
-    (status) => role === "user" || !["draft", "queued"].includes(status)
+    (status) => isSelfListingRole || !["draft", "queued"].includes(status)
   );
 
   const filterOptions = isVerifierQueue
@@ -337,16 +346,22 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
   };
 
   const pageTitle =
-    role === "user"
+    isSelfListingRole
       ? language === "hi"
         ? "मेरी लिस्टिंग"
-        : "My listings"
+        : role === "malikse"
+          ? "MalikSe official listings"
+          : "My listings"
       : `${role === "advisor" ? "Advisor" : "Verifier"} review queue`;
 
   const roleBadgeText =
-    role === "user"
-      ? "SELLER LISTINGS"
-      : `${role.toUpperCase()} QUEUE`;
+    role === "malikse"
+      ? "OFFICIAL MALIKSE"
+      : role === "agent"
+        ? "AGENT LISTINGS"
+        : role === "user"
+          ? "SELLER LISTINGS"
+          : `${role.toUpperCase()} QUEUE`;
 
   const countsByStatus = {
     all: properties.length,
@@ -381,7 +396,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
               <Text style={styles.eyebrow}>MALIKSE</Text>
               <Text style={styles.eyebrowDivider}>/</Text>
               <Text style={styles.eyebrowActive}>
-                {role === "user" ? "YOUR PROPERTIES" : "WORKFLOW QUEUE"}
+                {isSelfListingRole ? "YOUR PROPERTIES" : "WORKFLOW QUEUE"}
               </Text>
             </View>
             <View style={styles.rolePill}>
@@ -462,12 +477,12 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                 </Text>
               </TouchableOpacity>
 
-              {role === "user" && (
+              {isSelfListingRole && (
                 <TouchableOpacity
                   accessibilityRole="button"
                   style={styles.primaryActionBtn}
                   onPress={() =>
-                    router.push(user.isVerifiedIdentity ? "/listing/create" : "/kyc")
+                    router.push(canPostNow ? "/listing/create" : "/kyc")
                   }
                   activeOpacity={0.85}
                 >
@@ -726,12 +741,12 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
               </Text>
 
               <View style={styles.emptyActionsRow}>
-                {role === "user" ? (
+                {isSelfListingRole ? (
                   <TouchableOpacity
                     accessibilityRole="button"
                     style={styles.emptyPrimaryBtn}
                     onPress={() =>
-                      router.push(user.isVerifiedIdentity ? "/listing/create" : "/kyc")
+                      router.push(canPostNow ? "/listing/create" : "/kyc")
                     }
                     activeOpacity={0.85}
                   >
@@ -930,7 +945,7 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                         }
                       >
                         <Text style={styles.cardActionSecondaryText}>
-                          {role === "user"
+                          {isSelfListingRole
                             ? "Details and history"
                             : "Open review"}
                         </Text>
@@ -938,8 +953,12 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                       </TouchableOpacity>
                     )}
 
-                    {role === "user" &&
-                      ["draft", "correction_required"].includes(property.status) && (
+                    {isSelfListingRole &&
+                      (["draft", "correction_required"].includes(property.status) ||
+                        (property.status === "verified" &&
+                          !property.badges?.fullyVerified &&
+                          ["agent", "malikse"].includes(role) &&
+                          ["agent", "malikse"].includes(property.listingSource || ""))) && (
                         <TouchableOpacity
                           accessibilityRole="button"
                           style={styles.cardActionHighlight}
@@ -952,9 +971,11 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
                         >
                           <MaterialIcons name="edit" size={15} color="#FFFFFF" />
                           <Text style={styles.cardActionHighlightText}>
-                            {property.status === "draft"
-                              ? "Continue listing"
-                              : "Correct and resubmit"}
+                            {property.status === "verified"
+                              ? "Edit live listing"
+                              : property.status === "draft"
+                                ? "Continue listing"
+                                : "Correct and resubmit"}
                           </Text>
                         </TouchableOpacity>
                       )}

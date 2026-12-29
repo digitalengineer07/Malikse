@@ -129,47 +129,48 @@ function NativeMapContent({ html, options, focus, selectedId, onSelect, onPoints
     return () => clearTimeout(timeout);
   }, []);
   return <View style={styles.container}>
-    <WebView<unknown>
-      ref={webview}
-      source={source}
-      originWhitelist={["*"]}
-      javaScriptEnabled
-      scrollEnabled={false}
-      nestedScrollEnabled={!options.twoFingerPan && !options.fixedPreview}
-      overScrollMode="never"
-      showsHorizontalScrollIndicator={false}
-      showsVerticalScrollIndicator={false}
-      pointerEvents={options.fixedPreview ? "none" : "auto"}
-      style={styles.webview}
-      onShouldStartLoadWithRequest={request => {
-        if (request.url === "about:blank" || request.url === "https://malikse.local/") return true;
-        if (request.url.startsWith("https://www.openstreetmap.org/") || request.url.startsWith("https://indianopenmaps.com/") || request.url.startsWith("https://surveyofindia.gov.in/") || request.url === "https://maps.google.com/") Linking.openURL(request.url).catch(() => { });
-        return false;
-      }}
-      onError={() => setStatus("error")} onHttpError={({ nativeEvent }) => {
-        // Android also reports failed subresources here; one failed tile must not hide the map.
-        if (nativeEvent.url === source.baseUrl) setStatus("error");
-      }} onContentProcessDidTerminate={recoverProcess} onRenderProcessGone={recoverProcess}
-      onMessage={({ nativeEvent }) => {
-        try {
-          const message = JSON.parse(nativeEvent.data);
-          if (message.type === "ready") setStatus("ready");
-          else if (message.type === "error") setStatus("error");
-          else if (message.type === "gesture") gestureRef.current?.(Boolean(message.payload));
-          else if (message.type === "boundaryError") setBoundaryError(true);
-          else if (message.type === "parcelPin" && mode === "pin" && validMapPoint(message.payload)) parcelControls?.onPin(message.payload);
-          else if (message.type === "placeResult" && options.marketplace && typeof message.payload?.id === "number") receivePlaceResult(message.payload.id, message.payload.result);
-          else if (message.type === "locate" && options.marketplace) {
-            currentMapLocation().then(point => {
-              webview.current?.injectJavaScript(`window.focusMap(${point.lat},${point.lng},12);true;`);
-            }).catch(() => {
-              webview.current?.injectJavaScript("alert('Could not get your location. Check location permissions and try again.');true;");
-            });
-          }
-          else if (message.type === "select" && typeof message.payload === "string" && (options.pins?.some(pin => pin.id === message.payload) || options.parcels?.some(parcel => parcel.id === message.payload) || options.regions?.groups.some(group => group.key === message.payload))) onSelect?.(message.payload);
-          else if (message.type === "points" && options.editable && Array.isArray(message.payload) && message.payload.every(validMapPoint)) onPoints?.(message.payload);
-        } catch { /* Ignore invalid bridge messages. */ }
-      }} />
+    <View style={styles.webview} pointerEvents={options.fixedPreview ? "none" : "auto"}>
+      <WebView<unknown>
+        ref={webview}
+        source={source}
+        originWhitelist={["*"]}
+        javaScriptEnabled
+        scrollEnabled={false}
+        nestedScrollEnabled={!options.twoFingerPan && !options.fixedPreview}
+        overScrollMode="never"
+        showsHorizontalScrollIndicator={false}
+        showsVerticalScrollIndicator={false}
+        style={styles.webview}
+        onShouldStartLoadWithRequest={request => {
+          if (request.url === "about:blank" || request.url === "https://malikse.local/") return true;
+          if (request.url.startsWith("https://www.openstreetmap.org/") || request.url.startsWith("https://indianopenmaps.com/") || request.url.startsWith("https://surveyofindia.gov.in/") || request.url === "https://maps.google.com/") Linking.openURL(request.url).catch(() => { });
+          return false;
+        }}
+        onError={() => setStatus("error")} onHttpError={({ nativeEvent }) => {
+          // Android also reports failed subresources here; one failed tile must not hide the map.
+          if (nativeEvent.url === source.baseUrl) setStatus("error");
+        }} onContentProcessDidTerminate={recoverProcess} onRenderProcessGone={recoverProcess}
+        onMessage={({ nativeEvent }) => {
+          try {
+            const message = JSON.parse(nativeEvent.data);
+            if (message.type === "ready") setStatus("ready");
+            else if (message.type === "error") setStatus("error");
+            else if (message.type === "gesture") gestureRef.current?.(Boolean(message.payload));
+            else if (message.type === "boundaryError") setBoundaryError(true);
+            else if (message.type === "parcelPin" && mode === "pin" && validMapPoint(message.payload)) parcelControls?.onPin(message.payload);
+            else if (message.type === "placeResult" && options.marketplace && typeof message.payload?.id === "number") receivePlaceResult(message.payload.id, message.payload.result);
+            else if (message.type === "locate" && options.marketplace) {
+              currentMapLocation().then(point => {
+                webview.current?.injectJavaScript(`window.focusMap(${point.lat},${point.lng},12);true;`);
+              }).catch(() => {
+                webview.current?.injectJavaScript("alert('Could not get your location. Check location permissions and try again.');true;");
+              });
+            }
+            else if (message.type === "select" && typeof message.payload === "string" && (options.pins?.some(pin => pin.id === message.payload) || options.parcels?.some(parcel => parcel.id === message.payload) || options.regions?.groups.some(group => group.key === message.payload))) onSelect?.(message.payload);
+            else if (message.type === "points" && options.editable && Array.isArray(message.payload) && message.payload.every(validMapPoint)) onPoints?.(message.payload);
+          } catch { /* Ignore invalid bridge messages. */ }
+        }} />
+    </View>
     {boundaryError && <Text accessibilityRole="alert" style={styles.text}>Boundaries could not load. Search for an area above.</Text>}
     {status !== "ready" && <View style={styles.overlay}>
       {status === "loading" ? <><ActivityIndicator color="#1A365D" /><Text style={styles.text}>Loading map…</Text></> : <><Text style={styles.text}>Map could not load. Check your internet connection and try again.</Text><TouchableOpacity accessibilityRole="button" style={styles.retry} onPress={retry}><Text style={styles.retryText}>Retry map</Text></TouchableOpacity></>}

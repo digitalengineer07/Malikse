@@ -22,6 +22,8 @@ export type KycQueueStatus =
   | "rejected"
   | "all";
 
+export type KycApplicantRole = "all" | "user" | "agent";
+
 export type KycDecision = "approve" | "correction" | "reject";
 
 export interface KycDetails {
@@ -93,6 +95,7 @@ export const KYC_UPLOAD_POLICY: KycUploadPolicy = {
 export interface KycReviewRecord {
   _id: string;
   name: string;
+  role?: "user" | "agent";
   mobile?: string;
   email?: string;
   createdAt: string;
@@ -128,6 +131,16 @@ export interface KycQueueSummary {
   approved: number;
   correctionRequired: number;
   rejected: number;
+  byRole?: {
+    all: number;
+    user: number;
+    agent: number;
+  };
+  pendingByRole?: {
+    all: number;
+    user: number;
+    agent: number;
+  };
 }
 
 export const KYC_DOCUMENT_OPTIONS: {
@@ -372,12 +385,15 @@ export const kycService = {
     });
     return res.data;
   },
-  async getQueueSummary(): Promise<KycQueueSummary> {
-    const res = await api.get("/verification/kyc/summary");
+  async getQueueSummary(role?: "user" | "agent"): Promise<KycQueueSummary> {
+    const res = await api.get("/verification/kyc/summary", {
+      params: role ? { role } : undefined,
+    });
     return res.data;
   },
   async listQueue(params: {
     status?: KycQueueStatus;
+    role?: "user" | "agent";
     search?: string;
     order?: "newest" | "oldest";
     documentType?: KycDocumentType;

@@ -13,6 +13,7 @@ import {
   hasBlockedPair,
   offerProperty,
   assignedStaff,
+  isListingPublished,
   findReusableConversation,
   resolveConversationStaff,
 } from "../services/marketplace";
@@ -145,7 +146,7 @@ router.post("/", async (req: AuthRequest, res) => {
     }
     const inquiry = await notifyAfterCommit(action => mongoose.connection.transaction(action), async (session: mongoose.ClientSession, notify) => {
       const current = await Property.findById(property._id).session(session);
-      if (!current || current.status !== "verified" || String((await assignedStaff(current, session))._id) !== String(staff._id))
+      if (!current || !isListingPublished(current) || String((await assignedStaff(current, session))._id) !== String(staff._id))
         throw new OfferError(409, "Property changed; refresh and retry");
       const trimmedText = message.trim();
       const now = new Date();
@@ -203,7 +204,7 @@ export async function readInbox(req: ReadActor & { query: Record<string, unknown
     limit, req.query.cursor, req.account?.blockedUserIds]);
   return inboxPage(key, async () => {
     const actor = new Types.ObjectId(req.user!.id);
-    const assigned = req.user!.role === "user" ? [] : await Property.find({
+    const assigned = ["user", "agent", "malikse"].includes(req.user!.role) ? [] : await Property.find({
       $or: [{ assignedAdvisorId: actor }, { assignedVerifierId: actor }],
     }).distinct("_id");
     const boundToOtherVisitIds =
@@ -224,7 +225,7 @@ export async function readInbox(req: ReadActor & { query: Record<string, unknown
       : { staffId: actor };
     const membership = {
       staffId: { $exists: true },
-      ...(req.user!.role === "user"
+      ...(["user", "agent", "malikse"].includes(req.user!.role)
         ? party === "staffId" ? { staffId: actor } : { buyerId: actor }
         : party === "both"
           ? { $or: [{ buyerId: actor }, staffMembership] }

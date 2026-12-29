@@ -6,6 +6,7 @@ import { AppTheme } from "../constants/theme";
 import { premiumStyles } from "../constants/typography";
 import { localizePropertyType, useL } from "../src/i18n/localize";
 import type { Listing } from "../src/services/workflowService";
+import { validParcelPoint } from "../src/utils/nativeMapHtml";
 import { getFallbackPropertyPhotoSource, resolvePropertyPhotoSource } from "../src/utils/propertyImages";
 import AppHeader from "./AppHeader";
 import GovernmentDisclaimerCard from "./GovernmentDisclaimerCard";
@@ -43,6 +44,13 @@ function PublicPropertyDetailsContent({ property: p, onOffer, onBookVisit, canOf
   const naturalRatio = photoRatios[activePhotoKey];
   const { frameAspectRatio, isExtremeAspect } = resolveAdaptivePhotoFrame(naturalRatio);
   const openLink = (url: string) => { Linking.openURL(url).catch(() => setLinkError(tx("Could not open this link. Please try again.", "यह लिंक खुल नहीं सका। फिर से कोशिश करें।"))); };
+  const hasValidLocation = validParcelPoint(p.location);
+  const mapsPinUrl = hasValidLocation
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${p.location.lat},${p.location.lng}`)}`
+    : null;
+  const directionsUrl = hasValidLocation
+    ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${p.location.lat},${p.location.lng}`)}&travelmode=driving&dir_action=navigate`
+    : null;
   const notProvided = tx("Not provided", "दर्ज नहीं");
   const facts = [
     [tx("Total sq.ft", "कुल वर्गफ़ीट"), p.totalArea != null ? p.totalArea.toLocaleString("en-IN") : "—"],
@@ -58,13 +66,44 @@ function PublicPropertyDetailsContent({ property: p, onOffer, onBookVisit, canOf
       <View style={s.description}><Text style={s.body}>{p.description || tx("The owner has not added a description yet.", "मालिक ने अभी विवरण नहीं लिखा है।")}</Text></View>
       <View style={s.section}><Text style={s.heading}>{tx("Land & access", "ज़मीन और रास्ता")}</Text><Text style={s.body}>{tx("Boundary:", "चौहद्दी / सीमा:")} {p.boundary || notProvided}</Text><Text style={s.body}>{tx("Road width:", "सड़क की चौड़ाई:")} {p.roadWidth ?? notProvided}</Text><Text style={s.body}>{tx("Block:", "प्रखंड:")} {p.location.block || notProvided} · {tx("Mauza:", "मौज़ा:")} {p.location.mauza || notProvided}</Text></View>
       <View style={s.section}><Text style={s.heading}>{tx("Owner disclosures", "मालिक की घोषणा")}</Text><View style={s.disclosures}>{[[tx("Existing loan", "चालू लोन"), p.disclosures?.hasLoan], [tx("Reported dispute", "कोई विवाद"), p.disclosures?.hasDispute]].map(([label, value]) => <View key={String(label)} style={s.disclosure}><Text style={s.body}>{label}</Text><Text style={s.label}>{value == null ? notProvided : value ? tx("Yes", "हाँ") : tx("No", "नहीं")}</Text></View>)}<View style={s.disclosure}><Text style={s.body}>{tx("Possession", "कब्ज़ा स्थिति")}</Text><Text style={s.label}>{p.disclosures?.possessionStatus || notProvided}</Text></View></View></View>
-      <View style={s.section}><Text style={s.heading}>{tx("The location", "प्रॉपर्टी की लोकेशन")}</Text><TouchableOpacity activeOpacity={0.9} onPress={() => setMapExpanded(true)}><View style={{ pointerEvents: "none" }}><MiniMapPreview property={{ id: p._id, type: p.type, status: p.status, price: p.price, location: p.location, parcelPoints: p.parcelPoints }} /></View></TouchableOpacity><TouchableOpacity accessibilityRole="button" style={s.back} onPress={() => openLink(`https://www.google.com/maps/search/?api=1&query=${p.location.lat},${p.location.lng}`)}><MaterialIcons name="map" size={19} color="#27465E" /><Text style={s.label}>{tx("Open location in maps", "मैप्स में लोकेशन खोलें")}</Text></TouchableOpacity></View>
+      <View style={s.section}>
+        <Text style={s.heading}>{tx("The location", "प्रॉपर्टी की लोकेशन")}</Text>
+        <TouchableOpacity activeOpacity={0.9} onPress={() => setMapExpanded(true)}>
+          <View style={{ pointerEvents: "none" }}>
+            <MiniMapPreview fixedPreview property={{ id: p._id, type: p.type, status: p.status, price: p.price, location: p.location, parcelPoints: p.parcelPoints }} />
+          </View>
+        </TouchableOpacity>
+        {directionsUrl && mapsPinUrl ? (
+          <View style={s.locationActions}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={tx("Get directions in Google Maps", "Google Maps में रास्ता देखें")}
+              style={s.directionsBtn}
+              onPress={() => openLink(directionsUrl)}
+            >
+              <MaterialIcons name="directions" size={19} color="#FCC61C" />
+              <Text style={s.directionsBtnText} numberOfLines={1}>{tx("Get Directions", "रास्ता देखें")}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={tx("Open location in Google Maps", "Google Maps में लोकेशन खोलें")}
+              style={s.openMapsBtn}
+              onPress={() => openLink(mapsPinUrl)}
+            >
+              <MaterialIcons name="map" size={18} color="#14263E" />
+              <Text style={s.openMapsBtnText} numberOfLines={1}>{tx("Open in Maps", "मैप में खोलें")}</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <Text style={s.small}>{tx("Exact map coordinates are not available for this listing yet.", "इस लिस्टिंग के लिए सटीक मैप लोकेशन अभी उपलब्ध नहीं है।")}</Text>
+        )}
+      </View>
       {p.media?.videos?.map((url, index) => <TouchableOpacity key={url} accessibilityRole="button" style={s.back} onPress={() => openLink(url)}><MaterialIcons name="play-circle-outline" size={23} /><Text style={s.label}>{tx(`View property video ${index + 1}`, `प्रॉपर्टी वीडियो ${index + 1} देखें`)}</Text></TouchableOpacity>)}
-      <View style={s.verification}><MaterialIcons name="verified-user" size={24} color="#315975" /><View style={{ flex: 1 }}><Text style={s.label}>{tx("MalikSe Internal Listing Review", "MalikSe आंतरिक लिस्टिंग समीक्षा")}</Text><Text style={s.small}>{tx("Staff review submitted KYC ID, owner-provided property documents, and map coordinates, with site visits where applicable. A Verified badge means MalikSe reviewed the listing and does not guarantee legal title.", "टीम जमा KYC पहचान, मालिक के दस्तावेज़ और लोकेशन पिन जांचती है, तथा जहां लागू हो वहां साइट विज़िट करती है। Verified बैज केवल आंतरिक समीक्षा दर्शाता है और कानूनी मालिकाना हक़ की गारंटी नहीं है।")}</Text></View></View>
+      <View style={[s.verification, p.listingSource === "agent" && { backgroundColor: "#FFFDF5", borderColor: "#EBD7A7" }, p.listingSource === "malikse" && { backgroundColor: "#F3FAF6", borderColor: "#C6E8D4", borderLeftWidth: 4, borderLeftColor: "#1C7C4D" }]}><MaterialIcons name={p.listingSource === "agent" ? "info-outline" : "verified-user"} size={24} color={p.listingSource === "agent" ? "#8A5D00" : p.listingSource === "malikse" ? "#0B6E32" : "#315975"} /><View style={{ flex: 1 }}><Text style={[s.label, p.listingSource === "agent" && { color: "#8A5D00" }, p.listingSource === "malikse" && { color: "#0B6E32" }]}>{p.listingSource === "malikse" ? tx("Verified by MalikSe Team", "MalikSe टीम द्वारा सत्यापित") : p.listingSource === "agent" ? tx("Agent Listing · Please Verify", "एजेंट लिस्टिंग · कृपया स्वयं जाँचें") : tx("Verified by MalikSe", "MalikSe द्वारा सत्यापित")}</Text><Text style={[s.small, p.listingSource === "malikse" && { color: "#0B6E32" }]}>{p.listingSource === "malikse" ? tx("This property is verified and listed directly by the MalikSe Team.", "यह प्रॉपर्टी MalikSe टीम द्वारा सत्यापित और सीधे प्रकाशित है।") : p.listingSource === "agent" ? tx("This property is posted directly by an independent agent, not verified by MalikSe. MalikSe is not responsible for agent-listed properties. Please visit the site and verify all property details and original documents yourself before making any decision.", "यह प्रॉपर्टी एक स्वतंत्र एजेंट द्वारा सीधे पोस्ट की गई है, इसे MalikSe ने सत्यापित नहीं किया है। एजेंट की प्रॉपर्टी के लिए MalikSe ज़िम्मेदार नहीं है। कृपया कोई भी निर्णय लेने से पहले मौके पर जाकर सभी जानकारी और मूल दस्तावेज़ स्वयं जाँच लें।") : tx("Every property posted by an owner is fully verified by the MalikSe Advisor & Verifier team before going live. Buyers are advised to independently confirm original legal title documents before any transaction.", "मालिक द्वारा पोस्ट की गई हर प्रॉपर्टी प्रकाशन से पहले MalikSe एडवाइजर और वेरिफायर टीम द्वारा पूरी तरह जाँची और सत्यापित की जाती है। किसी भी लेन-देन से पहले खरीदार मूल कानूनी दस्तावेज़ स्वतंत्र रूप से ज़रूर जाँच लें।")}</Text></View></View>
       <GovernmentDisclaimerCard compact includeSurveySource />
       {!!linkError && <Text accessibilityRole="alert" style={{ color: "#B91C1C" }}>{linkError}</Text>}{children}
     </View>
-  </ScrollView>{canOffer && <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, 15) }]}><View style={s.footerInner}><TouchableOpacity accessibilityRole="button" style={[s.offer, s.secondaryOffer]} onPress={() => openLink(`https://www.google.com/maps/search/?api=1&query=${p.location.lat},${p.location.lng}`)}><MaterialIcons name="directions" size={19} color="white" /><Text style={s.offerLabel}>{tx("Directions", "रास्ता देखें")}</Text></TouchableOpacity>{Boolean(onBookVisit) && <TouchableOpacity accessibilityRole="button" style={[s.offer, s.secondaryOffer]} onPress={onBookVisit}><MaterialIcons name="event-available" size={18} color="white" /><Text style={s.offerLabel}>{tx("Site Visit", "साइट विज़िट")}</Text></TouchableOpacity>}<TouchableOpacity accessibilityRole="button" onPress={onOffer} style={s.offer}><MaterialIcons name="chat-bubble-outline" size={18} color="white" /><Text style={s.offerLabel}>{tx("Make an offer", "ऑफ़र भेजें")}</Text></TouchableOpacity></View></View>}
+  </ScrollView>{canOffer && <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, 15) }]}><View style={s.footerInner}>{directionsUrl && <TouchableOpacity accessibilityRole="button" style={[s.offer, s.secondaryOffer]} onPress={() => openLink(directionsUrl)}><MaterialIcons name="directions" size={19} color="white" /><Text style={s.offerLabel}>{tx("Directions", "रास्ता देखें")}</Text></TouchableOpacity>}{Boolean(onBookVisit) && <TouchableOpacity accessibilityRole="button" style={[s.offer, s.secondaryOffer]} onPress={onBookVisit}><MaterialIcons name="event-available" size={18} color="white" /><Text style={s.offerLabel}>{tx("Site Visit", "साइट विज़िट")}</Text></TouchableOpacity>}<TouchableOpacity accessibilityRole="button" onPress={onOffer} style={s.offer}><MaterialIcons name="chat-bubble-outline" size={18} color="white" /><Text style={s.offerLabel}>{tx("Make an offer", "ऑफ़र भेजें")}</Text></TouchableOpacity></View></View>}
 
     <Modal visible={mapExpanded} transparent animationType="fade" onRequestClose={() => setMapExpanded(false)}>
       <View style={StyleSheet.absoluteFill}>
@@ -72,6 +111,17 @@ function PublicPropertyDetailsContent({ property: p, onOffer, onBookVisit, canOf
         <TouchableOpacity accessibilityRole="button" accessibilityLabel={tx("Close map", "नक्शा बंद करें")} onPress={() => setMapExpanded(false)} style={[s.closeMapBtn, { top: Math.max(insets.top, 20) }]}>
           <MaterialIcons name="close" size={24} color="#172333" />
         </TouchableOpacity>
+        {directionsUrl && (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={tx("Get directions in Google Maps", "Google Maps में रास्ता देखें")}
+            onPress={() => openLink(directionsUrl)}
+            style={[s.modalDirectionsBtn, { bottom: Math.max(insets.bottom, 24) }]}
+          >
+            <MaterialIcons name="directions" size={20} color="#FCC61C" />
+            <Text style={s.modalDirectionsText}>{tx("Get Directions", "रास्ता देखें")}</Text>
+          </TouchableOpacity>
+        )}
       </View>
     </Modal>
   </View></View>;
@@ -85,6 +135,13 @@ const s = premiumStyles({
   photo: { overflow: "hidden", backgroundColor: "#EAE6DC" },
   placeholder: { flex: 1, alignItems: "center", justifyContent: "center", gap: 12 },
   closeMapBtn: { position: "absolute", left: 20, width: 46, height: 46, borderRadius: 23, backgroundColor: "rgba(255,255,255,0.9)", alignItems: "center", justifyContent: "center", ...AppTheme.shadows.card, ...AppTheme.glass },
+  locationActions: { flexDirection: "row", gap: 10 },
+  directionsBtn: { flex: 1.2, minHeight: 46, paddingHorizontal: 14, borderRadius: 999, backgroundColor: "#14263E", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
+  directionsBtnText: { color: "#FCC61C", fontSize: 13.5, fontWeight: "700" },
+  openMapsBtn: { flex: 1, minHeight: 46, paddingHorizontal: 12, borderRadius: 999, backgroundColor: "#FAF6EE", borderWidth: 1, borderColor: AppTheme.colors.border, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
+  openMapsBtnText: { color: "#14263E", fontSize: 13.5, fontWeight: "600" },
+  modalDirectionsBtn: { position: "absolute", alignSelf: "center", minHeight: 48, paddingHorizontal: 22, borderRadius: 999, backgroundColor: "#14263E", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, ...AppTheme.shadows.card },
+  modalDirectionsText: { color: "#FCC61C", fontSize: 14, fontWeight: "700" },
   badge: { position: "absolute", top: 21, right: 21, backgroundColor: AppTheme.colors.card, padding: 11, borderRadius: 24, flexDirection: "row", alignItems: "center", gap: 6, ...AppTheme.glass },
   saveBtn: { position: "absolute", top: 21, right: 155, backgroundColor: AppTheme.colors.card, width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", ...AppTheme.glass },
   photoControls: { position: "absolute", bottom: 16, right: 18, flexDirection: "row", backgroundColor: AppTheme.colors.card, alignItems: "center", gap: 10, borderRadius: 24, padding: 4, ...AppTheme.glass }, photoArrow: { padding: 6 },

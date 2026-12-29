@@ -5,6 +5,7 @@ import { Property } from "../models/Property.model";
 import { User } from "../models/User.model";
 import SiteVisit from "../models/SiteVisit.model";
 import { deliverDeviceAlert } from "./deviceAlerts";
+import { eligibleBroadcastRecipientsQuery } from "./listingBroadcast";
 import { publishedFilter } from "./marketplace";
 import { publishLive } from "./realtime";
 import { DeliveryJob, notificationQueuePrefix, transientQueueName } from "./transientNotifications";
@@ -15,7 +16,11 @@ export function startTransientNotificationWorker(connection: Redis) {
   const worker = new Worker<DeliveryState>(transientQueueName, async task => {
     const item = task.data;
     if (Date.now() - item.createdAt >= 3600_000) return;
-    const target = { kind: item.data.kind, id: item.data.id };
+    const target = {
+      kind: item.data.kind,
+      id: item.data.id,
+      ...(item.data.listingAnnouncement ? { listingAnnouncement: true } : {}),
+    };
     const inboxTarget = ["inquiry", "deal", "listings", "property", "site_visit", "kyc", "verifier_kyc"].includes(target.kind) ? target : null;
     const isTransientOnly = Boolean(item.listingBroadcast);
     const publish = (recipient: string) => publishLive({
@@ -44,16 +49,13 @@ export function startTransientNotificationWorker(connection: Redis) {
 
     if (item.listingBroadcast) {
       const published = await Property.exists({
-        ...publishedFilter, _id: target.id, status: "verified", "badges.fullyVerified": true,
+        ...publishedFilter, _id: target.id, status: "verified",
       });
       if (!published) return;
       while (true) {
-        const recipients = await User.find({
-          role: "user", createdAt: { $lte: new Date(item.createdAt) },
-          _id: { $ne: item.recipient, ...(item.broadcastCursor ? { $gt: item.broadcastCursor } : {}) },
-          isActive: { $ne: false }, isSuspended: { $ne: true }, deletionRequestedAt: { $exists: false },
-          passwordHash: { $exists: true },
-        }).sort({ _id: 1 }).limit(100).select("_id").lean();
+        const recipients = await User.find(
+          eligibleBroadcastRecipientsQuery(new Date(item.createdAt), item.recipient, item.broadcastCursor)
+        ).sort({ _id: 1 }).limit(100).select("_id").lean();
         if (!recipients.length) return;
         await Promise.all(recipients.map(({ _id }) => publish(String(_id))));
         item.broadcastCursor = String(recipients[recipients.length - 1]._id);
@@ -68,7 +70,7 @@ export function startTransientNotificationWorker(connection: Redis) {
       item.liveSent = true;
       await task.updateData(item);
     }
-    if (!item.data.listingAnnouncement && process.env.DEVICE_ALERTS_ENABLED === "true") {
+    if (process.env.DEVICE_ALERTS_ENABLED === "true") {
       await deliverDeviceAlert({
         ...item, _id: new Types.ObjectId(item.id), recipient: new Types.ObjectId(item.recipient),
         messageId: item.messageId ? new Types.ObjectId(item.messageId) : undefined,

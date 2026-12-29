@@ -31,7 +31,7 @@ const extensionForMime = (mime?: string) =>
 async function canAccessKycFile(actor: { id: string; role: string }, file: any, fileId: string): Promise<boolean> {
   if (!file) return false;
 
-  if (actor.role === "user" && file.metadata?.ownerId === actor.id) {
+  if (["user", "agent"].includes(actor.role) && file.metadata?.ownerId === actor.id) {
     return Boolean(
       await User.exists({
         _id: actor.id,
@@ -45,7 +45,7 @@ async function canAccessKycFile(actor: { id: string; role: string }, file: any, 
   if (actor.role === "verifier" || actor.role === "admin") {
     return Boolean(
       await User.exists({
-        role: "user",
+        role: { $in: ["user", "agent"] },
         kycStatus: "pending",
         kycAssignedVerifierId: actor.id,
         kycDocuments: fileId,
@@ -156,7 +156,7 @@ router.get("/", async (req: any, res) => {
   }
 });
 
-router.post("/", roleGuard("user"), rateLimit({ windowMs: 60000, limit: 5, keyGenerator: (req: any) => req.user!.id }), uploadCapacity, async (req: any, res) => {
+router.post("/", roleGuard("user", "agent"), rateLimit({ windowMs: 60000, limit: 5, keyGenerator: (req: any) => req.user!.id }), uploadCapacity, async (req: any, res) => {
   const demoMode = kycDemoMode();
   if (!demoMode && process.env.NODE_ENV === "production" && process.env.KYC_UPLOADS_ENABLED !== "true") {
     return res.status(403).json({ message: "KYC uploads are not enabled. Contact support." });
@@ -329,7 +329,7 @@ router.post("/", roleGuard("user"), rateLimit({ windowMs: 60000, limit: 5, keyGe
           $push: {
             kycHistory: {
               actorId: String(req.user.id),
-              actorRole: "user",
+              actorRole: req.user.role === "agent" ? "agent" : "user",
               action: "submitted",
               documentType: kycDetails?.documentType,
               notes: kycDetails
@@ -355,11 +355,12 @@ router.post("/", roleGuard("user"), rateLimit({ windowMs: 60000, limit: 5, keyGe
           .lean();
         if (verifiers.length > 0) {
           const applicantName = (kycDetails?.fullName || saved.name || "Member").slice(0, 60);
+          const applicantTag = saved.role === "agent" ? "Agent" : "Client";
           void sendNotifications(
             verifiers.map((v) => ({
               recipient: v._id,
-              title: "New KYC Verification Request",
-              body: `${applicantName} submitted identity details for verification review.`,
+              title: `New ${applicantTag} KYC Request`,
+              body: `${applicantName} (${applicantTag}) submitted identity details for verifier review.`,
               data: { kind: "verifier_kyc", id: String(saved._id) },
             })),
           ).catch(() => {});

@@ -1,6 +1,6 @@
 import { Property } from "../models/Property.model";
 import { User } from "../models/User.model";
-import { publishedFilter } from "./marketplace";
+import { publishedFilter, listingSourceMatch, isOwnerEligibleForPublicListing } from "./marketplace";
 import { publicFields } from "./propertyWorkflow";
 import { pageInput, cursorFor } from "./pagination";
 import { publicResponse, PublicResponse } from "./publicResponseCache";
@@ -62,8 +62,16 @@ export function normalizeSearch(input: Record<string, unknown>) {
   if (!["cards", "full"].includes(view)) throw new Error("Invalid property view");
   if (!Number.isInteger(page) || page < 1 || page > 100 || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("Page must be 1–100 and limit 1–100");
 
+  const rawSource = scalar(input.listingSource ?? input.source, "listing source");
+  const listingSource = rawSource && rawSource !== "all" ? rawSource.toLowerCase() : "";
+  if (listingSource && !["owner", "agent", "malikse"].includes(listingSource)) {
+    throw new Error("Invalid listing source");
+  }
+  const sourceFilter = listingSourceMatch(listingSource);
+
   const filters: any = {
     ...(type ? { type } : {}),
+    ...sourceFilter,
     ...(min !== undefined || max !== undefined ? { price: { ...(min !== undefined ? { $gte: Number(min) } : {}), ...(max !== undefined ? { $lte: Number(max) } : {}) } } : {}),
   };
   const nearLat = scalar(input.nearLat, "nearby latitude");
@@ -186,6 +194,7 @@ export function normalizeSearch(input: Record<string, unknown>) {
     // Explicit JSON-safe keys: RegExp instances in `filters` serialize to `{}` in JSON.stringify.
     cacheKey: {
       type: type || "",
+      listingSource,
       min: min || "",
       max: max || "",
       district: districtKey,
@@ -205,7 +214,7 @@ export function getPublicSearchResponse(input: Record<string, unknown>): Promise
   return publicResponse({ db: Property.db.name, kind: "search", ...parsed.cacheKey }, async () => {
     const { filters, page, limit, view, nearby } = parsed;
     // Project the thumbnail in MongoDB so lists never fetch full photo/video arrays.
-    const fields = view === "cards" ? "title type location totalArea sellableArea price negotiable status badges createdAt updatedAt" : publicFields;
+    const fields = view === "cards" ? "referenceCode listingSource directPublishedAt title type location totalArea sellableArea price negotiable status badges firstPublishedAt createdAt updatedAt" : publicFields;
     const projection = Object.fromEntries((fields + " ownerId").split(" ").map(field => [field, 1]));
     if (view === "cards") Object.assign(projection, { "media.photos": { $slice: 1 } });
     const skip = (page - 1) * limit;
@@ -223,10 +232,10 @@ export function getPublicSearchResponse(input: Record<string, unknown>): Promise
       if (!batch.length) break;
       scanned += batch.length;
       const ownerIds = [...new Set(batch.map(row => String(row.ownerId)))];
-      const owners = await User.find({ _id: { $in: ownerIds }, isSuspended: { $ne: true }, isActive: { $ne: false } }).select("_id").read(replicaReadPreference()).maxTimeMS(1000).lean();
-      const enabled = new Set(owners.map(owner => String(owner._id)));
+      const owners = await User.find({ _id: { $in: ownerIds }, isSuspended: { $ne: true }, isActive: { $ne: false } }).select("_id isSuspended isActive isVerifiedIdentity demoKycComplete").read(replicaReadPreference()).maxTimeMS(1000).lean();
+      const ownerById = new Map(owners.map(owner => [String(owner._id), owner]));
       for (const row of batch) {
-        if (!enabled.has(String(row.ownerId))) continue;
+        if (!isOwnerEligibleForPublicListing(ownerById.get(String(row.ownerId)), row)) continue;
         if (nearby && !isNearby(row.location, nearby)) continue;
         if (eligible++ < skip) continue;
         const { ownerId: _owner, ...dto } = row;

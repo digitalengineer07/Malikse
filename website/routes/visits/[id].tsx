@@ -52,6 +52,8 @@ function formatTimelineAction(
   switch (action) {
     case "requested":
       return tx("Visit requested", "विज़िट अनुरोध भेजा गया");
+    case "verifier_assigned":
+      return tx("Assigned to verifier", "वेरिफायर को असाइन हुआ");
     case "advisor_reassigned":
       return tx("Advisor changed", "एडवाइज़र बदला गया");
     case "advisor_assigned":
@@ -503,10 +505,15 @@ function ParticipantVisit() {
         ? ist(closedAt)
         : tx("This visit is closed.", "यह विज़िट बंद हो चुकी है।")
       : !visit.staffId?._id
-        ? tx(
-            "You will receive a notification once an available advisor is assigned.",
-            "उपलब्ध एडवाइज़र असाइन होते ही आपको सूचना मिलेगी।"
-          )
+        ? visit.assignedVerifierId?.name
+          ? tx(
+              `Assigned to Verifier ${visit.assignedVerifierId.name}. You will be notified once an available advisor is assigned.`,
+              `वेरिफायर ${visit.assignedVerifierId.name} को असाइन किया गया। उपलब्ध एडवाइज़र असाइन होते ही आपको सूचना मिलेगी।`
+            )
+          : tx(
+              "A Verifier will review your request and assign an available advisor for your slot.",
+              "वेरिफायर आपके अनुरोध की समीक्षा कर उपलब्ध एडवाइज़र असाइन करेंगे।"
+            )
         : state.locked
           ? tx(
               "Please ask an admin or verifier to reset the verification code.",
@@ -708,6 +715,11 @@ function ParticipantVisit() {
                   <b>{visit.staffId?.name || tx("Pending", "लंबित")}</b>
                   {Boolean(visit.staffId?.advisorCode) && (
                     <span className="vdp-advisor-code">{visit.staffId!.advisorCode}</span>
+                  )}
+                  {!visit.staffId?.name && Boolean(visit.assignedVerifierId?.name) && (
+                    <span className="vdp-advisor-code">
+                      {tx("Verifier", "वेरिफायर")}: {visit.assignedVerifierId!.name}
+                    </span>
                   )}
                 </div>
               </div>

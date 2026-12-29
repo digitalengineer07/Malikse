@@ -7,6 +7,7 @@ import { photoDirectory, photoCacheDirectory } from "../services/propertyPhotos"
 import { Property } from "../models/Property.model";
 import { User } from "../models/User.model";
 import { authenticateRequest } from "../middleware/auth.middleware";
+import { isListingPublished, isOwnerEligibleForPublicListing } from "../services/marketplace";
 import { canReadProperty } from "../services/propertyWorkflow";
 
 const router = Router();
@@ -41,18 +42,15 @@ router.get("/:filename", async (req, res) => {
     const file = await bucket.find({ filename }).next();
     const references = { "media.photos": { $regex: `/property-photos/${filename.replace('.', '\\.')}$` } };
     const properties = await Property.find({ ...references, ...(file?.metadata?.propertyId ? { _id: file.metadata.propertyId } : {}) })
-      .select("ownerId assignedAdvisorId assignedVerifierId status reservedDealId badges advisorReview.decision verifierReview.decision").limit(101).maxTimeMS(5000);
+      .select("ownerId listingSource assignedAdvisorId assignedVerifierId status reservedDealId badges advisorReview.decision verifierReview.decision").limit(101).maxTimeMS(5000);
     if (!properties.length || properties.length > 100) return res.sendStatus(404);
-    const owners = new Set((await User.find({ _id: { $in: properties.map(property => property.ownerId) }, isSuspended: { $ne: true }, isActive: { $ne: false } })
-      .select("_id").lean().maxTimeMS(5000)).map(owner => String(owner._id)));
+    const ownerRows = await User.find({ _id: { $in: properties.map(property => property.ownerId) }, isSuspended: { $ne: true }, isActive: { $ne: false } })
+      .select("_id isSuspended isActive isVerifiedIdentity demoKycComplete").lean().maxTimeMS(5000);
+    const ownerById = new Map(ownerRows.map(owner => [String(owner._id), owner]));
     const isPublicProperty = (property: any) =>
-      property.status === "verified" &&
-      property.badges?.fullyVerified &&
       !property.reservedDealId &&
-      (property.advisorReview?.decision === "approve" || property.verifierReview?.decision === "approve") &&
-      property.advisorReview?.decision !== "reject" &&
-      property.verifierReview?.decision !== "reject" &&
-      owners.has(String(property.ownerId));
+      isListingPublished(property) &&
+      isOwnerEligibleForPublicListing(ownerById.get(String(property.ownerId)), property);
     // Only fully verified, approved, unreserved listings have public photos; in-review/draft/sold/reserved remain private.
     // When a photo is already published on an owner's verified listing, keep it accessible even if the same owner
     // also attached that URL to another draft/pending listing, while still blocking cross-owner private references.

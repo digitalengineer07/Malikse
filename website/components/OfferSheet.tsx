@@ -21,7 +21,7 @@ export default function OfferSheet({ askingPrice, onSubmit, onCancel }: OfferShe
   const { language } = useLanguageStore();
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
-  const needsTerms = Boolean(user?.role === "user" && !user?.termsAcceptedAt);
+  const needsTerms = Boolean((user?.role === "user" || user?.role === "agent") && !user?.termsAcceptedAt);
   const [termsAccepted, setTermsAccepted] = useState(!needsTerms);
   const [offer, setOffer] = useState(askingPrice.toString());
   const [loading, setLoading] = useState(false);

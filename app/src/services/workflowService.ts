@@ -9,6 +9,15 @@ export type Listing = {
   description?: string;
   type: string;
   status: string;
+  listingSource?: "owner" | "agent" | "malikse";
+  directPublishedAt?: string;
+  badges?: {
+    identityVerified?: boolean;
+    documentsChecked?: boolean;
+    siteVisited?: boolean;
+    lawyerReviewed?: boolean;
+    fullyVerified?: boolean;
+  };
   price: number;
   totalArea: number;
   sellableArea: number;
@@ -35,7 +44,14 @@ export type Review = { actorId: string; role: string; decision: string; notes: s
 export const statusLabels: Record<string, string> = { draft: "Draft", queued: "Submission queued for processing", pending: "Pending advisor verification", advisor_verified: "Advisor verified · Awaiting verifier", correction_required: "Corrections required", rejected: "Rejected", verified: "Fully verified · Published", sold: "Sold" };
 export const actorId = (actor: Listing["assignedAdvisorId"]) => typeof actor === "string" ? actor : actor?._id;
 export const workflowService = {
-  async queue(role: string, cursor?: string, options?: { limit: number; status?: string }): Promise<Listing[] & { nextCursor?: string }> { return (await api.get(role === "admin" ? "/admin/properties" : role === "user" ? "/properties/mine" : "/verification/my-tasks", { params: { cursor, ...options } })).data; },
+  async queue(role: string, cursor?: string, options?: { limit: number; status?: string; listingSource?: "all" | "owner" | "agent" | "malikse" }): Promise<Listing[] & { nextCursor?: string }> {
+    const endpoint = role === "admin"
+      ? "/admin/properties"
+      : ["user", "agent", "malikse"].includes(role)
+        ? "/properties/mine"
+        : "/verification/my-tasks";
+    return (await api.get(endpoint, { params: { cursor, ...options } })).data;
+  },
   async detail(id: string, publicView = false): Promise<Listing> { return normalizePropertyMedia((await api.get(`/properties/${id}${publicView ? "" : "/workspace"}`)).data); },
   async claim(id: string) { return (await api.post(`/verification/${id}/claim`)).data; },
   async review(id: string, body: object) { return (await api.post(`/verification/${id}/report`, body)).data; },

@@ -27,9 +27,12 @@ router.get("/directory", authGuard, roleGuard("admin"), async (req: AuthRequest,
     if (search !== undefined && (typeof search !== "string" || search.length > 100)) {
       return res.status(400).json({ message: "Enter a search of up to 100 characters." });
     }
-    const roleFilter = req.query.role === "all"
-      ? { role: { $in: ["user", "advisor", "verifier"] } }
-      : { role: "user" };
+    const requestedRole = typeof req.query.role === "string" ? req.query.role.trim().toLowerCase() : "";
+    const roleFilter = requestedRole === "all"
+      ? { role: { $in: ["user", "agent", "malikse", "advisor", "verifier"] } }
+      : ["user", "agent", "malikse", "advisor", "verifier"].includes(requestedRole)
+        ? { role: requestedRole }
+        : { role: "user" };
     const term = typeof search === "string" ? search.trim() : "";
     const filter: Record<string, unknown> = { ...roleFilter };
     if (term) {

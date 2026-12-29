@@ -107,6 +107,11 @@ export interface SiteVisit {
     kycStatus?: string;
     isVerifiedIdentity?: boolean;
   } | null;
+  assignedVerifierId?: {
+    _id: string;
+    name?: string;
+    role?: string;
+  } | null;
   staffId?: {
     _id: string;
     name?: string;

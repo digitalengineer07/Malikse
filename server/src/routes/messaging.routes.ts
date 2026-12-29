@@ -8,7 +8,7 @@ import { Inquiry } from "../models/Inquiry.model";
 import { Property } from "../models/Property.model";
 import { User } from "../models/User.model";
 import { Notification } from "../models/Notification.model";
-import { resolveConversationStaff, hasBlockedPair, OfferError } from "../services/marketplace";
+import { isListingPublished, resolveConversationStaff, hasBlockedPair, OfferError } from "../services/marketplace";
 import { identityApproved } from "../services/security";
 import { chatNotificationTitle } from "../services/notificationMessage";
 import { canWaitForChat, chatCursor } from "../services/chatActivity";
@@ -129,8 +129,8 @@ async function appendMessages(req: AuthRequest, items: SendItem[], session: mong
         messages: { $filter: { input: { $ifNull: ["$messages", []] }, as: "m", cond: { $in: ["$$m._id", ids] } } } } },
     ]).session(session).read("primary");
     if (!thread) throw new OfferError(404, "Conversation not found");
-    const listing = await Property.findById(thread.propertyId).select("status ownerId assignedAdvisorId assignedVerifierId").session(session).lean();
-    if (listing?.status !== "verified") throw new OfferError(409, "Property unavailable. Conversation is read-only");
+    const listing = await Property.findById(thread.propertyId).select("status listingSource badges advisorReview.decision verifierReview.decision ownerId assignedAdvisorId assignedVerifierId").session(session).lean();
+    if (!listing || !isListingPublished(listing)) throw new OfferError(409, "Property unavailable. Conversation is read-only");
     const staff = await resolveConversationStaff(listing, thread._id, session);
     const buyer = thread.buyerId.equals(senderId);
     if (!buyer && String(staff._id) !== actor) throw new OfferError(403, "Not assigned to this property");

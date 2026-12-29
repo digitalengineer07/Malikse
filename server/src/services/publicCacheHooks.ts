@@ -17,9 +17,9 @@ export function publicCacheHooks(schema: Schema, options: { account?: boolean } 
       return true;
     }
     if (/delete|replace|insert|bulk/i.test(op)) return true;
-    if (op === "save") return context.isNew || context.isModified("isSuspended") || context.isModified("isActive");
+    if (op === "save") return context.isNew || ["isSuspended", "isActive", "isVerifiedIdentity", "demoKycComplete"].some(field => context.isModified(field));
     const update = context.getUpdate?.();
-    return Array.isArray(update) || /"(?:isSuspended|isActive)(?:\.[^"]*)?"/.test(JSON.stringify(update || {}));
+    return Array.isArray(update) || /"(?:isSuspended|isActive|isVerifiedIdentity|demoKycComplete)(?:\.[^"]*)?"/.test(JSON.stringify(update || {}));
   }
   // insertMany/bulkWrite validate before Mongoose 9 invokes post middleware;
   // wrap the model statics directly so failed validation always releases the barrier.

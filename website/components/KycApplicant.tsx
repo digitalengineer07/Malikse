@@ -1,7 +1,7 @@
 import React,{useEffect,useState} from "react";
 import {MaterialIcons} from "@/web/icons";
 import {kycService as api,kycDocumentLabel,toDdMmYyyy,type KycReviewRecord as Row,type KycChecklist,type KycStatus,type KycDecision} from "../src/services/kycService";
-import {applicant,stamp,member,progress,canApprove,statuses} from "./kycDeskState";
+import {applicant,applicantRole,applicantRoleLabel,stamp,member,progress,canApprove,statuses} from "./kycDeskState";
 export type Submit=(action:KycDecision|"claim"|"release",request:()=>Promise<Row>)=>Promise<void>;
 type Props={r:Row;id:string;busy:boolean;submit:Submit;notify:(s:string)=>void};
 export function Chip({status}:{status:KycStatus}){
@@ -79,7 +79,7 @@ export function ApplicantDetail({r,id,busy,submit,notify}:Props){
  }
  return <div aria-busy={busy}>
  <div className="dh"><div className="sp"><h2>{applicant(r,id)}</h2><div className="sub">Submitted {stamp(r.kycSubmittedAt)}</div>
- <small className="sec">{location.protocol==="https:"?"Encrypted TLS · ":""}Workflow history recorded</small></div><Chip status={r.kycStatus}/></div>
+ <small className="sec">{location.protocol==="https:"?"Encrypted TLS · ":""}Workflow history recorded</small></div><div className="dh-badges"><span className={"role-badge "+applicantRole(r)}>{applicantRoleLabel(r)}</span><Chip status={r.kycStatus}/></div></div>
  <div className="trail">{["Submitted","Claimed","Reviewed","Decision"].map((label,i)=>
  <div className={"tr"+(i<step?" d":"")} key={label} aria-current={step===i+1?"step":undefined}><i>{i<step?"✓":i+1}</i>{label}</div>)}</div>
  {locked?<><div className="claim"><div><b>{r.kycAssignedVerifierId?"Claimed by another reviewer":"Unassigned pending request"}</b></div>

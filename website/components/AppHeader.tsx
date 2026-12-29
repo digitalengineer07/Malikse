@@ -90,7 +90,7 @@ export default function AppHeader(props: AppHeaderProps) {
   const isMyListingsActive =
     cleanPath === "/my-properties" ||
     cleanPath.startsWith("/my-properties/") ||
-    (user?.role === "user" && (cleanPath === "/verification" || cleanPath.startsWith("/verification/")));
+    (["user", "agent", "malikse"].includes(user?.role || "") && (cleanPath === "/verification" || cleanPath.startsWith("/verification/")));
   const dashboardPath = user?.role ? dashboardRoutes[user.role] : "/dashboard";
   const isDashboardActive = isDashboardRouteActive(cleanPath, user?.role);
   const isProfileActive =
@@ -124,7 +124,7 @@ export default function AppHeader(props: AppHeaderProps) {
   };
 
   React.useEffect(() => {
-    if (authState === "AUTHENTICATED" && user?.id && user?.role === "user") {
+    if (authState === "AUTHENTICATED" && user?.id && ["user", "agent", "malikse"].includes(user?.role || "")) {
       void checkUserListings(user.id, user.role);
     }
   }, [authState, user?.id, user?.role, checkUserListings]);
@@ -241,7 +241,7 @@ export default function AppHeader(props: AppHeaderProps) {
               </Text>
             </TouchableOpacity>
 
-            {authState === "AUTHENTICATED" && user?.role === "user" && hasListings && (
+            {authState === "AUTHENTICATED" && ["user", "agent", "malikse"].includes(user?.role || "") && hasListings && (
               <TouchableOpacity
                 style={[styles.topNavItem, isCompactDesktop && styles.topNavItemCompact, isMyListingsActive && styles.topNavItemActive]}
                 onPress={() => navigateTo("/my-properties")}
@@ -490,7 +490,7 @@ export default function AppHeader(props: AppHeaderProps) {
                   </Text>
                 </TouchableOpacity>
 
-                {authState === "AUTHENTICATED" && user?.role === "user" && hasListings && (
+                {authState === "AUTHENTICATED" && ["user", "agent", "malikse"].includes(user?.role || "") && hasListings && (
                   <TouchableOpacity
                     style={[styles.mobileListItem, isMyListingsActive && styles.mobileListItemActive]}
                     onPress={() => navigateTo("/my-properties")}
@@ -502,7 +502,7 @@ export default function AppHeader(props: AppHeaderProps) {
                   </TouchableOpacity>
                 )}
 
-                {authState === "AUTHENTICATED" && user?.role === "user" && (
+                {authState === "AUTHENTICATED" && (user?.role === "user" || user?.role === "agent") && (
                   <TouchableOpacity
                     style={[styles.mobileListItem, isKycActive && styles.mobileListItemActive]}
                     onPress={() => navigateTo("/kyc")}

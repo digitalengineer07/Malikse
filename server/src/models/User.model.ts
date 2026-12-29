@@ -25,9 +25,15 @@ export interface IKycDocumentMeta {
   uploadedAt: Date;
 }
 
+export interface IAgentProfile {
+  agencyName?: string;
+  reraNumber?: string;
+  operatingDistricts?: string[];
+}
+
 export interface IKycHistoryEvent {
   actorId: string;
-  actorRole: "user" | "verifier" | "admin";
+  actorRole: "user" | "agent" | "verifier" | "admin";
   action: "submitted" | "claimed" | "released" | "approved" | "correction_required" | "rejected";
   notes?: string;
   documentType?: string;
@@ -43,16 +49,17 @@ export interface INotificationPreferences {
 }
 
 export interface IUser extends Document {
-  role: "user" | "advisor" | "verifier" | "admin";
+  role: "user" | "agent" | "advisor" | "verifier" | "admin" | "malikse";
   name: string;
   mobile?: string;
   email?: string;
   advisorCode?: string;
   assignedDistricts?: string[];
+  agentProfile?: IAgentProfile;
   passwordHash?: string;
   googleId?: string;
   sessionVersion: number;
-  administrativeHistory: { actorId: string; action: string; reason: string; at: Date; value?: boolean }[];
+  administrativeHistory: { actorId: string; action: string; reason: string; at: Date; value?: boolean | string }[];
   mobileVerifiedAt?: Date;
   emailVerifiedAt?: Date;
   kycDocuments: string[];
@@ -95,7 +102,7 @@ const UserSchema = new Schema<IUser>(
   {
     role: {
       type: String,
-      enum: ["user", "advisor", "verifier", "admin"],
+      enum: ["user", "agent", "advisor", "verifier", "admin", "malikse"],
       required: true,
     },
     name: { type: String, required: true, trim: true },
@@ -103,10 +110,19 @@ const UserSchema = new Schema<IUser>(
     email: { type: String, trim: true, lowercase: true, unique: true, sparse: true },
     advisorCode: { type: String, trim: true, uppercase: true, unique: true, sparse: true },
     assignedDistricts: { type: [String], default: [] },
+    agentProfile: {
+      type: {
+        agencyName: { type: String, trim: true, maxlength: 160 },
+        reraNumber: { type: String, trim: true, uppercase: true, maxlength: 60 },
+        operatingDistricts: { type: [String], default: [] },
+      },
+      _id: false,
+      default: undefined,
+    },
     passwordHash: { type: String },
     googleId: { type: String, sparse: true, unique: true },
     sessionVersion: { type: Number, default: 0 },
-    administrativeHistory: [{ actorId: String, action: String, reason: String, at: Date, value: Boolean }],
+    administrativeHistory: [{ actorId: String, action: String, reason: String, at: Date, value: Schema.Types.Mixed }],
     mobileVerifiedAt: { type: Date },
     emailVerifiedAt: { type: Date },
     kycStatus: { type: String, enum: ["not_submitted", "pending", "approved", "correction_required", "rejected"], default: "not_submitted" },
@@ -141,7 +157,7 @@ const UserSchema = new Schema<IUser>(
     kycHistory: [
       {
         actorId: String,
-        actorRole: { type: String, enum: ["user", "verifier", "admin"] },
+        actorRole: { type: String, enum: ["user", "agent", "verifier", "admin"] },
         action: { type: String, enum: ["submitted", "claimed", "released", "approved", "correction_required", "rejected"] },
         notes: String,
         documentType: String,
@@ -197,6 +213,11 @@ UserSchema.index({ role: 1, assignedDistricts: 1 }, { name: "user_role_districts
 UserSchema.index({ isSuspended: 1 }, { name: "user_suspension" });
 UserSchema.index({ isActive: 1 }, { name: "user_active" });
 UserSchema.index({ role: 1, createdAt: -1, _id: -1 }, { name: "user_role_cursor" });
+// Database-enforced singleton invariant: at most one official MalikSe account can exist.
+UserSchema.index(
+  { role: 1 },
+  { name: "user_single_malikse", unique: true, partialFilterExpression: { role: "malikse" } }
+);
 
 UserSchema.pre("save", function (this: any) {
   if (this.mobile === "" || this.mobile === null) {

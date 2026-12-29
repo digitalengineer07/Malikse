@@ -99,16 +99,18 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
   const [password, setPassword] = useState("");
+  const [registerConfirmPassword, setRegisterConfirmPassword] = useState("");
   const [email, setEmail] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [showRegisterConfirmPassword, setShowRegisterConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const submitting = useRef(false);
 
-  // Sign In: Mobile or Email method (+ real Passwordless OTP login mode)
-  const [loginMethod, setLoginMethod] = useState<"mobile" | "email">("mobile");
-  const [loginEmail, setLoginEmail] = useState("");
+  // Sign In: Client vs Staff portal (+ smart mobile/email identifier & OTP login mode)
+  const [loginPortal, setLoginPortal] = useState<"client" | "staff">("client");
+  const [loginIdentifier, setLoginIdentifier] = useState("");
   const [loginOtpMode, setLoginOtpMode] = useState(false);
   const [loginOtpStep, setLoginOtpStep] = useState<"request" | "verify">("request");
   const [loginOtp, setLoginOtp] = useState("");
@@ -121,7 +123,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
     stubCode?: string;
   } | null>(null);
 
-  // Registration: Mobile or Email method and 2-step OTP verification flow
+  // Registration: Client vs Agent role selector + Mobile or Email verification method
+  const [registerRole, setRegisterRole] = useState<"user" | "agent">("user");
   const [registerMethod, setRegisterMethod] = useState<"mobile" | "email">("mobile");
   const [registrationStep, setRegistrationStep] = useState<"details" | "otp">("details");
   const [challenge, setChallenge] = useState<{
@@ -209,7 +212,12 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
       setError("");
       setLoading(true);
       try {
-        await authService.loginWithGoogle(response.credential, isRegister ? termsAccepted : undefined);
+        await authService.loginWithGoogle(
+          response.credential,
+          isRegister ? termsAccepted : undefined,
+          isRegister ? "register" : "login",
+          isRegister ? registerRole : undefined
+        );
         router.replace(destination as any);
       } catch (err: any) {
         setError(
@@ -365,6 +373,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
     setError("");
     setSuccessMessage("");
     setShowPassword(false);
+    setShowRegisterConfirmPassword(false);
+    setRegisterConfirmPassword("");
     setShowNewPassword(false);
     setShowConfirmPassword(false);
     setRegistrationStep("details");
@@ -376,12 +386,11 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
     setLoginOtp("");
     setLoginOtpChallenge(null);
 
-    if (tab === "register" && loginMethod === "email" && loginEmail.trim() && !email.trim()) {
-      setEmail(loginEmail.trim());
+    if (tab === "register" && loginIdentifier.includes("@") && !email.trim()) {
+      setEmail(loginIdentifier.trim());
       setRegisterMethod("email");
-    } else if (tab === "login" && registerMethod === "email" && email.trim() && !loginEmail.trim()) {
-      setLoginEmail(email.trim());
-      setLoginMethod("email");
+    } else if (tab === "login" && registerMethod === "email" && email.trim() && !loginIdentifier.trim()) {
+      setLoginIdentifier(email.trim());
     }
 
     if (tab !== "forgot") {
@@ -696,11 +705,21 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
           }
         }
 
-    if (password.length < 6) {
+        if (password.length < 6) {
           setError(
             label(
               "Password must be at least 6 characters long.",
               "पासवर्ड कम से कम 6 अक्षरों का होना चाहिए।"
+            )
+          );
+          return;
+        }
+
+        if (registerConfirmPassword !== password) {
+          setError(
+            label(
+              "Passwords do not match. Please enter the exact same password in both fields.",
+              "पासवर्ड मेल नहीं खाते। कृपया दोनों जगह बिल्कुल एक जैसा पासवर्ड दर्ज करें।"
             )
           );
           return;
@@ -736,6 +755,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
             email: cleanEmail || undefined,
             password,
             method: registerMethod,
+            role: registerRole,
             termsAccepted,
           });
           if (res.testOnly || !res.challengeId) {
@@ -830,32 +850,21 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
       return;
     }
 
-    // Sign In (Login) Flow
-    let identifier = "";
-    if (loginMethod === "mobile") {
-      const cleanMobile = mobile.trim().replace(/\D/g, "");
-      if (!/^[0-9]{10}$/.test(cleanMobile)) {
-        setError(
-          label(
-            "Please enter a valid 10-digit mobile number.",
-            "कृपया सही 10 अंकों का मोबाइल नंबर दर्ज करें।"
-          )
-        );
-        return;
-      }
-      identifier = cleanMobile;
-    } else {
-      if (!loginEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(loginEmail.trim())) {
-        setError(
-          label(
-            "Please enter a valid email address.",
-            "कृपया सही ईमेल पता दर्ज करें।"
-          )
-        );
-        return;
-      }
-      identifier = loginEmail.trim().toLowerCase();
+    // Sign In (Login) Flow — single smart identifier (10-digit mobile OR email) + strict portal
+    const rawLogin = loginIdentifier.trim();
+    const cleanLoginMobile = rawLogin.replace(/\D/g, "");
+    const isLoginEmail = rawLogin.includes("@") && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawLogin.toLowerCase());
+    const isLoginMobile = !rawLogin.includes("@") && /^[0-9]{10}$/.test(cleanLoginMobile);
+    if (!isLoginEmail && !isLoginMobile) {
+      setError(
+        label(
+          "Please enter a valid 10-digit mobile number or email address.",
+          "कृपया सही 10 अंकों का मोबाइल नंबर या ईमेल पता दर्ज करें।"
+        )
+      );
+      return;
     }
+    const identifier = isLoginEmail ? rawLogin.toLowerCase() : cleanLoginMobile;
 
     // Sign In with OTP (registered & verified accounts only)
     if (loginOtpMode) {
@@ -863,11 +872,11 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
         submitting.current = true;
         setLoading(true);
         try {
-          const res = await authService.requestLoginOtp(identifier);
+          const res = await authService.requestLoginOtp(identifier, loginPortal);
           const currentTime = Date.now();
           setLoginOtpChallenge({
             challengeId: res.challengeId,
-            channel: res.channel || loginMethod,
+            channel: res.channel || (isLoginEmail ? "email" : "mobile"),
             destination: res.destination || identifier,
             expiresAt: currentTime + (res.expiresInSeconds || 120) * 1000,
             resendAt: currentTime + (res.resendAfterSeconds || 60) * 1000,
@@ -910,7 +919,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
       submitting.current = true;
       setLoading(true);
       try {
-        await authService.verifyLoginOtp(loginOtpChallenge.challengeId, cleanLoginOtp);
+        await authService.verifyLoginOtp(loginOtpChallenge.challengeId, cleanLoginOtp, loginPortal);
         router.replace(destination as any);
       } catch (cause: any) {
         setError(
@@ -941,7 +950,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
     setLoading(true);
 
     try {
-      await authService.login(identifier, password);
+      await authService.login(identifier, password, loginPortal);
       router.replace(destination as any);
     } catch (cause: any) {
       const serverMsg = cause?.response?.data?.message;
@@ -1829,7 +1838,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                         >
                           <MaterialIcons name="arrow-back" size={14} color="#14263E" />
                           <Text style={styles.changeDetailsText}>
-                            {loginMethod === "email"
+                            {loginIdentifier.includes("@")
                               ? label("Change email address", "ईमेल पता बदलें")
                               : label("Change mobile number", "मोबाइल नंबर बदलें")}
                           </Text>
@@ -1914,8 +1923,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                       </View>
                     ) : (
                       <>
-                        {/* REGISTRATION: METHOD SWITCHER (Mobile vs Email) */}
-                        {isRegister && (
+                        {/* Top Toggle: Mobile / Email on Create Account; Client / Staff on Sign In */}
+                        {isRegister ? (
                           <View style={styles.methodToggleRow}>
                             <TouchableOpacity
                               style={[styles.methodPill, registerMethod === "mobile" && styles.methodPillActive]}
@@ -1928,8 +1937,8 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                               activeOpacity={0.8}
                             >
                               <MaterialIcons
-                                name="phone-iphone"
-                                size={14}
+                                name="smartphone"
+                                size={15}
                                 color={registerMethod === "mobile" ? "#14263E" : "rgba(20, 38, 62, 0.55)"}
                               />
                               <Text style={[styles.methodPillText, registerMethod === "mobile" && styles.methodPillTextActive]}>
@@ -1949,7 +1958,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                             >
                               <MaterialIcons
                                 name="mail-outline"
-                                size={14}
+                                size={15}
                                 color={registerMethod === "email" ? "#14263E" : "rgba(20, 38, 62, 0.55)"}
                               />
                               <Text style={[styles.methodPillText, registerMethod === "email" && styles.methodPillTextActive]}>
@@ -1957,50 +1966,57 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                               </Text>
                             </TouchableOpacity>
                           </View>
-                        )}
+                        ) : (
+                          <View style={{ gap: 6, marginBottom: 4 }}>
+                            <View style={styles.methodToggleRow}>
+                              <TouchableOpacity
+                                style={[styles.methodPill, loginPortal === "client" && styles.methodPillActive]}
+                                accessibilityRole="button"
+                                accessibilityState={{ selected: loginPortal === "client" }}
+                                onPress={() => {
+                                  setLoginPortal("client");
+                                  setError("");
+                                }}
+                                activeOpacity={0.8}
+                              >
+                                <MaterialIcons
+                                  name="person-outline"
+                                  size={14}
+                                  color={loginPortal === "client" ? "#14263E" : "rgba(20, 38, 62, 0.55)"}
+                                />
+                                <Text style={[styles.methodPillText, loginPortal === "client" && styles.methodPillTextActive]}>
+                                  {label("Client", "क्लाइंट")}
+                                </Text>
+                              </TouchableOpacity>
 
-                        {/* SIGN IN: METHOD SWITCHER (Mobile vs Email) */}
-                        {!isRegister && (
-                          <View style={styles.methodToggleRow}>
-                            <TouchableOpacity
-                              style={[styles.methodPill, loginMethod === "mobile" && styles.methodPillActive]}
-                              accessibilityRole="button"
-                              accessibilityState={{ selected: loginMethod === "mobile" }}
-                              onPress={() => {
-                                setLoginMethod("mobile");
-                                setError("");
-                              }}
-                              activeOpacity={0.8}
-                            >
-                              <MaterialIcons
-                                name="phone-iphone"
-                                size={14}
-                                color={loginMethod === "mobile" ? "#14263E" : "rgba(20, 38, 62, 0.55)"}
-                              />
-                              <Text style={[styles.methodPillText, loginMethod === "mobile" && styles.methodPillTextActive]}>
-                                {label("Mobile Number", "मोबाइल नंबर")}
+                              <TouchableOpacity
+                                style={[styles.methodPill, loginPortal === "staff" && styles.methodPillActive]}
+                                accessibilityRole="button"
+                                accessibilityState={{ selected: loginPortal === "staff" }}
+                                onPress={() => {
+                                  setLoginPortal("staff");
+                                  setError("");
+                                }}
+                                activeOpacity={0.8}
+                              >
+                                <MaterialIcons
+                                  name="admin-panel-settings"
+                                  size={14}
+                                  color={loginPortal === "staff" ? "#14263E" : "rgba(20, 38, 62, 0.55)"}
+                                />
+                                <Text style={[styles.methodPillText, loginPortal === "staff" && styles.methodPillTextActive]}>
+                                  {label("Staff", "स्टाफ़")}
+                                </Text>
+                              </TouchableOpacity>
+                            </View>
+                            {loginPortal === "staff" && (
+                              <Text style={{ fontSize: 11.5, color: "rgba(20, 38, 62, 0.62)", textAlign: "center" }}>
+                                {label(
+                                  "For Agents, Advisors, Verifiers, Admin & MalikSe official account",
+                                  "एजेंट, एडवाइज़र, वेरिफ़ायर, एडमिन और MalikSe आधिकारिक खाते के लिए"
+                                )}
                               </Text>
-                            </TouchableOpacity>
-
-                            <TouchableOpacity
-                              style={[styles.methodPill, loginMethod === "email" && styles.methodPillActive]}
-                              accessibilityRole="button"
-                              accessibilityState={{ selected: loginMethod === "email" }}
-                              onPress={() => {
-                                setLoginMethod("email");
-                                setError("");
-                              }}
-                              activeOpacity={0.8}
-                            >
-                              <MaterialIcons
-                                name="mail-outline"
-                                size={14}
-                                color={loginMethod === "email" ? "#14263E" : "rgba(20, 38, 62, 0.55)"}
-                              />
-                              <Text style={[styles.methodPillText, loginMethod === "email" && styles.methodPillTextActive]}>
-                                {label("Email Address", "ईमेल पता")}
-                              </Text>
-                            </TouchableOpacity>
+                            )}
                           </View>
                         )}
 
@@ -2052,64 +2068,120 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                           </View>
                         )}
 
-                        {/* Mobile Number Field:
-                            - Register with mobile: REQUIRED (*)
-                            - Sign in with mobile: REQUIRED (*)
-                            - Register with email: OPTIONAL */}
-                        {((isRegister && registerMethod === "mobile") || (!isRegister && loginMethod === "mobile") || (isRegister && registerMethod === "email")) && (
-                          <View style={styles.fieldGroup}>
-                            <Text style={styles.fieldLabel}>
-                              {isRegister && registerMethod === "email"
-                                ? label("Mobile Number (Optional)", "मोबाइल नंबर (वैकल्पिक)")
-                                : label("Mobile Number", "मोबाइल नंबर")}{" "}
-                              {(!isRegister || registerMethod === "mobile") && <Text style={styles.requiredStar}>*</Text>}
-                            </Text>
-                            <View style={styles.inputWrap}>
-                              <View style={styles.countryCodeBadge}>
-                                <Text style={styles.countryCodeText}>+91</Text>
+                        {/* Mobile Number + Account Role Dropdown side by side (Register only) */}
+                        {isRegister && (
+                          <View style={{ gap: 5 }}>
+                            <View style={styles.formPairRow}>
+                              <View style={[styles.fieldGroup, { flex: 1.35, minWidth: 185 }]}>
+                                <Text style={styles.fieldLabel} numberOfLines={1}>
+                                  {registerMethod === "email"
+                                    ? label("Mobile (Optional)", "मोबाइल (वैकल्पिक)")
+                                    : label("Mobile Number", "मोबाइल नंबर")}{" "}
+                                  {registerMethod === "mobile" && <Text style={styles.requiredStar}>*</Text>}
+                                </Text>
+                                <View style={styles.inputWrap}>
+                                  <View style={styles.countryCodeBadge}>
+                                    <Text style={styles.countryCodeText}>+91</Text>
+                                  </View>
+                                  <TextInput
+                                    style={[styles.textInput, styles.phoneInput]}
+                                    value={mobile}
+                                    onChangeText={(t) => setMobile(t.replace(/\D/g, "").slice(0, 10))}
+                                    editable={!loading}
+                                    placeholder={label("10-digit number", "10 अंकों का नंबर")}
+                                    placeholderTextColor="#65748A"
+                                    keyboardType="phone-pad"
+                                    maxLength={10}
+                                    autoComplete="tel"
+                                    returnKeyType="next"
+                                  />
+                                </View>
                               </View>
-                              <TextInput
-                                style={[styles.textInput, styles.phoneInput]}
-                                value={mobile}
-                                onChangeText={(t) => setMobile(t.replace(/\D/g, "").slice(0, 10))}
-                                editable={!loading}
-                                placeholder={label("10-digit mobile number", "10 अंकों का मोबाइल नंबर")}
-                                placeholderTextColor="#65748A"
-                                keyboardType="phone-pad"
-                                maxLength={10}
-                                autoComplete="tel"
-                                returnKeyType="go"
-                                onSubmitEditing={handleSubmit}
-                                onKeyPress={(e) => {
-                                  if (e.nativeEvent.key === "Enter" && !loading) {
-                                    (e as any).preventDefault?.();
-                                    void handleSubmit();
-                                  }
-                                }}
-                              />
+
+                              <View style={[styles.fieldGroup, { flex: 0.9, minWidth: 142 }]}>
+                                <Text style={styles.fieldLabel} numberOfLines={1}>
+                                  {label("Account Role", "खाता प्रकार")} <Text style={styles.requiredStar}>*</Text>
+                                </Text>
+                                <View style={styles.inputWrap}>
+                                  <MaterialIcons
+                                    name={registerRole === "agent" ? "badge" : "person-outline"}
+                                    size={18}
+                                    color="rgba(20, 38, 62, 0.55)"
+                                    style={styles.selectIcon}
+                                  />
+                                  <select
+                                    aria-label={label("Account Role", "खाता प्रकार")}
+                                    disabled={loading}
+                                    value={registerRole}
+                                    onChange={(e) => {
+                                      setRegisterRole(e.target.value === "agent" ? "agent" : "user");
+                                      setError("");
+                                    }}
+                                    style={{
+                                      flex: 1,
+                                      minWidth: 0,
+                                      height: 46,
+                                      border: "none",
+                                      outline: "none",
+                                      backgroundColor: "transparent",
+                                      paddingLeft: 6,
+                                      paddingRight: 28,
+                                      fontSize: 13.5,
+                                      fontWeight: 700,
+                                      color: "#14263E",
+                                      fontFamily: "inherit",
+                                      appearance: "none",
+                                      WebkitAppearance: "none",
+                                      cursor: loading ? "not-allowed" : "pointer",
+                                    }}
+                                  >
+                                    <option value="user">{label("Client", "क्लाइंट")}</option>
+                                    <option value="agent">{label("Staff (Agent)", "स्टाफ़ (एजेंट)")}</option>
+                                  </select>
+                                  <View style={styles.selectChevron} pointerEvents="none">
+                                    <MaterialIcons name="expand-more" size={18} color="#14263E" />
+                                  </View>
+                                </View>
+                              </View>
                             </View>
+                            <Text style={styles.roleHintText}>
+                              {registerRole === "agent"
+                                ? label(
+                                    "Agents publish directly after verifier KYC · Admin creates Advisors, Verifiers & MalikSe.",
+                                    "एजेंट वेरिफ़ायर KYC के बाद सीधे प्रकाशित करते हैं · अन्य स्टाफ़ खाते एडमिन बनाता है।"
+                                  )
+                                : label(
+                                    "Buyers & owners · Advisors, Verifiers & MalikSe accounts are created by Admin.",
+                                    "खरीदार और मालिक · अन्य स्टाफ़ खाते एडमिन बनाता है।"
+                                  )}
+                            </Text>
                           </View>
                         )}
 
-                        {/* Email Address (Sign In with Email) */}
-                        {!isRegister && loginMethod === "email" && (
+                        {/* Smart Mobile or Email Identifier (Sign In — restored) */}
+                        {!isRegister && (
                           <View style={styles.fieldGroup}>
                             <Text style={styles.fieldLabel}>
-                              {label("Email Address", "ईमेल पता")} <Text style={styles.requiredStar}>*</Text>
+                              {label("Mobile Number or Email", "मोबाइल नंबर या ईमेल")} <Text style={styles.requiredStar}>*</Text>
                             </Text>
                             <View style={styles.inputWrap}>
-                              <MaterialIcons name="mail-outline" size={20} color="rgba(20, 38, 62, 0.55)" style={styles.inputIcon} />
+                              <MaterialIcons
+                                name={loginIdentifier.includes("@") ? "mail-outline" : "person-outline"}
+                                size={20}
+                                color="rgba(20, 38, 62, 0.55)"
+                                style={styles.inputIcon}
+                              />
                               <TextInput
                                 style={styles.textInput}
-                                value={loginEmail}
-                                onChangeText={setLoginEmail}
+                                value={loginIdentifier}
+                                onChangeText={setLoginIdentifier}
                                 editable={!loading}
-                                placeholder={label("e.g. name@example.com", "उदा. name@example.com")}
+                                placeholder={label("10-digit mobile or name@example.com", "10 अंकों का मोबाइल या ईमेल")}
                                 placeholderTextColor="#65748A"
                                 keyboardType="email-address"
                                 autoCapitalize="none"
                                 autoCorrect={false}
-                                autoComplete="email"
+                                autoComplete="username"
                                 returnKeyType="go"
                                 onSubmitEditing={handleSubmit}
                                 onKeyPress={(e) => {
@@ -2123,65 +2195,148 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                           </View>
                         )}
 
-                        {/* Password (hidden when signing in with OTP) */}
+                        {/* Password & Confirm Password (side by side on Create Account) */}
                         {(isRegister || !loginOtpMode) && (
-                        <View style={styles.fieldGroup}>
-                          <View style={styles.labelWithAction}>
-                            <Text style={styles.fieldLabel}>
-                              {label("Password", "पासवर्ड")} <Text style={styles.requiredStar}>*</Text>
-                            </Text>
-                            {!isRegister && (
-                              <TouchableOpacity
-                                onPress={() => {
-                                  if (mobile.trim()) setForgotMobile(mobile.trim());
-                                  if (loginEmail.trim()) setForgotEmail(loginEmail.trim());
-                                  setForgotMethod(loginMethod);
-                                  handleTabSwitch("forgot");
-                                }}
-                              >
-                                <Text style={styles.forgotLink}>
-                                  {label("Forgot password?", "पासवर्ड भूल गए?")}
+                        <View style={{ gap: 6 }}>
+                          <View style={isRegister ? styles.formPairRow : undefined}>
+                            <View style={[styles.fieldGroup, isRegister && { flex: 1, minWidth: 165 }]}>
+                              <View style={styles.labelWithAction}>
+                                <Text style={styles.fieldLabel}>
+                                  {label("Password", "पासवर्ड")} <Text style={styles.requiredStar}>*</Text>
                                 </Text>
-                              </TouchableOpacity>
+                                {!isRegister && (
+                                  <TouchableOpacity
+                                    onPress={() => {
+                                      const rawId = loginIdentifier.trim();
+                                      if (rawId.includes("@")) {
+                                        setForgotEmail(rawId);
+                                        setForgotMethod("email");
+                                      } else if (rawId) {
+                                        setForgotMobile(rawId.replace(/\D/g, "").slice(0, 10));
+                                        setForgotMethod("mobile");
+                                      }
+                                      handleTabSwitch("forgot");
+                                    }}
+                                  >
+                                    <Text style={styles.forgotLink}>
+                                      {label("Forgot password?", "पासवर्ड भूल गए?")}
+                                    </Text>
+                                  </TouchableOpacity>
+                                )}
+                              </View>
+                              <View style={styles.inputWrap}>
+                                <MaterialIcons name="lock-outline" size={19} color="rgba(20, 38, 62, 0.55)" style={styles.inputIcon} />
+                                <TextInput
+                                  style={[styles.textInput, { paddingRight: 42 }]}
+                                  value={password}
+                                  onChangeText={setPassword}
+                                  editable={!loading}
+                                  secureTextEntry={!showPassword}
+                                  placeholder={
+                                    isRegister
+                                      ? label("Min 6 chars", "कम से कम 6 अक्षर")
+                                      : label("Enter your password", "अपना पासवर्ड दर्ज करें")
+                                  }
+                                  placeholderTextColor="#65748A"
+                                  autoCapitalize="none"
+                                  autoCorrect={false}
+                                  onSubmitEditing={isRegister ? undefined : handleSubmit}
+                                  onKeyPress={(e) => {
+                                    if (!isRegister && e.nativeEvent.key === "Enter" && !loading) {
+                                      (e as any).preventDefault?.();
+                                      void handleSubmit();
+                                    }
+                                  }}
+                                  returnKeyType={isRegister ? "next" : "go"}
+                                />
+                                <TouchableOpacity
+                                  style={styles.eyeBtn}
+                                  onPress={() => setShowPassword(!showPassword)}
+                                  activeOpacity={0.7}
+                                  accessibilityLabel={showPassword ? label("Hide password", "पासवर्ड छिपाएं") : label("Show password", "पासवर्ड दिखाएं")}
+                                >
+                                  <MaterialIcons
+                                    name={showPassword ? "visibility-off" : "visibility"}
+                                    size={19}
+                                    color="rgba(20, 38, 62, 0.55)"
+                                  />
+                                </TouchableOpacity>
+                              </View>
+                            </View>
+
+                            {isRegister && (
+                              <View style={[styles.fieldGroup, { flex: 1, minWidth: 165 }]}>
+                                <Text style={styles.fieldLabel} numberOfLines={1}>
+                                  {label("Confirm Password", "पासवर्ड पुष्टि")} <Text style={styles.requiredStar}>*</Text>
+                                </Text>
+                                <View
+                                  style={[
+                                    styles.inputWrap,
+                                    registerConfirmPassword.length > 0 && {
+                                      borderColor:
+                                        registerConfirmPassword === password ? "#1C7C4D" : "#DC2626",
+                                    },
+                                  ]}
+                                >
+                                  <MaterialIcons
+                                    name="lock-outline"
+                                    size={19}
+                                    color="rgba(20, 38, 62, 0.55)"
+                                    style={styles.inputIcon}
+                                  />
+                                  <TextInput
+                                    style={[styles.textInput, { paddingRight: 42 }]}
+                                    value={registerConfirmPassword}
+                                    onChangeText={setRegisterConfirmPassword}
+                                    editable={!loading}
+                                    secureTextEntry={!showRegisterConfirmPassword}
+                                    placeholder={label("Re-enter password", "दोबारा दर्ज करें")}
+                                    placeholderTextColor="#65748A"
+                                    autoCapitalize="none"
+                                    autoCorrect={false}
+                                    autoComplete="new-password"
+                                    onSubmitEditing={handleSubmit}
+                                    onKeyPress={(e) => {
+                                      if (e.nativeEvent.key === "Enter" && !loading) {
+                                        (e as any).preventDefault?.();
+                                        void handleSubmit();
+                                      }
+                                    }}
+                                    returnKeyType="go"
+                                  />
+                                  <TouchableOpacity
+                                    style={styles.eyeBtn}
+                                    onPress={() => setShowRegisterConfirmPassword((v) => !v)}
+                                    activeOpacity={0.7}
+                                    accessibilityLabel={showRegisterConfirmPassword ? label("Hide confirm password", "पुष्टि पासवर्ड छिपाएं") : label("Show confirm password", "पुष्टि पासवर्ड दिखाएं")}
+                                  >
+                                    <MaterialIcons
+                                      name={showRegisterConfirmPassword ? "visibility-off" : "visibility"}
+                                      size={19}
+                                      color="rgba(20, 38, 62, 0.55)"
+                                    />
+                                  </TouchableOpacity>
+                                </View>
+                              </View>
                             )}
                           </View>
-                          <View style={styles.inputWrap}>
-                            <MaterialIcons name="lock-outline" size={20} color="rgba(20, 38, 62, 0.55)" style={styles.inputIcon} />
-                            <TextInput
-                              style={[styles.textInput, { paddingRight: 48 }]}
-                              value={password}
-                              onChangeText={setPassword}
-                              editable={!loading}
-                              secureTextEntry={!showPassword}
-                              placeholder={
-                                isRegister
-                                  ? label("Minimum 6 characters", "कम से कम 6 अक्षर")
-                                  : label("Enter your password", "अपना पासवर्ड दर्ज करें")
-                              }
-                              placeholderTextColor="#65748A"
-                              autoCapitalize="none"
-                              autoCorrect={false}
-                              onSubmitEditing={handleSubmit}
-                              onKeyPress={(e) => {
-                                if (e.nativeEvent.key === "Enter" && !loading) {
-                                  (e as any).preventDefault?.();
-                                  void handleSubmit();
-                                }
+
+                          {isRegister && registerConfirmPassword.length > 0 && (
+                            <Text
+                              accessibilityLiveRegion="polite"
+                              style={{
+                                fontFamily: font,
+                                fontSize: 11.5,
+                                fontWeight: "700",
+                                color: registerConfirmPassword === password ? "#1C7C4D" : "#DC2626",
                               }}
-                              returnKeyType="go"
-                            />
-                            <TouchableOpacity
-                              style={styles.eyeBtn}
-                              onPress={() => setShowPassword(!showPassword)}
-                              activeOpacity={0.7}
                             >
-                              <MaterialIcons
-                                name={showPassword ? "visibility-off" : "visibility"}
-                                size={20}
-                                color="rgba(20, 38, 62, 0.55)"
-                              />
-                            </TouchableOpacity>
-                          </View>
+                              {registerConfirmPassword === password
+                                ? label("✓ Passwords match", "✓ दोनों पासवर्ड एक समान हैं")
+                                : label("Passwords do not match yet", "दोनों पासवर्ड अभी मेल नहीं खाते")}
+                            </Text>
+                          )}
+
                           {isRegister && (
                             <PasswordStrengthIndicator
                               password={password}
@@ -2313,6 +2468,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                       styles.submitBtn,
                       (loading ||
                         (!isForgot && !isRegister && loginOtpMode && loginOtpStep === "verify" && loginOtpExpireSecondsLeft === 0) ||
+                        (isRegister && registrationStep === "details" && (!registerConfirmPassword || registerConfirmPassword !== password)) ||
                         (isRegister && registrationStep === "otp" && expireSecondsLeft === 0) ||
                         (isForgot && forgotStep === "verify" && forgotExpireSecondsLeft === 0)) &&
                         styles.submitBtnDisabled,
@@ -2321,6 +2477,7 @@ export default function AccountAuthScreen({ mode }: AccountAuthScreenProps) {
                     disabled={
                       loading ||
                       (!isForgot && !isRegister && loginOtpMode && loginOtpStep === "verify" && loginOtpExpireSecondsLeft === 0) ||
+                      (isRegister && registrationStep === "details" && (!registerConfirmPassword || registerConfirmPassword !== password)) ||
                       (isRegister && registrationStep === "otp" && expireSecondsLeft === 0) ||
                       (isForgot && forgotStep === "verify" && forgotExpireSecondsLeft === 0)
                     }
@@ -3445,6 +3602,31 @@ const styles = StyleSheet.create({
     position: "absolute",
     right: 12,
     padding: 6,
+  },
+  selectChevron: {
+    position: "absolute",
+    right: 8,
+    top: 0,
+    bottom: 0,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  selectIcon: {
+    paddingLeft: 10,
+    paddingRight: 2,
+  },
+  formPairRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+    alignItems: "flex-start",
+  },
+  roleHintText: {
+    fontFamily: font,
+    fontSize: 11,
+    lineHeight: 15,
+    color: "rgba(20, 38, 62, 0.58)",
+    marginTop: 1,
   },
 
   /* Method Toggle Row (Mobile vs Email) */

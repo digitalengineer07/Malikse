@@ -35,8 +35,10 @@ export function classifyAlertCategory(
 export function isAlertCategoryEnabled(
   prefs: Partial<INotificationPreferences> | undefined | null,
   kind?: string | null,
-  title?: string | null
+  title?: string | null,
+  options?: { listingAnnouncement?: boolean }
 ): boolean {
+  if (options?.listingAnnouncement) return true;
   if (!prefs) return true;
   const category = classifyAlertCategory(kind, title);
   return prefs[category] !== false;
@@ -45,9 +47,10 @@ export function isAlertCategoryEnabled(
 export function isDeviceAlertAllowedByPrefs(
   prefs: Partial<INotificationPreferences> | undefined | null,
   kind?: string | null,
-  title?: string | null
+  title?: string | null,
+  options?: { listingAnnouncement?: boolean }
 ): boolean {
   if (!prefs) return true;
   if (prefs.push === false) return false;
-  return isAlertCategoryEnabled(prefs, kind, title);
+  return isAlertCategoryEnabled(prefs, kind, title, options);
 }

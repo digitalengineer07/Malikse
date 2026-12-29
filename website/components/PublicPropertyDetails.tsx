@@ -88,6 +88,12 @@ export default function PublicPropertyDetails({
 
   const formattedDistrict = p.location.district || "Bihar";
   const formattedMauza = p.location.mauza || p.location.block || "Location unavailable";
+  const listingSource = p.listingSource === "malikse" ? "malikse" : p.listingSource === "agent" ? "agent" : "owner";
+  const isMalikSeListing = listingSource === "malikse";
+  const isAgentListing = listingSource === "agent";
+  const heroBadgeLabel = isMalikSeListing ? "Verified by MalikSe Team" : isAgentListing ? "Posted by Agent" : "MalikSe Reviewed";
+  const sourceBadgeLabel = isMalikSeListing ? "Posted by MalikSe" : isAgentListing ? "Posted by Agent" : "Direct Owner Listing";
+  const sourceShortLabel = isMalikSeListing ? "MalikSe Team" : isAgentListing ? "Posted by Agent" : "Direct Owner";
   const fullAddress = [
     p.location.mauza,
     p.location.block,
@@ -216,10 +222,10 @@ export default function PublicPropertyDetails({
                 </View>
               )}
 
-              {/* Floating Verified Trust Badge */}
+              {/* Floating Trust / Source Badge */}
               <View style={styles.heroVerifiedBadge}>
-                <MaterialIcons name="verified" size={17} color="#059669" />
-                <Text style={styles.heroVerifiedText}>MalikSe Reviewed</Text>
+                <MaterialIcons name={isMalikSeListing ? "verified" : isAgentListing ? "badge" : "verified"} size={17} color={isMalikSeListing ? "#059669" : isAgentListing ? "#1F5FBF" : "#059669"} />
+                <Text style={styles.heroVerifiedText}>{heroBadgeLabel}</Text>
               </View>
 
               {/* Category Pill */}
@@ -309,11 +315,11 @@ export default function PublicPropertyDetails({
                   <View style={styles.statusPills}>
                     <View style={styles.legalCheckPill}>
                       <MaterialIcons name="verified-user" size={13} color="#03456C" />
-                      <Text style={styles.legalCheckText}>MalikSe Reviewed</Text>
+                      <Text style={styles.legalCheckText}>{heroBadgeLabel}</Text>
                     </View>
                     <View style={styles.directPill}>
-                      <MaterialIcons name="person" size={13} color="#059669" />
-                      <Text style={styles.directText}>Direct Owner Listing</Text>
+                      <MaterialIcons name={isMalikSeListing ? "apartment" : isAgentListing ? "badge" : "person"} size={13} color={isMalikSeListing ? "#92400E" : isAgentListing ? "#1F5FBF" : "#059669"} />
+                      <Text style={styles.directText}>{sourceBadgeLabel}</Text>
                     </View>
                   </View>
 
@@ -516,15 +522,39 @@ export default function PublicPropertyDetails({
                   </View>
                 </View>
 
-                {/* Platform Review Summary Banner */}
-                <View style={styles.trustShieldBanner}>
-                  <MaterialIcons name="verified-user" size={26} color="#03456C" />
+                {/* Platform Review Summary Banner / Agent Notice / MalikSe Team Green Notice */}
+                <View
+                  style={[
+                    styles.trustShieldBanner,
+                    isAgentListing && { backgroundColor: "#FFFDF5", borderColor: "#EBD7A7" },
+                    isMalikSeListing && { backgroundColor: "#F3FAF6", borderColor: "#C6E8D4", borderLeftWidth: 4, borderLeftColor: "#1C7C4D" },
+                  ]}
+                >
+                  <MaterialIcons
+                    name={isAgentListing ? "info-outline" : "verified-user"}
+                    size={26}
+                    color={isAgentListing ? "#8A5D00" : isMalikSeListing ? "#0B6E32" : "#03456C"}
+                  />
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.trustShieldTitle}>
-                      MalikSe Platform Review &amp; Location Check
+                    <Text
+                      style={[
+                        styles.trustShieldTitle,
+                        isAgentListing && { color: "#8A5D00" },
+                        isMalikSeListing && { color: "#0B6E32" },
+                      ]}
+                    >
+                      {isMalikSeListing
+                        ? "Verified by MalikSe Team"
+                        : isAgentListing
+                          ? "Agent Listing · Please Verify"
+                          : "Verified by MalikSe"}
                     </Text>
-                    <Text style={styles.trustShieldDesc}>
-                      MalikSe staff check owner KYC identity proof, screen submitted property documents and disclosures, check map coordinates, and conduct site visits when applicable or scheduled. A Verified badge means MalikSe reviewed the listing and does not guarantee legal title; buyers should perform independent legal verification.
+                    <Text style={[styles.trustShieldDesc, isMalikSeListing && { color: "#0B6E32" }]}>
+                      {isMalikSeListing
+                        ? "This property is verified and listed directly by the MalikSe Team."
+                        : isAgentListing
+                          ? "This property is posted directly by an independent agent, not verified by MalikSe. MalikSe is not responsible for agent-listed properties. Please visit the site and verify all property details and original documents yourself before making any decision."
+                          : "Every property posted by an owner is fully verified by the MalikSe Advisor & Verifier team before going live. Buyers are advised to independently confirm original legal title documents before any transaction."}
                     </Text>
                   </View>
                 </View>
@@ -720,12 +750,18 @@ export default function PublicPropertyDetails({
                       <Text style={styles.sidebarTrustText}>Advisor support</Text>
                     </View>
                     <View style={styles.sidebarTrustItem}>
-                      <MaterialIcons name="check-circle" size={14} color="#059669" />
-                      <Text style={styles.sidebarTrustText}>Staff Reviewed</Text>
+                      <MaterialIcons
+                        name={isAgentListing ? "info-outline" : "check-circle"}
+                        size={14}
+                        color={isMalikSeListing ? "#92400E" : isAgentListing ? "#8A5D00" : "#059669"}
+                      />
+                      <Text style={styles.sidebarTrustText}>
+                        {isMalikSeListing ? "Direct Team" : isAgentListing ? "Please Verify" : "Staff Reviewed"}
+                      </Text>
                     </View>
                     <View style={styles.sidebarTrustItem}>
                       <MaterialIcons name="check-circle" size={14} color="#059669" />
-                      <Text style={styles.sidebarTrustText}>Direct Owner</Text>
+                      <Text style={styles.sidebarTrustText}>{sourceShortLabel}</Text>
                     </View>
                   </View>
                 </View>

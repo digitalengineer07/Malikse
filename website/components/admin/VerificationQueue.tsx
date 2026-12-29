@@ -44,11 +44,15 @@ function writeAdminLayout(layout: AdvisorLayout) {
   }
 }
 
+type SourceFilter = "all" | "owner" | "agent" | "malikse";
+
 type QueueProps = {
   listings: Listing[];
   labels: Record<string, string>;
   filter: string;
   onFilter: (value: string) => void;
+  listingSource?: SourceFilter;
+  onListingSourceChange?: (value: SourceFilter) => void;
   loading: boolean;
   search: string;
   appliedSearch: string;
@@ -62,17 +66,40 @@ type QueueProps = {
   revision: number;
 };
 
+const SOURCE_CHIPS: readonly [SourceFilter, string][] = [
+  ["all", "All sources"],
+  ["owner", "Owner"],
+  ["agent", "Agents"],
+  ["malikse", "MalikSe"],
+];
+
+function getListingSourceMeta(item: Listing) {
+  if (item.listingSource === "malikse") {
+    return { label: "MalikSe", className: "avq-source-pill is-malikse" };
+  }
+  if (item.listingSource === "agent") {
+    return { label: "Agent", className: "avq-source-pill is-agent" };
+  }
+  return { label: "Owner", className: "avq-source-pill is-owner" };
+}
+
 const metrics = [
   ["awaiting", "Awaiting review", "schedule"],
   ["advisor_queue", "Advisor review", "assignment-ind"],
   ["verifier_queue", "Verifier review", "fact-check"],
-  ["verified", "Verified & live", "verified-user"],
+  ["verified", "Live listings", "verified-user"],
 ] as const;
 
 function getAdminStageMeta(item: Listing, fallbackLabel: string) {
   const isVerifierStage =
     item.status === "advisor_verified" ||
     (item.status === "pending" && Boolean(item.assignedVerifierId));
+  if (item.status === "verified" && item.listingSource === "malikse") {
+    return { label: "Official Live", bg: "#fff3cc", color: "#8a5d00", accent: "#ffc21a" };
+  }
+  if (item.status === "verified" && item.listingSource === "agent") {
+    return { label: "Direct Live", bg: "#e6f0fd", color: "#1f5fbf", accent: "#1f5fbf" };
+  }
   const label = isVerifierStage ? "Pending verifier" : fallbackLabel;
   const visual = getStatusMeta(isVerifierStage ? "advisor_verified" : item.status);
   return { ...visual, label };
@@ -84,6 +111,7 @@ function QueueTotals({
   revision,
 }: Pick<QueueProps, "filter" | "onFilter" | "revision">) {
   const [counts, setCounts] = useState<Record<string, number>>();
+  const [bySource, setBySource] = useState<{ owner: number; agent: number; malikse: number }>();
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
 
@@ -95,7 +123,7 @@ function QueueTotals({
       .get("/admin/dashboard/website-summary", { signal: controller.signal })
       .then(({ data }) => {
         if (controller.signal.aborted) return;
-        const { advisorPending, verifierPending, verified } = data.properties;
+        const { advisorPending, verifierPending, verified, bySource: rawSource } = data.properties;
         if (![advisorPending, verifierPending, verified].every(Number.isFinite)) {
           throw new Error("Missing totals");
         }
@@ -105,10 +133,23 @@ function QueueTotals({
           verifier_queue: verifierPending,
           verified,
         });
+        if (
+          rawSource &&
+          [rawSource.owner, rawSource.agent, rawSource.malikse].every(Number.isFinite)
+        ) {
+          setBySource({
+            owner: rawSource.owner,
+            agent: rawSource.agent,
+            malikse: rawSource.malikse,
+          });
+        } else {
+          setBySource(undefined);
+        }
       })
       .catch(() => {
         if (controller.signal.aborted) return;
         setCounts(undefined);
+        setBySource(undefined);
         setFailed(true);
       })
       .finally(() => {
@@ -145,6 +186,11 @@ function QueueTotals({
               <span className="aq-tile-count">
                 {counts?.[key]?.toLocaleString("en-IN") ?? "—"}
               </span>
+              {key === "verified" && bySource && (
+                <span className="avq-tile-sub">
+                  Owner {bySource.owner} · Agent {bySource.agent} · MalikSe {bySource.malikse}
+                </span>
+              )}
             </button>
           );
         })}
@@ -191,6 +237,7 @@ function VerificationSteps() {
 function AdminCardItem({ item, stageLabel }: { item: Listing; stageLabel: string }) {
   const navigate = useNavigate();
   const stage = getAdminStageMeta(item, stageLabel);
+  const source = getListingSourceMeta(item);
   const title = getDisplayTitle(item);
   const location = getFullLocation(item);
   const area = getDisplayArea(item);
@@ -241,6 +288,7 @@ function AdminCardItem({ item, stageLabel }: { item: Listing; stageLabel: string
             >
               {stage.label}
             </span>
+            <span className={source.className}>{source.label}</span>
             {waiting && (
               <span className={`aq-flag is-wait${waiting.amber ? " is-amber" : ""}`}>
                 <MaterialIcons
@@ -278,6 +326,7 @@ function AdminCardItem({ item, stageLabel }: { item: Listing; stageLabel: string
 function AdminListItem({ item, stageLabel }: { item: Listing; stageLabel: string }) {
   const navigate = useNavigate();
   const stage = getAdminStageMeta(item, stageLabel);
+  const source = getListingSourceMeta(item);
   const title = getDisplayTitle(item);
   const location = getFullLocation(item);
   const area = getDisplayArea(item);
@@ -323,6 +372,7 @@ function AdminListItem({ item, stageLabel }: { item: Listing; stageLabel: string
         >
           {stage.label}
         </span>
+        <span className={source.className}>{source.label}</span>
         {waiting && (
           <span className={`aq-flag is-wait${waiting.amber ? " is-amber" : ""}`}>
             <MaterialIcons
@@ -389,6 +439,7 @@ function AdminTableView({
         <tbody>
           {items.map((item) => {
             const stage = getAdminStageMeta(item, labels[item.status] || item.status || "—");
+            const source = getListingSourceMeta(item);
             const title = getDisplayTitle(item);
             const location = getFullLocation(item);
             const area = getDisplayArea(item);
@@ -437,6 +488,7 @@ function AdminTableView({
                     >
                       {stage.label}
                     </span>
+                    <span className={source.className}>{source.label}</span>
                     {waiting && (
                       <span className={`aq-flag is-wait${waiting.amber ? " is-amber" : ""}`}>
                         {waiting.label}
@@ -582,6 +634,8 @@ export default function VerificationQueue(props: QueueProps) {
     labels,
     filter,
     onFilter,
+    listingSource = "all",
+    onListingSourceChange,
     error,
     refresh,
     page,
@@ -599,7 +653,7 @@ export default function VerificationQueue(props: QueueProps) {
 
   useEffect(() => {
     setTypeFilter("all");
-  }, [filter, appliedSearch, page]);
+  }, [filter, listingSource, appliedSearch, page]);
 
   const handleLayoutChange = (next: AdvisorLayout) => {
     setLayout(next);
@@ -620,11 +674,16 @@ export default function VerificationQueue(props: QueueProps) {
 
   const first = (page - 1) * QUEUE_PAGE_SIZE + 1;
   const last = first + listings.length - 1;
-  const hasActiveFilters = filter !== "all" || search.trim().length > 0 || typeFilter !== "all";
+  const hasActiveFilters =
+    filter !== "all" ||
+    listingSource !== "all" ||
+    search.trim().length > 0 ||
+    typeFilter !== "all";
 
   function handleClearFilters() {
     onSearch("");
     setTypeFilter("all");
+    if (listingSource !== "all" && onListingSourceChange) onListingSourceChange("all");
     if (filter !== "all") onFilter("all");
   }
 
@@ -738,24 +797,45 @@ export default function VerificationQueue(props: QueueProps) {
                 </div>
 
                 <div className="aq-toolbar-bottom">
-                  <div className="aq-type-chips" role="group" aria-label="Filter loaded page by property type">
-                    {typeChips.map((chip) => {
-                      const active = typeFilter === chip.key;
-                      return (
-                        <button
-                          key={chip.key}
-                          type="button"
-                          aria-pressed={active}
-                          className={`aq-chip${active ? " is-active" : ""}`}
-                          onClick={() => setTypeFilter(chip.key)}
-                        >
-                          <span>{chip.label}</span>
-                          <span className="aq-chip-count">
-                            {chip.count.toLocaleString("en-IN")}
-                          </span>
-                        </button>
-                      );
-                    })}
+                  <div className="avq-toolbar-filters">
+                    {onListingSourceChange && (
+                      <div className="avq-source-chips" role="group" aria-label="Filter by listing source">
+                        {SOURCE_CHIPS.map(([key, label]) => {
+                          const active = listingSource === key;
+                          return (
+                            <button
+                              key={key}
+                              type="button"
+                              aria-pressed={active}
+                              className={`aq-chip avq-source-chip${active ? " is-active" : ""}`}
+                              onClick={() => onListingSourceChange(key)}
+                            >
+                              <span>{label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="aq-type-chips" role="group" aria-label="Filter loaded page by property type">
+                      {typeChips.map((chip) => {
+                        const active = typeFilter === chip.key;
+                        return (
+                          <button
+                            key={chip.key}
+                            type="button"
+                            aria-pressed={active}
+                            className={`aq-chip${active ? " is-active" : ""}`}
+                            onClick={() => setTypeFilter(chip.key)}
+                          >
+                            <span>{chip.label}</span>
+                            <span className="aq-chip-count">
+                              {chip.count.toLocaleString("en-IN")}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   {hasActiveFilters && (
@@ -911,7 +991,7 @@ export default function VerificationQueue(props: QueueProps) {
             {/* Pagination (preserves Jump-to-page select/input) */}
             {(listings.length > 0 || page > 1) && (
               <QueuePagination
-                key={`${page}-${pageCount}-${filter}-${appliedSearch}`}
+                key={`${page}-${pageCount}-${filter}-${listingSource}-${appliedSearch}`}
                 page={page}
                 pageCount={pageCount}
                 disabled={loading}

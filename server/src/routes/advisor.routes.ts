@@ -1,4 +1,5 @@
 import { notifyAfterCommit, sendNotifications } from "../services/transientNotifications";
+import { buildNewListingAlert } from "../services/listingBroadcast";
 import { enabledOwnerStages } from "../services/marketplace";
 import { readAggregatePage, listFields } from "../services/pagination";
 import { Router } from "express";
@@ -36,7 +37,7 @@ router.get("/my-tasks", async (req: any, res) => {
           ],
         };
     const rows = await readAggregatePage(Property, [
-      { $match: { ...statusFilter, $or: [{ [field]: new Types.ObjectId(req.user.id) }, unassignedFilter] } },
+      { $match: { ...statusFilter, listingSource: { $nin: ["agent", "malikse"] }, $or: [{ [field]: new Types.ObjectId(req.user.id) }, unassignedFilter] } },
       ...enabledOwnerStages(advisor ? "name" : false),
       { $project: Object.fromEntries(fields.split(" ").map(field => [field, 1])) },
     ], req, res);
@@ -55,6 +56,7 @@ router.post("/:propertyId/claim", async (req: any, res) => {
     const claimFilter: Record<string, unknown> = advisor
       ? {
           _id: req.params.propertyId,
+          listingSource: { $nin: ["agent", "malikse"] },
           status: "pending",
           $or: [
             { assignedAdvisorId: null, assignedVerifierId: null, requestedAdvisorId: req.user.id },
@@ -63,6 +65,7 @@ router.post("/:propertyId/claim", async (req: any, res) => {
         }
       : {
           _id: req.params.propertyId,
+          listingSource: { $nin: ["agent", "malikse"] },
           $or: [
             { status: "advisor_verified", assignedVerifierId: null },
             { status: "advisor_verified", assignedVerifierId: req.user.id },
@@ -121,6 +124,9 @@ router.post("/:propertyId/report", async (req: any, res) => {
     const field = advisor ? "assignedAdvisorId" : "assignedVerifierId";
     const property = await Property.findById(req.params.propertyId);
     if (!property) return res.status(404).json({ message: "Property not found" });
+    if (property.listingSource === "agent" || property.listingSource === "malikse") {
+      return res.status(409).json({ message: "Direct listings do not require verification reports" });
+    }
     if (property[field]?.toString() !== req.user.id) return res.status(403).json({ message: "Not assigned to this property" });
     // Two-stage review: Advisors review "pending" and forward approved listings to
     // "advisor_verified"; Verifiers complete final document review on "advisor_verified"
@@ -200,8 +206,10 @@ router.post("/:propertyId/report", async (req: any, res) => {
             body: status === "verified" ? `${name} is verified and published.` : `Review the latest feedback for ${name} in My Properties.`,
             data: { kind: status === "verified" ? "property" : "listings", id },
           }, ...(status === "verified" && !property.firstPublishedAt ? [{
-            recipient: property.ownerId, title: property.type === "land" ? "New plot listed" : "New property listed",
-            body: name, data: { kind: "property", id }, listingBroadcast: true,
+            recipient: property.ownerId,
+            ...buildNewListingAlert(result || property),
+            data: { kind: "property", id },
+            listingBroadcast: true,
           }] : [])]);
         }
         return result;

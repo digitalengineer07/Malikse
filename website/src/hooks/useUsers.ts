@@ -3,7 +3,7 @@ import api from "../services/authService";
 import { errorMessage } from "./useStaff";
 
 export type Account = {
-  _id: string; name?: string; email?: string; mobile?: string; createdAt?: string;
+  _id: string; role?: "user" | "agent" | "malikse"; name?: string; email?: string; mobile?: string; createdAt?: string;
   isVerifiedIdentity?: boolean; isSuspended?: boolean; kycStatus?: string; kycDocuments?: string[];
   kycDetails?: { fullName?: string; documentType?: string; documentNumberMasked?: string; documentLast4?: string;
     dateOfBirth?: string; district?: string; pincode?: string; address?: string };
@@ -19,6 +19,13 @@ export type Sort = "new" | "old" | "az";
 type CountKey = typeof filters[number][2];
 type Directory = { items: Account[]; total: number; page: number; counts: Record<CountKey, number> };
 export type Decision = "approve" | "correction" | "reject" | "suspend" | "restore";
+export type RoleChangeResult = {
+  user: Account;
+  changed: boolean;
+  liveMovedToAgent: number;
+  inProcessDiscarded: number;
+  unpublishedDraftsReset: number;
+};
 export const approved = (user: Account) => user.kycStatus === "approved" || user.isVerifiedIdentity === true;
 export const PAGE_SIZE = 15;
 
@@ -43,7 +50,7 @@ function legacyDirectory(rows: Account[], search: string, filter: Filter, sort: 
   return { items: matches.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE), total: matches.length, page: current, counts };
 }
 
-export function useUsers(search: string, filter: Filter, sort: Sort, page: number) {
+export function useUsers(search: string, filter: Filter, sort: Sort, page: number, roleFilter: "all" | "user" | "agent" | "malikse" = "all") {
   const [directory, setDirectory] = useState<Directory>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -58,7 +65,7 @@ export function useUsers(search: string, filter: Filter, sort: Sort, page: numbe
     setError("");
     async function load() {
       const response = await api.get<Directory | Account[]>("/admin/users", {
-        signal, params: { search, filter, sort, page, limit: PAGE_SIZE },
+        signal, params: { search, filter, sort, page, limit: PAGE_SIZE, ...(roleFilter !== "all" ? { role: roleFilter } : {}) },
       });
       if (!Array.isArray(response.data)) return response.data;
       // Older deployments return cursor pages. Read all pages before deriving directory totals.
@@ -77,14 +84,20 @@ export function useUsers(search: string, filter: Filter, sort: Sort, page: numbe
       if (!signal.aborted) setError(errorMessage(cause, "Could not load user accounts."));
     }).finally(() => { if (!signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [search, filter, sort, page, revision]);
+  }, [search, filter, sort, page, roleFilter, revision]);
 
   async function decide(user: Account, action: Decision, remarks: string): Promise<Account> {
     const url = `/admin/users/${user._id}`;
     let updated: Account;
     if (action === "suspend" || action === "restore") {
       const isSuspended = action === "suspend";
-      await api.put(url + "/suspend", { isSuspended });
+      const reason =
+        remarks.trim().length >= 5
+          ? remarks.trim().slice(0, 2000)
+          : isSuspended
+            ? "Suspended by administrator"
+            : "Restored by administrator";
+      await api.put(url + "/suspend", { isSuspended, reason });
       updated = { ...user, isSuspended };
     } else {
       if (!user.kycDocuments?.length) throw new Error("Documents are required.");
@@ -101,6 +114,32 @@ export function useUsers(search: string, filter: Filter, sort: Sort, page: numbe
     return updated;
   }
 
-  return { directory, loading, error, completed, revision, reload, decide };
+  async function changeRole(user: Account, nextRole: "user" | "agent", reason: string): Promise<RoleChangeResult> {
+    const cleanReason = reason.trim();
+    if (cleanReason.length < 5) throw new Error("Enter a reason of at least 5 characters.");
+    const { data } = await api.put<{
+      id: string;
+      role: "user" | "agent";
+      changed: boolean;
+      liveMovedToAgent?: number;
+      inProcessDiscarded?: number;
+      unpublishedDraftsReset?: number;
+    }>(`/admin/users/${user._id}/role`, { role: nextRole, reason: cleanReason });
+    const updated: Account = { ...user, role: data.role };
+    setDirectory(current => current && {
+      ...current,
+      items: current.items.map(row => row._id === user._id ? updated : row),
+    });
+    reload();
+    return {
+      user: updated,
+      changed: Boolean(data.changed),
+      liveMovedToAgent: data.liveMovedToAgent ?? 0,
+      inProcessDiscarded: data.inProcessDiscarded ?? 0,
+      unpublishedDraftsReset: data.unpublishedDraftsReset ?? 0,
+    };
+  }
+
+  return { directory, loading, error, completed, revision, reload, decide, changeRole };
 }
 

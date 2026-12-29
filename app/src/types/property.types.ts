@@ -59,6 +59,8 @@ export interface Property {
   documents?: string[];     // Document IDs
   disclosures?: PropertyDisclosures;
   status: PropertyStatus | string;
+  listingSource?: "owner" | "agent" | "malikse";
+  directPublishedAt?: string;
   reservedDealId?: string | null;
   badges?: PropertyBadges | any;
   createdAt?: string;
@@ -79,6 +81,7 @@ export interface PropertySearchFilters {
   budgetMin?: number;
   budgetMax?: number;
   type?: PropertyType;
+  listingSource?: "owner" | "agent" | "malikse";
   verifiedOnly?: boolean;
   page?: number;
   limit?: number;

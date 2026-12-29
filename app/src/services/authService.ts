@@ -122,6 +122,7 @@ export interface RegisterPayload {
   name: string;
   password: string;
   method: "mobile" | "email";
+  role?: "user" | "agent";
   mobile?: string;
   email?: string;
   termsAccepted?: boolean;
@@ -156,8 +157,8 @@ export const authService = {
     return user;
   },
 
-  async login(identifier: string, password: string): Promise<UserProfile> {
-    const res = await api.post("/auth/login", { identifier, password });
+  async login(identifier: string, password: string, portal?: "client" | "staff"): Promise<UserProfile> {
+    const res = await api.post("/auth/login", { identifier, password, ...(portal ? { portal } : {}) });
     const { accessToken, refreshToken, user } = res.data;
     
     useAuthStore.getState().setTokens({ accessToken, refreshToken });
@@ -169,7 +170,7 @@ export const authService = {
 
   async completeDemoKyc() {
     const { accessToken, user } = useAuthStore.getState();
-    if (!user || user.role !== "user" || !accessToken) throw new Error("Sign in as a User first");
+    if (!user || !["user", "agent"].includes(user.role) || !accessToken) throw new Error("Sign in as a Client or Agent first");
     await api.post("/auth/kyc/demo");
     useAuthStore.getState().setUser({ ...user, demoKycComplete: true });
   },

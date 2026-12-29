@@ -27,7 +27,7 @@ const failure = (res: any, error: any) =>
     });
 router.get("/", async (req: any, res) => {
   try {
-    const assigned = ["admin", "user"].includes(req.user.role) ? [] : await Property.find({
+    const assigned = ["admin", "user", "agent", "malikse"].includes(req.user.role) ? [] : await Property.find({
       $or: [
         { assignedAdvisorId: req.user.id },
         { assignedVerifierId: req.user.id },
@@ -36,7 +36,7 @@ router.get("/", async (req: any, res) => {
     const filter =
       req.user.role === "admin"
         ? {}
-        : req.user.role === "user"
+        : ["user", "agent", "malikse"].includes(req.user.role)
           ? { buyerId: req.user.id }
           : { $or: [{ buyerId: req.user.id }, { propertyId: { $in: assigned } }] };
     res.json(
@@ -49,7 +49,7 @@ router.get("/", async (req: any, res) => {
     failure(res, e);
   }
 });
-router.post("/:propertyId/offer", roleGuard("user"), async (req: any, res) => {
+router.post("/:propertyId/offer", roleGuard("user", "agent"), async (req: any, res) => {
   try {
     const deal = await createOffer(
       req.user.id,

@@ -2,7 +2,13 @@
  * MalikSe — Auth Types
  */
 
-export type UserRole = "user" | "advisor" | "verifier" | "admin";
+export type UserRole = "user" | "agent" | "advisor" | "verifier" | "admin" | "malikse";
+
+export interface AgentProfile {
+  agencyName?: string;
+  reraNumber?: string;
+  operatingDistricts?: string[];
+}
 
 export interface UserProfile {
   id: string;
@@ -20,6 +26,7 @@ export interface UserProfile {
   isGoogleUser?: boolean;
   advisorCode?: string;
   assignedDistricts?: string[];
+  agentProfile?: AgentProfile;
   blockedUserIds?: string[];
   termsAcceptedAt?: string | null;
 }

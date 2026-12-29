@@ -76,7 +76,7 @@ async function acquireDocumentUploadLease(
   return true;
 }
 
-router.post("/", authGuard, roleGuard("user"), uploadCapacity, async (req: any, res, next) => {
+router.post("/", authGuard, roleGuard("user", "agent", "malikse"), uploadCapacity, async (req: any, res, next) => {
   try {
     if (req.query.propertyId !== undefined) {
       const ok = await acquireDocumentUploadLease(req.query.propertyId, req.user.id, req.query.uploadId, req, res);

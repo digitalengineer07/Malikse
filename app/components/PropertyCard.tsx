@@ -32,6 +32,22 @@ export default function PropertyCard({ property, onSave, isSaved }: PropertyCard
     : `₹${rawPrice.toLocaleString("en-IN")}`;
 
   const isVerified = property.status === "verified" || property.verified === true;
+  const isAgent = property.listingSource === "agent";
+  const isMalikSe = property.listingSource === "malikse";
+  const badgeStyle = isMalikSe
+    ? styles.malikseBadge
+    : isAgent
+      ? styles.agentBadge
+      : isVerified
+        ? styles.verifiedBadge
+        : styles.pendingBadge;
+  const badgeText = isMalikSe
+    ? language === "hi" ? "MalikSe लिस्टिंग" : "Posted by MalikSe"
+    : isAgent
+      ? language === "hi" ? "एजेंट लिस्टिंग" : "Posted by Agent"
+      : isVerified
+        ? language === "hi" ? "MalikSe समीक्षा" : "MalikSe Reviewed"
+        : language === "hi" ? "सत्यापन जारी" : "In Verification";
   const locationStr = typeof property.location === "string" 
     ? property.location 
     : `${property.location?.district || "Patna"}, ${property.location?.state || "Bihar"}`;
@@ -63,14 +79,14 @@ export default function PropertyCard({ property, onSave, isSaved }: PropertyCard
         <View style={styles.imageOverlay} />
 
         {/* Verification Status Badge */}
-        <View style={[styles.statusBadge, isVerified ? styles.verifiedBadge : styles.pendingBadge]}>
+        <View style={[styles.statusBadge, badgeStyle]}>
           <MaterialIcons
-            name={isVerified ? "verified" : "hourglass-top"}
+            name={isAgent ? "badge" : isVerified || isMalikSe ? "verified" : "hourglass-top"}
             size={14}
-            color={AppTheme.colors.white}
+            color={isMalikSe ? "#FCC61C" : AppTheme.colors.white}
           />
-          <Text style={styles.statusBadgeText}>
-            {isVerified ? (language === "hi" ? "MalikSe समीक्षा" : "MalikSe Reviewed") : (language === "hi" ? "सत्यापन जारी" : "In Verification")}
+          <Text style={[styles.statusBadgeText, isMalikSe && { color: "#FCC61C" }]}>
+            {badgeText}
           </Text>
         </View>
 
@@ -201,6 +217,12 @@ const styles = StyleSheet.create({
   },
   verifiedBadge: {
     backgroundColor: AppTheme.colors.primary,
+  },
+  agentBadge: {
+    backgroundColor: "#1F5FBF",
+  },
+  malikseBadge: {
+    backgroundColor: "#14263E",
   },
   pendingBadge: {
     backgroundColor: AppTheme.colors.warning,

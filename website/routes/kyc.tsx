@@ -342,6 +342,56 @@ function KycScreen() {
     );
   }
 
+  if (user.role === "malikse") {
+    return (
+      <div className="aq-page kyc-page">
+        <AppHeader showBack={false} showNavLinks showPostPropertyBtn />
+        <main className="aq-page-body">
+          <section className="aq-hero">
+            <div className="aq-hero-ring" aria-hidden="true" />
+            <div className="aq-hero-in">
+              <div className="aq-hero-left">
+                <button
+                  type="button"
+                  className="aq-icon-btn"
+                  aria-label="Back to dashboard"
+                  onClick={() => router.replace("/dashboard")}
+                >
+                  <MaterialIcons name="arrow-back" size={20} color="#ffffff" />
+                </button>
+                <div style={{ minWidth: 0 }}>
+                  <span className="aq-eyebrow">MALIKSE TEAM</span>
+                  <h1>Identity &amp; KYC Verification</h1>
+                  <p className="aq-hero-sub">
+                    The official MalikSe team account is exempt from personal KYC verification.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+          <div className="aq-wrap kyc-access-wrap">
+            <div className="aq-state-card">
+              <div className="aq-state-icon">
+                <MaterialIcons name="verified-user" size={30} color="#0b8a3e" />
+              </div>
+              <h2>Personal KYC not required</h2>
+              <p>
+                Your official MalikSe team account can publish and manage listings directly without submitting personal KYC documents.
+              </p>
+              <div className="aq-state-actions">
+                <button type="button" className="aq-open-btn" onClick={() => router.replace("/dashboard")}>
+                  <span>Go to dashboard</span>
+                  <MaterialIcons name="arrow-forward" size={16} color="#ffffff" />
+                </button>
+              </div>
+            </div>
+          </div>
+        </main>
+        <WebFooter />
+      </div>
+    );
+  }
+
   const submittedDetails = kycData?.kycDetails;
   const submittedDocCount = Array.isArray(kycData?.kycDocuments) ? kycData.kycDocuments.length : 0;
 
@@ -432,10 +482,14 @@ function KycScreen() {
                 <MaterialIcons name="arrow-back" size={20} color="#ffffff" />
               </button>
               <div style={{ minWidth: 0 }}>
-                <span className="aq-eyebrow">IDENTITY &amp; KYC</span>
+                <span className="aq-eyebrow">
+                  {user.role === "agent" ? "AGENT IDENTITY & KYC" : "IDENTITY & KYC"}
+                </span>
                 <h1>Identity &amp; KYC Verification</h1>
                 <p className="aq-hero-sub">
-                  Submit your government ID details and supporting document for review by a MalikSe verifier before posting listings or making property offers.
+                  {user.role === "agent"
+                    ? "Submit your government ID details for review by a MalikSe verifier (never shared with Advisors). Once approved, your listings publish directly."
+                    : "Submit your government ID details and supporting document for review by a MalikSe verifier before posting listings or making property offers."}
                 </p>
               </div>
             </div>

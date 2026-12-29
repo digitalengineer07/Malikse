@@ -1,4 +1,5 @@
-export const STAFF_PASSWORD_ROLES = new Set(["admin", "advisor", "verifier"]);
+export const STAFF_PASSWORD_ROLES = new Set(["admin", "advisor", "verifier", "malikse"]);
+export const BLOCKED_PASSWORD_SUBSTRINGS = ["password", "qwerty", "admin", "welcome", "malikse", "bihar", "patna"];
 
 export const USER_MIN_PASSWORD_LENGTH = 6;
 export const STAFF_MIN_PASSWORD_LENGTH = 8;
@@ -18,6 +19,10 @@ export function validateNewPassword(password: unknown, role?: unknown): string |
     return isStaffRole(role)
       ? `Staff passwords must contain at least ${STAFF_MIN_PASSWORD_LENGTH} characters and at most ${MAX_PASSWORD_BYTES} UTF-8 bytes.`
       : `New password must contain at least ${USER_MIN_PASSWORD_LENGTH} characters and at most ${MAX_PASSWORD_BYTES} UTF-8 bytes.`;
+  }
+  const normalized = password.toLowerCase();
+  if (BLOCKED_PASSWORD_SUBSTRINGS.some((term) => normalized.includes(term))) {
+    return "Choose a password that does not contain common words or the platform name.";
   }
   return null;
 }

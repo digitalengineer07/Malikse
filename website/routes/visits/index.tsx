@@ -424,7 +424,7 @@ export default function SiteVisitsListScreen() {
               />
 
               {/* Optional KYC reminder for unverified buyers */}
-              {user?.role === "user" && !user?.isVerifiedIdentity && (
+              {(user?.role === "user" || user?.role === "agent") && !user?.isVerifiedIdentity && (
                 <button
                   type="button"
                   className="sv-kyc"
@@ -554,7 +554,7 @@ export default function SiteVisitsListScreen() {
                           "Try adjusting your status tile, property type, or search text.",
                           "अधिक विज़िट देखने के लिए स्थिति, प्रकार या खोज शब्द बदलें।",
                         )
-                      : user?.role === "user"
+                      : user?.role === "user" || user?.role === "agent"
                         ? tx(
                             "Open any verified listing and click Book Property Site Visit to schedule an on-site visit.",
                             "किसी भी सत्यापित प्रॉपर्टी पर जाएं और 'प्रॉपर्टी साइट विज़िट बुक करें' पर क्लिक करें।",

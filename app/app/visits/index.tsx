@@ -254,7 +254,7 @@ export default function SiteVisitsListScreen() {
             />
           }
         >
-          {user?.role === "user" && !user?.isVerifiedIdentity && (
+          {(user?.role === "user" || user?.role === "agent") && !user?.isVerifiedIdentity && (
             <TouchableOpacity
               style={styles.kycCallout}
               onPress={() => router.push("/kyc")}
@@ -340,7 +340,7 @@ export default function SiteVisitsListScreen() {
                 {tx("No site visits found", "कोई साइट विज़िट नहीं मिली")}
               </Text>
               <Text style={styles.emptySub}>
-                {user?.role === "user"
+                {user?.role === "user" || user?.role === "agent"
                   ? tx(
                       "Open any verified listing and tap Book Site Visit to schedule a physical inspection.",
                       "किसी भी सत्यापित प्रॉपर्टी पर जाएं और 'साइट विज़िट बुक करें' पर टैप करें।"
@@ -448,6 +448,11 @@ export default function SiteVisitsListScreen() {
                           </Text>
                           {!!visit.staffId?.advisorCode && (
                             <Text style={styles.personCode}>{visit.staffId.advisorCode}</Text>
+                          )}
+                          {!visit.staffId?.name && !!visit.assignedVerifierId?.name && (
+                            <Text style={styles.personCode}>
+                              {tx("Verifier", "वेरिफायर")}: {visit.assignedVerifierId.name}
+                            </Text>
                           )}
                         </View>
                       </View>

@@ -14,7 +14,7 @@ export interface AlertPrefs {
 
 export interface ClassifiableNotification {
   title?: string;
-  target?: { kind?: string; id?: string } | null;
+  target?: { kind?: string; id?: string; listingAnnouncement?: boolean } | null;
 }
 
 export const NOTIFICATION_HISTORY_DAYS = 5;
@@ -235,6 +235,7 @@ export function isNotificationCategoryAllowed(
   item: ClassifiableNotification,
   prefs: AlertPrefs = useNotificationPrefsStore.getState().prefs
 ): boolean {
+  if (item.target?.listingAnnouncement) return true;
   const category = classifyNotificationCategory(item);
   return prefs[category];
 }

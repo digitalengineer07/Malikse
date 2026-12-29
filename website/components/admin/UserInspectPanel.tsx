@@ -4,7 +4,7 @@ import { Linking } from "react-native";
 import { MaterialIcons } from "@/web/icons";
 import api from "../../src/services/authService";
 import { errorMessage } from "../../src/hooks/useStaff";
-import { approved, type Account, type Decision } from "../../src/hooks/useUsers";
+import { approved, type Account, type Decision, type RoleChangeResult } from "../../src/hooks/useUsers";
 
 export type IconName = React.ComponentProps<typeof MaterialIcons>["name"];
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
@@ -17,6 +17,9 @@ export function joinedDate(value?: string) {
 }
 export function KycBadge({ user, ignoreSuspension = false }: { user: Account; ignoreSuspension?: boolean }) {
   const suspended = user.isSuspended && !ignoreSuspension;
+  if (!suspended && user.role === "malikse") {
+    return <span className="kb ap"><Icon name="verified-user" size={14} />Team exempt</span>;
+  }
   const verified = approved(user);
   const status = user.kycStatus;
   const pending = status === "pending" || status === "submitted";
@@ -36,6 +39,12 @@ function KycCard({ user, busy, onDecision }: {
   const [remarks, setRemarks] = useState("");
   const [opening, setOpening] = useState<string>();
   const [documentError, setDocumentError] = useState("");
+  if (user.role === "malikse") {
+    return <section className="xc">
+      <div className="xh"><h4><span className="ico"><Icon name="badge" size={20} /></span>Identity verification &amp; KYC</h4><KycBadge user={user} ignoreSuspension /></div>
+      <div className="okb"><Icon name="verified-user" />Official MalikSe account — exempt from personal KYC verification and publishes listings directly.</div>
+    </section>;
+  }
   const documents = user.kycDocuments ?? [];
   const verified = approved(user);
   const step = verified || user.kycStatus === "rejected" || user.kycStatus === "correction_required" ? 2 : documents.length ? 1 : 0;
@@ -199,6 +208,11 @@ function SafetyCard({ user, busy, onDecision }: {
   user: Account; busy: boolean; onDecision: (action: Decision, notes: string) => Promise<boolean>;
 }) {
   const [confirm, setConfirm] = useState(false);
+  if (user.role === "malikse") {
+    return <section className="xc sf"><PanelTitle icon="security">Account safety &amp; moderation</PanelTitle>
+      <p>Official MalikSe team account. Suspension is disabled for this protected system account.</p>
+    </section>;
+  }
   return <section className="xc sf"><PanelTitle icon="security">Account safety &amp; moderation</PanelTitle>
     <p>{user.isSuspended ? "This account is suspended. The user cannot sign in or use the platform." :
       "Suspending this account restricts sign-in and access to the platform."}</p>
@@ -214,9 +228,121 @@ function SafetyCard({ user, busy, onDecision }: {
   </section>;
 }
 
-export function InspectPanel({ user, decide, onUpdated }: {
-  user: Account; decide: (user: Account, action: Decision, remarks: string) => Promise<Account>;
+function AccountRoleCard({ user, busy, onRoleChange }: {
+  user: Account;
+  busy: boolean;
+  onRoleChange: (nextRole: "user" | "agent", reason: string) => Promise<boolean>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [reason, setReason] = useState("");
+  useEffect(() => {
+    setEditing(false);
+    setReason("");
+  }, [user._id, user.role]);
+
+  if (user.role !== "user" && user.role !== "agent") return null;
+  const currentRole = user.role;
+  const nextRole: "user" | "agent" = currentRole === "agent" ? "user" : "agent";
+  const nextLabel = nextRole === "agent" ? "Agent" : "Client";
+  const currentLabel = currentRole === "agent" ? "Agent" : "Client";
+  const trimmedLength = reason.trim().length;
+  const blockedByDeletion = Boolean(user.deletionRequestedAt);
+  const blockedBySuspension = Boolean(user.isSuspended);
+  const switchBlocked = blockedByDeletion || blockedBySuspension;
+
+  return (
+    <section className={`role-switch-bar ${editing ? "is-open" : ""}`} aria-label="Account role management">
+      <div className="role-switch-head">
+        <div className="role-switch-summary">
+          <span className="role-switch-icon"><Icon name="swap-horiz" size={18} /></span>
+          <div>
+            <strong>Account role</strong>
+            <span className={`role-tag ${currentRole === "agent" ? "is-agent" : "is-user"}`}>
+              {currentLabel}
+            </span>
+          </div>
+        </div>
+        {blockedByDeletion ? (
+          <small className="role-switch-note">Locked during pending deletion</small>
+        ) : blockedBySuspension ? (
+          <small className="role-switch-note">Restore account before changing role</small>
+        ) : !editing ? (
+          <button
+            type="button"
+            className="xb role-switch-trigger"
+            disabled={busy}
+            onClick={() => setEditing(true)}
+          >
+            Switch to {nextLabel}
+          </button>
+        ) : null}
+      </div>
+
+      {editing && !switchBlocked && (
+        <div className="role-switch-form">
+          <p className="role-switch-impact">
+            {nextRole === "agent"
+              ? "Upgrading to Agent moves live Owner listings into Posted by Agents (clearing MalikSe property verification badges because Agent listings are never marked verified by MalikSe), automatically discards any listings still in verification review (notifying assigned staff), keeps approved KYC valid, and signs the user out to log in via the Staff portal."
+              : "Downgrading to Client sends new listings through Advisor & Verifier review. Unpublished Agent drafts/corrections convert to Owner listings; already-live Agent listings stay live (read-only). The user will be signed out to log in via the Client portal."}
+          </p>
+          <label className="remarks-label">
+            <span className="xl">Reason for role change</span>
+            <textarea
+              className="rm role-switch-reason"
+              rows={2}
+              maxLength={2000}
+              disabled={busy}
+              value={reason}
+              placeholder={
+                nextRole === "agent"
+                  ? "e.g. Verified real estate partner requesting Agent access…"
+                  : "e.g. Switching partner back to regular Client account…"
+              }
+              onChange={event => setReason(event.target.value)}
+            />
+          </label>
+          <small className="rh">
+            * Minimum 5 characters required (<span className={trimmedLength >= 5 ? "rc okc" : "rc"}>{trimmedLength}/5</span>)
+          </small>
+          <div className="role-switch-actions">
+            <button
+              type="button"
+              className="xb role-switch-confirm"
+              disabled={busy || trimmedLength < 5}
+              onClick={async () => {
+                if (await onRoleChange(nextRole, reason)) {
+                  setEditing(false);
+                  setReason("");
+                }
+              }}
+            >
+              <Icon name="check" size={16} />
+              Confirm switch to {nextLabel}
+            </button>
+            <button
+              type="button"
+              className="xb gh"
+              disabled={busy}
+              onClick={() => {
+                setEditing(false);
+                setReason("");
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function InspectPanel({ user, decide, changeRole, onUpdated, onRoleUpdated }: {
+  user: Account;
+  decide: (user: Account, action: Decision, remarks: string) => Promise<Account>;
+  changeRole: (user: Account, nextRole: "user" | "agent", reason: string) => Promise<RoleChangeResult>;
   onUpdated: (user: Account, action: Decision) => void;
+  onRoleUpdated: (result: RoleChangeResult) => void;
 }) {
   const [section, setSection] = useState<"identity" | "activity">("identity");
   const [activityOpened, setActivityOpened] = useState(false);
@@ -231,6 +357,21 @@ export function InspectPanel({ user, decide, onUpdated }: {
     catch (cause) { setError(errorMessage(cause,"Could not save the account change.")); return false; }
     finally { setBusy(false); }
   }
+  async function onRoleChange(nextRole: "user" | "agent", reason: string) {
+    if (busy) return false;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await changeRole(user, nextRole, reason);
+      onRoleUpdated(result);
+      return true;
+    } catch (cause) {
+      setError(errorMessage(cause, "Could not update the account role."));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
   return <div className="ex" aria-busy={busy}>
     {error && <p role="alert">{error}</p>}
     {busy && <p role="status">Saving account change…</p>}
@@ -240,6 +381,7 @@ export function InspectPanel({ user, decide, onUpdated }: {
       <button type="button" aria-pressed={section === "activity"} aria-controls={panelId + "-activity"}
         onClick={() => { setActivityOpened(true); setSection("activity"); }}><Icon name="business" />Account activity</button>
     </div>
+    <AccountRoleCard user={user} busy={busy} onRoleChange={onRoleChange} />
     <div id={panelId + "-identity"} hidden={section !== "identity"}>
       <KycCard user={user} busy={busy} onDecision={onDecision} />
     </div>

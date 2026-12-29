@@ -66,6 +66,8 @@ const roleWorkspaceLabel: Record<UserRole, string> = {
   advisor: "Advisor inspection",
   verifier: "Verifier inspection",
   user: "Owner workspace",
+  agent: "Agent listing",
+  malikse: "MalikSe listing",
 };
 
 const BADGE_CHECKS = [
@@ -964,10 +966,10 @@ export function WorkspaceLayout({
               <div className="vw-toolbar-left">
                 <Link
                   className="vw-back"
-                  to={role === "user" ? "/my-properties" : `/${role}/properties`}
+                  to={["user", "agent", "malikse"].includes(role) ? "/my-properties" : `/${role}/properties`}
                 >
                   <MaterialIcons name="arrow-back" size={16} color="currentColor" />
-                  <span>{role === "user" ? "My properties" : "Verification queue"}</span>
+                  <span>{["user", "agent", "malikse"].includes(role) ? "My properties" : "Verification queue"}</span>
                 </Link>
                 {role !== "verifier" && <span className="vw-role-chip">{roleWorkspaceLabel[role] || "Workspace"}</span>}
               </div>

@@ -4,6 +4,7 @@
 
 export type PropertyType = "land" | "flat" | "house" | "shop" | "office";
 export type PropertyStatus = "draft" | "queued" | "pending" | "advisor_verified" | "correction_required" | "rejected" | "verified" | "sold";
+export type ListingSource = "owner" | "agent" | "malikse";
 
 export interface PropertyBadges {
   identityVerified: boolean;
@@ -40,6 +41,8 @@ export interface Property {
   date?: string;
   ownerId?: string;
   jointOwnerIds?: string[];
+  listingSource?: ListingSource;
+  directPublishedAt?: string;
   type: PropertyType | string;
   location: PropertyLocation;
   parcelPoints?: { lat: number; lng: number }[];
@@ -77,6 +80,7 @@ export interface PropertySearchFilters {
   budgetMin?: number;
   budgetMax?: number;
   type?: PropertyType;
+  listingSource?: ListingSource | "all";
   verifiedOnly?: boolean;
   page?: number;
   limit?: number;

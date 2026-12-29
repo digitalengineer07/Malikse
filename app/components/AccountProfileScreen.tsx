@@ -122,9 +122,9 @@ export default function AccountProfileScreen() {
           </>
         )}
 
-        {user.role === "user" && !isEditing && <Text style={styles.note}>{label("Your account can buy and sell property.", "आपका खाता संपत्ति खरीद और बेच सकता है।")}</Text>}
+        {(user.role === "user" || user.role === "agent") && !isEditing && <Text style={styles.note}>{label(user.role === "agent" ? "Your agent account can buy and directly publish properties once KYC is approved." : "Your account can buy and sell property.", user.role === "agent" ? "KYC स्वीकृति के बाद आपका एजेंट खाता सीधे प्रॉपर्टी प्रकाशित कर सकता है और खरीद भी सकता है।" : "आपका खाता संपत्ति खरीद और बेच सकता है।")}</Text>}
       </View>
-      {user.role === "user" && <View style={styles.card}>
+      {(user.role === "user" || user.role === "agent") && <View style={styles.card}>
         <Text style={styles.sectionTitle}>{label("Identity verification (KYC)", "पहचान सत्यापन (KYC)")}</Text>
         <Text style={styles.note}>
           {identityComplete

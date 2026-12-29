@@ -37,12 +37,33 @@ export async function processNextSubmission(): Promise<boolean> {
   try {
     if (property.submission!.attempts > maxAttempts) throw new Error("Submission processing failed repeatedly. Please submit again.");
     const seller = await User.findById(property.ownerId);
-    if (!seller || seller.isActive === false || seller.isSuspended || !identityApproved(seller)) throw new Error("Your account must be active with identity verification complete before submitting.");
+    if (seller && seller.role !== "user") {
+      const reason = "Submission stopped because the account role changed from Client.";
+      await Property.updateOne(filter, {
+        $set: {
+          status: "correction_required",
+          rejectionReason: reason,
+          "submission.error": reason,
+        },
+        $unset: { "submission.leaseToken": 1, "submission.leaseUntil": 1 },
+        $inc: { __v: 1 },
+        $push: {
+          verificationHistory: historyEvent(
+            { id: property.ownerId.toString(), role: seller.role },
+            "queued",
+            "correction_required",
+            "submission_role_changed"
+          ),
+        },
+      });
+      return true;
+    }
+    if (!seller || seller.isActive === false || seller.isSuspended || !identityApproved(seller)) throw new Error("Your account must be an active client with identity verification complete before submitting.");
     const invalid = validateListing(property);
     if (invalid) throw new Error(invalid);
     const { advisorId, verifierId } = await resolvePropertyStaff(property);
     if (!advisorId && !verifierId) throw new Error("No verification staff currently available");
-    await Property.updateOne(filter, {
+    const updateRes = await Property.updateOne(filter, {
       $set: {
         status: "pending", assignedAdvisorId: advisorId || null, assignedVerifierId: verifierId || null,
         advisorReview: null, verifierReview: null, rejectionReason: "",
@@ -53,6 +74,7 @@ export async function processNextSubmission(): Promise<boolean> {
       $inc: { __v: 1 },
       $push: { verificationHistory: historyEvent({ id: property.ownerId.toString(), role: "user" }, "queued", "pending", "submitted", { assignedAdvisorId: advisorId, consent: true, submissionId: property.submission!.id }) },
     });
+    if (!updateRes.matchedCount) return true;
 
     // Notify both Seller (User) and Assigned Staff (Advisor / Verifier)
     try {

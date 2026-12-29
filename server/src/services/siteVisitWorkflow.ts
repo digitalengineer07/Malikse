@@ -14,6 +14,7 @@ import { wakeChat } from "./chatActivity";
 import {
   OfferError,
   hasBlockedPair,
+  isListingPublished,
 } from "./marketplace";
 import { publicFields } from "./propertyWorkflow";
 import { publishLive } from "./realtime";
@@ -232,9 +233,9 @@ export async function getVisitAvailability(
     throw new SiteVisitError(400, "Invalid property ID");
   }
   const property = await Property.findById(propertyId)
-    .select("status ownerId jointOwnerIds title location")
+    .select("status listingSource badges advisorReview.decision verifierReview.decision ownerId jointOwnerIds title location")
     .lean();
-  if (!property || property.status !== "verified") {
+  if (!property || !isListingPublished(property)) {
     throw new SiteVisitError(404, "Published property not found");
   }
 
@@ -242,6 +243,7 @@ export async function getVisitAvailability(
     role: "advisor",
     isActive: { $ne: false },
     isSuspended: { $ne: true },
+    deletionRequestedAt: { $exists: false },
   })
     .select("_id")
     .lean();
@@ -426,10 +428,10 @@ export async function createSiteVisit(
         if (!buyer || !accountEnabled(buyer)) {
           throw new SiteVisitError(403, "Buyer account is inactive or suspended");
         }
-        if (buyer.role !== "user") {
+        if (!["user", "agent"].includes(buyer.role)) {
           throw new SiteVisitError(
             403,
-            "Only standard buyer accounts can book site visits"
+            "Only client and agent buyer accounts can book site visits"
           );
         }
         if (!identityApproved(buyer)) {
@@ -441,7 +443,7 @@ export async function createSiteVisit(
         }
 
         const property = await Property.findById(input.propertyId).session(session);
-        if (!property || property.status !== "verified") {
+        if (!property || !isListingPublished(property)) {
           throw new SiteVisitError(404, "Published property not found");
         }
         const jointOwners = Array.isArray(property.jointOwnerIds)
@@ -500,6 +502,7 @@ export async function createSiteVisit(
           role: "advisor",
           isActive: { $ne: false },
           isSuspended: { $ne: true },
+          deletionRequestedAt: { $exists: false },
         })
           .select("_id")
           .session(session)
@@ -526,13 +529,65 @@ export async function createSiteVisit(
           );
         }
 
+        const activeVerifiers = await User.find({
+          role: "verifier",
+          _id: { $ne: new Types.ObjectId(buyerId) },
+          isActive: { $ne: false },
+          isSuspended: { $ne: true },
+          deletionRequestedAt: { $exists: false },
+        })
+          .select("_id name")
+          .sort({ _id: 1 })
+          .session(session)
+          .lean();
+
+        let assignedVerifier: { _id: Types.ObjectId; name?: string } | null = null;
+        if (activeVerifiers.length === 1) {
+          assignedVerifier = activeVerifiers[0];
+        } else if (activeVerifiers.length > 1) {
+          const cursor = await AssignmentCursor.findOneAndUpdate(
+            { _id: "visit-verifier" },
+            { $inc: { sequence: 1 } },
+            { upsert: true, returnDocument: "after", session }
+          );
+          const idx = Math.max(0, ((cursor?.sequence ?? 1) - 1) % activeVerifiers.length);
+          assignedVerifier = activeVerifiers[idx];
+        }
+
+        const now = new Date();
         const checkInCode = String(randomInt(1000, 10000));
+        const historyEntries = [
+          {
+            action: "requested",
+            by: new Types.ObjectId(buyerId),
+            at: now,
+            note: buyerNote || undefined,
+            scheduledDate: input.scheduledDate,
+            slotStart: slot.start,
+            slotEnd: slot.end,
+          },
+          ...(assignedVerifier
+            ? [
+                {
+                  action: "verifier_assigned",
+                  by: new Types.ObjectId(buyerId),
+                  at: now,
+                  note: `Assigned to Verifier ${assignedVerifier.name || "Verifier"} to assign an available advisor`,
+                  scheduledDate: input.scheduledDate,
+                  slotStart: slot.start,
+                  slotEnd: slot.end,
+                },
+              ]
+            : []),
+        ];
+
         const [createdVisit] = await SiteVisit.create(
           [
             {
               propertyId: property._id,
               buyerId,
               ownerId: property.ownerId,
+              ...(assignedVerifier ? { assignedVerifierId: assignedVerifier._id } : {}),
               scheduledDate: input.scheduledDate,
               slotStart: slot.start,
               slotEnd: slot.end,
@@ -544,42 +599,63 @@ export async function createSiteVisit(
               buyerNote,
               checkInCode,
               requestKey,
-              history: [
-                {
-                  action: "requested",
-                  by: new Types.ObjectId(buyerId),
-                  at: new Date(),
-                  note: buyerNote || undefined,
-                  scheduledDate: input.scheduledDate,
-                  slotStart: slot.start,
-                  slotEnd: slot.end,
-                },
-              ],
+              history: historyEntries,
             },
           ],
           { session }
         );
         visit = createdVisit;
 
-        const coordinators = await User.find(visitCoordinatorFilter)
-          .select("_id")
-          .session(session)
-          .lean();
-
-        await dispatchVisitNotifications(session, notify, [
-          ...coordinators.map((coord) => ({
-            recipient: coord._id,
-            title: "New site visit pending assignment",
-            body: `${buyer.name} requested a site visit on ${input.scheduledDate} (${slot.label}) for ${property.title}. Assign an available advisor.`,
+        const alerts: NotificationInput[] = [];
+        if (assignedVerifier) {
+          alerts.push({
+            recipient: assignedVerifier._id,
+            title: "New site visit assigned to you",
+            body: `${buyer.name} requested a site visit on ${input.scheduledDate} (${slot.label}) for ${property.title}. Assign an available advisor for this slot.`,
             data: { kind: "site_visit", id: String(createdVisit._id), actorId: buyerId },
-          })),
-        ]);
+          });
+          const admins = await User.find({
+            role: "admin",
+            isActive: { $ne: false },
+            isSuspended: { $ne: true },
+            deletionRequestedAt: { $exists: false },
+          })
+            .select("_id")
+            .session(session)
+            .lean();
+          for (const admin of admins) {
+            alerts.push({
+              recipient: admin._id,
+              title: "New site visit pending advisor assignment",
+              body: `${buyer.name} requested a site visit on ${input.scheduledDate} (${slot.label}) for ${property.title}. Routed to Verifier ${assignedVerifier.name || "Verifier"}.`,
+              data: { kind: "site_visit", id: String(createdVisit._id), actorId: buyerId },
+            });
+          }
+        } else {
+          const coordinators = await User.find(visitCoordinatorFilter)
+            .select("_id")
+            .session(session)
+            .lean();
+          for (const coord of coordinators) {
+            alerts.push({
+              recipient: coord._id,
+              title: "New site visit pending assignment",
+              body: `${buyer.name} requested a site visit on ${input.scheduledDate} (${slot.label}) for ${property.title}. Assign an available advisor.`,
+              data: { kind: "site_visit", id: String(createdVisit._id), actorId: buyerId },
+            });
+          }
+        }
+
+        await dispatchVisitNotifications(session, notify, alerts);
       }
     );
   } catch (err: any) {
     if (err?.code === 11000 && requestKey) {
       const existing = await SiteVisit.findOne({ buyerId, requestKey });
       if (existing) return existing;
+    }
+    if (err?.code === 11000) {
+      throw new SiteVisitError(409, "Visit booking queue was busy. Please try again.");
     }
     throw err;
   } finally {
@@ -629,6 +705,15 @@ export async function readSiteVisit(
     {
       $lookup: {
         from: User.collection.name,
+        localField: "assignedVerifierId",
+        foreignField: "_id",
+        pipeline: [{ $project: { name: 1, role: 1 } }],
+        as: "verifierList",
+      },
+    },
+    {
+      $lookup: {
+        from: User.collection.name,
         localField: "staffId",
         foreignField: "_id",
         pipeline: [{ $project: { name: 1, role: 1, advisorCode: 1 } }],
@@ -638,7 +723,7 @@ export async function readSiteVisit(
   ]);
 
   if (!row) throw new SiteVisitError(404, "Site visit not found");
-  const { properties, buyers, staffList, ...visit } = row;
+  const { properties, buyers, verifierList, staffList, ...visit } = row;
   const property = properties[0];
   if (!property) throw new SiteVisitError(404, "Property not found");
 
@@ -680,6 +765,7 @@ export async function readSiteVisit(
     propertyId: publicProperty,
     locationUnlocked: !maskExactLocation,
     buyerId: isOwner && !isCoordinator ? { _id: visit.buyerId, name: "Verified Buyer" } : buyers[0] ?? null,
+    assignedVerifierId: verifierList[0] ?? null,
     staffId: staffList[0] ?? null,
   };
 
@@ -1184,19 +1270,48 @@ export async function rescheduleSiteVisit(
             },
           ]);
         } else if (isBuyer) {
-          const coordinators = await User.find(visitCoordinatorFilter)
-            .select("_id")
-            .session(session)
-            .lean();
-          if (coordinators.length) {
-            notify(
-              coordinators.map((coord) => ({
-                recipient: coord._id,
+          if (visit.assignedVerifierId) {
+            const admins = await User.find({
+              role: "admin",
+              isActive: { $ne: false },
+              isSuspended: { $ne: true },
+              deletionRequestedAt: { $exists: false },
+            })
+              .select("_id")
+              .session(session)
+              .lean();
+            const pendingTargets: NotificationInput[] = [
+              {
+                recipient: visit.assignedVerifierId,
                 title: "Pending site visit rescheduled",
                 body: `Buyer moved pending visit for ${property.title} to ${input.scheduledDate} (${slot.label}).`,
                 data: { kind: "site_visit", id: String(visit._id), actorId: actor.id },
-              }))
-            );
+              },
+              ...admins.map((admin) => ({
+                recipient: admin._id,
+                title: "Pending site visit rescheduled",
+                body: `Buyer moved pending visit for ${property.title} to ${input.scheduledDate} (${slot.label}).`,
+                data: { kind: "site_visit", id: String(visit._id), actorId: actor.id },
+              })),
+            ];
+            await dispatchVisitNotifications(session, notify, pendingTargets);
+          } else {
+            const coordinators = await User.find(visitCoordinatorFilter)
+              .select("_id")
+              .session(session)
+              .lean();
+            if (coordinators.length) {
+              await dispatchVisitNotifications(
+                session,
+                notify,
+                coordinators.map((coord) => ({
+                  recipient: coord._id,
+                  title: "Pending site visit rescheduled",
+                  body: `Buyer moved pending visit for ${property.title} to ${input.scheduledDate} (${slot.label}).`,
+                  data: { kind: "site_visit", id: String(visit._id), actorId: actor.id },
+                }))
+              );
+            }
           }
         }
       }
@@ -1826,6 +1941,9 @@ export async function assignSiteVisitAdvisor(
         const atomicSet: Record<string, any> = {
           staffId: advisor._id,
           inquiryId: inquiry._id,
+          ...(!visit.assignedVerifierId && actor.role === "verifier"
+            ? { assignedVerifierId: new Types.ObjectId(actor.id) }
+            : {}),
         };
         if (isPendingOrRequested || (isSwitchingAdvisor && visit.status === "checked_in")) {
           atomicSet.status = "confirmed";

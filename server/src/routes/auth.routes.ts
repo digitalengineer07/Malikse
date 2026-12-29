@@ -171,10 +171,45 @@ function isWeakPassword(password: string, context?: { name?: string; mobile?: st
   return null;
 }
 
+const SELF_REGISTER_ROLES = new Set(["user", "agent"]);
+const STAFF_PORTAL_ROLES = new Set(["agent", "advisor", "verifier", "admin", "malikse"]);
+
+function parseSignupRole(raw: unknown): "user" | "agent" | null {
+  if (raw === undefined || raw === null || raw === "") return "user";
+  if (typeof raw !== "string") return null;
+  const clean = raw.trim().toLowerCase();
+  if (clean === "client" || clean === "owner" || clean === "user") return "user";
+  if (clean === "agent") return "agent";
+  return SELF_REGISTER_ROLES.has(clean) ? (clean as "user" | "agent") : null;
+}
+
+function parseLoginPortal(raw: unknown): "client" | "staff" | undefined | null {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  if (typeof raw !== "string") return null;
+  const clean = raw.trim().toLowerCase();
+  if (clean === "client" || clean === "staff") return clean;
+  return null;
+}
+
+function checkPortalRoleAccess(portal: "client" | "staff" | undefined, role: string): string | null {
+  if (!portal) return null;
+  if (portal === "client" && role !== "user") {
+    return "This account belongs to the Staff portal. Please switch to the Staff tab to sign in.";
+  }
+  if (portal === "staff" && !STAFF_PORTAL_ROLES.has(role)) {
+    return "This account belongs to the Client portal. Please switch to the Client tab to sign in.";
+  }
+  return null;
+}
+
 // POST /auth/register
 router.post("/register", rateLimit({ windowMs: 60000, limit: 15, standardHeaders: "draft-8", legacyHeaders: false, validate: { xForwardedForHeader: false, default: true } }), async (req, res) => {
   try {
     const { name, fullName, mobile, email, password, method, termsAccepted } = req.body;
+    const signupRole = parseSignupRole(req.body.role ?? req.body.accountType);
+    if (!signupRole) {
+      return res.status(400).json({ message: "Choose a valid account type: Client or Agent." });
+    }
     if (termsAccepted === false) {
       return res.status(400).json({ message: "Accept the Terms & Conditions and Privacy Policy before registering." });
     }
@@ -245,6 +280,7 @@ router.post("/register", rateLimit({ windowMs: 60000, limit: 15, standardHeaders
       // A reload can lose the response after delivery. Resume only the same registration.
       if (existing?.challengeId && existing.otpHash && existing.passwordHash
         && existing.channel === channel && existing.name === cleanName
+        && ((existing as any).role || "user") === signupRole
         && (existing.mobile || "") === cleanMobile && (existing.email || "") === cleanEmail
         && (existing.attempts ?? 0) < 5 && (existing.lockUntil?.getTime() ?? 0) <= Date.now()
         && existing.expiresAt && existing.expiresAt.getTime() > Date.now()
@@ -323,6 +359,7 @@ router.post("/register", rateLimit({ windowMs: 60000, limit: 15, standardHeaders
       const resendAt = new Date(Date.now() + 60000);
       await Registration.updateOne({ _id: challengeKey, challengeId }, { $set: {
         channel,
+        role: signupRole,
         name: cleanName,
         mobile: cleanMobile,
         email: cleanEmail,
@@ -470,7 +507,7 @@ router.post("/register/verify", rateLimit({ windowMs: 60000, limit: 20, standard
     const userCleanEmail = (pending.email || (isEmail ? registrationKey : "")).trim().toLowerCase();
 
     const userPayload: any = {
-      role: "user",
+      role: (pending as any).role === "agent" ? "agent" : "user",
       name: pending.name,
       passwordHash: pending.passwordHash,
       ...(pending.termsAcceptedAt ? { termsAcceptedAt: pending.termsAcceptedAt } : {}),
@@ -512,6 +549,10 @@ router.post("/login", async (req, res) => {
   try {
     const rawInput = req.body.mobile || req.body.identifier || req.body.email;
     const { password } = req.body;
+    const portal = parseLoginPortal(req.body.portal);
+    if (portal === null) {
+      return res.status(400).json({ message: "Invalid sign-in portal. Choose Client or Staff." });
+    }
     if (typeof rawInput !== "string" || !rawInput.trim() || typeof password !== "string" || password.length > 1024) {
       return res.status(400).json({ message: "Enter your mobile number or email and password" });
     }
@@ -543,6 +584,10 @@ router.post("/login", async (req, res) => {
 
     // Existing buyer/owner accounts now share the User role.
     if (["buyer", "owner"].includes(user.role as string)) user.role = "user";
+    const portalError = checkPortalRoleAccess(portal, user.role);
+    if (portalError) {
+      return res.status(403).json({ code: "PORTAL_ROLE_MISMATCH", message: portalError });
+    }
     if (user.role === "advisor" && !user.advisorCode) {
       user.advisorCode = await generateUniqueAdvisorCode();
     }
@@ -594,6 +639,18 @@ router.post("/google", async (req, res) => {
   if (typeof token !== "string" || !token || token.length > 8192) {
     return res.status(400).json({ message: "A Google ID token is required." });
   }
+  const rawMode = req.body?.mode;
+  const mode: "login" | "register" = rawMode === "register" ? "register" : "login";
+  if (rawMode !== undefined && rawMode !== "login" && rawMode !== "register") {
+    return res.status(400).json({ message: "Invalid Google authentication mode." });
+  }
+  const signupRole = mode === "register" ? parseSignupRole(req.body?.role ?? req.body?.accountType) : "user";
+  if (!signupRole) {
+    return res.status(400).json({ message: "Choose a valid account type: Client or Agent." });
+  }
+  if (mode === "register" && req.body?.termsAccepted === false) {
+    return res.status(400).json({ message: "Accept the Terms & Conditions and Privacy Policy before registering." });
+  }
   const audiences = googleClientAudiences();
   if (!audiences.length) return res.status(503).json({ message: "Google sign-in is not configured." });
 
@@ -610,16 +667,30 @@ router.post("/google", async (req, res) => {
 
   try {
     let user = await User.findOne({ googleId: profile.sub });
-    if (user && (user.role !== "user" || !accountEnabled(user) || user.deletionRequestedAt)) {
+    if (user && (!["user", "agent"].includes(user.role) || !accountEnabled(user) || user.deletionRequestedAt)) {
       return res.status(403).json({ message: "This account cannot sign in with Google." });
+    }
+    if (user && mode === "register" && user.role !== signupRole) {
+      const existingLabel = user.role === "agent" ? "Agent" : "Client";
+      return res.status(409).json({
+        code: "GOOGLE_ROLE_MISMATCH",
+        message: `This Google account is already registered as a ${existingLabel}. Please sign in instead.`,
+      });
     }
     const acceptTerms = req.body?.termsAccepted === true;
     const now = new Date();
     if (!user) {
       const existing = await User.findOne({ email });
       if (existing) {
-        if (existing.role !== "user" || !accountEnabled(existing) || existing.deletionRequestedAt) {
+        if (!["user", "agent"].includes(existing.role) || !accountEnabled(existing) || existing.deletionRequestedAt) {
           return res.status(403).json({ message: "This account cannot sign in with Google." });
+        }
+        if (mode === "register" && existing.role !== signupRole) {
+          const existingLabel = existing.role === "agent" ? "Agent" : "Client";
+          return res.status(409).json({
+            code: "GOOGLE_ROLE_MISMATCH",
+            message: `This Google account is already registered as a ${existingLabel}. Please sign in instead.`,
+          });
         }
         if (existing.googleId && existing.googleId !== profile.sub) {
           return res.status(409).json({ message: "This email is already linked to another Google account." });
@@ -641,7 +712,7 @@ router.post("/google", async (req, res) => {
         const linked = await User.findOneAndUpdate(
           {
             _id: existing._id,
-            role: "user",
+            role: { $in: ["user", "agent"] },
             isSuspended: { $ne: true },
             isActive: { $ne: false },
             deletionRequestedAt: { $exists: false },
@@ -661,11 +732,17 @@ router.post("/google", async (req, res) => {
         }
         user = linked;
       } else {
+        if (mode === "login") {
+          return res.status(404).json({
+            code: "GOOGLE_ACCOUNT_NOT_FOUND",
+            message: "No MalikSe account was found for this Google account. Please create an account first.",
+          });
+        }
         user = new User({
           name: (profile.name?.trim() || email.split("@")[0]).slice(0, 120),
           email,
           googleId: profile.sub,
-          role: "user",
+          role: signupRole,
           emailVerifiedAt: now,
           ...(acceptTerms ? { termsAcceptedAt: now } : {}),
         });
@@ -689,7 +766,7 @@ router.post("/google", async (req, res) => {
 router.post("/kyc/demo", authGuard, async (req: any, res) => {
   if (!kycDemoMode()) return res.status(403).json({ message: "Identity verification requires Verifier review" });
   try {
-  if (req.user.role !== "user") return res.status(403).json({ message: "User role required" });
+  if (!["user", "agent"].includes(req.user.role)) return res.status(403).json({ message: "User or Agent role required" });
   const user = await User.findById(req.user.id);
   if (!user) return res.status(404).json({ message: "User not found" });
   user.demoKycComplete = true;
@@ -707,13 +784,42 @@ router.post("/refresh", async (req, res) => {
     }
 
     // Verify token signature
-    const decoded = jwt.verify(refreshToken, REFRESH_SECRET, { algorithms: ["HS256"] }) as { id: string; role: string };
+    const decoded = jwt.verify(refreshToken, REFRESH_SECRET, { algorithms: ["HS256"] }) as {
+      id: string;
+      role: string;
+      sessionVersion?: number;
+    };
     const user = await User.findById(decoded.id);
 
-    if (!user || !accountEnabled(user)) return res.status(401).json({ message: "Invalid refresh token" });
+    if (
+      !user ||
+      !accountEnabled(user) ||
+      user.deletionRequestedAt ||
+      decoded.role !== user.role ||
+      decoded.sessionVersion !== (user.sessionVersion ?? 0)
+    ) {
+      return res.status(401).json({ message: "Invalid refresh token" });
+    }
     const tokens = generateTokens(user);
+    const expectedVersion = user.sessionVersion ?? 0;
     // Compare and replace in one write: only one concurrent refresh may win.
-    const rotated = await User.updateOne({ _id: user._id, refreshTokenHash: tokenDigest(refreshToken), $or: [{ refreshTokenExpiresAt: { $gt: new Date() } }, { refreshTokenExpiresAt: { $exists: false } }], isSuspended: { $ne: true }, isActive: { $ne: false } }, { $set: { refreshTokenHash: tokenDigest(tokens.refreshToken), refreshTokenExpiresAt: refreshExpiry(tokens.refreshToken) } });
+    const rotated = await User.updateOne(
+      {
+        _id: user._id,
+        role: user.role,
+        refreshTokenHash: tokenDigest(refreshToken),
+        ...(expectedVersion === 0
+          ? { $or: [{ sessionVersion: 0 }, { sessionVersion: { $exists: false } }] }
+          : { sessionVersion: expectedVersion }),
+        $and: [
+          { $or: [{ refreshTokenExpiresAt: { $gt: new Date() } }, { refreshTokenExpiresAt: { $exists: false } }] },
+        ],
+        isSuspended: { $ne: true },
+        isActive: { $ne: false },
+        deletionRequestedAt: { $exists: false },
+      },
+      { $set: { refreshTokenHash: tokenDigest(tokens.refreshToken), refreshTokenExpiresAt: refreshExpiry(tokens.refreshToken) } }
+    );
     if (!rotated.modifiedCount) return res.status(401).json({ message: "Refresh token mismatch or expired. Please sign in again" });
     res.json(sessionPayload(req, res, tokens, user));
   } catch (error: any) {
@@ -1238,6 +1344,10 @@ router.post(
   async (req, res) => {
     try {
       const rawInput = req.body.identifier || req.body.mobile || req.body.email;
+      const portal = parseLoginPortal(req.body.portal);
+      if (portal === null) {
+        return res.status(400).json({ message: "Invalid sign-in portal. Choose Client or Staff." });
+      }
       if (typeof rawInput !== "string" || !rawInput.trim()) {
         return res.status(400).json({ message: "Enter your registered mobile number or email address." });
       }
@@ -1260,6 +1370,10 @@ router.post(
       }
       if (!accountEnabled(user)) {
         return res.status(403).json({ message: "This account is suspended or inactive." });
+      }
+      const otpPortalError = checkPortalRoleAccess(portal, user.role);
+      if (otpPortalError) {
+        return res.status(403).json({ code: "PORTAL_ROLE_MISMATCH", message: otpPortalError });
       }
       if (!(isEmail ? user.emailVerifiedAt : user.mobileVerifiedAt)) {
         return res.status(400).json({
@@ -1473,6 +1587,14 @@ router.post(
       }
 
       if (["buyer", "owner"].includes(user.role as string)) user.role = "user";
+      const verifyPortal = parseLoginPortal(req.body?.portal);
+      if (verifyPortal === null) {
+        return res.status(400).json({ message: "Invalid sign-in portal. Choose Client or Staff." });
+      }
+      const verifyPortalError = checkPortalRoleAccess(verifyPortal, user.role);
+      if (verifyPortalError) {
+        return res.status(403).json({ code: "PORTAL_ROLE_MISMATCH", message: verifyPortalError });
+      }
       if (user.role === "advisor" && !user.advisorCode) {
         user.advisorCode = await generateUniqueAdvisorCode();
       }

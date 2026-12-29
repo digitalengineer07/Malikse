@@ -76,7 +76,7 @@ export default function RoleDashboard({
   const isMobile = width < 640;
   const isTablet = width >= 640 && width < 1024;
   const isDesktop = width >= 1024;
-  const isStaff = role !== "user";
+  const isStaff = ["advisor", "verifier", "admin"].includes(role);
 
   const isKycDone = Boolean(user?.isVerifiedIdentity);
 
@@ -99,7 +99,7 @@ export default function RoleDashboard({
       api.get("/properties/mine"),
       api.get("/users/wishlist"),
       api.get("/inquiries"),
-      ...(role === "user" ? [api.get("/visits")] : []),
+      ...(role === "user" || role === "agent" ? [api.get("/visits")] : []),
     ])
       .then(([listingsRes, wishlistRes, inquiriesRes, visitsRes]) => {
         if (!active) return;
@@ -395,7 +395,7 @@ export default function RoleDashboard({
   };
 
   const quickToolBadge = (route?: Href): { label: string; tone: "neutral" | "gold" | "green" | "amber" } | null => {
-    if (role !== "user" || !route) return null;
+    if (!["user", "agent", "malikse"].includes(role) || !route) return null;
     const path = String(route);
     if (path === "/my-properties" && !loadingStats) {
       return { label: `${listings.length} listed`, tone: listings.length > 0 ? "gold" : "neutral" };

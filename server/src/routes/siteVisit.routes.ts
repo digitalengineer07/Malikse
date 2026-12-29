@@ -110,6 +110,7 @@ router.get("/", async (req: any, res) => {
         .select(selectFields)
         .populate("propertyId", "title type location parcelPoints media badges status price")
         .populate("buyerId", "name kycStatus isVerifiedIdentity")
+        .populate("assignedVerifierId", "name role")
         .populate("staffId", "name role advisorCode"),
       req,
       res

@@ -40,11 +40,11 @@ export async function deliverDeviceAlert(
   const target = job.data;
   if (!target || !["inquiry", "deal", "listings", "property", "site_visit", "kyc", "verifier_kyc"].includes(target.kind)
     || typeof target.id !== "string" || !isObjectIdOrHexString(target.id)
-    || target.listingAnnouncement || job.readAt || Date.now() - job.createdAt.getTime() >= lifetime * 1000) return;
+    || job.readAt || Date.now() - job.createdAt.getTime() >= lifetime * 1000) return;
   const user = await User.findOne({ _id: job.recipient, isActive: { $ne: false }, isSuspended: { $ne: true },
     deletionRequestedAt: { $exists: false } }).select("sessionVersion notificationPreferences").lean();
   if (!user) return;
-  if (!isDeviceAlertAllowedByPrefs(user.notificationPreferences, target.kind, job.messageId ? "New message" : job.title)) return;
+  if (!isDeviceAlertAllowedByPrefs(user.notificationPreferences, target.kind, job.messageId ? "New message" : job.title, { listingAnnouncement: Boolean(target.listingAnnouncement) })) return;
 
   const allDevices = await PushDevice.find({
     userId: job.recipient, sessionVersion: user.sessionVersion ?? 0,
@@ -62,7 +62,7 @@ export async function deliverDeviceAlert(
     title: content.title,
     body: content.body,
     channelId: job.messageId ? "chat" : "updates", sound: "default", ttl,
-    data: { kind: target.kind, id: target.id },
+    data: { kind: target.kind, id: target.id, ...(target.listingAnnouncement ? { listingAnnouncement: true } : {}) },
   })));
   if (!Array.isArray(data) || data.length !== devices.length) throw new Error("Invalid Expo push tickets");
   const accepted: string[] = [];

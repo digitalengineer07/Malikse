@@ -1,4 +1,3 @@
-import SellerCommissionNotice from "./SellerCommissionNotice";
 import { uploadListingFiles } from "../src/services/uploadQueue";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -121,6 +120,8 @@ export default function ListingEditorScreen() {
   });
 
   const [propertyId, setPropertyId] = useState(initialId);
+  const [editingStatus, setEditingStatus] = useState("");
+  const [editingSource, setEditingSource] = useState("");
   const [loading, setLoading] = useState(!!initialId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -229,9 +230,15 @@ export default function ListingEditorScreen() {
     (async () => {
       try {
         const property = await workflowService.detail(initialId);
-        if (!["draft", "correction_required"].includes(property.status)) {
-          throw new Error("Only drafts and correction requests can be edited.");
+        const isLiveDirect =
+          property.status === "verified" &&
+          !property.badges?.fullyVerified &&
+          ["agent", "malikse"].includes(property.listingSource || "");
+        if (!["draft", "correction_required"].includes(property.status) && !isLiveDirect) {
+          throw new Error("Only drafts, correction requests, or live direct listings can be edited.");
         }
+        setEditingStatus(property.status);
+        setEditingSource(property.listingSource || "");
         const documents = await documentService.getDocuments(initialId);
         if (!active) return;
         const next = { ...initialForm };
@@ -466,7 +473,10 @@ export default function ListingEditorScreen() {
             .filter(Boolean),
         },
       };
-      if (!user?.termsAcceptedAt) {
+      const isEditingLiveDirect =
+        editingStatus === "verified" && ["agent", "malikse"].includes(editingSource);
+      const isDirectPublisher = user?.role === "agent" || user?.role === "malikse";
+      if (user?.role !== "malikse" && !user?.termsAcceptedAt) {
         await userService.acceptTerms();
       }
       let savedId = propertyId;
@@ -477,7 +487,7 @@ export default function ListingEditorScreen() {
         savedId = property._id || property.id;
         setPropertyId(savedId);
       }
-      await uploadListingFiles(savedId!, photoFiles, picked, {
+      await uploadListingFiles(savedId!, photoFiles, isEditingLiveDirect ? [] : picked, {
         progress: setUploadProgress,
         photo: (asset, url) => {
           setForm(previous => ({ ...previous, photos: [previous.photos, url].filter(Boolean).join("\n") }));
@@ -485,8 +495,18 @@ export default function ListingEditorScreen() {
         },
         document: item => setPicked(previous => previous.filter(document => document !== item)),
       });
-      setUploadProgress("Submitting for Advisor verification…");
-      await workflowService.submit(savedId!);
+      if (isEditingLiveDirect) {
+        setUploadProgress("Live listing updated.");
+      } else {
+        setUploadProgress(
+          user?.role === "malikse"
+            ? "Publishing official MalikSe listing…"
+            : user?.role === "agent"
+              ? "Publishing your Agent listing…"
+              : "Submitting for Advisor verification…"
+        );
+        await workflowService.submit(savedId!);
+      }
       clearSessionDraft();
       setSubmissionSuccess(true);
     } catch (cause: any) {
@@ -525,8 +545,8 @@ export default function ListingEditorScreen() {
 
   if (!hydrated) return <ActivityIndicator />;
   if (!user || authState !== "AUTHENTICATED") return <Redirect href="/login" />;
-  if (user.role !== "user") return <Redirect href={dashboardRoutes[user.role]} />;
-  if (!user.isVerifiedIdentity) return <Redirect href="/kyc" />;
+  if (!["user", "agent", "malikse"].includes(user.role)) return <Redirect href={dashboardRoutes[user.role]} />;
+  if (user.role !== "malikse" && !user.isVerifiedIdentity) return <Redirect href="/kyc" />;
 
   const field = (
     key: keyof typeof initialForm,
@@ -1282,7 +1302,6 @@ export default function ListingEditorScreen() {
                   </Text>
                 </View>
 
-                <SellerCommissionNotice price={Number(form.price)} />
                 {/* Declaration Checkbox */}
                 <TouchableOpacity
                   onPress={() => setConsent(!consent)}
@@ -1303,7 +1322,13 @@ export default function ListingEditorScreen() {
                 <View style={styles.submissionNoticeBox}>
                   <MaterialIcons name="security" size={17} color="#0284C7" />
                   <Text style={styles.submissionNoticeText}>
-                    Upon submission, your listing will remain private until approved by an Advisor and a Verifier.
+                    {editingStatus === "verified" && ["agent", "malikse"].includes(editingSource)
+                      ? "Changes to your live listing and photos apply immediately."
+                      : user.role === "malikse"
+                        ? "Official MalikSe listings publish live immediately without verification review."
+                        : user.role === "agent"
+                          ? "Because your Agent KYC is approved, this listing publishes live directly. Buyer chats and offers route to an Advisor."
+                          : "Upon submission, your listing will remain private until approved by an Advisor and a Verifier."}
                   </Text>
                 </View>
 
@@ -1336,7 +1361,13 @@ export default function ListingEditorScreen() {
                       <>
                         <MaterialIcons name="verified-user" size={19} color="#FFFFFF" />
                         <Text style={styles.primaryBtnText}>
-                          Submit for Advisor Verification
+                          {editingStatus === "verified" && ["agent", "malikse"].includes(editingSource)
+                            ? "Save Live Changes"
+                            : user.role === "malikse"
+                              ? "Publish as MalikSe"
+                              : user.role === "agent"
+                                ? "Publish Directly"
+                                : "Submit for Advisor Verification"}
                         </Text>
                       </>
                     )}
@@ -1360,17 +1391,29 @@ export default function ListingEditorScreen() {
               <View style={styles.successIconBadge}>
                 <MaterialIcons name="check-circle" size={48} color="#059669" />
               </View>
-              <Text style={styles.successTitle}>Listing Submitted Successfully!</Text>
+              <Text style={styles.successTitle}>
+                {editingStatus === "verified" && ["agent", "malikse"].includes(editingSource)
+                  ? "Live Listing Updated!"
+                  : user.role === "agent" || user.role === "malikse"
+                    ? "Listing Published Live!"
+                    : "Listing Submitted Successfully!"}
+              </Text>
 
               <View style={styles.successPrivacyBanner}>
                 <MaterialIcons name="security" size={18} color="#059669" />
                 <Text style={styles.successPrivacyBannerText}>
-                  Submitted listings remain private until an Advisor and a Verifier inspect & approve them.
+                  {user.role === "agent" || user.role === "malikse"
+                    ? "Your listing is live on MalikSe. Buyer inquiries and offers are handled by an assigned Advisor."
+                    : "Submitted listings remain private until an Advisor and a Verifier inspect & approve them."}
                 </Text>
               </View>
 
               <Text style={styles.successSubtext}>
-                Your property has been queued for verification. Our team will review your submission and contact you if a site visit is needed.
+                {editingStatus === "verified" && ["agent", "malikse"].includes(editingSource)
+                  ? "Your updates are now visible to buyers across web and mobile."
+                  : user.role === "agent" || user.role === "malikse"
+                    ? "Your listing is published immediately without waiting for verification review."
+                    : "Your property has been queued for verification. Our team will review your submission and contact you if a site visit is needed."}
               </Text>
 
               <TouchableOpacity

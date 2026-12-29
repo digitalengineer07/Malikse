@@ -238,6 +238,7 @@ export function isNotificationCategoryAllowed(
   item: NotificationItem,
   prefs: AlertPrefs = useNotificationPrefsStore.getState().prefs
 ): boolean {
+  if (item.target?.listingAnnouncement) return true;
   const category = classifyNotificationCategory(item);
   return prefs[category];
 }

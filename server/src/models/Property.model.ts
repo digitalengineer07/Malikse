@@ -13,6 +13,8 @@ export interface IProperty extends Document {
   streetAddress?: string;
   ownerId: mongoose.Types.ObjectId;
   jointOwnerIds: mongoose.Types.ObjectId[];
+  listingSource?: "owner" | "agent" | "malikse";
+  directPublishedAt?: Date;
   type: "land" | "flat" | "house" | "shop" | "office";
   location: {
     state: string;
@@ -81,6 +83,12 @@ const PropertySchema = new Schema<IProperty>(
     verificationHistory: { type: [Schema.Types.Mixed], default: [] } as any,
     ownerId: { type: Schema.Types.ObjectId, ref: "User", required: true },
     jointOwnerIds: { type: [Schema.Types.ObjectId], ref: "User", default: [] },
+    listingSource: {
+      type: String,
+      enum: ["owner", "agent", "malikse"],
+      default: "owner",
+    },
+    directPublishedAt: Date,
     type: {
       type: String,
       enum: ["land", "flat", "house", "shop", "office"],
@@ -183,4 +191,7 @@ PropertySchema.index({ createdAt: -1, _id: -1 }, { name: "single_review_public_n
 PropertySchema.index({ type: 1, createdAt: -1, _id: -1 }, { name: "single_review_public_type_newest", partialFilterExpression: publicIndex });
 PropertySchema.index({ "location.state": 1, "location.district": 1, createdAt: -1, _id: -1 }, { name: "single_review_public_location_newest", partialFilterExpression: publicIndex });
 PropertySchema.index({ "location.state": 1, "location.district": 1, "location.pincode": 1, createdAt: -1, _id: -1 }, { name: "single_review_public_pincode_newest", partialFilterExpression: publicIndex });
+const activePublishedIndex = { status: "verified", reservedDealId: null };
+PropertySchema.index({ listingSource: 1, createdAt: -1, _id: -1 }, { name: "property_source_public_newest", partialFilterExpression: activePublishedIndex });
+PropertySchema.index({ listingSource: 1, type: 1, createdAt: -1, _id: -1 }, { name: "property_source_public_type_newest", partialFilterExpression: activePublishedIndex });
 export const Property = mongoose.model<IProperty>("Property", PropertySchema);

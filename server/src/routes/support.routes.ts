@@ -6,7 +6,7 @@ import { SupportTicket, supportCategories, supportStatuses } from "../models/Sup
 import { Property } from "../models/Property.model";
 import { Inquiry } from "../models/Inquiry.model";
 import { User } from "../models/User.model";
-import { assignedStaff, OfferError } from "../services/marketplace";
+import { assignedStaff, isListingPublished, OfferError } from "../services/marketplace";
 import { canReadProperty } from "../services/propertyWorkflow";
 import { readPage } from "../services/pagination";
 
@@ -38,9 +38,9 @@ function ticketHandler(fn: RequestHandler): RequestHandler {
 
 async function canLink(actor: NonNullable<AuthRequest["user"]>, kind: "property" | "conversation" | "user", id: string) {
   if (kind === "property") {
-    const property = await Property.findById(id).select("ownerId assignedAdvisorId assignedVerifierId status badges").lean();
+    const property = await Property.findById(id).select("ownerId listingSource assignedAdvisorId assignedVerifierId status badges advisorReview.decision verifierReview.decision").lean();
     return !!property && (canReadProperty(property as Parameters<typeof canReadProperty>[0], actor) ||
-      (property.status === "verified" && property.badges?.fullyVerified));
+      isListingPublished(property));
   }
   if (kind === "user") {
     if (id === actor.id) return false;

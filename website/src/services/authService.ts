@@ -112,6 +112,7 @@ export interface RegisterPayload {
   method?: "mobile" | "email";
   mobile?: string;
   email?: string;
+  role?: "user" | "agent";
   termsAccepted?: boolean;
 }
 
@@ -175,12 +176,15 @@ export const authService = {
     return user;
   },
 
-  async login(identifier: string, password: string): Promise<UserProfile> {
+  async login(identifier: string, password: string, portal?: "client" | "staff"): Promise<UserProfile> {
     const cleanMobile = identifier.trim().replace(/\D/g, "");
     const isMobile = !identifier.includes("@") && /^[0-9]{10}$/.test(cleanMobile);
-    const payload = isMobile
-      ? { mobile: cleanMobile, identifier: cleanMobile, password }
-      : { email: identifier.trim().toLowerCase(), identifier: identifier.trim().toLowerCase(), password };
+    const payload = {
+      ...(isMobile
+        ? { mobile: cleanMobile, identifier: cleanMobile, password }
+        : { email: identifier.trim().toLowerCase(), identifier: identifier.trim().toLowerCase(), password }),
+      ...(portal ? { portal } : {}),
+    };
 
     const res = await api.post("/auth/login", payload);
     const { accessToken, refreshToken, user } = res.data;
@@ -192,12 +196,15 @@ export const authService = {
     return user;
   },
 
-  async requestLoginOtp(identifier: string): Promise<LoginOtpChallengeResponse> {
+  async requestLoginOtp(identifier: string, portal?: "client" | "staff"): Promise<LoginOtpChallengeResponse> {
     const cleanMobile = identifier.trim().replace(/\D/g, "");
     const isMobile = !identifier.includes("@") && /^[0-9]{10}$/.test(cleanMobile);
-    const payload = isMobile
-      ? { mobile: cleanMobile, identifier: cleanMobile }
-      : { email: identifier.trim().toLowerCase(), identifier: identifier.trim().toLowerCase() };
+    const payload = {
+      ...(isMobile
+        ? { mobile: cleanMobile, identifier: cleanMobile }
+        : { email: identifier.trim().toLowerCase(), identifier: identifier.trim().toLowerCase() }),
+      ...(portal ? { portal } : {}),
+    };
     const res = await api.post("/auth/login-otp/request", payload);
     return res.data;
   },
@@ -207,9 +214,13 @@ export const authService = {
     return res.data;
   },
 
-  async verifyLoginOtp(challengeId: string, code: string): Promise<UserProfile> {
+  async verifyLoginOtp(challengeId: string, code: string, portal?: "client" | "staff"): Promise<UserProfile> {
     const cleanCode = String(code || "").replace(/\D/g, "").slice(0, 6);
-    const res = await api.post("/auth/login-otp/verify", { challengeId: challengeId.trim(), code: cleanCode });
+    const res = await api.post("/auth/login-otp/verify", {
+      challengeId: challengeId.trim(),
+      code: cleanCode,
+      ...(portal ? { portal } : {}),
+    });
     const { accessToken, refreshToken, user } = res.data;
     useAuthStore.getState().setTokens({ accessToken, refreshToken });
     useAuthStore.getState().setUser(user);
@@ -250,8 +261,18 @@ export const authService = {
     return res.data;
   },
 
-  async loginWithGoogle(credential: string, termsAccepted?: boolean): Promise<UserProfile> {
-    const res = await api.post("/auth/google", { credential, ...(termsAccepted !== undefined ? { termsAccepted } : {}) });
+  async loginWithGoogle(
+    credential: string,
+    termsAccepted?: boolean,
+    mode: "login" | "register" = "login",
+    role?: "user" | "agent"
+  ): Promise<UserProfile> {
+    const res = await api.post("/auth/google", {
+      credential,
+      mode,
+      ...(mode === "register" && role ? { role } : {}),
+      ...(termsAccepted !== undefined ? { termsAccepted } : {}),
+    });
     const { accessToken, refreshToken, user } = res.data;
     if (accessToken && refreshToken) {
       useAuthStore.getState().setTokens({ accessToken, refreshToken });

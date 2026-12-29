@@ -28,7 +28,13 @@ export function issue(e:unknown){
  const code=(e as {response?:{status?:number}})?.response?.status;
  return ({401:"Session expired. Sign in again.",403:"Access denied. Check your role or claim.",404:"This submission is no longer available.",409:"The record has changed. Check its current status.",429:"Too many requests. Please wait before retrying.",400:"Check your submission and try again."} as Record<number,string>)[code||0]||"Unable to reach the service. Please retry.";
 }
-export function applicant(r:KycReviewRecord,id:string){
- if(r.kycStatus==="pending"&&!member(r,id,"assigned"))return "Protected applicant";
- return r.kycDetails?.fullName||r.name||"Applicant";
+export function applicant(r:KycReviewRecord,_id?:string){
+ return r.kycDetails?.fullName?.trim()||r.name?.trim()||"Applicant";
 }
+export function applicantRole(r:KycReviewRecord):"agent"|"user"{
+ if(r.role==="agent")return "agent";
+ if(r.role==="user")return "user";
+ const submitted=r.kycHistory?.find(ev=>ev.action==="submitted");
+ return submitted?.actorRole==="agent"?"agent":"user";
+}
+export const applicantRoleLabel=(r:KycReviewRecord)=>applicantRole(r)==="agent"?"Agent":"Client";

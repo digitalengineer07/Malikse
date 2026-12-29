@@ -362,7 +362,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
             setIsSaved(previous);
           }
         }}
-        canOffer={!user || user.role === "user"}
+        canOffer={!user || user.role === "user" || user.role === "agent"}
         onBookVisit={() => setShowVisit(true)}
         onOffer={() => {
           if (!user || authState !== "AUTHENTICATED") router.push("/login");
@@ -524,14 +524,25 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
               <FeedbackBanner variant="error" title={tx("Review feedback", "जांच टिप्पणी")} message={property.rejectionReason} />
             )}
 
-            {user?.role === "user" && ["draft", "correction_required"].includes(property.status) && (
+            {["user", "agent", "malikse"].includes(user?.role || "") &&
+              (["draft", "correction_required"].includes(property.status) ||
+                (property.status === "verified" &&
+                  !property.badges?.fullyVerified &&
+                  ["agent", "malikse"].includes(user?.role || "") &&
+                  ["agent", "malikse"].includes(property.listingSource || ""))) && (
               <Pressable
                 accessibilityRole="button"
                 style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
                 onPress={() => router.push({ pathname: "/listing/create", params: { id } })}
               >
                 <MaterialIcons name="edit" size={18} color={navy} />
-                <Text style={styles.primaryButtonText}>{tx("Edit and submit for review", "सुधारें और फिर जांच के लिए भेजें")}</Text>
+                <Text style={styles.primaryButtonText}>
+                  {property.status === "verified"
+                    ? tx("Edit live listing", "लाइव लिस्टिंग संपादित करें")
+                    : user?.role === "user"
+                      ? tx("Edit and submit for review", "सुधारें और फिर जांच के लिए भेजें")
+                      : tx("Edit and publish", "सुधारें और प्रकाशित करें")}
+                </Text>
               </Pressable>
             )}
 
@@ -672,7 +683,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
                     <Text style={styles.helperText}>
                       {tx("Reviewed by the assigned Advisor or Verifier. MalikSe is a private platform and does not represent a government entity; this review is not a guarantee of legal title.", "नियुक्त एडवाइज़र या वेरिफायर द्वारा समीक्षा की गई। MalikSe एक निजी प्लेटफ़ॉर्म है और किसी सरकारी संस्था का प्रतिनिधित्व नहीं करता; यह कानूनी मालिकाना हक़ की गारंटी नहीं है।")}
                     </Text>
-                    {(!user || user.role === "user") && (
+                    {(!user || user.role === "user" || user.role === "agent") && (
                       <Pressable
                         accessibilityRole="button"
                         style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}

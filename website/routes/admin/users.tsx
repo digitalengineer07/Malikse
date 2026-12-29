@@ -2,12 +2,19 @@ import React, { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { StaffShell } from "../../components/staff/StaffShell";
 import { Icon, InspectPanel, KycBadge, joinedDate, type IconName } from "../../components/admin/UserInspectPanel";
-import { approved, filters, PAGE_SIZE, useUsers, type Account, type Decision, type Filter, type Sort } from "../../src/hooks/useUsers";
+import { approved, filters, PAGE_SIZE, useUsers, type Account, type Decision, type Filter, type RoleChangeResult, type Sort } from "../../src/hooks/useUsers";
 import "./users.css";
 
 type View = "list" | "cards";
+type RoleFilter = "all" | "user" | "agent" | "malikse";
 type Directory = NonNullable<ReturnType<typeof useUsers>["directory"]>;
 const FILTER_IDS = filters.map(([id]) => id);
+const ROLE_TABS: readonly [RoleFilter, string][] = [
+  ["all", "All accounts"],
+  ["user", "Clients"],
+  ["agent", "Agents"],
+  ["malikse", "MalikSe"],
+];
 const statTiles = [
   ["all", "all", "Total accounts", "people"],
   ["verified", "verified", "Verified identity", "verified-user"],
@@ -37,9 +44,10 @@ function StatTiles({ counts, selected, onFilter }: {
     </button>)}</div>;
 }
 
-function SearchPanel({ draft, setDraft, apply, counts, filter, onFilter, sort, onSort, view, onView }: {
+function SearchPanel({ draft, setDraft, apply, counts, filter, onFilter, roleFilter, onRoleFilter, sort, onSort, view, onView }: {
   draft: string; setDraft: (value: string) => void; apply: (value: string) => void;
   counts?: Directory["counts"]; filter: Filter; onFilter: (value: Filter) => void;
+  roleFilter: RoleFilter; onRoleFilter: (value: RoleFilter) => void;
   sort: Sort; onSort: (value: Sort) => void; view: View; onView: (value: View) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
@@ -64,6 +72,13 @@ function SearchPanel({ draft, setDraft, apply, counts, filter, onFilter, sort, o
       <button className="btn-sun go" type="submit" aria-label="Search"><Icon name="search" /><span>Search</span></button>
     </form>
     <div className="fr">
+      <div className="chips" role="group" aria-label="Account role filter">
+        {ROLE_TABS.map(([id, label]) => (
+          <button key={id} className="chip role-chip" aria-pressed={roleFilter === id} onClick={() => onRoleFilter(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
       <div className="chips" role="group" aria-label="Account filter">
         {filters.map(([id,label,key]) => <button key={id} className="chip" aria-pressed={filter === id} onClick={() => onFilter(id)}>
           {label}<i>{counts?.[key] ?? "—"}</i></button>)}
@@ -93,9 +108,14 @@ function Avatar({ user, large }: { user: Account; large?: boolean }) {
   return <span className={large ? "gav" : "av"} style={{ background,color,"--c2":ring } as React.CSSProperties} aria-hidden="true">
     {initials.toUpperCase() || "—"}</span>;
 }
+function RoleBadge({ role }: { role?: Account["role"] }) {
+  if (role === "agent") return <span className="role-tag is-agent">Agent</span>;
+  if (role === "malikse") return <span className="role-tag is-malikse">MalikSe Team</span>;
+  return <span className="role-tag is-user">Client</span>;
+}
 function ProfileName({ user }: { user: Account }) {
   return <><span>{user.name || "—"}</span>{approved(user) && <i className="vt" title="Identity verified" aria-label="Identity verified">
-    <Icon name="check" size={11} /></i>}</>;
+    <Icon name="check" size={11} /></i>}<RoleBadge role={user.role} /></>;
 }
 function InspectButton({ open, toggle, user }: { open: boolean; toggle: () => void; user: Account }) {
   return <button className="ins" aria-expanded={open} aria-label={`Inspect ${user.name || "account"}`} onClick={toggle}>
@@ -179,6 +199,9 @@ function UsersDirectory() {
   const legacyPending = !params.has("filter") && params.get("view") === "pending_kyc";
   const rawFilter = params.get("filter") as Filter;
   const filter = FILTER_IDS.includes(rawFilter) ? rawFilter : legacyPending ? "pending_kyc" : "all";
+  const rawRole = params.get("role");
+  const roleFilter: RoleFilter =
+    rawRole === "user" || rawRole === "agent" || rawRole === "malikse" ? rawRole : "all";
   const rawSort = params.get("sort");
   const sort = rawSort === "old" || rawSort === "az" ? rawSort : "new";
   const rawPage = Number(params.get("page"));
@@ -190,7 +213,7 @@ function UsersDirectory() {
   const [inspected, setInspected] = useState<Account>();
   const [message, setMessage] = useState("");
   const [refreshRevision, setRefreshRevision] = useState<number>();
-  const { directory, loading, error, completed, revision, reload, decide } = useUsers(search, filter, sort, page);
+  const { directory, loading, error, completed, revision, reload, decide, changeRole } = useUsers(search, filter, sort, page, roleFilter);
 
   function update(values: Record<string,string>, replace = false) {
     setParams(current => {
@@ -233,19 +256,44 @@ function UsersDirectory() {
     setInspected(user);
     setMessage(decisionMessages[action] + (user.name ? " · " + user.name : ""));
   }
+  function onRoleUpdated(result: RoleChangeResult) {
+    setInspected(result.user);
+    const label = result.user.role === "agent" ? "Agent" : "Client";
+    const notes: string[] = [];
+    if (result.liveMovedToAgent > 0) {
+      notes.push(`${result.liveMovedToAgent} moved to Agent`);
+    }
+    if (result.inProcessDiscarded > 0) {
+      notes.push(`${result.inProcessDiscarded} in-process discarded`);
+    }
+    if (result.unpublishedDraftsReset > 0) {
+      notes.push(`${result.unpublishedDraftsReset} ${result.unpublishedDraftsReset === 1 ? "draft" : "drafts"} reset to Owner review`);
+    }
+    setMessage(
+      result.changed
+        ? `Switched to ${label}${result.user.name ? " · " + result.user.name : ""}${notes.length ? " · " + notes.join(" · ") : ""}`
+        : `Account is already ${label}`
+    );
+  }
   function renderEntry(user: Account) {
     const open = selected === user._id;
     return <Entry key={user._id} user={user} open={open} toggle={() => {
       setSelected(open ? undefined : user._id);
       setInspected(undefined);
-    }}>{open && <InspectPanel user={user} decide={decide} onUpdated={onUpdated} />}</Entry>;
+    }}>{open && <InspectPanel user={user} decide={decide} changeRole={changeRole} onUpdated={onUpdated} onRoleUpdated={onRoleUpdated} />}</Entry>;
   }
   return <div className="users-directory">
     <UsersHero refreshing={refreshRevision !== undefined} refresh={() => { setRefreshRevision(revision + 1); reload(); }} />
     <div className="wrap">
       <StatTiles counts={directory?.counts} selected={filter} onFilter={value => changeFilter(value,true)} />
       <SearchPanel draft={draft} setDraft={setDraft} apply={value => update({ search:value.trim(),page:"1" })}
-        counts={directory?.counts} filter={filter} onFilter={changeFilter} sort={sort} onSort={value => {
+        counts={directory?.counts} filter={filter} onFilter={changeFilter}
+        roleFilter={roleFilter} onRoleFilter={value => {
+          setSelected(undefined);
+          setInspected(undefined);
+          update({ role: value === "all" ? "" : value, page: "1" });
+        }}
+        sort={sort} onSort={value => {
           setSelected(undefined); setInspected(undefined); update({ sort:value,page:"1" });
         }} view={view} onView={value => {
           try { localStorage.setItem("malikse-admin-users-view",value); } catch {}
@@ -262,7 +310,7 @@ function UsersDirectory() {
       {pinned && <section className="retained-inspection" aria-label="Updated account outside current filter">{renderEntry(inspected)}</section>}
       {!loading && directory && !rows.length && <div className="nores"><span className="ico"><Icon name="search" size={28} /></span>
         <b>No users found</b><p>Try another search or reset your filters.</p>
-        <button className="btn-sun" onClick={() => { setDraft(""); update({ search:"",filter:"all",sort:"new",page:"1" }); }}>Reset filters</button>
+        <button className="btn-sun" onClick={() => { setDraft(""); update({ search:"",filter:"all",role:"",sort:"new",page:"1" }); }}>Reset filters</button>
       </div>}
       {!!directory?.total && <Pagination page={directory.page} total={directory.total} onPage={value => {
         setSelected(undefined); setInspected(undefined); update({ page:String(value) }); scrollToFilters();

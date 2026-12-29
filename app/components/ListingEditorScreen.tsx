@@ -1,4 +1,3 @@
-import SellerCommissionNotice from "./SellerCommissionNotice";
 import { uploadListingFiles } from "../src/services/uploadQueue";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, Text, View } from "react-native";
@@ -28,6 +27,8 @@ export default function ListingEditorScreen() {
   const [points, setPoints] = useState<LatLngPoint[]>([]);
   const [step, setStep] = useState(1);
   const [propertyId, setPropertyId] = useState(initialId);
+  const [editingStatus, setEditingStatus] = useState("");
+  const [editingSource, setEditingSource] = useState("");
   const [loading, setLoading] = useState(!!initialId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -52,7 +53,15 @@ export default function ListingEditorScreen() {
     (async () => {
       try {
         const property = await workflowService.detail(initialId);
-        if (!["draft", "correction_required"].includes(property.status)) throw new Error("Only drafts and correction requests can be edited.");
+        const isLiveDirect =
+          property.status === "verified" &&
+          !property.badges?.fullyVerified &&
+          ["agent", "malikse"].includes(property.listingSource || "");
+        if (!["draft", "correction_required"].includes(property.status) && !isLiveDirect) {
+          throw new Error("Only drafts, correction requests, or live direct listings can be edited.");
+        }
+        setEditingStatus(property.status);
+        setEditingSource(property.listingSource || "");
         const documents = await documentService.getDocuments(initialId);
         if (!active) return;
         const next = { ...initialForm };
@@ -107,13 +116,15 @@ export default function ListingEditorScreen() {
     submitting.current = true; setBusy(true); setError("");
     try {
       const data = { title: form.title.trim() || `${form.type} in ${form.district}`, description: form.description.trim(), type: form.type, price: Number(form.price), totalArea: Number(form.totalArea), sellableArea: Number(form.sellableArea), khata: form.khata, khesra: form.khesra, holdingNumber: form.holdingNumber, boundary: form.boundary, roadWidth: form.roadWidth ? Number(form.roadWidth) : undefined, negotiable, termsAccepted: true, location: { state: form.state.trim(), district: form.district.trim(), pincode: form.pincode.trim(), block: form.block, mauza: form.mauza, policeStation: form.policeStation, lat: Number(form.lat), lng: Number(form.lng) }, parcelPoints: points, disclosures: { hasLoan, hasDispute, possessionStatus: form.possessionStatus }, media: { photos: form.photos.split("\n").map(value => value.trim()).filter(Boolean), videos: form.videos.split("\n").map(value => value.trim()).filter(Boolean) } };
-      if (!user?.termsAcceptedAt) {
+      if (user?.role !== "malikse" && !user?.termsAcceptedAt) {
         await userService.acceptTerms();
       }
       let savedId = propertyId;
       if (savedId) await propertyService.updateProperty(savedId, data);
       else { const property = await propertyService.createProperty(data); savedId = property._id || property.id; setPropertyId(savedId); }
-      await uploadListingFiles(savedId!, photoFiles, picked, {
+      const isEditingLiveDirect =
+        editingStatus === "verified" && ["agent", "malikse"].includes(editingSource);
+      await uploadListingFiles(savedId!, photoFiles, isEditingLiveDirect ? [] : picked, {
         progress: setUploadProgress,
         photo: (asset, url) => {
           setForm(previous => ({ ...previous, photos: [previous.photos, url].filter(Boolean).join("\n") }));
@@ -121,8 +132,13 @@ export default function ListingEditorScreen() {
         },
         document: item => setPicked(previous => previous.filter(document => document !== item)),
       });
-      setUploadProgress("Submitting for Advisor verification…");
-      await workflowService.submit(savedId!);
+      const isDirectPublisher = user?.role === "agent" || user?.role === "malikse";
+      if (isEditingLiveDirect) {
+        setUploadProgress("Live listing updated.");
+      } else {
+        setUploadProgress(isDirectPublisher ? "Publishing listing live…" : "Submitting for Advisor verification…");
+        await workflowService.submit(savedId!);
+      }
       router.replace("/my-properties");
     } catch (cause: any) { setError(cause.response?.data?.message || "Could not finish submission. Any saved draft and uploaded documents are retained. Please retry."); }
     finally { submitting.current = false; setBusy(false); }
@@ -137,12 +153,19 @@ export default function ListingEditorScreen() {
   };
   if (!hydrated) return <ActivityIndicator />;
   if (!user || authState !== "AUTHENTICATED") return <Redirect href="/login" />;
-  if (user.role !== "user") return <Redirect href={dashboardRoutes[user.role]} />;
-  if (!user.isVerifiedIdentity) return <Redirect href="/kyc" />;
+  if (!["user", "agent", "malikse"].includes(user.role)) return <Redirect href={dashboardRoutes[user.role]} />;
+  if (user.role !== "malikse" && !user.isVerifiedIdentity) return <Redirect href="/kyc" />;
+  const isDirectPublisher = user.role === "agent" || user.role === "malikse";
   const field = (key: keyof typeof initialForm, label: string, numeric = false, multiline = false) => <Field key={key} label={label} value={form[key]} onChangeText={value => change(key, value)} numeric={numeric} multiline={multiline} />;
   return <WorkflowScreen title={initialId ? "Update property listing" : "List a property"}>
     <Text style={ui.text}>Step {step} of 3 · {step === 1 ? "Property details" : step === 2 ? "Location and boundaries" : "Documents and submission"}</Text>
-    <Text style={ui.muted}>Private until Advisor and Verifier approval.</Text>
+    <Text style={ui.muted}>
+      {user.role === "malikse"
+        ? "Official MalikSe team listing — publishes live immediately."
+        : user.role === "agent"
+          ? "Agent listing — publishes live immediately because your KYC is approved."
+          : "Private until Advisor and Verifier approval."}
+    </Text>
     {!!error && <Text accessibilityRole="alert" style={ui.error}>{error}</Text>}
     {loading ? <ActivityIndicator /> : !loadFailed && <>
       {step === 1 && <View style={ui.card}>
@@ -184,10 +207,25 @@ export default function ListingEditorScreen() {
         <Text style={ui.heading}>Review submission</Text>
         <Text style={ui.text}>{form.title || form.type} · {form.district}, {form.state} · ₹{Number(form.price).toLocaleString("en-IN")}</Text>
         <Text style={ui.text}>Sellable area: {form.sellableArea} sq.ft · GPS: {form.lat}, {form.lng}</Text>
-        <SellerCommissionNotice price={Number(form.price)} />
         <Check label="I confirm the property information and disclosures are accurate, accept MalikSe's Terms & Conditions, and authorize review of this listing." checked={consent} onPress={() => setConsent(!consent)} />
         {!!uploadProgress && <Text accessibilityLiveRegion="polite" style={ui.muted}>{uploadProgress}</Text>}
-        <Action title={busy ? "Submitting…" : "Submit for Advisor verification"} disabled={busy || !consent} onPress={submit} />
+        <Action
+          title={
+            busy
+              ? editingStatus === "verified" && ["agent", "malikse"].includes(editingSource)
+                ? "Saving…"
+                : isDirectPublisher
+                  ? "Publishing…"
+                  : "Submitting…"
+              : editingStatus === "verified" && ["agent", "malikse"].includes(editingSource)
+                ? "Save live changes"
+                : isDirectPublisher
+                  ? "Publish listing live"
+                  : "Submit for Advisor verification"
+          }
+          disabled={busy || !consent}
+          onPress={submit}
+        />
       </View>}
       <View style={ui.row}>{step > 1 && <Action title="Back" secondary disabled={busy} onPress={() => { setStep(value => value - 1); setError(""); }} />}{step < 3 && <Action title="Continue" disabled={busy} onPress={next} />}</View>
     </>}

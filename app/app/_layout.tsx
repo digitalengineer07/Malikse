@@ -153,13 +153,13 @@ export default function RootLayout() {
     const foreground = AppState.addEventListener("change", state => {
       if (state === "active") void register();
     });
-    void observePushOpens((kind, id) => {
+    void observePushOpens((kind, id, listingAnnouncement) => {
       if (!isCurrent()) return;
       const currentRole = useAuthStore.getState().user?.role;
       const isStaff = currentRole === "admin" || currentRole === "advisor" || currentRole === "verifier";
       if (kind === "inquiry") router.navigate({ pathname: "/(tabs)/messages", params: { inquiryId: id } });
       else if (kind === "deal") router.navigate(`/deal/${id}` as Href);
-      else if (kind === "property") router.navigate((isStaff ? `/verification/${id}` : `/property/${id}`) as Href);
+      else if (kind === "property") router.navigate((isStaff && !listingAnnouncement ? `/verification/${id}` : `/property/${id}`) as Href);
       else if (kind === "site_visit") router.navigate(`/visits/${id}` as Href);
       else if (kind === "kyc") router.navigate("/kyc" as Href);
       else if (kind === "verifier_kyc") router.navigate((currentRole === "admin" || currentRole === "verifier" ? "/verifier/kyc" : "/kyc") as Href);

@@ -400,7 +400,7 @@ export const ChatConversationScreen: React.FC<ChatConversationScreenProps> = ({
   );
   const isBlockedByPeer = Boolean(blockInfo.scope === cacheKey && blockInfo.blockedByPeer);
   const conversationBlocked = isBlockedByMe || isBlockedByPeer;
-  const needsTermsAcceptance = Boolean(user?.role === "user" && !user?.termsAcceptedAt);
+  const needsTermsAcceptance = Boolean((user?.role === "user" || user?.role === "agent") && !user?.termsAcceptedAt);
 
   const handleToggleBlock = async () => {
     if (!otherPartyId || blockBusy) return;

@@ -54,7 +54,7 @@ const ALLOWED_QUEUE_STATUSES = [
 ] as const;
 
 const KYC_SELECT_FIELDS =
-  "name mobile email createdAt kycStatus kycSubmittedAt kycDetails kycDocuments kycDocumentMeta kycAssignedVerifierId kycAssignedAt kycRevision kycDecision isVerifiedIdentity identityReview kycHistory";
+  "role name mobile email createdAt kycStatus kycSubmittedAt kycDetails kycDocuments kycDocumentMeta kycAssignedVerifierId kycAssignedAt kycRevision kycDecision isVerifiedIdentity identityReview kycHistory";
 
 async function loadActorNames(rows: any[]): Promise<Map<string, string>> {
   const ids = new Set<string>();
@@ -82,31 +82,69 @@ async function loadActorNames(rows: any[]): Promise<Map<string, string>> {
 router.get("/summary", readLimit, async (req: any, res) => {
   try {
     const isAdmin = req.user.role === "admin";
+    const roleParam = typeof req.query.role === "string" ? req.query.role.trim().toLowerCase() : "";
+    if (roleParam && roleParam !== "all" && roleParam !== "user" && roleParam !== "agent") {
+      return res.status(400).json({ message: "Invalid KYC applicant role filter" });
+    }
+    const selectedRoleFilter =
+      roleParam === "user" || roleParam === "agent"
+        ? roleParam
+        : { $in: ["user", "agent"] as const };
     const scopeFilter = isAdmin ? {} : { "identityReview.reviewerId": req.user.id };
-    const activeUserGuard = {
-      role: "user" as const,
+    const activeFlags = {
       isActive: { $ne: false },
       isSuspended: { $ne: true },
       deletionRequestedAt: { $exists: false },
     };
-    const [unassignedPending, assignedToMe, approved, correctionRequired, rejected, adminTotal] =
-      await Promise.all([
-        User.countDocuments({
-          ...activeUserGuard,
-          kycStatus: "pending",
-          isVerifiedIdentity: false,
-          $or: [{ kycAssignedVerifierId: null }, { kycAssignedVerifierId: { $exists: false } }],
-        }),
-        User.countDocuments({
-          ...activeUserGuard,
-          kycStatus: "pending",
-          kycAssignedVerifierId: req.user.id,
-        }),
-        User.countDocuments({ role: "user", kycStatus: "approved", ...scopeFilter }),
-        User.countDocuments({ role: "user", kycStatus: "correction_required", ...scopeFilter }),
-        User.countDocuments({ role: "user", kycStatus: "rejected", ...scopeFilter }),
-        isAdmin ? User.countDocuments({role:"user",kycStatus:{$in:["pending","approved","correction_required","rejected"]}}) : undefined,
-      ]);
+    const activeRoleGuard = { role: selectedRoleFilter, ...activeFlags };
+    const unassignedCond = {
+      kycStatus: "pending" as const,
+      isVerifiedIdentity: false,
+      $or: [{ kycAssignedVerifierId: null }, { kycAssignedVerifierId: { $exists: false } }],
+    };
+    const assignedToMeCond = {
+      kycStatus: "pending" as const,
+      kycAssignedVerifierId: req.user.id,
+    };
+    const visibleStatuses = ["pending", "approved", "correction_required", "rejected"] as const;
+    const visibleScopeForRole = (role: "user" | "agent"): Record<string, any> =>
+      isAdmin
+        ? { role, kycStatus: { $in: visibleStatuses } }
+        : {
+            role,
+            $or: [
+              { ...activeFlags, ...unassignedCond },
+              { ...activeFlags, ...assignedToMeCond },
+              { kycStatus: { $in: ["approved", "correction_required", "rejected"] as const }, ...scopeFilter },
+            ],
+          };
+
+    const [
+      unassignedPending,
+      assignedToMe,
+      approved,
+      correctionRequired,
+      rejected,
+      adminTotal,
+      pendingUser,
+      pendingAgent,
+      totalUser,
+      totalAgent,
+    ] = await Promise.all([
+      User.countDocuments({ ...activeRoleGuard, ...unassignedCond }),
+      User.countDocuments({ ...activeRoleGuard, ...assignedToMeCond }),
+      User.countDocuments({ role: selectedRoleFilter, kycStatus: "approved", ...scopeFilter }),
+      User.countDocuments({ role: selectedRoleFilter, kycStatus: "correction_required", ...scopeFilter }),
+      User.countDocuments({ role: selectedRoleFilter, kycStatus: "rejected", ...scopeFilter }),
+      isAdmin
+        ? User.countDocuments({ role: selectedRoleFilter, kycStatus: { $in: visibleStatuses } })
+        : undefined,
+      User.countDocuments({ role: "user", ...activeFlags, ...unassignedCond }),
+      User.countDocuments({ role: "agent", ...activeFlags, ...unassignedCond }),
+      User.countDocuments(visibleScopeForRole("user")),
+      User.countDocuments(visibleScopeForRole("agent")),
+    ]);
+
     res.setHeader("Cache-Control", "private, no-store");
     res.json({
       unassignedPending,
@@ -114,7 +152,17 @@ router.get("/summary", readLimit, async (req: any, res) => {
       approved,
       correctionRequired,
       rejected,
-      total:adminTotal ?? unassignedPending+assignedToMe+approved+correctionRequired+rejected,
+      total: adminTotal ?? unassignedPending + assignedToMe + approved + correctionRequired + rejected,
+      byRole: {
+        all: totalUser + totalAgent,
+        user: totalUser,
+        agent: totalAgent,
+      },
+      pendingByRole: {
+        all: pendingUser + pendingAgent,
+        user: pendingUser,
+        agent: pendingAgent,
+      },
     });
   } catch {
     res.status(503).json({ message: "KYC queue summary unavailable" });
@@ -144,7 +192,15 @@ router.get("/", readLimit, async (req: any, res) => {
       isSuspended: { $ne: true },
       deletionRequestedAt: { $exists: false },
     };
-    const filter: Record<string, any> = { role: "user" };
+    const roleFilterParam = typeof req.query.role === "string" ? req.query.role.trim().toLowerCase() : "";
+    if (roleFilterParam && roleFilterParam !== "all" && roleFilterParam !== "user" && roleFilterParam !== "agent") {
+      return res.status(400).json({ message: "Invalid KYC applicant role filter" });
+    }
+    const filter: Record<string, any> = {
+      role: roleFilterParam === "user" || roleFilterParam === "agent"
+        ? roleFilterParam
+        : { $in: ["user", "agent"] },
+    };
     if (statusParam === "pending") {
       Object.assign(filter, {
         ...activeUserGuard,
@@ -231,7 +287,7 @@ router.get("/", readLimit, async (req: any, res) => {
         }else if(direction===-1) after.push({kycSubmittedAt:null});
         query.and([{$or:after}]);
       }
-      const page=await query.select("name createdAt kycStatus kycSubmittedAt kycDetails.documentType kycDetails.fullName kycDetails.district kycDetails.documentLast4 kycAssignedVerifierId kycRevision kycDocuments")
+      const page=await query.select("role name createdAt kycStatus kycSubmittedAt kycDetails.documentType kycDetails.fullName kycDetails.district kycDetails.documentLast4 kycAssignedVerifierId kycRevision kycDocuments")
         .sort({kycSubmittedAt:direction,_id:direction}).limit(limit+1).maxTimeMS(5000).lean();
       const last=page[limit-1];
       res.setHeader("X-Next-Cursor",page.length>limit?cursorFor({_id:last._id,createdAt:last.kycSubmittedAt||new Date(0)}):"");
@@ -254,7 +310,7 @@ router.get("/", readLimit, async (req: any, res) => {
 
 router.get("/:userId", readLimit, async (req: any, res) => {
   try {
-    const row = await User.findOne({ _id: req.params.userId, role: "user" })
+    const row = await User.findOne({ _id: req.params.userId, role: { $in: ["user", "agent"] } })
       .select(KYC_SELECT_FIELDS)
       .lean();
     if (!row) return res.status(404).json({ message: "User record not found" });
@@ -284,7 +340,7 @@ router.post("/:userId/claim", actionLimit, async (req: any, res) => {
     const updated = await User.findOneAndUpdate(
       {
         _id: req.params.userId,
-        role: "user",
+        role: { $in: ["user", "agent"] },
         kycStatus: "pending",
         isVerifiedIdentity: false,
         isActive: { $ne: false },
@@ -341,7 +397,7 @@ router.post("/:userId/release", actionLimit, async (req: any, res) => {
     const updated = await User.findOneAndUpdate(
       {
         _id: req.params.userId,
-        role: "user",
+        role: { $in: ["user", "agent"] },
         kycStatus: "pending",
         ...(isAdmin
           ? { kycAssignedVerifierId: { $ne: null } }
@@ -402,7 +458,7 @@ router.post("/:userId/decision", actionLimit, async (req: any, res) => {
   }
 
   try {
-    const existing = await User.findOne({ _id: req.params.userId, role: "user" }).select(
+    const existing = await User.findOne({ _id: req.params.userId, role: { $in: ["user", "agent"] } }).select(
       "kycStatus kycAssignedVerifierId kycRevision kycDetails isActive isSuspended deletionRequestedAt"
     );
     if (!existing) return res.status(404).json({ message: "User record not found" });
@@ -440,7 +496,7 @@ router.post("/:userId/decision", actionLimit, async (req: any, res) => {
     const updated = await User.findOneAndUpdate(
       {
         _id: existing._id,
-        role: "user",
+        role: { $in: ["user", "agent"] },
         kycStatus: "pending",
         kycRevision: existing.kycRevision ?? 0,
         kycAssignedVerifierId: req.user.id,

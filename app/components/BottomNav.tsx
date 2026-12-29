@@ -26,7 +26,7 @@ export default function BottomNav({ themedStaff = false }: { themedStaff?: boole
   const isMessagesActive = pathname === "/messages";
   const isProfileActive = pathname === "/profile";
 
-  if (authState === "AUTHENTICATED" && user && user.role !== "user") {
+  if (authState === "AUTHENTICATED" && user && !["user", "agent", "malikse"].includes(user.role)) {
     if (themedStaff) {
       const dashboard = dashboardRoutes[user.role] as never;
       return <View style={[styles.themedStaffWrapper, { paddingBottom: bottomInset }]}>
@@ -181,43 +181,55 @@ export default function BottomNav({ themedStaff = false }: { themedStaff?: boole
     );
   }
 
-  // Mobile Bottom Navigation
+  // Mobile Bottom Navigation — matches MarketplaceShell's dark navy floating pill dock
   return (
-    <View style={[styles.mobileWrapper, { paddingBottom: bottomInset, pointerEvents: "box-none" }]}>
+    <View style={[styles.mobileWrapper, { bottom: Math.max(insets.bottom, Platform.OS === "android" ? 12 : 16), pointerEvents: "box-none" }]}>
       <View style={styles.mobileDock}>
-        <TouchableOpacity style={styles.mobileTab} onPress={() => router.replace("/home")} activeOpacity={0.7}>
-          <MaterialIcons name="home" size={24} color={isHomeActive ? "#0A192F" : "#64748B"} />
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={tx("Home", "होम")} style={styles.mobileTab} onPress={() => router.replace("/home")} activeOpacity={0.8}>
+          <View style={[styles.mobileGlyph, isHomeActive && styles.mobileGlyphActive]}>
+            <MaterialIcons name="home" size={20} color={isHomeActive ? "#14263E" : "#C7A532"} />
+          </View>
           <Text style={[styles.mobileLabel, isHomeActive && styles.mobileLabelActive]}>{tx("Home", "होम")}</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.mobileTab} onPress={() => router.replace("/search")} activeOpacity={0.7}>
-          <MaterialIcons name="search" size={24} color={isSearchActive ? "#0A192F" : "#64748B"} />
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={tx("Search", "खोजें")} style={styles.mobileTab} onPress={() => router.replace("/search")} activeOpacity={0.8}>
+          <View style={[styles.mobileGlyph, isSearchActive && styles.mobileGlyphActive]}>
+            <MaterialIcons name="search" size={20} color={isSearchActive ? "#14263E" : "#C7A532"} />
+          </View>
           <Text style={[styles.mobileLabel, isSearchActive && styles.mobileLabelActive]}>{tx("Search", "खोजें")}</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={tx("Post", "जोड़ें")}
           style={styles.mobileTab}
-          onPress={() => (authState !== "AUTHENTICATED" ? router.push("/login") : router.push("/listing/create"))}
-          activeOpacity={0.7}
+          onPress={() => (authState !== "AUTHENTICATED" ? router.push("/login") : router.push("/post"))}
+          activeOpacity={0.85}
         >
           <View style={styles.dockPostBtn}>
-            <MaterialIcons name="add" size={22} color="#FFFFFF" />
+            <MaterialIcons name="add" size={24} color="#14263E" />
           </View>
           <Text style={styles.mobileLabel}>{tx("Post", "जोड़ें")}</Text>
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.mobileTab} onPress={() => router.push("/messages")} activeOpacity={0.7}>
-          <MaterialIcons name="chat-bubble-outline" size={23} color={isMessagesActive ? "#0A192F" : "#64748B"} />
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={tx("Messages", "संदेश")} style={styles.mobileTab} onPress={() => router.push("/messages")} activeOpacity={0.8}>
+          <View style={[styles.mobileGlyph, isMessagesActive && styles.mobileGlyphActive]}>
+            <MaterialIcons name="chat-bubble-outline" size={19} color={isMessagesActive ? "#14263E" : "#C7A532"} />
+          </View>
           <Text style={[styles.mobileLabel, isMessagesActive && styles.mobileLabelActive]}>{tx("Messages", "संदेश")}</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={tx("Profile", "प्रोफ़ाइल")}
           style={styles.mobileTab}
-          onPress={() => (authState !== "AUTHENTICATED" ? router.push("/login") : router.push(user ? dashboardRoutes[user.role] as any : "/login"))}
-          activeOpacity={0.7}
+          onPress={() => (authState !== "AUTHENTICATED" ? router.push("/login") : router.push("/profile"))}
+          activeOpacity={0.8}
         >
-          <MaterialIcons name="person-outline" size={24} color={isProfileActive ? "#0A192F" : "#64748B"} />
-          <Text style={[styles.mobileLabel, isProfileActive && styles.mobileLabelActive]}>{tx("Profile", "प्रोफ़ाइल")}</Text>
+          <View style={[styles.mobileGlyph, (isProfileActive || pathname === "/dashboard") && styles.mobileGlyphActive]}>
+            <MaterialIcons name="person-outline" size={20} color={(isProfileActive || pathname === "/dashboard") ? "#14263E" : "#C7A532"} />
+          </View>
+          <Text style={[styles.mobileLabel, (isProfileActive || pathname === "/dashboard") && styles.mobileLabelActive]}>{tx("Profile", "प्रोफ़ाइल")}</Text>
         </TouchableOpacity>
       </View>
     </View>
@@ -301,16 +313,19 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   dockPostBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: "#03456C",
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: "#FCC61C",
     justifyContent: "center",
     alignItems: "center",
-    shadowColor: "#03456C",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
+    borderWidth: 2,
+    borderColor: "#14263E",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+    elevation: 4,
   },
   rightWatermark: {
     alignItems: "flex-end",
@@ -325,8 +340,8 @@ const styles = StyleSheet.create({
     textAlign: "right",
   },
   mobileWrapper: {
-    position: "relative",
-    bottom: 0,
+    position: "absolute",
+    bottom: 14,
     left: 0,
     right: 0,
     alignItems: "center",
@@ -335,34 +350,46 @@ const styles = StyleSheet.create({
   mobileDock: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-around",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 32,
+    justifyContent: "space-between",
+    backgroundColor: "#14263E",
+    borderRadius: 34,
+    paddingHorizontal: 10,
     paddingVertical: 8,
     width: "92%",
     maxWidth: 440,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.08,
-    shadowRadius: 14,
-    elevation: 6,
+    borderColor: "rgba(255, 255, 255, 0.12)",
+    shadowColor: "#0A192F",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.28,
+    shadowRadius: 18,
+    elevation: 10,
   },
   mobileTab: {
     alignItems: "center",
     justifyContent: "center",
     flex: 1,
+    gap: 2,
+    minWidth: 0,
+  },
+  mobileGlyph: {
+    width: 46,
+    height: 30,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  mobileGlyphActive: {
+    backgroundColor: "#FCC61C",
   },
   mobileLabel: {
-    fontSize: 10,
-    color: "#64748B",
-    marginTop: 2,
-    fontWeight: "500",
+    fontSize: 10.5,
+    color: "#DCE6F4",
+    fontFamily: "ManropeBold",
   },
   mobileLabelActive: {
-    color: "#0A192F",
-    fontWeight: "700",
+    color: "#FCC61C",
+    fontFamily: "ManropeExtraBold",
   },
   themedStaffWrapper: { alignItems: "center", paddingHorizontal: 12, paddingTop: 4 },
   themedStaffDock: { width: "100%", maxWidth: 440, flexDirection: "row", borderRadius: 28, backgroundColor: "#14263E", padding: 5, gap: 5 },

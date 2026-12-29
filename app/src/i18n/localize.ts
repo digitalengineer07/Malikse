@@ -82,7 +82,9 @@ export function localizeKycStatus(status: string | undefined, language: Language
 }
 
 const ROLES: Record<string, [string, string]> = {
-  user: ["Buyer / Seller", "खरीदार / विक्रेता"],
+  user: ["Client / Owner", "ग्राहक / मालिक"],
+  agent: ["Agent", "एजेंट"],
+  malikse: ["MalikSe Team", "MalikSe टीम"],
   advisor: ["Advisor", "एडवाइज़र"],
   verifier: ["Verifier", "वेरिफायर"],
   admin: ["Admin", "एडमिन"],

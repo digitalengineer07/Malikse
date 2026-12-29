@@ -11,7 +11,7 @@ import {actions,ist,slot,steps,visitState,type Operation} from "./visitState";
 import "./ManageVisit.css";
 
 const events:Record<string,string>={
- requested:"Visit requested", advisor_assigned:"Advisor assigned",advisor_reassigned:"Advisor changed",
+ requested:"Visit requested", verifier_assigned:"Assigned to verifier", advisor_assigned:"Advisor assigned",advisor_reassigned:"Advisor changed",
  confirmed:"Visit confirmed",rescheduled:"Visit rescheduled",buyer_checked_in:"Buyer checked in",
  staff_checked_in:"Advisor checked in",buyer_code_verified:"Code verified",code_reset:"Code reset",
  code_locked:"Code locked",completed:"Visit completed",cancelled:"Visit cancelled",no_show:"No-show"
@@ -20,7 +20,7 @@ function Timeline({v}:{v:SiteVisit}){
  const history=[...(v.history||[])].reverse().sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
  return <section className="card"><h2>Visit activity</h2><div className="sub">Latest first · {history.length} events</div>
  <ul className="tl">{history.map((h,i)=>{
- const actor=[v.buyerId,v.staffId].find(person=>person?._id===h.by)?.name;
+ const actor=[v.buyerId,v.staffId,v.assignedVerifierId].find(person=>person?._id===h.by)?.name;
  return <li key={i} className={["cancelled","no_show","code_locked"].includes(h.action)?"r":["confirmed","completed","buyer_code_verified"].includes(h.action)?"g":"b"}>
  <div className="activity-head"><b>{events[h.action]||h.action.replaceAll("_"," ")}</b>
  <time dateTime={h.at}>{ist(h.at)}</time></div><span>{actor|| (h.by?"Account ending "+String(h.by).slice(-6):"Account unavailable")}</span>
@@ -153,7 +153,7 @@ export default function ManageVisit({id}:{id:string}){
  {p?.media?.photos?.[0]&&<div className="thumb"><PropertyImage source={{uri:p.media.photos[0]}} thumbnailWidth={360} resizeMode="cover" style={{width:"100%",height:"100%"}}/></div>}
  <div className="pi">{chip}<h2>{p?.title||"Property unavailable"}</h2><div className="sub">{[l?.block,l?.district,l?.state,l?.pincode].filter(Boolean).join(", ")||"Location unavailable"}</div>
  {p?._id&&<Link className="btn dark sm" to={"/property/"+p._id}>View property ↗</Link>}</div></div>
- <div className="tiles">{[["Visit date",ist(v.scheduledDate,true)],["Time slot (IST)",slot(v)],["Buyer",v.buyerId?.name],["Visitors",v.visitorsCount]].map(([name,value])=><div className="tile" key={name}><small>{name}</small><b>{value??"Unavailable"}</b></div>)}</div>
+ <div className="tiles">{[["Visit date",ist(v.scheduledDate,true)],["Time slot (IST)",slot(v)],["Buyer",v.buyerId?.name],["Verifier",v.assignedVerifierId?.name||"Unassigned"],["Visitors",v.visitorsCount]].map(([name,value])=><div className="tile" key={name}><small>{name}</small><b>{value??"Unavailable"}</b></div>)}</div>
  {[["Buyer notes",v.buyerNote],["Reschedule reason",v.rescheduleReason],["Closure reason",v.cancelReason]].map(([name,value])=>value&&<div className="note" key={name}><small>{name}</small>{value}</div>)}
  </section>
  <VisitAdvisors key={v.updatedAt} v={v} start={start} refresh={refresh}/>

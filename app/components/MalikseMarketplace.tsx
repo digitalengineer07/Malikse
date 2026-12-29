@@ -811,7 +811,22 @@ function PropertyCard({
         />
         {(p.status === "verified" || p.badges?.fullyVerified === true) && (
           <View style={s.imageTags}>
-            <Tag green accessibilityLabel={tx("Reviewed by MalikSe", "MalikSe ने समीक्षा की")} style={s.verifiedTickBadge}>✓</Tag>
+            {p.listingSource === "malikse" ? (
+              <Tag accessibilityLabel={tx("Posted by MalikSe", "MalikSe द्वारा प्रकाशित")} style={{ backgroundColor: "#14263E" }}>
+                <Text style={{ color: "#FCC61C", fontSize: 10.5, fontWeight: "800" }}>MalikSe</Text>
+              </Tag>
+            ) : p.listingSource === "agent" ? (
+              <Tag
+                accessibilityLabel={tx("Posted by Agent", "एजेंट द्वारा प्रकाशित")}
+                style={{ backgroundColor: "#E6F0FD" }}
+              >
+                <Text style={{ color: "#1F5FBF", fontSize: 10.5, fontWeight: "800" }}>
+                  {tx("Posted by Agent", "एजेंट लिस्टिंग")}
+                </Text>
+              </Tag>
+            ) : (
+              <Tag green accessibilityLabel={tx("Reviewed by MalikSe", "MalikSe ने समीक्षा की")} style={s.verifiedTickBadge}>✓</Tag>
+            )}
           </View>
         )}
       </Pressable>
@@ -875,7 +890,9 @@ export function HomeScreen() {
       .then(value => { if (active) setStoredPrefs({ scope, value }); });
     return () => { active = false; };
   }, [scope]);
-  const recent = useData("/recommendations?mode=new", [], "public"),
+  const ownerFeed = useData("/recommendations?mode=new&listingSource=owner", [], "public"),
+    agentFeed = useData("/recommendations?mode=new&listingSource=agent", [], "public"),
+    malikseFeed = useData("/recommendations?mode=new&listingSource=malikse", [], "public"),
     trending = useData("/recommendations?mode=trending", [], "public"),
     personal = useData(
       storedPrefs?.scope === scope ? `/recommendations?mode=personalized&district=${encodeURIComponent(prefs.district || "")}&type=${type || prefs.type || ""}&maxPrice=${prefs.maxPrice || ""}` : null,
@@ -901,7 +918,7 @@ export function HomeScreen() {
     setRefreshingHome(true);
     try {
       if (submittedQuery) await homeSearch.refresh();
-      else await Promise.all([personal.refresh(true), recent.refresh(true), trending.refresh(true)]);
+      else await Promise.all([personal.refresh(true), ownerFeed.refresh(true), agentFeed.refresh(true), malikseFeed.refresh(true), trending.refresh(true)]);
     } finally {
       homeRefreshPending.current = false;
       setRefreshingHome(false);
@@ -911,8 +928,8 @@ export function HomeScreen() {
     Keyboard.dismiss();
     setQuery("");
     setSubmittedQuery("");
-    void Promise.all([personal.refresh(true), recent.refresh(true), trending.refresh(true)]);
-  }, [personal.refresh, recent.refresh, trending.refresh]);
+    void Promise.all([personal.refresh(true), ownerFeed.refresh(true), agentFeed.refresh(true), malikseFeed.refresh(true), trending.refresh(true)]);
+  }, [personal.refresh, ownerFeed.refresh, agentFeed.refresh, malikseFeed.refresh, trending.refresh]);
   useFocusEffect(useCallback(() => {
     if (Platform.OS !== "android" || !submittedQuery) return;
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -921,7 +938,7 @@ export function HomeScreen() {
     });
     return () => subscription.remove();
   }, [submittedQuery, closeHomeSearch]));
-  const homeBusy = [personal, recent, trending].some(feed => feed.error === homeFeedBusyMessage);
+  const homeBusy = [personal, ownerFeed, agentFeed, malikseFeed, trending].some(feed => feed.error === homeFeedBusyMessage);
   return (
     <MarketplaceShell
       title={tx("Find your home", "अपना घर खोजें")}
@@ -1003,15 +1020,37 @@ export function HomeScreen() {
             tx("Recommended for You", "आपके लिए खास सुझाव"),
             tx("Inspired by your searches and wishlist", "आपकी खोज और पसंदीदा प्रॉपर्टी के अनुसार"),
             personal,
+            "",
           ],
-          ["recent", tx("New Properties", "नई प्रॉपर्टी"), tx("Recently verified and published", "हाल ही में जांची और प्रकाशित"), recent],
+          [
+            "owner",
+            tx("Posted by Owner", "मालिक द्वारा प्रकाशित"),
+            tx("Owner listings reviewed by MalikSe staff", "MalikSe स्टाफ द्वारा जांची गई मालिक की प्रॉपर्टी"),
+            ownerFeed,
+            "owner",
+          ],
+          [
+            "agent",
+            tx("Posted by Agents", "एजेंट द्वारा प्रकाशित"),
+            tx("Direct listings from independent agents (not verified by MalikSe)", "स्वतंत्र एजेंटों की सीधी प्रॉपर्टी (MalikSe द्वारा सत्यापित नहीं)"),
+            agentFeed,
+            "agent",
+          ],
+          [
+            "malikse",
+            tx("Posted by MalikSe", "MalikSe द्वारा प्रकाशित"),
+            tx("Official properties listed by the MalikSe team", "MalikSe टीम की आधिकारिक प्रॉपर्टी"),
+            malikseFeed,
+            "malikse",
+          ],
           [
             "trending",
             tx("Trending Properties", "लोकप्रिय प्रॉपर्टी"),
             tx("Popular with property seekers this week", "इस सप्ताह लोगों की पहली पसंद"),
             trending,
+            "",
           ],
-        ].map(([key, title, , feed]: any) => {
+        ].map(([key, title, , feed, sourceParam]: any) => {
           const listings = (feed.data || []).filter((p: any) => !type || p.type === type).slice(0, 6);
           const carousel = key === "recommended" && width < 650;
           return (
@@ -1020,7 +1059,7 @@ export function HomeScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={s.h2}>{title}</Text>
                 </View>
-                <Pressable onPress={() => router.push({ pathname: "/search", params: { type } })}>
+                <Pressable onPress={() => router.push({ pathname: "/search", params: { type, ...(sourceParam ? { listingSource: sourceParam } : {}) } })}>
                   <Text style={s.link}>{tx("View all →", "सभी देखें →")}</Text>
                 </Pressable>
               </View>
@@ -1031,7 +1070,7 @@ export function HomeScreen() {
               ) : !listings.length ? (
                 <Empty
                   title={type ? tx("No listings in this category", "इस श्रेणी में अभी प्रॉपर्टी नहीं है") : tx("Properties are on their way", "प्रॉपर्टी जल्द आ रही हैं")}
-                  text={type ? tx("Choose another property type to see more listings.", "और प्रॉपर्टी देखने के लिए दूसरा प्रकार चुनें।") : tx("Verified listings will appear here as they become available.", "सत्यापित प्रॉपर्टी उपलब्ध होते ही यहाँ दिखेंगी।")}
+                  text={type ? tx("Choose another property type to see more listings.", "और प्रॉपर्टी देखने के लिए दूसरा प्रकार चुनें।") : key === "agent" ? tx("Direct listings from independent agents will appear here.", "स्वतंत्र एजेंटों की प्रॉपर्टी यहाँ दिखेंगी।") : key === "malikse" ? tx("Official MalikSe listings will appear here.", "आधिकारिक MalikSe प्रॉपर्टी यहाँ दिखेंगी।") : tx("Verified listings will appear here as they become available.", "सत्यापित प्रॉपर्टी उपलब्ध होते ही यहाँ दिखेंगी।")}
                 />
               ) : (
                 <ScrollView horizontal={carousel} scrollEnabled={carousel} showsHorizontalScrollIndicator={false}
@@ -1048,7 +1087,7 @@ export function HomeScreen() {
                     >
                       <PropertyCard
                         property={p}
-                        compact={key === "recent" && width < 650}
+                        compact={key === "owner" && width < 650}
                       />
                     </View>
                   ))}
@@ -1075,6 +1114,10 @@ export function SearchScreen() {
     user = useAuthStore((x) => x.user),
     [query, setQuery] = useState(String(params.q || "")),
     [type, setType] = useState(String(params.type || "")),
+    [sourceFilter, setSourceFilter] = useState(() => {
+      const s = String(params.listingSource || "").toLowerCase();
+      return ["owner", "agent", "malikse"].includes(s) ? s : "";
+    }),
     [max, setMax] = useState(""),
     [filter, setFilter] = useState(false),
     [map, setMap] = useState(true),
@@ -1093,7 +1136,7 @@ export function SearchScreen() {
   const directionsAction = useAction();
   const nearbyQuery = nearby ? `&nearLat=${nearby.lat.toFixed(3)}&nearLng=${nearby.lng.toFixed(3)}` : "";
   const feed = useData(
-    `/properties/search?limit=50&location=${encodeURIComponent(nearby ? "" : submitted)}${type ? "&type=" + type : ""}${max ? "&maxPrice=" + max : ""}${nearbyQuery}`,
+    `/properties/search?limit=50&location=${encodeURIComponent(nearby ? "" : submitted)}${type ? "&type=" + type : ""}${sourceFilter ? "&listingSource=" + sourceFilter : ""}${max ? "&maxPrice=" + max : ""}${nearbyQuery}`,
   );
   const select = useCallback((p: any) => setSelected(p), []);
   const searchInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
@@ -1216,6 +1259,13 @@ export function SearchScreen() {
     }).catch(() => { });
     return () => controller.abort();
   }, [params.q]);
+
+  useEffect(() => {
+    const s = String(params.listingSource || "").toLowerCase();
+    if (params.listingSource !== undefined) {
+      setSourceFilter(["owner", "agent", "malikse"].includes(s) ? s : "");
+    }
+  }, [params.listingSource]);
 
   useFocusEffect(useCallback(() => () => {
     resolveControllerRef.current?.abort();
@@ -1595,11 +1645,26 @@ export function SearchScreen() {
               </Pressable>
             ))}
           </View>
+          <Text style={s.fieldLabel}>{tx("Listing source", "किसने प्रकाशित किया")}</Text>
+          <View style={s.wrap}>
+            {([
+              ["", tx("All", "सभी")],
+              ["owner", tx("Owner", "मालिक")],
+              ["agent", tx("Agents", "एजेंट")],
+              ["malikse", tx("MalikSe", "MalikSe")],
+            ] as const).map(([id, chipLabel]) => (
+              <Pressable key={id || "all"} accessibilityRole="button" accessibilityState={{ selected: sourceFilter === id }}
+                onPress={() => setSourceFilter(sourceFilter === id ? "" : id)} style={[s.searchFilterChip, sourceFilter === id && s.searchFilterChipSelected]}>
+                <Text style={[s.searchMapLoadingText, sourceFilter === id && s.searchFilterChipTextSelected]}>{chipLabel}</Text>
+              </Pressable>
+            ))}
+          </View>
           <Button
             secondary
             title={tx("Reset filters", "फ़िल्टर साफ़ करें")}
             onPress={() => {
               setType("");
+              setSourceFilter("");
               setMax("");
             }}
           />
@@ -1835,7 +1900,8 @@ export function ProfileScreen() {
   const { language, setLanguage, tx } = useL();
   const [openPreference, setOpenPreference] = useState<"language" | "notifications" | null>(null);
   const notificationSettingsAvailable = Platform.OS !== "web" && !isRunningInExpoGo();
-  const listings = useData(user?.role === "user" ? "/properties/mine" : null, [user?.id]);
+  const isListerRole = Boolean(user && ["user", "agent", "malikse"].includes(user.role));
+  const listings = useData(isListerRole ? "/properties/mine" : null, [user?.id, user?.role]);
   const wishlist = useData(user ? "/users/wishlist" : null, [user?.id]);
   const visits = useData(user ? "/visits" : null, [user?.id]);
   const kyc = useData(user ? "/users/kyc" : null, [user?.id]);
@@ -1887,13 +1953,28 @@ export function ProfileScreen() {
           <Text style={s.profileName}>{user.name}</Text>
           {!!user.mobile && <Text style={s.heroSubtitle}>{/^\d{10}$/.test(user.mobile) ? `+91 ${user.mobile}` : user.mobile}</Text>}
           {!!user.email && <Text style={s.heroSubtitle}>{user.email}</Text>}
-          <Pressable accessibilityRole="button" accessibilityLabel={tx("Identity verification", "पहचान (KYC) जांच")}
-            style={s.profileVerification} onPress={() => router.push("/kyc")}>
-            <Icon name="verified-user" size={17} color={isKycVerified ? C.green : C.ink} />
-            <Text style={[s.cardTitle, { flexShrink: 1 }, isKycVerified && { color: C.green }]}>
-              {isKycVerified ? tx("Identity verified", "पहचान सत्यापित है") : kycLabel || tx("Identity verification", "पहचान (KYC) जांच")}
-            </Text>
-          </Pressable>
+          <View style={s.profileBadgeRow}>
+            {user.role === "malikse" ? (
+              <View accessibilityLabel={tx("Official MalikSe team account", "आधिकारिक MalikSe टीम खाता")} style={s.profileRolePill}>
+                <Icon name="verified" size={14} color={C.ink} />
+                <Text style={s.profileRolePillText}>{tx("Official team", "आधिकारिक टीम")}</Text>
+              </View>
+            ) : (
+              <Pressable accessibilityRole="button" accessibilityLabel={tx("Identity verification", "पहचान (KYC) जांच")}
+                style={s.profileVerification} onPress={() => router.push("/kyc")}>
+                <Icon name="verified-user" size={17} color={isKycVerified ? C.green : C.ink} />
+                <Text style={[s.cardTitle, { flexShrink: 1 }, isKycVerified && { color: C.green }]}>
+                  {isKycVerified ? tx("Identity verified", "पहचान सत्यापित है") : kycLabel || tx("Identity verification", "पहचान (KYC) जांच")}
+                </Text>
+              </Pressable>
+            )}
+            {user.role === "agent" && (
+              <View accessibilityLabel={tx("Agent account", "एजेंट खाता")} style={s.profileRolePill}>
+                <Icon name="badge" size={14} color={C.ink} />
+                <Text style={s.profileRolePillText}>{tx("Agent", "एजेंट")}</Text>
+              </View>
+            )}
+          </View>
         </View>
       </View>
     </>
@@ -1909,7 +1990,7 @@ export function ProfileScreen() {
       },
       ...(user.role !== "user"
         ? [{
-          title: tx("Staff dashboard", "स्टाफ डैशबोर्ड"),
+          title: user.role === "agent" || user.role === "malikse" ? tx("My dashboard", "मेरा डैशबोर्ड") : tx("Staff dashboard", "स्टाफ डैशबोर्ड"),
           subtitle: tx("Workspace & tasks", "कार्यक्षेत्र और काम"),
           icon: "dashboard",
           tone: "navy" as const,
@@ -1955,7 +2036,7 @@ export function ProfileScreen() {
         <>
           <View style={s.profileStats}>
             {[
-              { id: "listings", label: tx("Listings", "लिस्टिंग"), value: listingCount, onPress: user.role === "user" ? () => router.push("/my-properties") : undefined },
+              { id: "listings", label: tx("Listings", "लिस्टिंग"), value: listingCount, onPress: isListerRole ? () => router.push("/my-properties") : undefined },
               { id: "saved", label: tx("Saved", "सहेजी गई"), value: savedCount, onPress: () => router.push("/saved") },
               { id: "rating", label: tx("Rating", "रेटिंग"), value: null, onPress: undefined },
             ].map(({ id, label, value, onPress }, index) => (
@@ -1970,12 +2051,12 @@ export function ProfileScreen() {
           <View style={s.profileMenu}>
             {[
               { id: "profile", title: tx("Profile", "प्रोफ़ाइल"), icon: "person-outline", sub: tx("Name, phone and email", "नाम, फ़ोन और ईमेल"), onPress: openEditor },
-              ...(user.role === "user" ? [{
+              ...(isListerRole ? [{
                 id: "listings", title: tx("My listings", "मेरी लिस्टिंग"), icon: "apartment", sub: listingSummary, badge: listingCount,
                 onPress: () => router.push("/my-properties"),
               }] : []),
               { id: "visits", title: tx("Site visits", "साइट विज़िट"), icon: "event-available", sub: tx("View all site visit requests", "सभी साइट विज़िट अनुरोध देखें"), badge: visitsCount, onPress: () => router.push("/visits" as any) },
-              { id: "kyc", title: tx("KYC verification", "KYC सत्यापन"), icon: "badge", sub: tx("Identity and documents", "पहचान और दस्तावेज़"), badge: kycLabel, onPress: () => router.push("/kyc") },
+              ...(user.role !== "malikse" ? [{ id: "kyc", title: tx("KYC verification", "KYC सत्यापन"), icon: "badge", sub: tx("Identity and documents", "पहचान और दस्तावेज़"), badge: kycLabel, onPress: () => router.push("/kyc") }] : []),
               { id: "wishlist", title: tx("Wishlist", "पसंदीदा"), icon: "favorite-border", sub: savedCount == null ? tx("Your saved properties", "आपकी सेव की गई प्रॉपर्टी") : tx(`${savedCount} saved properties`, `${savedCount} सेव की गई प्रॉपर्टी`), badge: savedCount, onPress: () => router.push("/saved") },
             ].map(({ id, title, icon, badge, onPress }, index) => (
               <Pressable key={id} accessibilityRole="button" onPress={onPress}
@@ -2386,6 +2467,28 @@ function KycScreenContent() {
       void authService.getMe().catch(() => { });
     });
   };
+
+  if (user?.role === "malikse") {
+    return (
+      <MarketplaceShell
+        title={tx("KYC verification", "KYC सत्यापन")}
+        subtitle={tx("Official MalikSe team account.", "आधिकारिक MalikSe टीम खाता।")}
+        back
+        showDock={false}
+      >
+        <View style={[s.panel, { gap: 12, backgroundColor: "#F2FBF6", borderColor: "#A7F3D0" }]}>
+          <Text style={s.cardTitle}>{tx("Personal KYC not required", "व्यक्तिगत KYC आवश्यक नहीं")}</Text>
+          <Text style={s.body}>
+            {tx(
+              "The official MalikSe team account is exempt from personal KYC verification and can publish listings directly.",
+              "आधिकारिक MalikSe टीम खाता व्यक्तिगत KYC सत्यापन से मुक्त है और सीधे प्रॉपर्टी प्रकाशित कर सकता है।"
+            )}
+          </Text>
+          <Button title={tx("Go to dashboard", "डैशबोर्ड पर जाएं")} onPress={() => router.replace("/dashboard")} />
+        </View>
+      </MarketplaceShell>
+    );
+  }
 
   return (
     <MarketplaceShell
@@ -3065,10 +3168,11 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
   const contact = (offer = false) =>
     action.run(async () => {
       if (!gate(true)) return;
-      if (userRole === "user" && !termsAcceptedAt && !termsConfirmed) {
+      const requiresTerms = userRole === "user" || userRole === "agent";
+      if (requiresTerms && !termsAcceptedAt && !termsConfirmed) {
         throw new Error(tx("Please accept the Terms & Conditions before contacting staff or making an offer.", "टीम से संपर्क करने या ऑफ़र भेजने से पहले कृपया नियम एवं शर्तें स्वीकार करें।"));
       }
-      if (userRole === "user" && !termsAcceptedAt && termsConfirmed) {
+      if (requiresTerms && !termsAcceptedAt && termsConfirmed) {
         await userService.acceptTerms();
       }
       if (offer && offerRequest.current?.amount !== amount)
@@ -3114,7 +3218,7 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
       ) : undefined}
       footer={p && (
         <View style={{ gap: 8 }}>
-          {Boolean(userId && userRole === "user" && !termsAcceptedAt) && (
+          {Boolean(userId && (userRole === "user" || userRole === "agent") && !termsAcceptedAt) && (
             <Pressable
               accessibilityRole="checkbox"
               accessibilityState={{ checked: termsConfirmed }}
@@ -3136,7 +3240,7 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
             <Button
               title={tx("Chat with team", "टीम से चैट करें")}
               icon="chat-bubble-outline"
-              disabled={action.busy || Boolean(userId && userRole === "user" && !termsAcceptedAt && !termsConfirmed)}
+              disabled={action.busy || Boolean(userId && (userRole === "user" || userRole === "agent") && !termsAcceptedAt && !termsConfirmed)}
               onPress={() => contact()}
             />
           </View>
@@ -3173,7 +3277,19 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
             />
             {photos.length > 0 && <Text style={s.photoCounter}>{activePhoto + 1} / {photos.length} {tx("photos", "फ़ोटो")}</Text>}
             <View style={s.imageTags}>
-              <Tag green>{tx("✓ MalikSe Reviewed", "✓ MalikSe समीक्षित")}</Tag>
+              {p.listingSource === "malikse" ? (
+                <Tag style={{ backgroundColor: "#14263E" }}>
+                  <Text style={{ color: "#FCC61C", fontWeight: "800" }}>{tx("Official MalikSe", "आधिकारिक MalikSe")}</Text>
+                </Tag>
+              ) : p.listingSource === "agent" ? (
+                <Tag style={{ backgroundColor: "#E6F0FD" }}>
+                  <Text style={{ color: "#1F5FBF", fontWeight: "800" }}>
+                    {tx("Posted by Agent", "एजेंट लिस्टिंग")}
+                  </Text>
+                </Tag>
+              ) : (
+                <Tag green>{tx("✓ MalikSe Reviewed", "✓ MalikSe समीक्षित")}</Tag>
+              )}
             </View>
             <Pressable
               accessibilityRole="button"
@@ -3226,25 +3342,45 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
               <Tag>{p.negotiable ? tx("Negotiable", "बातचीत योग्य") : tx("Fixed price", "तय कीमत")}</Tag>
             </View>
           </View>
-          {(checks.length > 0 || p?.badges?.fullyVerified) && <View style={[s.panel, s.kycSummary]}>
+          {(checks.length > 0 || p?.badges?.fullyVerified || p?.listingSource === "agent" || p?.listingSource === "malikse") && <View style={[s.panel, p.listingSource === "agent" ? { backgroundColor: "#FFFDF5", borderWidth: 1, borderColor: "#EBD7A7", borderLeftWidth: 4, borderLeftColor: "#D9730D" } : p.listingSource === "malikse" ? { backgroundColor: "#F3FAF6", borderWidth: 1, borderColor: "#C6E8D4", borderLeftWidth: 4, borderLeftColor: "#1C7C4D" } : s.kycSummary]}>
             <Pressable
               accessibilityRole="button"
-              accessibilityState={{ expanded: internalReviewExpanded }}
-              onPress={() => setInternalReviewExpanded((value) => !value)}
+              accessibilityState={{ expanded: p.listingSource === "agent" || p.listingSource === "malikse" ? true : internalReviewExpanded }}
+              onPress={() => {
+                if (p.listingSource !== "agent" && p.listingSource !== "malikse") setInternalReviewExpanded((value) => !value);
+              }}
               style={[s.row, { justifyContent: "space-between" }]}
             >
-              <Text style={s.h2}>{tx("Reviewed by MalikSe", "MalikSe की आंतरिक समीक्षा")}</Text>
-              <Icon name={internalReviewExpanded ? "expand-less" : "expand-more"} size={22} color={C.ink} />
-            </Pressable>
-            {internalReviewExpanded && <>
-            {checks.map(([key, title]) => (
-              <View key={key} style={s.row}><Icon name="check-circle" size={19} color={C.green} /><Text style={s.body}>{title}</Text></View>
-            ))}
-            <Text style={s.small}>
-              {tx(
-                "Checks vary by listing. MalikSe’s internal review does not certify ownership or guarantee legal title.",
-                "हर लिस्टिंग की जाँच अलग हो सकती है। MalikSe की आंतरिक समीक्षा मालिकाना हक़ प्रमाणित नहीं करती।"
+              <Text style={[s.h2, p.listingSource === "agent" && { color: "#8A5D00" }, p.listingSource === "malikse" && { color: "#0B6E32" }]}>
+                {p.listingSource === "malikse"
+                  ? tx("Verified by MalikSe Team", "MalikSe टीम द्वारा सत्यापित")
+                  : p.listingSource === "agent"
+                    ? tx("Agent Listing · Please Verify", "एजेंट लिस्टिंग · कृपया स्वयं जाँचें")
+                    : tx("Verified by MalikSe", "MalikSe द्वारा सत्यापित")}
+              </Text>
+              {p.listingSource !== "agent" && p.listingSource !== "malikse" && (
+                <Icon name={internalReviewExpanded ? "expand-less" : "expand-more"} size={22} color={C.ink} />
               )}
+            </Pressable>
+            {(internalReviewExpanded || p.listingSource === "agent" || p.listingSource === "malikse") && <>
+            {p.listingSource !== "agent" && p.listingSource !== "malikse" ? checks.map(([key, title]) => (
+              <View key={key} style={s.row}><Icon name="check-circle" size={19} color={C.green} /><Text style={s.body}>{title}</Text></View>
+            )) : null}
+            <Text style={[s.small, p.listingSource === "malikse" && { color: "#0B6E32" }]}>
+              {p.listingSource === "malikse"
+                ? tx(
+                    "This property is verified and listed directly by the MalikSe Team.",
+                    "यह प्रॉपर्टी MalikSe टीम द्वारा सत्यापित और सीधे प्रकाशित है।"
+                  )
+                : p.listingSource === "agent"
+                  ? tx(
+                      "This property is posted directly by an independent agent, not verified by MalikSe. MalikSe is not responsible for agent-listed properties. Please visit the site and verify all property details and original documents yourself before making any decision.",
+                      "यह प्रॉपर्टी एक स्वतंत्र एजेंट द्वारा सीधे पोस्ट की गई है, इसे MalikSe ने सत्यापित नहीं किया है। एजेंट की प्रॉपर्टी के लिए MalikSe ज़िम्मेदार नहीं है। कृपया कोई भी निर्णय लेने से पहले मौके पर जाकर सभी जानकारी और मूल दस्तावेज़ स्वयं जाँच लें।"
+                    )
+                  : tx(
+                      "Every property posted by an owner is fully verified by the MalikSe Advisor & Verifier team before going live. Buyers are advised to independently confirm original legal title documents before any transaction.",
+                      "मालिक द्वारा पोस्ट की गई हर प्रॉपर्टी प्रकाशन से पहले MalikSe एडवाइजर और वेरिफायर टीम द्वारा पूरी तरह जाँची और सत्यापित की जाती है। किसी भी लेन-देन से पहले खरीदार मूल कानूनी दस्तावेज़ स्वतंत्र रूप से ज़रूर जाँच लें।"
+                    )}
             </Text>
             </>}
           </View>}
@@ -3291,7 +3427,71 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
           <View style={s.panel}>
             <Text style={s.h2}>{tx("Location", "लोकेशन")}</Text>
             <Text style={s.small}>{tx("Pins and outlines are approximate and do not establish legal boundaries.", "पिन और रूपरेखा अनुमानित हैं। इनसे कानूनी सीमा तय नहीं होती।")}</Text>
-            <View style={s.map}><VerifiedPropertyMap properties={[p]} onSelect={() => { }} /></View>
+            <View style={s.map}><VerifiedPropertyMap properties={[p]} fixedPreview onSelect={() => { }} /></View>
+            {validParcelPoint(p.location) ? (
+              <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={tx("Get directions in Google Maps", "Google Maps में रास्ता देखें")}
+                  style={({ pressed }) => [
+                    {
+                      flex: 1.2,
+                      minHeight: 46,
+                      paddingHorizontal: 14,
+                      borderRadius: 999,
+                      backgroundColor: C.ink,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 7,
+                    },
+                    pressed && { opacity: 0.88 },
+                  ]}
+                  onPress={() => {
+                    const url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${p.location.lat},${p.location.lng}`)}&travelmode=driving&dir_action=navigate`;
+                    void action.run(() => Linking.openURL(url));
+                  }}
+                >
+                  <Icon name="directions" size={19} color={C.sun} />
+                  <Text style={{ color: C.sun, fontWeight: "800", fontSize: 13.5 }} numberOfLines={1}>
+                    {tx("Get Directions", "रास्ता देखें")}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={tx("Open pin in Google Maps", "Google Maps में पिन खोलें")}
+                  style={({ pressed }) => [
+                    {
+                      flex: 1,
+                      minHeight: 46,
+                      paddingHorizontal: 12,
+                      borderRadius: 999,
+                      backgroundColor: C.bg,
+                      borderWidth: 1,
+                      borderColor: C.line,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 6,
+                    },
+                    pressed && { opacity: 0.88 },
+                  ]}
+                  onPress={() => {
+                    const url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${p.location.lat},${p.location.lng}`)}`;
+                    void action.run(() => Linking.openURL(url));
+                  }}
+                >
+                  <Icon name="map" size={18} color={C.ink} />
+                  <Text style={{ color: C.ink, fontWeight: "700", fontSize: 13.5 }} numberOfLines={1}>
+                    {tx("Open in Maps", "मैप में खोलें")}
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              <Text style={[s.small, { marginTop: 10 }]}>
+                {tx("Exact map coordinates are not available for this listing yet.", "इस लिस्टिंग के लिए सटीक मैप लोकेशन अभी उपलब्ध नहीं है।")}
+              </Text>
+            )}
             {p.status === "verified" && (
               <View style={{ marginTop: 12, padding: 14, borderRadius: 16, backgroundColor: C.bg, borderWidth: 1, borderColor: C.line, gap: 10 }}>
                 <View style={s.row}>
@@ -3315,7 +3515,6 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
               </View>
             )}
           </View>
-          <GovernmentDisclaimerCard compact includeSurveySource />
           {p && (
             <SiteVisitBookingModal
               visible={visitModalOpen}
@@ -3340,7 +3539,6 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
               value={amount}
               onChangeText={setAmount}
             />
-            <SellerCommissionNotice price={Number(amount)} />
             <Field
               title={tx("Message", "संदेश")}
               fill={false}
@@ -3348,7 +3546,7 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
               onChangeText={setMessage}
               multiline
             />
-            {Boolean(userId && userRole === "user" && !termsAcceptedAt) && (
+            {Boolean(userId && (userRole === "user" || userRole === "agent") && !termsAcceptedAt) && (
               <Pressable
                 accessibilityRole="checkbox"
                 accessibilityState={{ checked: termsConfirmed }}
@@ -3367,10 +3565,11 @@ function PropertyDetailContent({ id }: { id: string | string[] | undefined }) {
             )}
             <Button
               title={tx("Send offer", "ऑफ़र भेजें")}
-              disabled={action.busy || !Number(amount) || Number(amount) <= 0 || Boolean(userId && userRole === "user" && !termsAcceptedAt && !termsConfirmed)}
+              disabled={action.busy || !Number(amount) || Number(amount) <= 0 || Boolean(userId && (userRole === "user" || userRole === "agent") && !termsAcceptedAt && !termsConfirmed)}
               onPress={() => contact(true)}
             />
           </View>
+          <GovernmentDisclaimerCard compact includeSurveySource />
         </>
       )}
     </MarketplaceShell>
@@ -3557,6 +3756,7 @@ export function PostScreen() {
     [parcelFocus, setParcelFocus] = useState<MapFocus>(),
     [step, setStep] = useState(1),
     [done, setDone] = useState(false),
+    [directPublished, setDirectPublished] = useState(false),
     [consent, setConsent] = useState(false),
     [reviewLinkError, setReviewLinkError] = useState(false),
     [submitStage, setSubmitStage] = useState<SubmitProgressState | null>(null),
@@ -3588,7 +3788,10 @@ export function PostScreen() {
     }),
     action = useAction();
   const [advisorLookup, setAdvisorStatus] = useState<{ advisorId?: string; loading: boolean; valid?: boolean; name?: string; message?: string }>({ loading: false });
-  const canPost = user?.role === "user" && approved(user);
+  const isDirectPublisher = user?.role === "agent" || user?.role === "malikse";
+  const canPost = Boolean(
+    user && (user.role === "malikse" || ((user.role === "user" || user.role === "agent") && approved(user)))
+  );
 
   const advisorId = form.requestedAdvisorId?.trim();
   const advisorStatus = advisorLookup.advisorId === advisorId
@@ -3851,7 +4054,7 @@ export function PostScreen() {
   const submit = () =>
     action.run(async () => {
       const lang = useLanguageStore.getState().language;
-      if (!canPost) throw new Error(localizeTx(lang, "A verified buyer/seller account is required to post property.", "प्रॉपर्टी जोड़ने के लिए सत्यापित खरीदार/विक्रेता खाता ज़रूरी है।"));
+      if (!canPost) throw new Error(localizeTx(lang, "A verified client, agent, or MalikSe team account is required to post property.", "प्रॉपर्टी जोड़ने के लिए सत्यापित ग्राहक, एजेंट या MalikSe टीम खाता ज़रूरी है।"));
       for (const sNum of [1, 2, 3, 4]) {
         const err = validateStep(sNum);
         if (err) throw new Error(err);
@@ -3870,7 +4073,7 @@ export function PostScreen() {
           detail: localizeTx(lang, "Validating property fields and reserving your draft.", "प्रॉपर्टी की जानकारी जांच कर ड्राफ्ट सेव किया जा रहा है।"),
           percent: 15,
         });
-        if (!user?.termsAcceptedAt) {
+        if (user?.role !== "malikse" && !user?.termsAcceptedAt) {
           await userService.acceptTerms();
         }
         const payload = {
@@ -3973,15 +4176,23 @@ export function PostScreen() {
 
         setSubmitStage({
           stageIndex: 3,
-          title: localizeTx(lang, "Submitting for verification…", "सत्यापन के लिए जमा हो रहा है…"),
-          detail: localizeTx(lang, "Assigning your review queue and finalizing listing.", "समीक्षा कतार में जोड़ा जा रहा है और लिस्टिंग अंतिम हो रही है।"),
+          title: isDirectPublisher
+            ? localizeTx(lang, "Publishing listing live…", "लिस्टिंग सीधे प्रकाशित हो रही है…")
+            : localizeTx(lang, "Submitting for verification…", "सत्यापन के लिए जमा हो रहा है…"),
+          detail: isDirectPublisher
+            ? localizeTx(lang, "Finalizing your listing for immediate publication.", "तुरंत प्रकाशन के लिए लिस्टिंग अंतिम की जा रही है।")
+            : localizeTx(lang, "Assigning your review queue and finalizing listing.", "समीक्षा कतार में जोड़ा जा रहा है और लिस्टिंग अंतिम हो रही है।"),
           percent: 96,
         });
         const submitRes = await api.post(`/properties/${id}/submit`, { consent: true });
         if (submitRes.data?.referenceCode) setReferenceCode(String(submitRes.data.referenceCode));
+        const publishedDirectly = Boolean(submitRes.data?.directPublished) || isDirectPublisher;
+        setDirectPublished(publishedDirectly);
         setSubmitStage({
           stageIndex: 3,
-          title: localizeTx(lang, "Listing submitted!", "लिस्टिंग जमा हो गई!"),
+          title: publishedDirectly
+            ? localizeTx(lang, "Listing published live!", "लिस्टिंग लाइव प्रकाशित हो गई!")
+            : localizeTx(lang, "Listing submitted!", "लिस्टिंग जमा हो गई!"),
           detail: localizeTx(lang, "Completed successfully.", "सफलतापूर्वक पूरा हुआ।"),
           percent: 100,
         });
@@ -4029,7 +4240,7 @@ export function PostScreen() {
       </MarketplaceShell>
     );
   }
-  if (user && user.role !== "user") {
+  if (user && !["user", "agent", "malikse"].includes(user.role)) {
     const isAdmin = user.role === "admin";
     const staffMeta = isAdmin
       ? {
@@ -4183,9 +4394,13 @@ export function PostScreen() {
       title={tx("Post property", "प्रॉपर्टी जोड़ें")}
       subtitle={
         done
-          ? tx("Your listing has been submitted", "आपकी लिस्टिंग जमा हो गई है")
+          ? directPublished
+            ? tx("Your listing is live on MalikSe", "आपकी लिस्टिंग MalikSe पर लाइव है")
+            : tx("Your listing has been submitted", "आपकी लिस्टिंग जमा हो गई है")
           : canPost
-            ? tx(`Step ${step} of 5 · Private until verified`, `चरण ${step} / 5 · सत्यापन तक निजी रहेगी`)
+            ? isDirectPublisher
+              ? tx(`Step ${step} of 5 · Direct publish`, `चरण ${step} / 5 · सीधा प्रकाशन`)
+              : tx(`Step ${step} of 5 · Private until verified`, `चरण ${step} / 5 · सत्यापन तक निजी रहेगी`)
             : tx("Create a listing for your property on MalikSe.", "MalikSe पर अपनी प्रॉपर्टी बेचने के लिए लिस्टिंग जोड़ें।")
       }
       back={Boolean(user)}
@@ -4211,9 +4426,9 @@ export function PostScreen() {
             <Button
               title={
                 action.busy
-                  ? tx("Submitting…", "जमा हो रहा है…")
+                  ? isDirectPublisher ? tx("Publishing…", "प्रकाशित हो रहा है…") : tx("Submitting…", "जमा हो रहा है…")
                   : step === 5
-                    ? tx("Submit for verification", "जांच के लिए जमा करें")
+                    ? isDirectPublisher ? tx("Publish listing live", "प्रॉपर्टी सीधे प्रकाशित करें") : tx("Submit for verification", "जांच के लिए जमा करें")
                     : tx("Continue →", "आगे बढ़ें →")
               }
               disabled={action.busy || (step === 5 && !consent)}
@@ -4260,12 +4475,21 @@ export function PostScreen() {
             <View style={s.postDoneIconWrap}>
               <Icon name="verified" size={34} color={C.green} />
             </View>
-            <Text style={s.postDoneTitle}>{tx("Listing submitted for review!", "लिस्टिंग जांच के लिए जमा हो गई!")}</Text>
+            <Text style={s.postDoneTitle}>
+              {directPublished
+                ? tx("Listing published live!", "लिस्टिंग लाइव प्रकाशित हो गई!")
+                : tx("Listing submitted for review!", "लिस्टिंग जांच के लिए जमा हो गई!")}
+            </Text>
             <Text style={s.postDoneSubtitle}>
-              {tx(
-                "Thank you for listing on MalikSe. Our verification team reviews every submission before it goes live.",
-                "MalikSe पर प्रॉपर्टी जोड़ने के लिए धन्यवाद। हमारी सत्यापन टीम लाइव होने से पहले प्रत्येक लिस्टिंग की जांच करती है।"
-              )}
+              {directPublished
+                ? tx(
+                    "Your property is now visible to buyers across MalikSe. Buyer chats and offers are coordinated by an assigned Advisor.",
+                    "आपकी प्रॉपर्टी अब MalikSe पर खरीदारों के लिए लाइव है। खरीदार चैट और ऑफ़र एक नियुक्त एडवाइज़र द्वारा संभाले जाते हैं।"
+                  )
+                : tx(
+                    "Thank you for listing on MalikSe. Our verification team reviews every submission before it goes live.",
+                    "MalikSe पर प्रॉपर्टी जोड़ने के लिए धन्यवाद। हमारी सत्यापन टीम लाइव होने से पहले प्रत्येक लिस्टिंग की जांच करती है।"
+                  )}
             </Text>
             {Boolean(form.title?.trim() || draftId) && (
               <View style={s.postDoneMetaBox}>
@@ -4289,26 +4513,48 @@ export function PostScreen() {
             )}
             <View style={s.postDoneSteps}>
               <Text style={s.postDoneStepsHeading}>{tx("What happens next", "आगे क्या होगा")}</Text>
-              {[
-                {
-                  icon: "support-agent" as const,
-                  tone: C.ink,
-                  bg: C.sunSoft,
-                  line: tx("Advisor or Verifier is assigned to your listing", "आपकी लिस्टिंग के लिए एडवाइज़र या वेरिफ़ायर तय होगा"),
-                },
-                {
-                  icon: "fact-check" as const,
-                  tone: C.ink,
-                  bg: C.sunSoft,
-                  line: tx("Submitted documents & plot location are reviewed", "जमा कागज़ात और प्लॉट लोकेशन की समीक्षा होगी"),
-                },
-                {
-                  icon: "verified" as const,
-                  tone: C.green,
-                  bg: "#ECFDF5",
-                  line: tx("Approved listings go live with an internal review badge", "मंज़ूरी के बाद प्रॉपर्टी आंतरिक समीक्षा बैज के साथ लाइव होगी"),
-                },
-              ].map((stepItem) => (
+              {(directPublished
+                ? [
+                    {
+                      icon: "verified" as const,
+                      tone: C.green,
+                      bg: "#ECFDF5",
+                      line: tx("Your listing is live immediately without review delay", "आपकी लिस्टिंग बिना किसी समीक्षा प्रतीक्षा के तुरंत लाइव है"),
+                    },
+                    {
+                      icon: "support-agent" as const,
+                      tone: C.ink,
+                      bg: C.sunSoft,
+                      line: tx("Buyer chats & offers route to an assigned Advisor", "खरीदार चैट और ऑफ़र नियुक्त एडवाइज़र के पास जाएंगे"),
+                    },
+                    {
+                      icon: "edit" as const,
+                      tone: C.ink,
+                      bg: C.sunSoft,
+                      line: tx("Update details or photos anytime from My Listings", "मेरी लिस्टिंग से कभी भी विवरण या फ़ोटो अपडेट करें"),
+                    },
+                  ]
+                : [
+                    {
+                      icon: "support-agent" as const,
+                      tone: C.ink,
+                      bg: C.sunSoft,
+                      line: tx("Advisor or Verifier is assigned to your listing", "आपकी लिस्टिंग के लिए एडवाइज़र या वेरिफ़ायर तय होगा"),
+                    },
+                    {
+                      icon: "fact-check" as const,
+                      tone: C.ink,
+                      bg: C.sunSoft,
+                      line: tx("Submitted documents & plot location are reviewed", "जमा कागज़ात और प्लॉट लोकेशन की समीक्षा होगी"),
+                    },
+                    {
+                      icon: "verified" as const,
+                      tone: C.green,
+                      bg: "#ECFDF5",
+                      line: tx("Approved listings go live with an internal review badge", "मंज़ूरी के बाद प्रॉपर्टी आंतरिक समीक्षा बैज के साथ लाइव होगी"),
+                    },
+                  ]
+              ).map((stepItem) => (
                 <View key={stepItem.icon} style={s.postDoneStepRow}>
                   <View style={[s.postDoneStepBadge, { backgroundColor: stepItem.bg }]}>
                     <Icon name={stepItem.icon} size={15} color={stepItem.tone} />
@@ -4804,22 +5050,38 @@ export function PostScreen() {
                     </Text>
                   </View>
                 )}
-                <SellerCommissionNotice price={Number(form.price)} />
                 <Pressable
                   accessibilityRole="checkbox"
                   accessibilityState={{ checked: consent }}
-                  style={s.row}
+                  style={{
+                    marginTop: 10,
+                    borderRadius: 14,
+                    borderWidth: 1,
+                    borderColor: consent ? "#E9CF77" : "#E4DFD2",
+                    backgroundColor: consent ? "#FFF8E4" : "#FAF8F2",
+                    padding: 14,
+                    flexDirection: "row",
+                    alignItems: "flex-start",
+                    gap: 10,
+                  }}
                   onPress={() => setConsent(!consent)}
                 >
                   <Icon
                     name={consent ? "check-box" : "check-box-outline-blank"}
+                    size={22}
+                    color={consent ? C.ink : "#8C97A6"}
                   />
-                  <Text style={[s.body, { flex: 1 }]}>
-                    {tx(
-                      "* I am authorized to list this property, accept MalikSe's Terms & Conditions and Privacy Policy, and confirm that all details and disclosures are accurate.",
-                      "* मुझे इस प्रॉपर्टी को लिस्ट करने का अधिकार है, मैं MalikSe के नियम एवं शर्तें और प्राइवेसी पॉलिसी स्वीकार करता/करती हूँ, और दी गई सभी जानकारियां सही हैं।"
-                    )}
-                  </Text>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={{ fontSize: 13, fontWeight: "700", color: C.ink }}>
+                      {tx("Seller Declaration *", "विक्रेता घोषणा *")}
+                    </Text>
+                    <Text style={[s.small, { color: "#475467", lineHeight: 19 }]}>
+                      {tx(
+                        "I am authorized to list this property, accept MalikSe's Terms & Conditions and Privacy Policy, and confirm that all details and disclosures are accurate.",
+                        "मुझे इस प्रॉपर्टी को लिस्ट करने का अधिकार है, मैं MalikSe के नियम एवं शर्तें और प्राइवेसी पॉलिसी स्वीकार करता/करती हूँ, और दी गई सभी जानकारियां सही हैं।"
+                      )}
+                    </Text>
+                  </View>
                 </Pressable>
               </PostSection>
             )}
@@ -5525,7 +5787,10 @@ const s = StyleSheet.create({
   profileInitials: { color: "#fff", fontFamily: fontDisplay, fontSize: 28 },
   profileDetails: { flex: 1, gap: 3, alignItems: "flex-start" },
   profileName: { color: "#fff", fontFamily: fontDisplay, fontSize: 24, lineHeight: 30 },
-  profileVerification: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 7, backgroundColor: "#fff", paddingVertical: 6, paddingHorizontal: 11, borderRadius: 22, maxWidth: "100%" },
+  profileBadgeRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 7, maxWidth: "100%" },
+  profileVerification: { flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "#fff", paddingVertical: 6, paddingHorizontal: 11, borderRadius: 22, maxWidth: "100%" },
+  profileRolePill: { flexDirection: "row", alignItems: "center", gap: 5, backgroundColor: C.sun, paddingVertical: 6, paddingHorizontal: 11, borderRadius: 22 },
+  profileRolePillText: { color: C.ink, fontFamily: "ManropeExtraBold", fontSize: 12.5 },
   profileStats: { flexDirection: "row", paddingVertical: 16, borderRadius: 22, backgroundColor: "#fff", borderWidth: 1, borderColor: C.line, shadowColor: C.ink, shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.1, shadowRadius: 16, elevation: 3 },
   profileStat: { flex: 1, alignItems: "center", justifyContent: "center", minHeight: 52, gap: 2 },
   profileDivider: { borderLeftWidth: 1, borderColor: C.line },

@@ -59,9 +59,9 @@ router.get("/notifications", async (req: AuthRequest, res, next) => {
       ...(before ? { _id: { $lt: new Types.ObjectId(String(before)) } } : {}),
     }).sort({ _id: -1 }).limit(limit + 1).select("title body data messageId readAt createdAt").lean();
     const items = notifications.slice(0, limit).map(item => {
-      const { kind, id } = item.data || {};
+      const { kind, id, listingAnnouncement } = item.data || {};
       const target = ["inquiry", "deal", "property", "listings", "site_visit", "kyc", "verifier_kyc"].includes(kind) && typeof id === "string" && isObjectIdOrHexString(id)
-        ? { kind, id } : null;
+        ? { kind, id, ...(listingAnnouncement ? { listingAnnouncement: true } : {}) } : null;
       return { id: String(item._id), title: item.messageId ? genericChatTitle : item.title,
         body: item.body, target, readAt: item.readAt, createdAt: item.createdAt };
     });

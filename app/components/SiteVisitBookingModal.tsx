@@ -81,7 +81,7 @@ export default function SiteVisitBookingModal({
   const authState = useAuthStore((s) => s.authState);
 
   const isAuthenticated = authState === "AUTHENTICATED" && Boolean(user);
-  const isBuyerRole = user?.role === "user";
+  const isBuyerRole = user?.role === "user" || user?.role === "agent";
   const isKycVerified = Boolean(user?.isVerifiedIdentity);
 
   const upcomingDates = useMemo(
@@ -446,8 +446,8 @@ export default function SiteVisitBookingModal({
                     </Text>
                     <Text style={styles.istSubText}>
                       {tx(
-                        "An available advisor will be assigned once your request is reviewed.",
-                        "अनुरोध सबमिट होने के बाद एक उपलब्ध एडवाइज़र असाइन किया जाएगा।"
+                        "Assigned to a Verifier first, who will assign an available advisor for your chosen slot.",
+                        "आपका अनुरोध पहले वेरिफायर को असाइन होगा, जो उपलब्ध एडवाइज़र नियुक्त करेंगे।"
                       )}
                     </Text>
                   </View>

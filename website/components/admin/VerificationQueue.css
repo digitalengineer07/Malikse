@@ -73,6 +73,79 @@
   color: var(--aq-y);
 }
 
+.avq-tile-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--aq-mut);
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.avq-toolbar-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  min-width: 0;
+}
+
+.avq-source-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-right: 12px;
+  border-right: 1.5px solid #e6d8aa;
+}
+
+.avq-source-chip.is-active {
+  background: var(--aq-navy);
+  border-color: var(--aq-navy);
+  color: var(--aq-y);
+}
+
+.avq-source-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.avq-source-pill.is-owner {
+  background: #f2f4f7;
+  color: #344054;
+  border-color: #e4e7ec;
+}
+
+.avq-source-pill.is-agent {
+  background: #e6f0fd;
+  color: #1f5fbf;
+  border-color: #c2dbfa;
+}
+
+.avq-source-pill.is-malikse {
+  background: #14213d;
+  color: #ffc21a;
+  border-color: #14213d;
+}
+
+@media (max-width: 720px) {
+  .avq-source-chips {
+    padding-right: 0;
+    border-right: 0;
+    padding-bottom: 6px;
+    border-bottom: 1.5px solid #e6d8aa;
+    width: 100%;
+  }
+}
+
 .avq-totals-note {
   margin: 8px 4px 0;
   font-size: 12.5px;

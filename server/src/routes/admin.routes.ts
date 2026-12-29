@@ -1,23 +1,33 @@
+import fs from "fs/promises";
+import path from "path";
 import { SupportTicket } from "../models/SupportTicket.model";
 import { Notification } from "../models/Notification.model";
 import { sendNotifications } from "../services/transientNotifications";
-import { enabledOwnerStages } from "../services/marketplace";
+import { enabledOwnerStages, listingSourceMatch } from "../services/marketplace";
 import { readPage, readAggregatePage, readNamedPage, listFields } from "../services/pagination";
 import bcrypt from "../services/passwords";
 import { Router, type Response } from "express";
-import { isValidObjectId, Types } from "mongoose";
+import { isValidObjectId, startSession, Types } from "mongoose";
 import { authGuard, roleGuard } from "../middleware/auth.middleware";
 import { Deal } from "../models/Deal.model";
+import { PropertyDocument } from "../models/Document.model";
+import { DocumentDownload } from "../models/DocumentDownload.model";
+import { Engagement } from "../models/Engagement.model";
+import { FileCleanup } from "../models/FileCleanup.model";
 import { Inquiry } from "../models/Inquiry.model";
 import { Property } from "../models/Property.model";
+import SiteVisit from "../models/SiteVisit.model";
 import { User } from "../models/User.model";
 import { activeStaffFilter, historyEvent, transition } from "../services/propertyWorkflow";
+import { discardPropertyPhoto } from "../services/propertyPhotos";
 import { performanceMetrics } from "../services/performanceMetrics";
 import { AccountDeletion } from "../models/AccountDeletion.model";
 import { generateUniqueAdvisorCode } from "../services/advisorCodeService";
 import { validateNewPassword } from "../services/passwordPolicy";
 import { invalidatePublicResponses } from "../services/publicCacheGeneration";
 import { markRegionCountsDirty } from "../services/regionCountStore";
+import { identityApproved } from "../services/security";
+import { buildNewListingAlert } from "../services/listingBroadcast";
 
 const router = Router();
 router.get("/notification-failures", authGuard, roleGuard("admin"), async (req, res) => {
@@ -40,6 +50,9 @@ router.post("/properties/:id/assign", authGuard, roleGuard("admin"), async (req:
   try {
     const property = await Property.findById(req.params.id);
     if (!property) return res.status(404).json({ message: "Property not found" });
+    if (property.listingSource === "agent" || property.listingSource === "malikse") {
+      return res.status(409).json({ message: "Direct listings do not use verification reviewer assignments" });
+    }
     const assignable = ["pending", "advisor_verified", "verified", "correction_required"].includes(property.status);
     if (!assignable) return res.status(409).json({ message: "Only pending review stages can be assigned" });
     const staff = await User.findOne({ _id: req.body.staffId, role: { $in: ["advisor", "verifier"] }, ...activeStaffFilter });
@@ -293,7 +306,13 @@ router.get("/dashboard/summary", authGuard, roleGuard("admin"), async (req, res)
     const commissionEarned = dealCounts.find(row => row._id === "completed")?.commission || 0;
 
     return {
-      users: { total: users.user || 0, advisors: users.advisor || 0, verifiers: users.verifier || 0 },
+      users: {
+        total: users.user || 0,
+        agents: users.agent || 0,
+        advisors: users.advisor || 0,
+        verifiers: users.verifier || 0,
+        malikse: users.malikse || 0,
+      },
       properties: { total: propertyCounts.reduce((sum, row) => sum + row.count, 0), draft: properties.draft || 0, pending: properties.pending || 0, advisorPending: properties.pending || 0, verifierPending: properties.advisor_verified || 0, corrections: properties.correction_required || 0, verified: properties.verified || 0, rejected: properties.rejected || 0 },
       deals: { active: activeDeals },
       financials: { commissionEarned },
@@ -312,23 +331,46 @@ function recentApprovalFilter() {
 }
 
 const reviewStatuses = ["pending", "advisor_verified"];
-const verifierQueue = { $or: [{ status: "advisor_verified" }, { status: "pending", assignedVerifierId: { $ne: null } }] };
-const advisorQueue = { status: "pending", assignedVerifierId: null };
-const pendingIdentityFilter: any = { role: "user", kycStatus: { $in: ["pending", "submitted"] } };
+const ownerSourceOnly = { listingSource: { $nin: ["agent", "malikse"] } };
+const publishedOwnerOnly = {
+  ...ownerSourceOnly,
+  status: "verified",
+  reservedDealId: null,
+  "badges.fullyVerified": true,
+  "advisorReview.decision": { $ne: "reject" },
+  "verifierReview.decision": "approve",
+};
+const publishedAnySource = {
+  status: "verified",
+  reservedDealId: null,
+  $or: [
+    publishedOwnerOnly,
+    { listingSource: { $in: ["agent", "malikse"] } },
+  ],
+};
+const verifierQueue = { ...ownerSourceOnly, $or: [{ status: "advisor_verified" }, { status: "pending", assignedVerifierId: { $ne: null } }] };
+const advisorQueue = { ...ownerSourceOnly, status: "pending", assignedVerifierId: null };
+const pendingIdentityFilter: any = { role: { $in: ["user", "agent"] }, kycStatus: { $in: ["pending", "submitted"] } };
 
 router.get("/dashboard/website-summary", authGuard, roleGuard("admin"), async (_req, res) => {
   try {
-    const [properties, pendingKyc, tickets] = await Promise.all([
+    const [properties, pendingKyc, roleCounts, tickets] = await Promise.all([
       Property.aggregate([
         ...enabledOwnerStages(),
         { $facet: {
           advisor: [{ $match: advisorQueue }, { $count: "count" }],
           verifier: [{ $match: verifierQueue }, { $count: "count" }],
-          verified: [{ $match: { status: "verified" } }, { $count: "count" }],
+          verified: [{ $match: publishedAnySource }, { $count: "count" }],
+          ownerLive: [{ $match: publishedOwnerOnly }, { $count: "count" }],
+          agentLive: [{ $match: { status: "verified", reservedDealId: null, listingSource: "agent" } }, { $count: "count" }],
+          malikseLive: [{ $match: { status: "verified", reservedDealId: null, listingSource: "malikse" } }, { $count: "count" }],
           recent: [{ $match: recentApprovalFilter() }, { $count: "count" }],
         } },
       ]).option({ maxTimeMS: 5000 }),
       User.countDocuments(pendingIdentityFilter).maxTimeMS(5000),
+      User.aggregate<{ _id: string; count: number }>([
+        { $group: { _id: "$role", count: { $sum: 1 } } },
+      ]).option({ maxTimeMS: 5000 }),
       SupportTicket.aggregate([
         { $match: { status: "open", channel: { $ne: "verifier_chat" } } },
         { $group: { _id: null, open: { $sum: 1 }, reports: { $sum: { $cond: [
@@ -337,8 +379,25 @@ router.get("/dashboard/website-summary", authGuard, roleGuard("admin"), async (_
       ]).option({ maxTimeMS: 5000 }),
     ]);
     const [counts] = properties;
+    const byRole = Object.fromEntries(roleCounts.map((row) => [row._id, row.count]));
     res.set("Cache-Control", "private, no-store").json({
-      properties: { advisorPending: counts.advisor[0]?.count ?? 0, verifierPending: counts.verifier[0]?.count ?? 0, verified: counts.verified[0]?.count ?? 0 },
+      users: {
+        clients: byRole.user ?? 0,
+        agents: byRole.agent ?? 0,
+        advisors: byRole.advisor ?? 0,
+        verifiers: byRole.verifier ?? 0,
+        malikse: byRole.malikse ?? 0,
+      },
+      properties: {
+        advisorPending: counts.advisor[0]?.count ?? 0,
+        verifierPending: counts.verifier[0]?.count ?? 0,
+        verified: counts.verified[0]?.count ?? 0,
+        bySource: {
+          owner: counts.ownerLive[0]?.count ?? 0,
+          agent: counts.agentLive[0]?.count ?? 0,
+          malikse: counts.malikseLive[0]?.count ?? 0,
+        },
+      },
       verification: { pendingKyc, recentVerified: properties[0].recent[0]?.count ?? 0 },
       support: { open: tickets[0]?.open ?? 0, reports: tickets[0]?.reports ?? 0 },
     });
@@ -358,12 +417,18 @@ router.get("/properties", authGuard, roleGuard("admin"), async (req, res) => {
     if (view !== undefined && (status !== undefined || !["awaiting", "advisor_queue", "verifier_queue", "recent", "history"].includes(String(view)) || typeof view !== "string")) {
       return res.status(400).json({ message: "Invalid property view" });
     }
-    const query = view === "recent" ? recentApprovalFilter()
-      : view === "awaiting" ? { status: { $in: reviewStatuses } }
+    const rawSource = typeof req.query.listingSource === "string" ? req.query.listingSource.trim().toLowerCase() : "";
+    if (rawSource && !["all", "owner", "agent", "malikse"].includes(rawSource)) {
+      return res.status(400).json({ message: "Invalid listing source filter" });
+    }
+    const sourceFilter = listingSourceMatch(rawSource);
+    const baseQuery: Record<string, unknown> = view === "recent" ? recentApprovalFilter()
+      : view === "awaiting" ? { status: { $in: reviewStatuses }, ...ownerSourceOnly }
       : view === "advisor_queue" ? advisorQueue
       : view === "verifier_queue" ? verifierQueue
-      : view === "history" ? { "verificationHistory.action": { $in: ["approve", "reject", "correction", "moderated"] } }
+      : view === "history" ? { "verificationHistory.action": { $in: ["approve", "reject", "correction", "moderated", "direct_published_agent", "direct_published_malikse"] } }
       : status ? { status } : {};
+    const query = Object.keys(sourceFilter).length ? { $and: [baseQuery, sourceFilter] } : baseQuery;
 
     const search = req.query.search ?? "";
     if (typeof search !== "string" || search.length > 120) {
@@ -413,8 +478,17 @@ const userDirectoryFields = "name mobile email role createdAt isVerifiedIdentity
 
 router.get("/users", authGuard, roleGuard("admin"), async (req, res) => {
   try {
+    const roleParam = typeof req.query.role === "string" ? req.query.role.trim().toLowerCase() : "";
+    if (roleParam && !["all", "user", "agent", "malikse"].includes(roleParam)) {
+      return res.status(400).json({ message: "Invalid account role filter." });
+    }
+    const roleMatch: Record<string, any> =
+      roleParam === "user" || roleParam === "agent" || roleParam === "malikse"
+        ? { role: roleParam }
+        : { role: { $in: ["user", "agent", "malikse"] } };
+
     if (req.query.page === undefined) {
-      const users = await readPage(User.find(req.query.view === "pending_kyc" ? pendingIdentityFilter : { role: "user" })
+      const users = await readPage(User.find(req.query.view === "pending_kyc" ? pendingIdentityFilter : roleMatch)
         .select(userDirectoryFields), req, res);
       return res.json(users);
     }
@@ -437,7 +511,7 @@ router.get("/users", authGuard, roleGuard("admin"), async (req, res) => {
     const regex = new RegExp(escapeSearchText(term), "i");
     const digits = term.replace(/[\s()+-]/g, "").replace(/^91(?=\d{10}$)/, "");
     const matching: any = {
-      role: "user",
+      ...roleMatch,
       $and: [filters[filter as keyof typeof filters], ...(term ? [{ $or: [
         { name: regex }, { email: regex }, { mobile: /^\d+$/.test(digits) ? new RegExp(digits) : regex },
       ] }] : [])],
@@ -446,7 +520,7 @@ router.get("/users", authGuard, roleGuard("admin"), async (req, res) => {
       sort === "old" ? { createdAt: 1, _id: 1 } as const : { createdAt: -1, _id: -1 } as const;
     const [total, counts] = await Promise.all([
       User.countDocuments(matching).maxTimeMS(5000),
-      User.aggregate([{ $match: { role: "user" } }, { $facet: {
+      User.aggregate([{ $match: roleMatch }, { $facet: {
         all: [{ $count: "count" }], verified: [{ $match: verified }, { $count: "count" }],
         pending: [{ $match: pending }, { $count: "count" }], noKyc: [{ $match: noKyc }, { $count: "count" }],
         suspended: [{ $match: suspended }, { $count: "count" }],
@@ -485,7 +559,12 @@ router.put("/users/:userId/identity", authGuard, roleGuard("admin"), async (req:
     const nextStatus = approved ? "approved" : req.body.correctionRequired === true ? "correction_required" : "rejected";
     const now = new Date();
     const user = await User.findOneAndUpdate(
-      { _id: req.params.userId, role: "user", "kycDocuments.0": { $exists: true }, ...(approved ? { isSuspended: { $ne: true }, isActive: { $ne: false } } : {}) },
+      {
+        _id: req.params.userId,
+        role: { $in: ["user", "agent"] },
+        "kycDocuments.0": { $exists: true },
+        ...(approved ? { isSuspended: { $ne: true }, isActive: { $ne: false }, deletionRequestedAt: { $exists: false } } : {}),
+      },
       {
         $push: {
           administrativeHistory: { actorId: req.user.id, action: "identity_review", reason: notes.trim(), at: now, value: approved },
@@ -504,6 +583,32 @@ router.put("/users/:userId/identity", authGuard, roleGuard("admin"), async (req:
       { returnDocument: "after", runValidators: true }
     );
     if (!user) return res.status(404).json({ message: "Active user not found" });
+    const kycObjectIds = (user.kycDocuments || [])
+      .filter((id: string) => isValidObjectId(id))
+      .map((id: string) => new Types.ObjectId(id));
+    if (kycObjectIds.length) {
+      await DocumentDownload.deleteMany({ documentId: { $in: kycObjectIds } }).catch(() => {});
+    }
+    const notifTitle =
+      nextStatus === "approved"
+        ? "KYC Verified"
+        : nextStatus === "correction_required"
+          ? "KYC Updates Required"
+          : "KYC Verification Declined";
+    const notifBody =
+      nextStatus === "approved"
+        ? "An administrator approved your identity verification."
+        : nextStatus === "correction_required"
+          ? `Please review and resubmit your KYC documents: ${notes.trim()}`
+          : `Your KYC verification was declined: ${notes.trim()}`;
+    void sendNotifications([
+      {
+        recipient: user._id,
+        title: notifTitle,
+        body: notifBody,
+        data: { kind: "kyc", id: String(user._id), actorId: String(req.user.id), eventType: `kyc.${nextStatus}` },
+      },
+    ]).catch(() => {});
     return res.json({ id: user._id, isVerifiedIdentity: user.isVerifiedIdentity });
   } catch { return res.status(503).json({ message: "Could not save identity review" }); }
 });
@@ -512,23 +617,345 @@ router.put("/users/:userId/identity", authGuard, roleGuard("admin"), async (req:
 router.put("/users/:userId/suspend", authGuard, roleGuard("admin"), async (req, res) => {
   try {
     const user = await User.findById(req.params.userId);
-    if (!user || user.role !== "user") return res.status(404).json({ message: "User not found" });
+    if (!user || !["user", "agent"].includes(user.role)) return res.status(404).json({ message: "User not found" });
     if (req.body?.isSuspended !== undefined && typeof req.body.isSuspended !== "boolean") return res.status(400).json({ message: "isSuspended must be a boolean" });
     // Legacy callers may omit the field; current clients send the desired state.
     const isSuspended = req.body?.isSuspended ?? !user.isSuspended;
-    const result = await User.updateOne({ _id: user._id, role: "user" }, {
-      $set: { isSuspended },
-      $push: { administrativeHistory: {
-        actorId: (req as any).user.id, action: "suspension", value: isSuspended,
-        reason: typeof req.body.reason === "string" ? req.body.reason.slice(0, 2000) : "Administrator changed suspension",
-        at: new Date(),
-      } },
-      ...(isSuspended ? { $inc: { sessionVersion: 1 }, $unset: { refreshTokenHash: 1, refreshTokenExpiresAt: 1 } } : {}),
-    });
-    if (!result.matchedCount) return res.status(404).json({ message: "User not found" });
+    if (user.deletionRequestedAt) {
+      return res.status(409).json({ message: "Cannot change suspension for an account with a pending deletion request." });
+    }
+    if (req.body?.reason !== undefined && typeof req.body.reason !== "string") {
+      return res.status(400).json({ message: "Suspension reason must be a string." });
+    }
+    const cleanReason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
+    if (cleanReason.length < 5 || cleanReason.length > 2000) {
+      return res.status(400).json({ message: "Provide a suspension reason between 5 and 2000 characters." });
+    }
+    const result = await User.updateOne(
+      { _id: user._id, role: { $in: ["user", "agent"] }, deletionRequestedAt: { $exists: false } },
+      {
+        $set: { isSuspended },
+        $push: { administrativeHistory: {
+          actorId: (req as any).user.id, action: "suspension", value: isSuspended,
+          reason: cleanReason,
+          at: new Date(),
+        } },
+        ...(isSuspended ? { $inc: { sessionVersion: 1 }, $unset: { refreshTokenHash: 1, refreshTokenExpiresAt: 1 } } : {}),
+      }
+    );
+    if (!result.matchedCount) return res.status(409).json({ message: "Account changed or has a pending deletion request. Reload and try again." });
     res.json({ id: user._id, isSuspended });
   } catch (error: any) {
     res.status(error?.status === 503 ? 503 : 500).json({ message: error?.status === 503 ? error.message : "An unexpected server error occurred" });
+  }
+});
+
+// Switch user account strictly between Client ("user") and Agent ("agent")
+router.put("/users/:userId/role", authGuard, roleGuard("admin"), async (req: any, res) => {
+  const nextRole = req.body?.role;
+  if (nextRole !== "user" && nextRole !== "agent") {
+    return res.status(400).json({ message: "Role must be either user (Client) or agent (Agent)." });
+  }
+  const cleanReason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
+  if (cleanReason.length < 5 || cleanReason.length > 2000) {
+    return res.status(400).json({ message: "Provide a reason between 5 and 2000 characters." });
+  }
+  try {
+    const existing = await User.findById(req.params.userId)
+      .select("role name isSuspended deletionRequestedAt")
+      .lean();
+    if (!existing) return res.status(404).json({ message: "User not found" });
+    if (!["user", "agent"].includes(existing.role)) {
+      return res.status(403).json({ message: "Only Client and Agent accounts can be switched between each other." });
+    }
+    if (existing.deletionRequestedAt) {
+      return res.status(409).json({ message: "Cannot change the role of an account with a pending deletion request." });
+    }
+    if (existing.isSuspended) {
+      return res.status(409).json({ message: "Restore this suspended account before changing its role." });
+    }
+    if (existing.role === nextRole) {
+      return res.json({
+        id: existing._id,
+        role: existing.role,
+        changed: false,
+        liveMovedToAgent: 0,
+        inProcessDiscarded: 0,
+        unpublishedDraftsReset: 0,
+      });
+    }
+
+    const previousRole = existing.role as "user" | "agent";
+    let updated: any = null;
+    let liveMovedToAgent = 0;
+    let inProcessDiscarded = 0;
+    let unpublishedDraftsReset = 0;
+    const discardedPhotoNames = new Set<string>();
+    const discardedLocalDocNames = new Set<string>();
+    const staffDiscardNotices: Array<{ recipient: Types.ObjectId; title: string; body: string; id: string }> = [];
+    const session = await startSession();
+    try {
+      await session.withTransaction(async () => {
+        liveMovedToAgent = 0;
+        inProcessDiscarded = 0;
+        unpublishedDraftsReset = 0;
+        discardedPhotoNames.clear();
+        discardedLocalDocNames.clear();
+        staffDiscardNotices.length = 0;
+
+        updated = await User.findOneAndUpdate(
+          {
+            _id: existing._id,
+            role: previousRole,
+            isSuspended: { $ne: true },
+            deletionRequestedAt: { $exists: false },
+          },
+          {
+            $set: { role: nextRole },
+            $inc: { sessionVersion: 1 },
+            $unset: { refreshTokenHash: 1, refreshTokenExpiresAt: 1 },
+            $push: {
+              administrativeHistory: {
+                actorId: req.user.id,
+                action: "role_change",
+                value: nextRole,
+                reason: cleanReason,
+                at: new Date(),
+              },
+            },
+          },
+          { returnDocument: "after", runValidators: true, session }
+        );
+        if (!updated) {
+          throw Object.assign(new Error("Account changed while saving. Reload and try again."), { status: 409 });
+        }
+
+        if (previousRole === "user" && nextRole === "agent") {
+          // 1. Move already-live verified Owner listings into the Agent section and clear
+          // MalikSe property verification badges because Agent listings are never marked
+          // verified by MalikSe (while keeping account identity verification intact).
+          const moveRes = await Property.updateMany(
+            {
+              ownerId: updated._id,
+              status: "verified",
+              listingSource: { $nin: ["agent", "malikse"] },
+              "badges.fullyVerified": true,
+              "verifierReview.decision": "approve",
+              "advisorReview.decision": { $ne: "reject" },
+            },
+            {
+              $set: {
+                listingSource: "agent",
+                "badges.fullyVerified": false,
+                "badges.documentsChecked": false,
+                "badges.siteVisited": false,
+                "badges.lawyerReviewed": false,
+              },
+              $inc: { __v: 1 },
+              $push: {
+                verificationHistory: historyEvent(req.user, "verified", "verified", "source_switched_to_agent", {
+                  previousSource: "owner",
+                  nextSource: "agent",
+                  preservedVerification: false,
+                  reason: cleanReason,
+                }),
+              },
+            },
+            { session }
+          );
+          liveMovedToAgent = moveRes.modifiedCount ?? 0;
+
+          // 2. Automatically discard in-process Owner review listings ("queued", "pending", "advisor_verified")
+          // because the account role switched to Agent. Remove linked docs/records atomically inside
+          // the transaction and defer file binary deletion until after commit.
+          const inProcess = await Property.find({
+            ownerId: updated._id,
+            status: { $in: ["queued", "pending", "advisor_verified"] },
+          })
+            .select("_id title referenceCode status assignedAdvisorId assignedVerifierId media.photos")
+            .session(session)
+            .lean();
+
+          if (inProcess.length > 0) {
+            const discardIds = inProcess.map(item => item._id);
+            for (const item of inProcess) {
+              const titleText = Array.from(item.title || item.referenceCode || "Property listing").slice(0, 80).join("");
+              for (const url of item.media?.photos || []) {
+                try {
+                  const base = path.basename(new URL(String(url)).pathname);
+                  if (/^[a-f0-9-]{36}\.(jpg|png|webp)$/i.test(base)) discardedPhotoNames.add(base);
+                } catch {}
+              }
+              for (const staffId of [item.assignedAdvisorId, item.assignedVerifierId]) {
+                if (staffId) {
+                  staffDiscardNotices.push({
+                    recipient: staffId as Types.ObjectId,
+                    title: "Listing removed from review queue",
+                    body: `"${titleText}" was discarded because the owner account was switched to Agent.`,
+                    id: String(item._id),
+                  });
+                }
+              }
+            }
+
+            const docs = await PropertyDocument.find({ propertyId: { $in: discardIds } })
+              .select("_id fileUrl")
+              .session(session)
+              .lean();
+            if (docs.length > 0) {
+              const docIds = docs.map(d => d._id);
+              const cleanupAt = new Date(Date.now() + 30_000);
+              for (const doc of docs) {
+                if (typeof doc.fileUrl === "string" && doc.fileUrl.startsWith("gridfs:")) {
+                  const fileIdStr = doc.fileUrl.slice(7);
+                  if (isValidObjectId(fileIdStr)) {
+                    await FileCleanup.updateOne(
+                      { _id: `documents:${fileIdStr}` },
+                      {
+                        $setOnInsert: {
+                          bucket: "documents",
+                          fileId: new Types.ObjectId(fileIdStr),
+                          nextAttemptAt: cleanupAt,
+                          attempts: 0,
+                        },
+                      },
+                      { upsert: true, session }
+                    );
+                  }
+                } else if (typeof doc.fileUrl === "string" && doc.fileUrl.trim()) {
+                  const name = path.basename(doc.fileUrl);
+                  if (name && name !== "." && name !== "..") discardedLocalDocNames.add(name);
+                }
+              }
+              await DocumentDownload.deleteMany({ documentId: { $in: docIds } }, { session });
+              await PropertyDocument.deleteMany({ _id: { $in: docIds } }, { session });
+            }
+
+            await Inquiry.deleteMany({ propertyId: { $in: discardIds } }, { session });
+            await Engagement.deleteMany({ propertyId: { $in: discardIds } }, { session });
+            await SiteVisit.deleteMany({ propertyId: { $in: discardIds } }, { session });
+            await User.updateMany(
+              { wishlist: { $in: discardIds } },
+              { $pull: { wishlist: { $in: discardIds } } },
+              { session }
+            );
+            const delRes = await Property.deleteMany(
+              {
+                _id: { $in: discardIds },
+                ownerId: updated._id,
+                status: { $in: ["queued", "pending", "advisor_verified"] },
+              },
+              { session }
+            );
+            inProcessDiscarded = delRes.deletedCount ?? 0;
+          }
+        } else if (previousRole === "agent" && nextRole === "user") {
+          // On Agent -> Client downgrade, convert unpublished Agent drafts/corrections back to
+          // Owner source so they do not stay hidden or bypass review when later submitted.
+          // Live verified listings remain marked "agent" for an honest audit trail.
+          for (const st of ["draft", "correction_required"] as const) {
+            const resetResult = await Property.updateMany(
+              { ownerId: updated._id, listingSource: "agent", status: st },
+              {
+                $set: { listingSource: "owner" },
+                $inc: { __v: 1 },
+                $push: {
+                  verificationHistory: historyEvent(req.user, st, st, "source_reset_on_downgrade", {
+                    previousSource: "agent",
+                    nextSource: "owner",
+                    reason: cleanReason,
+                  }),
+                },
+              },
+              { session }
+            );
+            unpublishedDraftsReset += resetResult.modifiedCount ?? 0;
+          }
+        }
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    if (liveMovedToAgent > 0 || inProcessDiscarded > 0) {
+      invalidatePublicResponses();
+      await markRegionCountsDirty().catch(() => {});
+    }
+
+    // Best-effort post-commit cleanup for discarded photos & legacy local documents.
+    if (discardedPhotoNames.size > 0) {
+      void (async () => {
+        for (const name of discardedPhotoNames) {
+          try {
+            const stillReferenced = await Property.exists({
+              "media.photos": { $regex: `/property-photos/${name.replace(/\./g, "\\.")}(?:\\?|$)` },
+            });
+            if (!stillReferenced) await discardPropertyPhoto(name);
+          } catch {}
+        }
+      })();
+    }
+    if (discardedLocalDocNames.size > 0) {
+      const legacyUploadDir = path.resolve(__dirname, "../../uploads");
+      void (async () => {
+        for (const name of discardedLocalDocNames) {
+          try {
+            await fs.unlink(path.join(legacyUploadDir, name)).catch(() => {});
+          } catch {}
+        }
+      })();
+    }
+
+    const roleLabel = nextRole === "agent" ? "Agent" : "Client";
+    const portalLabel = nextRole === "agent" ? "Staff" : "Client";
+    const detailParts: string[] = [];
+    if (liveMovedToAgent > 0) {
+      detailParts.push(
+        `${liveMovedToAgent} live ${liveMovedToAgent === 1 ? "listing moved" : "listings moved"} to the Agent section with existing verification intact.`
+      );
+    }
+    if (inProcessDiscarded > 0) {
+      detailParts.push(
+        `${inProcessDiscarded} in-process ${inProcessDiscarded === 1 ? "submission was" : "submissions were"} discarded because your account role changed.`
+      );
+    }
+    if (unpublishedDraftsReset > 0) {
+      detailParts.push(
+        `${unpublishedDraftsReset} unpublished ${unpublishedDraftsReset === 1 ? "draft was" : "drafts were"} switched to standard Owner review.`
+      );
+    }
+
+    void sendNotifications([
+      {
+        recipient: updated._id,
+        title: `Account role updated to ${roleLabel}`,
+        body: `An administrator changed your account to ${roleLabel}. Please sign in again through the ${portalLabel} portal.${
+          detailParts.length ? " " + detailParts.join(" ") : ""
+        }`,
+        data: { kind: "account", id: String(updated._id), actorId: String(req.user.id), eventType: "role_change" },
+      },
+      ...staffDiscardNotices.map(notice => ({
+        recipient: notice.recipient,
+        title: notice.title,
+        body: notice.body,
+        data: { kind: "account", id: String(updated._id), actorId: String(req.user.id), eventType: "review_discarded" },
+      })),
+    ]).catch(() => {});
+
+    return res.json({
+      id: updated._id,
+      role: updated.role,
+      previousRole,
+      changed: true,
+      liveMovedToAgent,
+      inProcessDiscarded,
+      unpublishedDraftsReset,
+    });
+  } catch (error: any) {
+    if (error?.status === 409) return res.status(409).json({ message: error.message });
+    return res.status(error?.status === 503 ? 503 : 500).json({
+      message: error?.status === 503 ? error.message : "Could not update account role.",
+    });
   }
 });
 
@@ -553,6 +980,12 @@ async function updateStaffStatus(req: any, res: Response) {
         $unset: { [field]: 1 }, $inc: { __v: 1 },
         $push: { verificationHistory: historyEvent(req.user, status, status, "reviewer_deactivated", { staffId: staff._id }) },
       });
+      if (staff.role === "verifier") {
+        await SiteVisit.updateMany(
+          { assignedVerifierId: staff._id, status: { $in: ["pending", "requested"] }, staffId: null },
+          { $unset: { assignedVerifierId: 1 } }
+        );
+      }
     }
     res.json({ id: staff._id, name: staff.name, role: staff.role, isActive: staff.isActive });
   } catch (error: any) {
@@ -611,21 +1044,74 @@ router.get("/staff/:staffId/workload", authGuard, roleGuard("admin"), async (req
 router.put("/properties/:propertyId/moderate", authGuard, roleGuard("admin"), async (req: any, res) => {
   try {
     const { action, reason } = req.body ?? {};
-    if (action !== "unpublish" && action !== "reject") {
-      return res.status(400).json({ message: "Choose unpublish or reject action." });
+    if (action !== "unpublish" && action !== "reject" && action !== "restore") {
+      return res.status(400).json({ message: "Choose unpublish, reject, or restore action." });
     }
     if (typeof reason !== "string" || reason.trim().length < 5 || reason.trim().length > 2000) {
       return res.status(400).json({ message: "Provide a moderation reason (5-2000 characters)." });
     }
     const property = await Property.findById(req.params.propertyId);
     if (!property) return res.status(404).json({ message: "Property not found" });
+    if (action === "restore") {
+      if (!["agent", "malikse"].includes(property.listingSource || "")) {
+        return res.status(409).json({ message: "Owner listings must complete Advisor and Verifier review to publish." });
+      }
+      if (property.status !== "correction_required") {
+        return res.status(409).json({ message: "Only unpublished listings awaiting correction can be restored." });
+      }
+      const owner = await User.findById(property.ownerId)
+        .select("role isSuspended isActive deletionRequestedAt isVerifiedIdentity demoKycComplete")
+        .lean();
+      if (!owner || owner.isSuspended || owner.isActive === false || owner.deletionRequestedAt) {
+        return res.status(409).json({ message: "Cannot restore a listing whose owner account is suspended, inactive, or pending deletion." });
+      }
+      if (owner.role !== property.listingSource) {
+        return res.status(409).json({ message: "Listing source no longer matches the owner account role." });
+      }
+      if (property.listingSource === "agent" && !identityApproved(owner)) {
+        return res.status(409).json({ message: "Cannot restore an Agent listing while the owner's KYC is not approved." });
+      }
+      const isFirstPublish = !property.firstPublishedAt;
+      const now = new Date();
+      const updated = await transition(
+        property,
+        {
+          status: "verified",
+          firstPublishedAt: property.firstPublishedAt || now,
+          directPublishedAt: now,
+          rejectionReason: "",
+        },
+        historyEvent(req.user, property.status, "verified", "moderation_restored", { reason: reason.trim() }),
+      );
+      if (!updated) return res.status(409).json({ message: "Property changed. Refresh and try again." });
+      invalidatePublicResponses();
+      await markRegionCountsDirty().catch(() => {});
+      if (isFirstPublish) {
+        void sendNotifications([
+          {
+            recipient: updated.ownerId,
+            ...buildNewListingAlert(updated),
+            data: { kind: "property", id: String(updated._id) },
+            listingBroadcast: true,
+          },
+        ]).catch(() => {});
+      }
+      return res.json({ _id: updated._id, status: updated.status });
+    }
+    if (property.reservedDealId) {
+      return res.status(409).json({ message: "Cannot unpublish or reject a property reserved by an active deal. Cancel or resolve the deal first." });
+    }
     const nextStatus = action === "reject" ? "rejected" : "correction_required";
-    const updated = await transition(
-      property,
-      { status: nextStatus, "badges.fullyVerified": false },
-      historyEvent(req.user, property.status, nextStatus, "moderated", { reason: reason.trim() }),
+    const updated = await Property.findOneAndUpdate(
+      { _id: property._id, __v: property.__v, status: property.status, reservedDealId: null },
+      {
+        $set: { status: nextStatus, "badges.fullyVerified": false },
+        $inc: { __v: 1 },
+        $push: { verificationHistory: historyEvent(req.user, property.status, nextStatus, "moderated", { reason: reason.trim() }) },
+      },
+      { returnDocument: "after", runValidators: true }
     );
-    if (!updated) return res.status(409).json({ message: "Property changed. Refresh and try again." });
+    if (!updated) return res.status(409).json({ message: "Property changed or became reserved. Refresh and try again." });
     invalidatePublicResponses();
     await markRegionCountsDirty().catch(() => {});
     return res.json({ _id: updated._id, status: updated.status });

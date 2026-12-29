@@ -3,6 +3,8 @@ import api from "./authService";
 export type Listing = {
   _id: string;
   referenceCode?: string;
+  listingSource?: "owner" | "agent" | "malikse";
+  directPublishedAt?: string;
   title?: string;
   description?: string;
   streetAddress?: string;
@@ -51,8 +53,13 @@ function queueFilter(filter: string) {
 }
 
 export const workflowService = {
-  async adminQueuePage(filter: string, search: string, page: number, limit: number, signal: AbortSignal): Promise<QueuePage> {
-    const params = { ...queueFilter(filter), search, limit };
+  async adminQueuePage(filter: string, search: string, page: number, limit: number, signal: AbortSignal, listingSource?: string): Promise<QueuePage> {
+    const params = {
+      ...queueFilter(filter),
+      search,
+      limit,
+      ...(listingSource && listingSource !== "all" ? { listingSource } : {}),
+    };
     const response = await api.get<QueuePage | Listing[]>("/admin/properties", { params: { ...params, page }, signal });
     if (!Array.isArray(response.data)) return response.data;
 
@@ -74,7 +81,7 @@ export const workflowService = {
     return { items: legacyItems.slice((page - 1) * limit, page * limit), total: legacyItems.length, legacyItems };
   },
   async queue(role: string, cursor?: string, filter = "all"): Promise<Listing[]> {
-    const path = role === "admin" ? "/admin/properties" : role === "user" ? "/properties/mine" : "/verification/my-tasks";
+    const path = role === "admin" ? "/admin/properties" : ["user", "agent", "malikse"].includes(role) ? "/properties/mine" : "/verification/my-tasks";
     const params = { cursor, ...(role === "admin" ? queueFilter(filter) : {}) };
     return (await api.get(path, { params })).data;
   },

@@ -486,7 +486,7 @@ export default function AccountProfileScreen() {
                 <Text style={styles.kycStatusTitle}>{kycStatusTitle}</Text>
                 <Text style={styles.kycStatusSub}>{kycStatusSub}</Text>
 
-                {userRole === "user" && !isIdentityVerified && (
+                {(userRole === "user" || userRole === "agent") && !isIdentityVerified && (
                   <TouchableOpacity
                     accessibilityRole="button"
                     style={styles.kycActionBtn}

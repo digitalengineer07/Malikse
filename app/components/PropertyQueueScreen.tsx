@@ -121,7 +121,8 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
     try { const rows = await workflowService.queue(role, nextCursor); setProperties(old => [...old, ...rows]); setNextCursor(rows.nextCursor); }
     catch { setError(tx("Could not load the next page. Please try again.", "अगला पेज लोड नहीं हो सका। फिर कोशिश करें।")); } finally { setBusy(false); }
   };
-  const filterOptions = ["all", "draft", "queued", "pending", "advisor_verified", "correction_required", "rejected", "verified"].filter(status => role === "user" || !["draft", "queued"].includes(status));
+  const isOwnerSide = role === "user" || role === "agent" || role === "malikse";
+  const filterOptions = ["all", "draft", "queued", "pending", "advisor_verified", "correction_required", "rejected", "verified"].filter(status => isOwnerSide || !["draft", "queued"].includes(status));
   
   if (isReviewQueue) {
     const changePage = (cursors: (string | undefined)[]) => {
@@ -266,12 +267,12 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
     );
   }
 
-  return <WorkflowScreen title={role === "user" ? tx("My listings", "मेरी लिस्टिंग") : tx("Verifier review queue", "वेरिफायर जांच सूची")}>
+  return <WorkflowScreen title={isOwnerSide ? tx("My listings", "मेरी लिस्टिंग") : tx("Verifier review queue", "वेरिफायर जांच सूची")}>
     <View style={[ui.row, { justifyContent: "space-between", zIndex: 10 }]}>
       <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
         <Action title={tx("My dashboard", "मेरा डैशबोर्ड")} secondary onPress={() => router.push(dashboardRoutes[role])} />
         <Action title={tx("Refresh", "रीफ्रेश")} secondary onPress={() => setRevision(value => value + 1)} />
-        {role === "user" && <Action title={tx("List a property", "प्रॉपर्टी जोड़ें")} onPress={() => router.push(user.isVerifiedIdentity ? "/listing/create" : "/kyc")} />}
+        {isOwnerSide && <Action title={tx("List a property", "प्रॉपर्टी जोड़ें")} onPress={() => router.push(role === "malikse" || user.isVerifiedIdentity ? "/listing/create" : "/kyc")} />}
       </View>
       
       <View style={{ position: "relative", zIndex: 20 }}>
@@ -305,8 +306,27 @@ export default function PropertyQueueScreen({ role }: { role: UserRole }) {
         <Text style={ui.text}>{localizePropertyStatus(property.status, language)}</Text>
         <Text style={ui.muted}>{property.location.district}, {property.location.state} · ₹{property.price.toLocaleString("en-IN")}</Text>
         {property.rejectionReason ? <Text style={ui.error}>{property.rejectionReason}</Text> : null}
-        {unassigned ? <Action title={tx("Claim review", "जांच लें")} disabled={busy} onPress={() => claim(property._id)} /> : <Action title={role === "user" ? tx("Details and history", "विवरण और इतिहास") : tx("Open review", "जांच खोलें")} onPress={() => router.push({ pathname: "/verification/[id]", params: { id: property._id } })} />}
-        {role === "user" && ["draft", "correction_required"].includes(property.status) ? <Action title={property.status === "draft" ? tx("Continue listing", "लिस्टिंग पूरी करें") : tx("Correct and resubmit", "सुधारें और फिर भेजें")} secondary onPress={() => router.push({ pathname: "/listing/create", params: { id: property._id } })} /> : null}
+        {unassigned ? <Action title={tx("Claim review", "जांच लें")} disabled={busy} onPress={() => claim(property._id)} /> : <Action title={isOwnerSide ? tx("Details and history", "विवरण और इतिहास") : tx("Open review", "जांच खोलें")} onPress={() => router.push({ pathname: "/verification/[id]", params: { id: property._id } })} />}
+        {isOwnerSide &&
+        (["draft", "correction_required"].includes(property.status) ||
+          (property.status === "verified" &&
+            !property.badges?.fullyVerified &&
+            ["agent", "malikse"].includes(role) &&
+            ["agent", "malikse"].includes(property.listingSource || ""))) ? (
+          <Action
+            title={
+              property.status === "verified"
+                ? tx("Edit live listing", "लाइव लिस्टिंग संपादित करें")
+                : property.status === "draft"
+                  ? tx("Continue listing", "लिस्टिंग पूरी करें")
+                  : role === "user"
+                    ? tx("Correct and resubmit", "सुधारें और फिर भेजें")
+                    : tx("Edit and publish", "सुधारें और प्रकाशित करें")
+            }
+            secondary
+            onPress={() => router.push({ pathname: "/listing/create", params: { id: property._id } })}
+          />
+        ) : null}
       </View>;
     })}
     {!!nextCursor && <Action title={busy ? tx("Loading…", "लोड हो रहा है…") : tx("Load more", "और देखें")} disabled={busy} onPress={loadMore} />}

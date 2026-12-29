@@ -253,7 +253,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
     (user?.role === "verifier" && actorId(property.assignedVerifierId) === user.id &&
       (property.status === "advisor_verified" || (property.status === "pending" && !actorId(property.assignedAdvisorId))))
   );
-  const isOwner = !publicView && !!property && user?.role === "user" && actorId(property.ownerId) === user.id;
+  const isOwner = !publicView && !!property && ["user", "agent", "malikse"].includes(user?.role || "") && actorId(property.ownerId) === user?.id;
   const photos = property?.media?.photos || [];
   const serverPhotoState = property?.photoEditState;
   const hasClaimedEvent = useMemo(() => {
@@ -326,7 +326,7 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
             setIsSaved(previous);
           }
         }}
-        canOffer={!user || user.role === "user"}
+        canOffer={!user || user.role === "user" || user.role === "agent"}
         onBookVisit={() => setShowVisit(true)}
         onOffer={() => {
           if (!user || authState !== "AUTHENTICATED") router.push("/login");
@@ -951,12 +951,31 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
             </div>
           )}
 
-          {user?.role === "user" && ["draft", "correction_required"].includes(property.status) && (
+          {["user", "agent", "malikse"].includes(user?.role || "") &&
+            (["draft", "correction_required"].includes(property.status) ||
+              (property.status === "verified" &&
+                !property.badges?.fullyVerified &&
+                ["agent", "malikse"].includes(user?.role || "") &&
+                ["agent", "malikse"].includes(property.listingSource || ""))) && (
             <div className="vw-cta-banner">
               <div>
-                <span className="vw-cta-eyebrow">Seller action required</span>
-                <h2>Update and resubmit your property listing</h2>
-                <p>Review the feedback above, make the requested updates, and send this listing back for verification.</p>
+                <span className="vw-cta-eyebrow">
+                  {property.status === "verified" ? "Manage live listing" : "Seller action required"}
+                </span>
+                <h2>
+                  {property.status === "verified"
+                    ? "Edit your live property listing"
+                    : user?.role === "user"
+                      ? "Update and resubmit your property listing"
+                      : "Update and publish your property listing"}
+                </h2>
+                <p>
+                  {property.status === "verified"
+                    ? "Changes to details and photos apply immediately without verification delay."
+                    : user?.role === "user"
+                      ? "Review the feedback above, make the requested updates, and send this listing back for verification."
+                      : "Finish or update the listing details and publish it live."}
+                </p>
               </div>
               <button
                 type="button"
@@ -964,7 +983,13 @@ export default function PropertyWorkspaceScreen({ publicView = false }: { public
                 onClick={() => router.push({ pathname: "/listing/create", params: { id } })}
               >
                 <MaterialIcons name="edit" size={17} color="currentColor" />
-                <span>Edit and submit for review</span>
+                <span>
+                  {property.status === "verified"
+                    ? "Edit live listing"
+                    : user?.role === "user"
+                      ? "Edit and submit for review"
+                      : "Edit and publish"}
+                </span>
               </button>
             </div>
           )}

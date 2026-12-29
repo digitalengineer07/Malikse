@@ -6,7 +6,7 @@ import { Deal } from "../models/Deal.model";
 import { Property } from "../models/Property.model";
 import { User } from "../models/User.model";
 import { Inquiry } from "../models/Inquiry.model";
-import { assignedStaff, findReusableConversation, offerProperty, OfferError } from "./marketplace";
+import { assignedStaff, findReusableConversation, isListingPublished, offerProperty, OfferError } from "./marketplace";
 import { identityApproved } from "./security";
 import { wakeChat } from "./chatActivity";
 
@@ -230,6 +230,9 @@ export async function changeDeal(
           "Payment confirmation requires the existing Admin process",
         );
       if (status === "accepted") {
+        if (!isListingPublished(property)) {
+          throw new OfferError(409, "Deals can only be accepted for verified published properties");
+        }
         await assertDealAccountsReady(deal.buyerId, property.ownerId, session);
       }
       const changes: any = { status, staffId: staff._id };
@@ -459,7 +462,7 @@ export async function closeInquiryDeal(
       if (property.status === "sold") {
         throw new OfferError(409, "This property has already been sold");
       }
-      if (property.status !== "verified") {
+      if (!isListingPublished(property)) {
         throw new OfferError(409, "Deals can only be closed for verified published properties");
       }
 

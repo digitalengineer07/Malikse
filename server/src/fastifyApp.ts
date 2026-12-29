@@ -272,7 +272,7 @@ export function createFastifyApp(isReady?: () => boolean, waitForStartup?: () =>
     native.get("/properties/mine", { config: { nativePropertyRead: true } }, async (request, reply) => {
       const auth = await authenticateRequest(request.headers.authorization);
       if (auth.status) return reply.code(auth.status).send({ message: auth.message });
-      if (auth.user!.role !== "user") return reply.code(403).send({ message: "Forbidden: insufficient role" });
+      if (!["user", "agent", "malikse"].includes(auth.user!.role)) return reply.code(403).send({ message: "Forbidden: insufficient role" });
       try {
         const { limit, filter } = pageInput(request.query);
         // Always read seller-owned listings from primary so newly posted/submitted

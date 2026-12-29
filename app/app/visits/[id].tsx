@@ -86,6 +86,8 @@ function formatTimelineAction(action: string, tx: (en: string, hi: string) => st
   switch (action) {
     case "requested":
       return tx("Visit requested", "विज़िट का अनुरोध किया गया");
+    case "verifier_assigned":
+      return tx("Assigned to verifier", "वेरिफायर को असाइन किया गया");
     case "advisor_assigned":
       return tx("Advisor assigned", "एडवाइज़र असाइन किया गया");
     case "advisor_reassigned":
@@ -713,7 +715,9 @@ export default function SiteVisitDetailScreen() {
                 <Text style={styles.metaTileValue}>
                   {visit.staffId?.name
                     ? `${visit.staffId.name}${visit.staffId.advisorCode ? `\n(${visit.staffId.advisorCode})` : ""}`
-                    : tx("Pending assignment", "असाइनमेंट लंबित")}
+                    : visit.assignedVerifierId?.name
+                      ? `${tx("Pending assignment", "असाइनमेंट लंबित")}\n(${tx("Verifier", "वेरिफायर")}: ${visit.assignedVerifierId.name})`
+                      : tx("Pending assignment", "असाइनमेंट लंबित")}
                 </Text>
               </View>
 

@@ -159,6 +159,9 @@ router.post("/", requestLimit, authGuard, async (req: AuthRequest, res) => {
     if ("email" in filter ? user.email?.toLowerCase() !== filter.email : user.mobile !== filter.mobile) {
       return res.status(403).json({ message: "You can only delete the account you are signed in to." });
     }
+    if (user.role !== "user") {
+      return res.status(403).json({ message: "Staff accounts are managed by your administrator. Request reassignment and account removal through your administrator." });
+    }
 
     let verified = false;
     if (hasPw) {
@@ -224,7 +227,6 @@ router.post("/", requestLimit, authGuard, async (req: AuthRequest, res) => {
       if (!verified) return res.status(401).json({ message: "Google sign-in verification did not match this account." });
     }
 
-    if (user.role !== "user") return res.status(403).json({ message: "Staff accounts are managed by your administrator. Request reassignment and account removal through your administrator." });
     const summary = await requestAccountDeletion(user);
     res.setHeader("Cache-Control", "no-store");
     return res.status(202).json(summary);

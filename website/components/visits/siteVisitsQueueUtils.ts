@@ -221,6 +221,11 @@ export function formatVisitAdvisorSummary(visit: SiteVisit, tx: TxFn = defaultTx
   return `${visit.staffId.name}${code}`;
 }
 
+export function formatVisitVerifierSummary(visit: SiteVisit): string | null {
+  const name = visit.assignedVerifierId?.name?.trim();
+  return name || null;
+}
+
 export function getVisitPriceLabel(visit: SiteVisit): string | null {
   const price = Number(visit.propertyId?.price || 0);
   if (!Number.isFinite(price) || price <= 0) return null;

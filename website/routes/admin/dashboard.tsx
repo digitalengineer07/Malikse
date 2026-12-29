@@ -14,8 +14,8 @@ export default function AdminDashboard() {
           icon: "badge",
         },
         {
-          title: "User accounts",
-          description: "Review registered users, KYC documents, property listings, and deals.",
+          title: "Clients, Agents & MalikSe",
+          description: "Monitor registered Clients, KYC-verified Agents, and the official MalikSe account.",
           route: "/admin/users",
           icon: "group",
         },

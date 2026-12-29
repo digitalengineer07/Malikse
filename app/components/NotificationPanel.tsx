@@ -27,7 +27,7 @@ type NotificationItem = {
   body: string;
   createdAt: string;
   readAt?: string;
-  target: { kind: "inquiry" | "deal" | "property" | "listings" | "site_visit" | "kyc" | "verifier_kyc"; id: string } | null;
+  target: { kind: "inquiry" | "deal" | "property" | "listings" | "site_visit" | "kyc" | "verifier_kyc"; id: string; listingAnnouncement?: boolean } | null;
 };
 type NotificationPage = { items: NotificationItem[]; nextCursor: string | null };
 const navy = "#14263E";
@@ -260,7 +260,7 @@ function Inbox({ userId, unreadOnly, revision, refresh, bottomInset, language, p
       } else if (item.target?.kind === "deal") {
         router.push(`/deal/${item.target.id}` as Href);
       } else if (item.target?.kind === "property") {
-        router.push((isStaff ? `/verification/${item.target.id}` : `/property/${item.target.id}`) as Href);
+        router.push((isStaff && !item.target.listingAnnouncement ? `/verification/${item.target.id}` : `/property/${item.target.id}`) as Href);
       } else if (item.target?.kind === "listings") {
         router.push((isStaff ? `/verification/${item.target.id}` : "/my-properties") as Href);
       } else if (item.target?.kind === "site_visit") {

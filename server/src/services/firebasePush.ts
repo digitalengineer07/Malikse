@@ -10,7 +10,13 @@ export async function sendFirebasePush(job: DeviceAlertJob, devices: Array<{ tok
   }, "malikse-push");
   const { title, body } = content;
 
-  const data = { kind: String(job.data.kind), id: String(job.data.id), notificationId: String(job._id), version: "1" };
+  const data = {
+    kind: String(job.data.kind),
+    id: String(job.data.id),
+    notificationId: String(job._id),
+    version: "1",
+    ...(job.data.listingAnnouncement ? { listingAnnouncement: "true" } : {}),
+  };
   const result = await getMessaging(app).sendEachForMulticast({
     tokens: devices.map(device => device.token),
     notification: { title, body },

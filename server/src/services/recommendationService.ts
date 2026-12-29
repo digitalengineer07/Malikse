@@ -3,13 +3,15 @@ import { Property } from "../models/Property.model";
 import { User } from "../models/User.model";
 import { Engagement } from "../models/Engagement.model";
 import { SearchPreference } from "../models/SearchPreference.model";
-import { publishedFilter, enabledOwnerStages } from "./marketplace";
+import { publishedFilter, enabledOwnerStages, listingSourceMatch } from "./marketplace";
 import { publicFields } from "./propertyWorkflow";
 import { authenticateRequest } from "../middleware/auth.middleware";
 import { publicResponse, PublicResponse } from "./publicResponseCache";
 
 export interface RecommendationQuery {
   mode?: string;
+  listingSource?: string;
+  source?: string;
   district?: string;
   type?: string;
   maxPrice?: string | number;
@@ -59,10 +61,15 @@ export async function getRecommendationsResponse(
       : [];
   const refreshSeed = String(query.refresh || query.seed || "");
 
+  const rawSource = String(query.listingSource || query.source || "").trim().toLowerCase();
+  const listingSource = ["owner", "agent", "malikse"].includes(rawSource) ? rawSource : "";
+  const sourceFilter = listingSourceMatch(listingSource);
+
   const cacheKey = {
     db: Property.db.name,
     kind: "recommendations",
     mode,
+    listingSource,
     userId: authUser ? authUser.id : "public",
     district,
     type,
@@ -194,7 +201,7 @@ export async function getRecommendationsResponse(
       : [];
 
     const pipeline: any[] = [
-      { $match: { ...publishedFilter, reservedDealId: null } },
+      { $match: { ...publishedFilter, ...sourceFilter, reservedDealId: null } },
       ...enabledOwnerStages(),
       {
         $addFields: {

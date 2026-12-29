@@ -5,6 +5,7 @@ const schema = new Schema({
   _id: { type: String, required: true },
   challengeId: String,
   channel: { type: String, enum: ["mobile", "email"], default: "mobile" },
+  role: { type: String, enum: ["user", "agent"], default: "user" },
   name: String,
   mobile: String,
   email: String,

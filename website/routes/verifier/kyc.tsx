@@ -4,8 +4,8 @@ import AppHeader from "../../components/AppHeader";
 import WebFooter from "../../components/WebFooter";
 import {MaterialIcons} from "@/web/icons";
 import {useAuthStore} from "../../src/store/authStore";
-import {kycService as api,KYC_DOCUMENT_OPTIONS,kycDocumentLabel,type KycReviewRecord as RecordRow,type KycDocumentType,type KycQueueStatus as Tab,type KycQueueSummary} from "../../src/services/kycService";
-import {applicant,counts,issue,member,stamp,tabs} from "../../components/kycDeskState";
+import {kycService as api,KYC_DOCUMENT_OPTIONS,kycDocumentLabel,type KycApplicantRole,type KycReviewRecord as RecordRow,type KycDocumentType,type KycQueueStatus as Tab,type KycQueueSummary} from "../../src/services/kycService";
+import {applicant,applicantRole,applicantRoleLabel,counts,issue,member,stamp,tabs} from "../../components/kycDeskState";
 import {ApplicantDetail,Chip,type Submit} from "../../components/KycApplicant";
 import "./KycDesk.css";
 
@@ -19,8 +19,14 @@ export default function VerifierKycQueuePage(){
 }
 const names=Object.keys(tabs) as Tab[];
 const icons=["pending-actions","assignment-ind","verified","fact-check"] as const;
+const roleTabs:{id:KycApplicantRole;label:string}[]=[
+ {id:"all",label:"All KYC"},
+ {id:"user",label:"Client KYC"},
+ {id:"agent",label:"Agent KYC"},
+];
 function Desk({id,admin}:{id:string;admin:boolean}){
  const [tab,switchTab]=useState<Tab>("pending");
+ const [roleFilter,setRoleFilter]=useState<KycApplicantRole>("all");
  const [query,input]=useState("");
  const [search,find]=useState("");
  const [order,sort]=useState<"newest"|"oldest">("newest");
@@ -54,7 +60,8 @@ function Desk({id,admin}:{id:string;admin:boolean}){
    });
  },[tab,!!summary]);
  const totals=summary&&counts(summary);
- const request={status:tab,search,order,documentType:type,limit:20};
+ const roleParam=roleFilter==="all"?undefined:roleFilter;
+ const request={status:tab,role:roleParam,search,order,documentType:type,limit:20};
  useEffect(()=>{
    const timer=setTimeout(()=>find(query.trim()),300);
    return ()=>clearTimeout(timer);
@@ -67,7 +74,7 @@ function Desk({id,admin}:{id:string;admin:boolean}){
  useEffect(()=>{
    const seq=++version.current;
    load(true);fail("");list([]);next(undefined);select("");show(undefined);problem("");paging(false);
-   Promise.all([api.getQueueSummary(),api.listQueue({status:tab,search,order,documentType:type,limit:20})])
+   Promise.all([api.getQueueSummary(roleParam),api.listQueue({status:tab,role:roleParam,search,order,documentType:type,limit:20})])
      .then(([s,page])=>{
        if(seq!==version.current)return;
        queue.current?.scrollTo(0,0);loaded(seq);stats(s);list(page.items);next(page.nextCursor);
@@ -76,7 +83,7 @@ function Desk({id,admin}:{id:string;admin:boolean}){
      }).catch(e=>{if(seq===version.current)fail(issue(e))})
      .finally(()=>{if(seq===version.current)load(false)});
    return ()=>{version.current++};
- },[tab,search,order,type,revision]);
+ },[tab,roleFilter,search,order,type,revision]);
  useEffect(()=>{
    if(!selection||batch!==version.current)return;
    let live=true;
@@ -138,17 +145,29 @@ function Desk({id,admin}:{id:string;admin:boolean}){
  {filters&&<div className="fil on"><label>Sort <select value={order} onChange={e=>sort(e.target.value==="oldest"?"oldest":"newest")}><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
  <label>ID type <select value={type||""} onChange={e=>filter(e.target.value as KycDocumentType||undefined)}><option value="">All types</option>
  {KYC_DOCUMENT_OPTIONS.map(o=><option value={o.id} key={o.id}>{o.label}</option>)}</select></label></div>}
+ <div className="role-row" role="group" aria-label="Applicant type">
+ {roleTabs.map(rt=>{
+   const active=roleFilter===rt.id;
+   const totalCount=summary?.byRole?.[rt.id];
+   const pendingCount=summary?.pendingByRole?.[rt.id]??0;
+   return <button key={rt.id} type="button" className={"role-pill"+(active?" on":"")} aria-pressed={active} onClick={()=>setRoleFilter(rt.id)}>
+   <span>{rt.label}</span>
+   {typeof totalCount==="number"&&<i className="cnt">{totalCount}</i>}
+   {pendingCount>0&&<em className="pend" title={`${pendingCount} pending`}>{pendingCount} pending</em>}
+   </button>;
+ })}
+ </div>
  <div className="tabs" ref={strip} role="group" aria-label="Application status">{names.map(key=><button key={key} className={"tab"+(key===tab?" on":"")} aria-pressed={key===tab} onClick={()=>switchTab(key)}>{tabs[key]}<i>{totals?.[key]??"—"}</i></button>)}</div>
  </section>
  {error?<div className="card" role="alert">{error} <button className="btn" onClick={retry}>Retry</button></div>:
  <div className="split">
- <div ref={queue} className="q site-scrollbar" inert={busy}>{loading?<div className="sk skeleton"/>:!rows.length?<div className="card">No records match. Try another tab or clear the search.</div>:
- rows.map((r,i)=>{
- const name=applicant(r,id),locked=r.kycStatus==="pending"&&!member(r,id,"assigned"),d=locked?undefined:r.kycDetails;
+ <div ref={queue} className="q site-scrollbar" inert={busy}>{loading?<div className="sk skeleton"/>:!rows.length?<div className="card">No {roleFilter==="agent"?"Agent":roleFilter==="user"?"Client":""} KYC records match. Try another tab or clear the search.</div>:
+ rows.map((r)=>{
+ const name=applicant(r,id),role=applicantRole(r),roleText=applicantRoleLabel(r),locked=r.kycStatus==="pending"&&!member(r,id,"assigned"),d=locked?undefined:r.kycDetails;
  return <button key={r._id} className={"it"+(selection===r._id?" on":"")} aria-pressed={selection===r._id} onClick={()=>choose(r)}>
- <span className="t"><span className="av">{locked?i+1:name.slice(0,1).toUpperCase()}</span>
- <span className="n"><b>{name}</b><small>{d?kycDocumentLabel(d.documentType)+" · ••••"+(d.documentLast4||"").slice(-4):"Claim required"}</small></span>
- <Chip status={r.kycStatus}/></span>
+ <span className="t"><span className={"av "+role}>{name.slice(0,1).toUpperCase()}</span>
+ <span className="n"><b>{name}</b><small>{d?kycDocumentLabel(d.documentType)+" · ••••"+(d.documentLast4||"").slice(-4):"Claim to inspect ID & contact"}</small></span>
+ <span className="it-badges"><span className={"role-badge "+role}>{roleText}</span><Chip status={r.kycStatus}/></span></span>
  <span className="f">{d?.district&&<span>{d.district}</span>}<span>{r.kycDocumentsCount} {r.kycDocumentsCount===1?"file":"files"}</span><span>{stamp(r.kycSubmittedAt)}</span></span></button>
  })}
  {cursor&&<button className="btn" disabled={more} onClick={append}>{more?"Loading…":"Load more"}</button>}</div>

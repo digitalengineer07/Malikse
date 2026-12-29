@@ -20,6 +20,9 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
   const switchForm = (registration: boolean) => {
     setError("");
     setShowPassword(false);
+    setShowConfirmPassword(false);
+    setConfirmPassword("");
+    setRoleMenuOpen(false);
     setRegister(registration);
     setTermsAccepted(false);
     setChallenge(null);
@@ -37,11 +40,15 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [email, setEmail] = useState("");
-  const [loginEmail, setLoginEmail] = useState("");
+  const [loginIdentifier, setLoginIdentifier] = useState("");
+  const [loginPortal, setLoginPortal] = useState<"client" | "staff">("client");
+  const [registerRole, setRegisterRole] = useState<"user" | "agent">("user");
   const [registerMethod, setRegisterMethod] = useState<"mobile" | "email">("mobile");
-  const [loginMethod, setLoginMethod] = useState<"mobile" | "email">("mobile");
+  const [roleMenuOpen, setRoleMenuOpen] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -59,11 +66,11 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
   const expiresIn = Math.max(0, Math.ceil(((challenge?.expiresAt || 0) - now) / 1000));
   const resendIn = Math.max(0, Math.ceil((Math.max(challenge?.resendAt || 0, retryAt) - now) / 1000));
   const loginRetryIn = Math.max(0, Math.ceil((loginRetryAt - now) / 1000));
-  const submitDisabled = loading || (register ? (challenge ? expiresIn === 0 : resendIn > 0) : loginRetryIn > 0);
+  const submitDisabled = loading || (register ? (challenge ? expiresIn === 0 : resendIn > 0 || !confirmPassword || confirmPassword !== password) : loginRetryIn > 0);
   const sendCode = async () => {
     const cleanMobile = mobile.trim();
     const cleanEmail = email.trim().toLowerCase();
-    const result = challenge ? await authService.resendRegistration(challenge.challengeId) : await authService.register({ name: name.trim(), password, method: registerMethod, mobile: cleanMobile || undefined, email: cleanEmail || undefined, termsAccepted });
+    const result = challenge ? await authService.resendRegistration(challenge.challengeId) : await authService.register({ name: name.trim(), password, method: registerMethod, role: registerRole, mobile: cleanMobile || undefined, email: cleanEmail || undefined, termsAccepted });
     const sentAt = Date.now();
     setNow(sentAt);
     if (result.testOnly) {
@@ -99,19 +106,33 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
       setError(label("Enter your full name (at least 2 characters).", "अपना पूरा नाम दर्ज करें (कम से कम 2 अक्षर)।"));
       return;
     }
-    const mobileRequired = register ? registerMethod === "mobile" : loginMethod === "mobile";
-    if ((mobileRequired || (register && mobile.trim())) && !/^[0-9]{10}$/.test(mobile.trim())) {
-      setError(label(register && !mobileRequired ? "Enter a valid 10-digit mobile number or leave it empty." : "Enter a valid 10-digit mobile number.", "सही 10 अंकों का मोबाइल नंबर दर्ज करें या इसे खाली छोड़ दें।"));
-      return;
-    }
-    const emailValue = register ? email.trim() : loginEmail.trim();
-    const emailRequired = register ? registerMethod === "email" : loginMethod === "email";
-    if ((emailRequired || (register && emailValue)) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue)) {
-      setError(label(emailRequired ? "Enter a valid email address." : "Enter a valid email address or leave it empty.", "सही ईमेल पता दर्ज करें।"));
-      return;
+    const cleanLoginId = loginIdentifier.trim();
+    const loginLooksEmail = cleanLoginId.includes("@");
+    const loginDigits = cleanLoginId.replace(/\D/g, "");
+    if (!register) {
+      if (!cleanLoginId || (loginLooksEmail ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanLoginId) : !/^[0-9]{10}$/.test(loginDigits))) {
+        setError(label("Enter a valid 10-digit mobile number or email address.", "सही 10 अंकों का मोबाइल नंबर या ईमेल पता दर्ज करें।"));
+        return;
+      }
+    } else {
+      const mobileRequired = registerMethod === "mobile";
+      if ((mobileRequired || mobile.trim()) && !/^[0-9]{10}$/.test(mobile.trim())) {
+        setError(label(!mobileRequired ? "Enter a valid 10-digit mobile number or leave it empty." : "Enter a valid 10-digit mobile number.", "सही 10 अंकों का मोबाइल नंबर दर्ज करें या इसे खाली छोड़ दें।"));
+        return;
+      }
+      const emailValue = email.trim();
+      const emailRequired = registerMethod === "email";
+      if ((emailRequired || emailValue) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailValue)) {
+        setError(label(emailRequired ? "Enter a valid email address." : "Enter a valid email address or leave it empty.", "सही ईमेल पता दर्ज करें।"));
+        return;
+      }
     }
     if (password.length < 6) {
       setError(label("Password must be at least 6 characters.", "पासवर्ड कम से कम 6 अक्षरों का होना चाहिए।"));
+      return;
+    }
+    if (register && !challenge && confirmPassword !== password) {
+      setError(label("Passwords do not match. Enter the exact same password in both fields.", "पासवर्ड मेल नहीं खाते। दोनों जगह एक जैसा पासवर्ड दर्ज करें।"));
       return;
     }
     if (register && !challenge && !termsAccepted) {
@@ -125,7 +146,7 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
         if (!challenge) { await sendCode(); return; }
         if (!/^\d{6}$/.test(otp)) { setError(label("Enter the six-digit OTP.", "छह अंकों का OTP दर्ज करें।")); return; }
         await authService.verifyRegistration(challenge.identifier, challenge.challengeId, otp);
-      } else { await authService.login(loginMethod === "email" ? loginEmail.trim().toLowerCase() : mobile.trim(), password); }
+      } else { await authService.login(loginLooksEmail ? cleanLoginId.toLowerCase() : loginDigits, password, loginPortal); }
       router.replace(destination as any);
     } catch (cause: any) {
       if (!register && cause?.response?.status === 429) {
@@ -192,28 +213,108 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
         <View style={[styles.card, compactLogin && styles.compactCard]}>
           {!(register && challenge) && <>
           <View style={[styles.methodRow, compactLogin && styles.compactMethodRow]}>
-            {(["mobile", "email"] as const).map(method => {
-              const selected = (register ? registerMethod : loginMethod) === method;
-              return <TouchableOpacity key={method} accessibilityRole="button" accessibilityState={{ selected, disabled: loading }} disabled={loading} style={[styles.methodButton, selected && styles.methodButtonActive]} onPress={() => { if (register) { setRegisterMethod(method); setRetryAt(0); } else setLoginMethod(method); setError(""); }}>
-                <MaterialIcons name={method === "mobile" ? "phone-iphone" : "mail-outline"} size={17} color={selected ? sun : navy} />
-                <Text style={[styles.methodText, selected && styles.methodTextActive]}>{method === "mobile" ? label("Mobile", "मोबाइल") : label("Email", "ईमेल")}</Text>
-              </TouchableOpacity>;
-            })}
+            {register ? (
+              (["mobile", "email"] as const).map(method => {
+                const selected = registerMethod === method;
+                return <TouchableOpacity key={method} accessibilityRole="button" accessibilityState={{ selected, disabled: loading }} disabled={loading} style={[styles.methodButton, selected && styles.methodButtonActive]} onPress={() => { setRegisterMethod(method); setRetryAt(0); setError(""); }}>
+                  <MaterialIcons name={method === "mobile" ? "phone-iphone" : "mail-outline"} size={17} color={selected ? sun : navy} />
+                  <Text style={[styles.methodText, selected && styles.methodTextActive]}>{method === "mobile" ? label("Mobile", "मोबाइल") : label("Email", "ईमेल")}</Text>
+                </TouchableOpacity>;
+              })
+            ) : (
+              (["client", "staff"] as const).map(p => {
+                const selected = loginPortal === p;
+                return <TouchableOpacity key={p} accessibilityRole="button" accessibilityState={{ selected, disabled: loading }} disabled={loading} style={[styles.methodButton, selected && styles.methodButtonActive]} onPress={() => { setLoginPortal(p); setError(""); }}>
+                  <MaterialIcons name={p === "client" ? "person-outline" : "admin-panel-settings"} size={17} color={selected ? sun : navy} />
+                  <Text style={[styles.methodText, selected && styles.methodTextActive]}>{p === "client" ? label("Client", "क्लाइंट") : label("Staff", "स्टाफ़")}</Text>
+                </TouchableOpacity>;
+              })
+            )}
           </View>
+          {!register && loginPortal === "staff" && (
+            <Text style={[styles.description, { marginTop: -8, marginBottom: 12 }]}>
+              {label("For Agents, Advisors, Verifiers, Admin & MalikSe team.", "एजेंट, एडवाइज़र, वेरिफ़ायर, एडमिन और MalikSe टीम के लिए।")}
+            </Text>
+          )}
           {register && <View style={[styles.field, compactLogin && styles.compactField]}>
             <Text style={styles.label}>{label("Full name", "पूरा नाम")}</Text>
             <TextInput accessibilityLabel={label("Full name", "पूरा नाम")} style={styles.input} value={name} onChangeText={setName} editable={!loading} autoComplete="name" autoCapitalize="words" placeholder={label("Enter your full name", "अपना पूरा नाम दर्ज करें")} placeholderTextColor="#536174" />
           </View>}
-          {(register ? registerMethod === "email" : loginMethod === "email") && <View style={[styles.field, compactLogin && styles.compactField]}>
-            <Text style={styles.label}>{label("Email", "ईमेल")}</Text>
-            <TextInput accessibilityLabel={label("Email", "ईमेल")} style={styles.input} value={register ? email : loginEmail} onChangeText={register ? setEmail : setLoginEmail} editable={!loading} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" placeholder="name@example.com" placeholderTextColor="#536174" />
+          {!register && <View style={[styles.field, compactLogin && styles.compactField]}>
+            <Text style={styles.label}>{label("Mobile number or email", "मोबाइल नंबर या ईमेल")}</Text>
+            <TextInput accessibilityLabel={label("Mobile number or email", "मोबाइल नंबर या ईमेल")} style={styles.input} value={loginIdentifier} onChangeText={setLoginIdentifier} editable={!loading} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="username" placeholder={label("10-digit mobile or name@example.com", "10 अंकों का मोबाइल या ईमेल")} placeholderTextColor="#536174" />
           </View>}
-          {(register || loginMethod === "mobile") && <View style={[styles.field, compactLogin && styles.compactField]}>
-            <Text style={styles.label}>{register && registerMethod === "email" ? label("Mobile (optional)", "मोबाइल नंबर (वैकल्पिक)") : label("Mobile", "मोबाइल नंबर")}</Text>
-            <View style={styles.phoneRow}>
-              <Text style={styles.prefix}>+91</Text>
-              <TextInput accessibilityLabel={label("Mobile", "मोबाइल नंबर")} style={styles.phoneInput} value={mobile} onChangeText={setMobile} editable={!loading} keyboardType="phone-pad" autoComplete="tel-national" maxLength={10} placeholder={label("10-digit mobile number", "10 अंकों का मोबाइल नंबर")} placeholderTextColor="#536174" />
+          {register && registerMethod === "email" && <View style={[styles.field, compactLogin && styles.compactField]}>
+            <Text style={styles.label}>{label("Email", "ईमेल")}</Text>
+            <TextInput accessibilityLabel={label("Email", "ईमेल")} style={styles.input} value={email} onChangeText={setEmail} editable={!loading} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" placeholder="name@example.com" placeholderTextColor="#536174" />
+          </View>}
+          {register && <View style={[styles.field, compactLogin && styles.compactField]}>
+            <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-start" }}>
+              <View style={{ flex: 1.25 }}>
+                <Text style={styles.label} numberOfLines={1}>{registerMethod === "email" ? label("Mobile (opt.)", "मोबाइल (वैक.)") : label("Mobile", "मोबाइल")}</Text>
+                <View style={styles.phoneRow}>
+                  <Text style={styles.prefix}>+91</Text>
+                  <TextInput accessibilityLabel={label("Mobile", "मोबाइल नंबर")} style={styles.phoneInput} value={mobile} onChangeText={setMobile} editable={!loading} keyboardType="phone-pad" autoComplete="tel-national" maxLength={10} placeholder={label("10-digit", "10 अंक")} placeholderTextColor="#536174" />
+                </View>
+              </View>
+              <View style={{ flex: 0.95 }}>
+                <Text style={styles.label} numberOfLines={1}>{label("Account role", "खाता प्रकार")}</Text>
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={label("Account role", "खाता प्रकार")}
+                  accessibilityState={{ expanded: roleMenuOpen, disabled: loading }}
+                  disabled={loading}
+                  style={[styles.input, { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 10, paddingVertical: 12 }]}
+                  onPress={() => setRoleMenuOpen(open => !open)}
+                >
+                  <Text style={{ fontSize: 13.5, fontFamily: "ManropeBold", color: navy, flexShrink: 1 }} numberOfLines={1}>
+                    {registerRole === "agent" ? label("Staff (Agent)", "स्टाफ़ (एजेंट)") : label("Client", "क्लाइंट")}
+                  </Text>
+                  <MaterialIcons name={roleMenuOpen ? "expand-less" : "expand-more"} size={18} color={navy} />
+                </TouchableOpacity>
+              </View>
             </View>
+            {roleMenuOpen && (
+              <View style={{ marginTop: 6, borderWidth: 1, borderColor: line, borderRadius: 14, backgroundColor: "#fff", overflow: "hidden" }}>
+                {([
+                  ["user", label("Client", "क्लाइंट"), label("Buyers & property owners", "खरीदार और प्रॉपर्टी मालिक")],
+                  ["agent", label("Staff (Agent)", "स्टाफ़ (एजेंट)"), label("Direct listings after verifier KYC", "वेरिफ़ायर KYC के बाद सीधी लिस्टिंग")],
+                ] as const).map(([val, title, sub]) => {
+                  const selected = registerRole === val;
+                  return (
+                    <TouchableOpacity
+                      key={val}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        paddingHorizontal: 14,
+                        paddingVertical: 10,
+                        backgroundColor: selected ? "#FFF8E4" : "#fff",
+                        borderTopWidth: val === "user" ? 0 : 1,
+                        borderTopColor: line,
+                      }}
+                      onPress={() => {
+                        setRegisterRole(val);
+                        setRoleMenuOpen(false);
+                        setError("");
+                      }}
+                    >
+                      <View style={{ flex: 1, paddingRight: 8 }}>
+                        <Text style={{ fontSize: 13.5, fontFamily: "ManropeBold", color: navy }}>{title}</Text>
+                        <Text style={{ fontSize: 11.5, fontFamily: "Manrope", color: "#536174", marginTop: 1 }}>{sub}</Text>
+                      </View>
+                      {selected && <MaterialIcons name="check" size={18} color={navy} />}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+            <Text style={[styles.description, { marginTop: 4, marginBottom: 0, fontSize: 11, lineHeight: 15 }]}>
+              {label("Advisors, Verifiers & MalikSe accounts are created by Admin.", "एडवाइज़र, वेरिफ़ायर और MalikSe खाते एडमिन द्वारा बनाए जाते हैं।")}
+            </Text>
           </View>}
           <View style={[styles.field, compactLogin && styles.compactField]}>
             <Text style={styles.label}>{label("Password", "पासवर्ड")}</Text>
@@ -224,6 +325,22 @@ export default function AccountAuthScreen({ mode }: { mode: "login" | "register"
               </TouchableOpacity>
             </View>
           </View>
+          {register && <View style={[styles.field, compactLogin && styles.compactField]}>
+            <Text style={styles.label}>{label("Confirm password", "पासवर्ड पुष्टि")}</Text>
+            <View style={[styles.phoneRow, confirmPassword.length > 0 && { borderColor: confirmPassword === password ? "#1C7C4D" : "#B91C1C" }]}>
+              <TextInput accessibilityLabel={label("Confirm password", "पासवर्ड पुष्टि")} style={styles.passwordInput} value={confirmPassword} onChangeText={setConfirmPassword} editable={!loading} secureTextEntry={!showConfirmPassword} autoCapitalize="none" autoCorrect={false} autoComplete="new-password" placeholder={label("Re-enter password", "पासवर्ड दोबारा दर्ज करें")} placeholderTextColor="#536174" returnKeyType={registerMethod === "mobile" ? "next" : "go"} onSubmitEditing={registerMethod === "mobile" ? undefined : submit} />
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel={showConfirmPassword ? label("Hide confirm password", "पुष्टि पासवर्ड छिपाएं") : label("Show confirm password", "पुष्टि पासवर्ड दिखाएं")} style={styles.eye} onPress={() => setShowConfirmPassword(!showConfirmPassword)}>
+                <MaterialIcons name={showConfirmPassword ? "visibility-off" : "visibility"} size={22} color={navy} />
+              </TouchableOpacity>
+            </View>
+            {confirmPassword.length > 0 && (
+              <Text style={{ fontSize: 11.5, fontFamily: "ManropeBold", marginTop: 4, color: confirmPassword === password ? "#1C7C4D" : "#B91C1C" }}>
+                {confirmPassword === password
+                  ? label("✓ Passwords match", "✓ दोनों पासवर्ड एक समान हैं")
+                  : label("Passwords do not match yet", "दोनों पासवर्ड अभी मेल नहीं खाते")}
+              </Text>
+            )}
+          </View>}
           {register && registerMethod === "mobile" && <View style={[styles.field, compactLogin && styles.compactField]}>
             <Text style={styles.label}>{label("Email (optional)", "ईमेल (वैकल्पिक)")}</Text>
             <TextInput accessibilityLabel={label("Email (optional)", "ईमेल (वैकल्पिक)")} style={styles.input} value={email} onChangeText={setEmail} editable={!loading} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" placeholder="name@example.com" placeholderTextColor="#536174" returnKeyType="go" onSubmitEditing={submit} />
