@@ -72,11 +72,17 @@ function patchMany(pairs) {
 }
 
 describe("Two-Stage Property Verification Workflow", () => {
-  test("publishedFilter requires verifier approval and blocks advisor-only listings", () => {
+  test("publishedFilter requires verifier approval for owner listings and allows agent/malikse direct listings", () => {
     assert.equal(publishedFilter.status, "verified");
-    assert.equal(publishedFilter["badges.fullyVerified"], true);
-    assert.equal(publishedFilter["verifierReview.decision"], "approve");
-    assert.deepEqual(publishedFilter["advisorReview.decision"], { $ne: "reject" });
+    assert.equal(publishedFilter.reservedDealId, null);
+    assert.ok(Array.isArray(publishedFilter.$or));
+    const ownerBranch = publishedFilter.$or.find((branch) => branch["badges.fullyVerified"] === true);
+    assert.ok(ownerBranch);
+    assert.deepEqual(ownerBranch.listingSource, { $nin: ["agent", "malikse"] });
+    assert.equal(ownerBranch["verifierReview.decision"], "approve");
+    assert.deepEqual(ownerBranch["advisorReview.decision"], { $ne: "reject" });
+    assert.ok(publishedFilter.$or.some((branch) => branch.listingSource === "agent"));
+    assert.ok(publishedFilter.$or.some((branch) => branch.listingSource === "malikse"));
   });
 
   test("offerProperty rejects a listing that bypassed verifier approval", async () => {

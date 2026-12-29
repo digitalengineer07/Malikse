@@ -764,9 +764,9 @@ export async function readSiteVisit(
     ...visit,
     propertyId: publicProperty,
     locationUnlocked: !maskExactLocation,
-    buyerId: isOwner && !isCoordinator ? { _id: visit.buyerId, name: "Verified Buyer" } : buyers[0] ?? null,
-    assignedVerifierId: verifierList[0] ?? null,
-    staffId: staffList[0] ?? null,
+    buyerId: isOwner && !isCoordinator ? { _id: visit.buyerId, name: "Verified Buyer" } : buyers?.[0] ?? null,
+    assignedVerifierId: verifierList?.[0] ?? null,
+    staffId: staffList?.[0] ?? null,
   };
 
   if (!isCoordinator && !isOwner) {

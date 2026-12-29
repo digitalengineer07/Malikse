@@ -541,6 +541,7 @@ describe("Property Site Visit Workflow", () => {
           checkInCode: "3638",
           properties: [{ _id: propertyId, title: "Patna Flat", ownerId }],
           buyers: [{ _id: buyerId, name: "Buyer One" }],
+          verifierList: [],
           staffList: [{ _id: advisorId, name: "Field Advisor", role: "advisor" }],
         },
       ];
@@ -695,6 +696,7 @@ describe("Property Site Visit Workflow", () => {
             },
           ],
           buyers: [{ _id: buyerId, name: "Buyer Two" }],
+          verifierList: [],
           staffList: [{ _id: visitAdvisorId, name: "Visit Advisor", role: "advisor" }],
         },
       ];
@@ -996,6 +998,7 @@ describe("Property Site Visit Workflow", () => {
             },
           ],
           buyers: [{ _id: buyerId, name: "Buyer" }],
+          verifierList: [],
           staffList: [{ _id: assignedAdvisorId, name: "Visit Advisor", role: "advisor" }],
         },
       ];
@@ -1154,6 +1157,7 @@ describe("Property Site Visit Workflow", () => {
           ...visitState,
           properties: [{ _id: propertyId, title: "Kankarbagh Flat", ownerId, assignedAdvisorId: advisorA }],
           buyers: [{ _id: buyerId, name: "Buyer" }],
+          verifierList: [],
           staffList: [{ _id: visitState.staffId, name: "Advisor B", role: "advisor" }],
         },
       ];

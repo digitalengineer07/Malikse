@@ -64,8 +64,8 @@ function makeFakeUserDoc(initial) {
 }
 
 describe("Google Sign-In with secure verified-email account linking", () => {
-  test("creates a new Google-linked user when no account exists", async () => {
-    let createdDoc = null;
+  test("rejects unregistered Google accounts with 404 (no auto-signup)", async () => {
+    let saved = false;
     const restore = patchMany([
       [OAuth2Client.prototype, "verifyIdToken", async () => fakeTicket({
         sub: "google-sub-new",
@@ -75,7 +75,7 @@ describe("Google Sign-In with secure verified-email account linking", () => {
       })],
       [User, "findOne", async () => null],
       [User.prototype, "save", async function saveMock() {
-        createdDoc = this;
+        saved = true;
         return this;
       }],
     ]);
@@ -86,13 +86,10 @@ describe("Google Sign-In with secure verified-email account linking", () => {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ credential: "fake-id-token", termsAccepted: true }),
         });
-        assert.equal(res.status, 200);
+        assert.equal(res.status, 404);
         const body = await res.json();
-        assert.ok(body.accessToken);
-        assert.equal(createdDoc.email, "newuser@gmail.com");
-        assert.equal(createdDoc.googleId, "google-sub-new");
-        assert.ok(createdDoc.emailVerifiedAt);
-        assert.ok(createdDoc.termsAcceptedAt);
+        assert.equal(body.code, "GOOGLE_ACCOUNT_NOT_FOUND");
+        assert.equal(saved, false);
       });
     } finally {
       restore();
@@ -134,7 +131,7 @@ describe("Google Sign-In with secure verified-email account linking", () => {
         const body = await res.json();
         const decoded = jwt.verify(body.accessToken, process.env.JWT_ACCESS_SECRET);
         assert.equal(decoded.sessionVersion, 3);
-        assert.equal(capturedFilter.role, "user");
+        assert.deepEqual(capturedFilter.role, { $in: ["user", "agent"] });
         assert.equal(capturedUpdate.$set.googleId, "google-sub-owner");
         assert.equal(capturedUpdate.$unset, undefined);
         assert.equal(capturedUpdate.$inc, undefined);

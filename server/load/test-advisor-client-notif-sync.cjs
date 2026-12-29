@@ -52,7 +52,7 @@ async function withServer(fn) {
 }
 
 describe("Advisor (Website) <-> Client (Mobile App) Notification Sync", () => {
-  test("sendNotifications persists non-broadcast alerts to MongoDB for both polling & realtime clients, skips broadcasts and self-alerts", async () => {
+  test("sendNotifications persists non-broadcast alerts and durable broadcast jobs, skips self-alerts, and hides broadcast parents from inbox", async () => {
     const advisorId = makeId();
     const clientId = makeId();
     const inquiryId = String(makeId());
@@ -61,6 +61,7 @@ describe("Advisor (Website) <-> Client (Mobile App) Notification Sync", () => {
     const origReadyState = Object.getOwnPropertyDescriptor(mongoose.connection, "readyState");
     const origInsertMany = Notification.insertMany;
     const origFind = Notification.find;
+    const origFindOneAndUpdate = Notification.findOneAndUpdate;
     const origUpdateOne = Notification.updateOne;
     const origUpdateMany = Notification.updateMany;
     const origUserFindById = User.findById;
@@ -70,9 +71,15 @@ describe("Advisor (Website) <-> Client (Mobile App) Notification Sync", () => {
       for (const d of docs) savedDocs.push({ ...d, createdAt: new Date(), readAt: null });
       return savedDocs;
     };
+    Notification.findOneAndUpdate = async () => null;
     Notification.find = (filter) => {
       const rows = savedDocs
-        .filter((d) => String(d.recipient) === String(filter.recipient) && (!filter.readAt || d.readAt === null))
+        .filter(
+          (d) =>
+            String(d.recipient) === String(filter.recipient) &&
+            (filter.listingBroadcast?.$ne !== true || d.listingBroadcast !== true) &&
+            (!filter.readAt || d.readAt === null)
+        )
         .sort((a, b) => String(b._id).localeCompare(String(a._id)));
       return mockQuery(rows);
     };
@@ -133,7 +140,7 @@ describe("Advisor (Website) <-> Client (Mobile App) Notification Sync", () => {
           body: "Skip me too",
           data: { kind: "inquiry", id: inquiryId },
         },
-        // Listing broadcast must NOT be persisted as single inbox row
+        // Listing broadcast is persisted as a durable parent job (hidden from inbox queries)
         {
           recipient: advisorId,
           title: "New listing",
@@ -143,11 +150,16 @@ describe("Advisor (Website) <-> Client (Mobile App) Notification Sync", () => {
         },
       ]);
 
-      assert.equal(savedDocs.length, 1);
-      assert.equal(String(savedDocs[0].recipient), String(advisorId));
-      assert.equal(savedDocs[0].data.kind, "inquiry");
-      assert.ok(savedDocs[0].realtimeAt);
-      assert.ok(savedDocs[0].deliveredAt);
+      assert.equal(savedDocs.length, 2);
+      const advisorInquiry = savedDocs.find((d) => d.listingBroadcast !== true);
+      const broadcastParent = savedDocs.find((d) => d.listingBroadcast === true);
+      assert.ok(advisorInquiry);
+      assert.ok(broadcastParent);
+      assert.equal(String(advisorInquiry.recipient), String(advisorId));
+      assert.equal(advisorInquiry.data.kind, "inquiry");
+      assert.ok(advisorInquiry.realtimeAt);
+      assert.ok(advisorInquiry.deliveredAt);
+      assert.equal(broadcastParent.deliveredAt, undefined);
 
       // 2. Advisor (Web) replies -> Client (App) must get a persisted notification
       await sendNotifications([
@@ -161,7 +173,9 @@ describe("Advisor (Website) <-> Client (Mobile App) Notification Sync", () => {
         },
       ]);
 
-      assert.equal(savedDocs.length, 2);
+      assert.equal(savedDocs.length, 3);
+      const clientInquiry = savedDocs.find((d) => String(d.recipient) === String(clientId));
+      assert.ok(clientInquiry);
 
       // 3. Both accounts read their synced inbox via /push/notifications, and marking read persists cleanly
       await withServer(async (base) => {
@@ -192,7 +206,7 @@ describe("Advisor (Website) <-> Client (Mobile App) Notification Sync", () => {
           body: JSON.stringify({ ids: [] }),
         })).json();
         assert.equal(emptyBatch.modifiedCount, 0);
-        assert.equal(savedDocs[1].readAt, null);
+        assert.equal(clientInquiry.readAt, null);
 
         const badBatch = await fetch(`${base}/push/notifications/read-all`, {
           method: "PATCH",
@@ -207,7 +221,7 @@ describe("Advisor (Website) <-> Client (Mobile App) Notification Sync", () => {
           body: JSON.stringify({ ids: [cliInbox.items[0].id] }),
         })).json();
         assert.equal(readAllRes.modifiedCount, 1);
-        assert.ok(savedDocs[1].readAt);
+        assert.ok(clientInquiry.readAt);
 
         // KYC target kind is preserved (not nulled) on /push/notifications
         await sendNotifications([
@@ -225,6 +239,7 @@ describe("Advisor (Website) <-> Client (Mobile App) Notification Sync", () => {
       if (origReadyState) Object.defineProperty(mongoose.connection, "readyState", origReadyState);
       Notification.insertMany = origInsertMany;
       Notification.find = origFind;
+      Notification.findOneAndUpdate = origFindOneAndUpdate;
       Notification.updateOne = origUpdateOne;
       Notification.updateMany = origUpdateMany;
       User.findById = origUserFindById;
